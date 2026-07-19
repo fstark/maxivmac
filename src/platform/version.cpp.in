@@ -1,0 +1,4 @@
+// Auto-generated at build time — do not edit
+#include "platform/version.h"
+
+const char *const kMaxivmacVersion = "@GIT_VERSION@";

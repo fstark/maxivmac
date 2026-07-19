@@ -178,7 +178,8 @@ void Launcher::drawPageSwitcher(float titleLineY, float contentWidth)
 /* Draw the version string in the bottom-right corner. */
 void Launcher::drawVersion()
 {
-	const char *ver = MAXIVMAC_DISPLAY_VERSION;
+	static std::string verStr = std::string(kMaxivmacVersion) + MAXIVMAC_SLIRP_SUFFIX;
+	const char *ver = verStr.c_str();
 	ImVec2 textSize = ImGui::CalcTextSize(ver);
 	ImVec2 winSize = ImGui::GetWindowSize();
 	ImVec2 pad = ImGui::GetStyle().WindowPadding;

@@ -10,22 +10,26 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # ---------------------------------------------------------------------------
-# Version from git
+# Version from git (generated at build time)
 # ---------------------------------------------------------------------------
-execute_process(
-    COMMAND git describe --tags --match "v*" --always
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    OUTPUT_VARIABLE GIT_VERSION
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-    RESULT_VARIABLE GIT_RESULT
+set(VERSION_GENERATED "${CMAKE_BINARY_DIR}/generated/version.cpp")
+add_custom_target(generate_version ALL
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+        -DBINARY_DIR=${CMAKE_BINARY_DIR}
+        -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
+    BYPRODUCTS "${VERSION_GENERATED}"
+    COMMENT "Stamping git version"
 )
-if(NOT GIT_RESULT EQUAL 0 OR GIT_VERSION STREQUAL "")
-    set(GIT_VERSION "dev-unknown")
-elseif(NOT GIT_VERSION MATCHES "^v")
-    set(GIT_VERSION "dev-${GIT_VERSION}")
+# Ensure file exists for first configure (before first build)
+if(NOT EXISTS "${VERSION_GENERATED}")
+    execute_process(
+        COMMAND ${CMAKE_COMMAND}
+            -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+            -DBINARY_DIR=${CMAKE_BINARY_DIR}
+            -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
+    )
 endif()
-message(STATUS "Version: ${GIT_VERSION}")
 
 # ---------------------------------------------------------------------------
 # Options
@@ -224,11 +228,15 @@ endif()
 target_include_directories(maxivmac PRIVATE
     "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/libs/stb"
+    "${CMAKE_BINARY_DIR}/generated"
 )
 
-# Build-time definitions: version string and optional feature toggles
+# Build-time generated version source
+target_sources(maxivmac PRIVATE "${VERSION_GENERATED}")
+add_dependencies(maxivmac generate_version)
+
+# Build-time definitions: optional feature toggles
 target_compile_definitions(maxivmac PRIVATE
-    "MAXIVMAC_VERSION=\"${GIT_VERSION}\""
     "WantAbnormalReports=${MINIVMAC_ABNORMAL_REPORTS}"
     "EmLocalTalk=${MINIVMAC_LOCALTALK}"
     "HAVE_SDL=1"

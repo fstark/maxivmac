@@ -6,7 +6,7 @@
 #include "core/extn_system.h"
 #include "core/extn_clip.h"
 #include "core/diag.h"
-#include "platform/platform_config.h" // MAXIVMAC_VERSION
+#include "platform/version.h"
 
 extern uint8_t get_vm_byte(uint32_t addr);
 
@@ -22,7 +22,7 @@ static InitInfo s_initInfo;
 
 bool InitInfo::isStale() const
 {
-	return loaded_ && version_ != MAXIVMAC_VERSION;
+	return loaded_ && version_ != kMaxivmacVersion;
 }
 
 void InitInfo::populate(int apiVer, std::string_view version, int16_t vRefNum, int32_t dirID,

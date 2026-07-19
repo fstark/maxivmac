@@ -285,7 +285,7 @@ static std::string machineTypeName(int type)
 
 void ControlOverlay::drawAbout(ImGuiBackend *backend)
 {
-	ImGui::TextDisabled("maxivmac %s", MAXIVMAC_DISPLAY_VERSION);
+	ImGui::TextDisabled("maxivmac %s" MAXIVMAC_SLIRP_SUFFIX, kMaxivmacVersion);
 
 	{
 		const auto &info = ExtnSystemInitInfo();

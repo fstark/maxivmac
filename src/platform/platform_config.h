@@ -35,9 +35,7 @@ inline constexpr uint8_t MKC_UnMappedKey = MKC_Control;
 
 /* version and other info to display to user */
 
-#ifndef MAXIVMAC_VERSION
-#define MAXIVMAC_VERSION "dev-unknown"
-#endif
+#include "platform/version.h"
 
 #ifndef HAVE_SLIRP
 #define HAVE_SLIRP 0
@@ -48,7 +46,3 @@ inline constexpr uint8_t MKC_UnMappedKey = MKC_Control;
 #else
 #define MAXIVMAC_SLIRP_SUFFIX ""
 #endif
-
-#define MAXIVMAC_DISPLAY_VERSION MAXIVMAC_VERSION MAXIVMAC_SLIRP_SUFFIX
-
-#define kBldOpts "maxivmac " MAXIVMAC_VERSION
