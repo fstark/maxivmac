@@ -1,6 +1,5 @@
 # Smoke test: boot to Finder, open shared drive, verify BUILD.txt
 # Placeholders %%BUILD_ID%% are substituted by smoke.sh before use.
-timeout 0
 
 trace traps GetResource Get1Resource SetApplBase
 

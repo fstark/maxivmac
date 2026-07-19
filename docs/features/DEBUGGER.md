@@ -440,7 +440,7 @@ Settings are managed with `set <name> <value>` and `show [<name>]`:
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `default-timeout` | duration | 40000000 | Default cycle budget for `wait` (0 = infinite) |
+| `default-timeout` | duration | 0 (infinite) | Default cycle budget for `wait` (0 = infinite) |
 | `confirm` | bool | off | Require y/n for destructive commands (e.g. `delete` all) |
 
 ```

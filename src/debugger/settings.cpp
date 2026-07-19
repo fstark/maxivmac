@@ -24,7 +24,7 @@ static std::unordered_map<std::string, SettingValue> s_values;
 
 void SettingsInit()
 {
-	s_values["default-timeout"] = uint64_t{40'000'000};
+	s_values["default-timeout"] = uint64_t{0};
 	s_values["confirm"] = false;
 }
 
