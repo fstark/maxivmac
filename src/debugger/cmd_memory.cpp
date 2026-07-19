@@ -300,13 +300,27 @@ void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 
 	if (!hasEquals && args[0].isWord() && !args[0].isOperator("*"))
 	{
-		auto &name = args[0].text;
+		/* Reconstruct hyphenated setting name (tokenizer splits on '-') */
+		std::string name;
+		int valueIdx = 1; /* index of value token */
+		{
+			name = args[0].text;
+			int i = 1;
+			while (i + 1 < static_cast<int>(args.size()) &&
+				   args[i].isOperator("-") && args[i + 1].isWord())
+			{
+				name += '-';
+				name += args[i + 1].text;
+				i += 2;
+			}
+			valueIdx = i;
+		}
 		auto &defs = SettingsList();
 		for (auto &d : defs)
 		{
 			if (d.name != name) continue;
 			/* Found a matching setting */
-			if (args.size() < 2 || args[1].isEnd())
+			if (valueIdx >= static_cast<int>(args.size()) || args[valueIdx].isEnd())
 			{
 				std::string val;
 				SettingFormat(name, val);
@@ -320,11 +334,11 @@ void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 			case SettingType::Bool:
 			{
 				bool v;
-				if (args[1].isWord("on") || args[1].isWord("true") || args[1].isWord("yes") ||
-					(args[1].isNumber() && args[1].numValue != 0))
+				if (args[valueIdx].isWord("on") || args[valueIdx].isWord("true") || args[valueIdx].isWord("yes") ||
+					(args[valueIdx].isNumber() && args[valueIdx].numValue != 0))
 					v = true;
-				else if (args[1].isWord("off") || args[1].isWord("false") || args[1].isWord("no") ||
-						 (args[1].isNumber() && args[1].numValue == 0))
+				else if (args[valueIdx].isWord("off") || args[valueIdx].isWord("false") || args[valueIdx].isWord("no") ||
+						 (args[valueIdx].isNumber() && args[valueIdx].numValue == 0))
 					v = false;
 				else
 				{
@@ -342,13 +356,13 @@ void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 			{
 				// Try duration parser first (handles 5s, 500ms, 5M, 100k, off, etc.)
 				uint64_t cycles;
-				if (ParseDuration(args[1].text, 8'000'000, cycles))
+				if (ParseDuration(args[valueIdx].text, 8'000'000, cycles))
 				{
 					SettingSetUInt64(name, cycles);
 				}
-				else if (args[1].isNumber())
+				else if (args[valueIdx].isNumber())
 				{
-					SettingSetUInt64(name, args[1].numValue);
+					SettingSetUInt64(name, args[valueIdx].numValue);
 				}
 				else
 				{
@@ -365,7 +379,7 @@ void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 			}
 			case SettingType::String:
 			{
-				std::string val = (args.size() >= 2 && !args[1].isEnd()) ? args[1].text : "";
+				std::string val = (valueIdx < static_cast<int>(args.size()) && !args[valueIdx].isEnd()) ? args[valueIdx].text : "";
 				// SettingSetString not implemented yet
 				dbg.io().write("String settings not yet supported\n");
 				return;
