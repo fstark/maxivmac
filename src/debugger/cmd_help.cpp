@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <string_view>
 
+void CmdGuest(Debugger &dbg, const std::vector<Token> &args);
+
 void CmdHelp(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (!args.empty() && args[0].isWord())
@@ -20,6 +22,20 @@ void CmdHelp(Debugger &dbg, const std::vector<Token> &args)
 		auto *entry = DispatchCommand(args[0].text, table, n);
 		if (entry)
 		{
+			/* "help guest [subcmd]" — delegate to guest's built-in help */
+			if (entry->handler == CmdGuest)
+			{
+				std::vector<Token> fwd;
+				Token helpTok;
+				helpTok.kind = Token::Kind::Word;
+				helpTok.text = "help";
+				helpTok.numValue = 0;
+				fwd.push_back(helpTok);
+				for (size_t i = 1; i < args.size(); ++i)
+					fwd.push_back(args[i]);
+				entry->handler(dbg, fwd);
+				return;
+			}
 			dbg.io().write("%.*s", static_cast<int>(entry->helpFull.size()),
 						   entry->helpFull.data());
 			return;

@@ -68,13 +68,11 @@ All commands use the shortest unambiguous prefix (e.g. `b` for `break`,
 
 | Command | Short | Description |
 |---------|-------|-------------|
-| `run` | `r` | Start / resume execution |
-| `continue` | `c` | Resume after a stop |
-| `step [N]` | `s` | Execute N instructions (default 1) |
-| `next [N]` | `n` | Step N instructions, stepping *over* BSR/JSR/trap calls |
+| `run` / `continue` | `r` / `c` | Resume execution until next breakpoint or Ctrl-C |
+| `next [N]` | `n` | Execute N instructions (default 1), stepping *over* calls |
+| `step [N]` | `s` | Execute N instructions (default 1), stepping *into* calls |
 | `finish` | `fin` | Run until current function or trap handler returns |
-| `until <addr>` | `u` | Run until PC reaches addr |
-| `stepi [N]` | `si` | Alias for `step` (GDB compat) |
+| `until <addr>` | `u` | Run until PC reaches addr (address only, not traps) |
 
 `next` works by recording the current stack depth and running until
 the stack returns to that depth at the instruction *after* the call.
@@ -656,16 +654,16 @@ enable fully automated test scenarios.
 
 | Command | Description |
 |---------|-------------|
-| `type "text"` | Type a string as keyboard input (MacRoman) |
-| `key <name>` | Press a named key (Return, Escape, Tab, F1–F15, arrows, etc.) |
-| `key cmd-<k>` | Key with modifiers (cmd, shift, option, ctrl) |
-| `clearkeys` | Flush all pending key events from the queue |
+| `guest type "text"` | Type a string as keyboard input (MacRoman) |
+| `guest key <name>` | Press a named key (Return, Escape, Tab, F1–F15, arrows, etc.) |
+| `guest key cmd-<k>` | Key with modifiers (cmd, shift, option, ctrl) |
+| `guest clearkeys` | Flush all pending key events from the queue |
 
 ```
-(dbg) type "Hello, world!"
+(dbg) guest type "Hello, world!"
 type "Hello, world!"
-(dbg) key Return
-(dbg) key cmd-s
+(dbg) guest key Return
+(dbg) guest key cmd-s
 ```
 
 Keys are injected as timed events into the event queue with realistic
@@ -710,16 +708,18 @@ cycles, allowing the guest to run freely.
 
 ### Guest OS Control
 
+All guest interaction commands use the `guest` prefix.
+
 | Command | Description |
 |---------|-------------|
-| `launch "path"` | Launch application via SharedDrive INIT |
-| `exittoshell` | Quit current app (ExitToShell via INIT) |
-| `shutdown` | Shut down the guest (via INIT) |
+| `guest launch "path"` | Launch application via SharedDrive INIT |
+| `guest exittoshell` | Quit current app (ExitToShell via INIT) |
+| `guest shutdown` | Shut down the guest (via INIT) |
 
 ```
-(dbg) launch "Shared:Apps:THINK C 5:THINK Project Manager"
-(dbg) exittoshell
-(dbg) shutdown
+(dbg) guest launch "Shared:Apps:THINK C 5:THINK Project Manager"
+(dbg) guest exittoshell
+(dbg) guest shutdown
 ```
 
 `launch` queues a command for the SharedDrive INIT which sets the
@@ -729,22 +729,22 @@ working directory and calls `_Launch`.  The path uses Mac `:` separators.
 
 | Command | Description |
 |---------|-------------|
-| `dialog` | Dump the front dialog's item list |
-| `click button "title"` | Click a dialog button by title |
-| `click <x> <y>` | Click at absolute screen coordinates |
+| `guest dialog` | Dump the front dialog's item list |
+| `guest click button "title"` | Click a dialog button by title |
+| `guest click <x> <y>` | Click at absolute screen coordinates |
 
 ```
-(dbg) dialog
+(dbg) guest dialog
 Dialog @ $00123400  origin=(40,80)  portRect=(0,0,100,200)  default=1
   3 items:
   #1  button    en  (60,120,80,180)  "OK"
   #2  button    en  (60,40,80,100)   "Cancel"
   #3  static    en  (10,10,50,190)   "Save changes?"
 
-(dbg) click button "OK"
+(dbg) guest click button "OK"
 click button "OK" at (190,110)
 
-(dbg) click 100 50
+(dbg) guest click 100 50
 click at (100,50)
 ```
 
@@ -762,11 +762,11 @@ timing (~15ms between events).
 
 | Command | Description |
 |---------|-------------|
-| `showtext on` | Echo all captured guest text to console |
-| `showtext off` | Stop echoing captured text |
+| `guest showtext on` | Echo all captured guest text to console |
+| `guest showtext off` | Stop echoing captured text |
 
 ```
-(dbg) showtext on
+(dbg) guest showtext on
 showtext on
 (dbg) c
 [text] DrawString: "Shared Drive.π"
@@ -786,21 +786,21 @@ text the guest is rendering.
 run
 wait text "Shared Drive"
 set default-timeout 20s
-launch "Shared:Apps:THINK C 5:THINK Project Manager"
+guest launch "Shared:Apps:THINK C 5:THINK Project Manager"
 wait text "THINK Project"
-key cmd-o
+guest key cmd-o
 wait text "Open"
-type "MyProject.π"
-key Return
+guest type "MyProject.π"
+guest key Return
 wait for 1M
-key cmd-k
+guest key cmd-k
 wait text "Done"
 # handle "Save?" dialog
 wait text "Save"
-dialog
-click button "Yes"
+guest dialog
+guest click button "Yes"
 wait for 5M
-shutdown
+guest shutdown
 ```
 
 ---

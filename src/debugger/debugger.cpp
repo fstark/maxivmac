@@ -30,7 +30,6 @@
 void CmdRun(Debugger &dbg, const std::vector<Token> &args);
 void CmdContinue(Debugger &dbg, const std::vector<Token> &args);
 void CmdStep(Debugger &dbg, const std::vector<Token> &args);
-void CmdStepi(Debugger &dbg, const std::vector<Token> &args);
 void CmdNext(Debugger &dbg, const std::vector<Token> &args);
 void CmdFinish(Debugger &dbg, const std::vector<Token> &args);
 void CmdUntil(Debugger &dbg, const std::vector<Token> &args);
@@ -59,19 +58,9 @@ void CmdHelp(Debugger &dbg, const std::vector<Token> &args);
 void CmdQuit(Debugger &dbg, const std::vector<Token> &args);
 void CmdExit(Debugger &dbg, const std::vector<Token> &args);
 void CmdSource(Debugger &dbg, const std::vector<Token> &args);
-void CmdDrive(Debugger &dbg, const std::vector<Token> &args);
-void CmdShowtext(Debugger &dbg, const std::vector<Token> &args);
-void CmdScreenshot(Debugger &dbg, const std::vector<Token> &args);
+void CmdGuest(Debugger &dbg, const std::vector<Token> &args);
 void CmdWait(Debugger &dbg, const std::vector<Token> &args);
 void CmdFail(Debugger &dbg, const std::vector<Token> &args);
-void CmdType(Debugger &dbg, const std::vector<Token> &args);
-void CmdKey(Debugger &dbg, const std::vector<Token> &args);
-void CmdClearKeys(Debugger &dbg, const std::vector<Token> &args);
-void CmdLaunch(Debugger &dbg, const std::vector<Token> &args);
-void CmdExitToShell(Debugger &dbg, const std::vector<Token> &args);
-void CmdShutdown(Debugger &dbg, const std::vector<Token> &args);
-void CmdClick(Debugger &dbg, const std::vector<Token> &args);
-void CmdDialog(Debugger &dbg, const std::vector<Token> &args);
 
 static void CmdDebugger(Debugger &dbg, const std::vector<Token> &)
 {
@@ -83,20 +72,17 @@ static void CmdDebugger(Debugger &dbg, const std::vector<Token> &)
 /* ── Command table ──────────────────────────────────── */
 
 static CmdEntry s_commands[] = {
-	{"run", "r", CmdRun, "Start/resume execution",
-	 "run\n  Start execution from current PC.  Same as 'continue' if already started.\n",
+	{"run", "r", CmdRun, "Resume execution (alias: continue, c)",
+	 "run | continue\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n",
 	 "Execution"},
-	{"continue", "c", CmdContinue, "Continue execution",
-	 "continue\n  Resume execution until next breakpoint or Ctrl-C.\n",
+	{"continue", "c", CmdContinue, "Resume execution (alias: run, r)",
+	 "continue | run\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n",
 	 "Execution"},
-	{"step", "s", CmdStep, "Step N source-level instructions",
+	{"next", "n", CmdNext, "Execute N instructions, stepping over calls",
+	 "next [N]\n  Execute N instructions (default 1), stepping over JSR/BSR/A-line traps.\n",
+	 "Execution"},
+	{"step", "s", CmdStep, "Execute N instructions, stepping into calls",
 	 "step [N]\n  Execute N instructions (default 1), stepping into calls.\n",
-	 "Execution"},
-	{"stepi", "si", CmdStepi, "Step one machine instruction",
-	 "stepi [N]\n  Execute N machine instructions (default 1).\n",
-	 "Execution"},
-	{"next", "n", CmdNext, "Step over calls",
-	 "next [N]\n  Execute N instructions, stepping over JSR/BSR/A-line traps.\n",
 	 "Execution"},
 	{"finish", "fin", CmdFinish, "Run until current function/trap returns",
 	 "finish\n  Run until the current frame returns (SP >= saved SP and RTS/RTE/RTD).\n"
@@ -191,16 +177,11 @@ static CmdEntry s_commands[] = {
 	{"exit", "", CmdExit, "Exit with optional code",
 	 "exit [code]\n  Exit the emulator with the given exit code (default 0).\n",
 	 "Scripting"},
-	{"drive", "", CmdDrive, "Mount/unmount shared drives",
-	 "drive mount <path>\n  Mount a host directory as a new shared drive.\n"
-	 "drive unmount <slot>\n  Unmount and release shared drive by slot number.\n"
-	 "drive list\n  Show all mounted shared drives.\n",
-	 "Guest"},
-	{"showtext", "", CmdShowtext, "Toggle text capture display",
-	 "showtext [on|off]\n  Show/hide text captured from guest DrawString/ParamText calls.\n",
-	 "Guest"},
-	{"screenshot", "", CmdScreenshot, "Save framebuffer to PNG",
-	 "screenshot <filename>\n  Save the current framebuffer to a PNG file.\n",
+	{"guest", "g", CmdGuest, "Guest interaction commands",
+	 "guest <subcommand> [args...]\n  Interact with the guest OS.\n"
+	 "  Subcommands: drive, showtext, screenshot, type, key,\n"
+	 "  clearkeys, launch, exittoshell, shutdown, click, dialog.\n"
+	 "  Use 'help guest <subcmd>' for detailed subcommand help.\n",
 	 "Guest"},
 	{"wait", "", CmdWait, "Wait for condition",
 	 "wait text \"pattern\" [timeout]\n  Resume until text appears (script suspends).\n"
@@ -214,31 +195,7 @@ static CmdEntry s_commands[] = {
 	{"fail", "", CmdFail, "Abort with error",
 	 "fail [\"message\"]\n  Print error, save screenshot, exit with code 1.\n",
 	 "Scripting"},
-	{"type", "", CmdType, "Inject text as keystrokes",
-	 "type \"text\"\n  Convert text to Mac key events and inject into event queue.\n",
-	 "Guest"},
-	{"key", "", CmdKey, "Inject a key press",
-	 "key <keyspec>\n  Inject a single key press (e.g. cmd-S, return, cmd-shift-N).\n",
-	 "Guest"},
-	{"clearkeys", "", CmdClearKeys, "Clear pending key events",
-	 "clearkeys\n  Remove all pending future key events from the queue.\n",
-	 "Guest"},
-	{"launch", "", CmdLaunch, "Launch app via INIT",
-	 "launch \"path\"\n  Queue a launch command for the SharedDrive INIT.\n",
-	 "Guest"},
-	{"exittoshell", "", CmdExitToShell, "Quit current app via INIT",
-	 "exittoshell\n  Queue an ExitToShell command for the SharedDrive INIT.\n",
-	 "Guest"},
-	{"shutdown", "", CmdShutdown, "Shut down guest via INIT",
-	 "shutdown\n  Queue a shutdown command for the SharedDrive INIT.\n",
-	 "Guest"},
-	{"click", "", CmdClick, "Click at coords or dialog button",
-	 "click button \"title\"\n  Click a dialog button by title.\nclick <x> <y>\n  Click at screen "
-	 "coordinates.\n",
-	 "Guest"},
-	{"dialog", "", CmdDialog, "Dump front dialog structure",
-	 "dialog\n  Show all items in the front dialog window.\n",
-	 "Guest"},
+
 	{"debugger", "", CmdDebugger, "Break from script to interactive prompt",
 	 "debugger\n  Pause script execution and drop to the interactive debugger.\n"
 	 "  The remaining script lines are saved; type 'continue' to resume.\n",

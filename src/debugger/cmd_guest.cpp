@@ -1,0 +1,116 @@
+/*
+	cmd_guest.cpp — Guest sub-dispatcher: guest <subcommand> [args...]
+*/
+
+#include "debugger/debugger.h"
+#include "debugger/dbg_io.h"
+#include "debugger/cmd_parser.h"
+
+#include <cstdio>
+
+/* ── Forward declarations for guest subcommands ──────── */
+
+void CmdDrive(Debugger &dbg, const std::vector<Token> &args);
+void CmdShowtext(Debugger &dbg, const std::vector<Token> &args);
+void CmdScreenshot(Debugger &dbg, const std::vector<Token> &args);
+void CmdType(Debugger &dbg, const std::vector<Token> &args);
+void CmdKey(Debugger &dbg, const std::vector<Token> &args);
+void CmdClearKeys(Debugger &dbg, const std::vector<Token> &args);
+void CmdLaunch(Debugger &dbg, const std::vector<Token> &args);
+void CmdExitToShell(Debugger &dbg, const std::vector<Token> &args);
+void CmdShutdown(Debugger &dbg, const std::vector<Token> &args);
+void CmdClick(Debugger &dbg, const std::vector<Token> &args);
+void CmdDialog(Debugger &dbg, const std::vector<Token> &args);
+
+/* ── Guest sub-command table ─────────────────────────── */
+
+static CmdEntry s_guestCmds[] = {
+	{"drive", "", CmdDrive, "Mount/unmount shared drives",
+	 "guest drive mount <path>\n  Mount a host directory as a new shared drive.\n"
+	 "guest drive unmount <slot>\n  Unmount and release shared drive by slot number.\n"
+	 "guest drive list\n  Show all mounted shared drives.\n",
+	 "Guest"},
+	{"showtext", "", CmdShowtext, "Toggle text capture display",
+	 "guest showtext [on|off]\n  Show/hide text captured from guest DrawString/ParamText calls.\n",
+	 "Guest"},
+	{"screenshot", "", CmdScreenshot, "Save framebuffer to PNG",
+	 "guest screenshot <filename>\n  Save the current framebuffer to a PNG file.\n",
+	 "Guest"},
+	{"type", "", CmdType, "Inject text as keystrokes",
+	 "guest type \"text\"\n  Convert text to Mac key events and inject into event queue.\n",
+	 "Guest"},
+	{"key", "", CmdKey, "Inject a key press",
+	 "guest key <keyspec>\n  Inject a single key press (e.g. cmd-S, return, cmd-shift-N).\n",
+	 "Guest"},
+	{"clearkeys", "", CmdClearKeys, "Clear pending key events",
+	 "guest clearkeys\n  Remove all pending future key events from the queue.\n",
+	 "Guest"},
+	{"launch", "", CmdLaunch, "Launch app via INIT",
+	 "guest launch \"path\"\n  Queue a launch command for the SharedDrive INIT.\n",
+	 "Guest"},
+	{"exittoshell", "", CmdExitToShell, "Quit current app via INIT",
+	 "guest exittoshell\n  Queue an ExitToShell command for the SharedDrive INIT.\n",
+	 "Guest"},
+	{"shutdown", "", CmdShutdown, "Shut down guest via INIT",
+	 "guest shutdown\n  Queue a shutdown command for the SharedDrive INIT.\n",
+	 "Guest"},
+	{"click", "", CmdClick, "Click at coords or dialog button",
+	 "guest click button \"title\"\n  Click a dialog button by title.\n"
+	 "guest click <x> <y>\n  Click at screen coordinates.\n",
+	 "Guest"},
+	{"dialog", "", CmdDialog, "Dump front dialog structure",
+	 "guest dialog\n  Show all items in the front dialog window.\n",
+	 "Guest"},
+};
+
+static constexpr int kNumGuestCmds = sizeof(s_guestCmds) / sizeof(s_guestCmds[0]);
+
+/* ── Help for guest subcommands ───────────────────────── */
+
+static void GuestHelp(Debugger &dbg, const std::vector<Token> &args)
+{
+	if (!args.empty() && args[0].isWord())
+	{
+		auto *entry = DispatchCommand(args[0].text, s_guestCmds, kNumGuestCmds, &dbg.io());
+		if (entry)
+		{
+			dbg.io().write("%.*s", static_cast<int>(entry->helpFull.size()),
+						   entry->helpFull.data());
+		}
+		return;
+	}
+
+	/* No argument: show full help for all subcommands */
+	dbg.io().write("Guest subcommands:\n\n");
+	for (int i = 0; i < kNumGuestCmds; ++i)
+	{
+		dbg.io().write("%.*s\n", static_cast<int>(s_guestCmds[i].helpFull.size()),
+					   s_guestCmds[i].helpFull.data());
+	}
+}
+
+/* ── Public sub-dispatcher ───────────────────────────── */
+
+void CmdGuest(Debugger &dbg, const std::vector<Token> &args)
+{
+	if (args.empty() || args[0].isEnd())
+	{
+		GuestHelp(dbg, {});
+		return;
+	}
+
+	/* 'guest help [subcmd]' */
+	if (args[0].isWord() && args[0].text == "help")
+	{
+		std::vector<Token> helpArgs(args.begin() + 1, args.end());
+		GuestHelp(dbg, helpArgs);
+		return;
+	}
+
+	auto *entry = DispatchCommand(args[0].text, s_guestCmds, kNumGuestCmds, &dbg.io());
+	if (entry)
+	{
+		std::vector<Token> subArgs(args.begin() + 1, args.end());
+		entry->handler(dbg, subArgs);
+	}
+}

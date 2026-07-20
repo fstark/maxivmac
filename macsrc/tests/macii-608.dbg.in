@@ -5,29 +5,29 @@
 wait text "Special"
 
 # Open the shared drive via TeachText
-launch "Macintosh:TeachText"
+guest launch "Macintosh:TeachText"
 
 # Wait for TeachText to open
 wait text "File"
 
 # Close any default window
-key Cmd-W
+guest key Cmd-W
 
 # Open file dialog
-key Cmd-O
+guest key Cmd-O
 
-key Tab
+guest key Tab
 wait text "BUILD.txt"
 
 # Type the filename
-type "BUILD.txt"
+guest type "BUILD.txt"
 
 # Press Open
-key Enter
+guest key Enter
 
 # Wait for the build ID to appear in the document
 wait text "%%BUILD_ID%%"
 
 # Success — shut down cleanly
-shutdown
+guest shutdown
 continue

@@ -19,11 +19,9 @@ void CmdRun(Debugger &dbg, const std::vector<Token> &)
 	dbg.setRunning();
 }
 
-void CmdContinue(Debugger &dbg, const std::vector<Token> &)
+void CmdContinue(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (dbg.tryResumeScript(nullptr)) return;
-	dbg.io().write("[continuing]\n");
-	dbg.setRunning();
+	CmdRun(dbg, args);
 }
 
 void CmdStep(Debugger &dbg, const std::vector<Token> &args)
@@ -32,11 +30,6 @@ void CmdStep(Debugger &dbg, const std::vector<Token> &args)
 	if (!args.empty() && args[0].isNumber()) n = args[0].numValue;
 	if (n == 0) n = 1;
 	dbg.setStepping(n);
-}
-
-void CmdStepi(Debugger &dbg, const std::vector<Token> &args)
-{
-	CmdStep(dbg, args);
 }
 
 void CmdNext(Debugger &dbg, const std::vector<Token> &args)
@@ -95,6 +88,12 @@ void CmdUntil(Debugger &dbg, const std::vector<Token> &args)
 		if (!SymbolsResolve(args[0].text, addr, tw))
 		{
 			dbg.io().write("Cannot resolve '%s'\n", args[0].text.c_str());
+			return;
+		}
+		if (tw != 0)
+		{
+			dbg.io().write("'%s' is a trap — use 'wait trap %s' instead.\n",
+						   args[0].text.c_str(), args[0].text.c_str());
 			return;
 		}
 	}

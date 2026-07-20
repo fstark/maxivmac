@@ -3,4 +3,4 @@ set default-timeout 80000000
 wait text "File"
 break screen "test/fixtures/desktop.png" 90
 continue
-screenshot "matched"
+guest screenshot "matched"
