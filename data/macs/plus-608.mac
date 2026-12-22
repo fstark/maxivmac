@@ -7,3 +7,5 @@ shared = @shared/shared
 shared = macsrc/init
 icon = @icons/128-2.png
 speed = 1x
+# MacBook Pro M5 14 inches
+screen = 728x474x1

@@ -7,4 +7,3 @@ shared = @shared/shared
 shared = @shared/shared2
 shared = macsrc/init
 icon = @icons/ii-2.png
-
