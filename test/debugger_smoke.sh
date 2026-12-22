@@ -2,11 +2,11 @@
 # Debugger smoke tests — feed commands via stdin and verify output.
 set -e
 
-MAXIVMAC=./bld/macos/maxivmac
+MAXIVMAC="${1:-./bld/macos/maxivmac}"
 ROM=""
 
 # Find a ROM file and determine model
-for r in roms/MacPlus.ROM roms/MacII.ROM roms/MacSE.ROM MacII.ROM; do
+for r in data/roms/MacPlus.ROM data/roms/MacII.ROM roms/MacPlus.ROM roms/MacII.ROM roms/MacSE.ROM MacII.ROM; do
     if [ -f "$r" ]; then
         ROM="$r"
         # Extract model name from ROM filename
@@ -159,16 +159,16 @@ check "info console" "info console
 quit" "console"
 
 # Test 26: help mentions info via
-check "help mentions via" "help
-quit" "info via"
+check "help mentions via" "help info
+quit" "via"
 
 # Test 27: help mentions info scrap
-check "help mentions scrap" "help
-quit" "info scrap"
+check "help mentions scrap" "help info
+quit" "scrap"
 
 # Test 28: help mentions info console
-check "help mentions console" "help
-quit" "info console"
+check "help mentions console" "help info
+quit" "console"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
@@ -188,14 +188,17 @@ SERVER_PID=""
 cleanup() {
     rm -f /tmp/maxivmac-dbg-*.sock
     [ -n "$SERVER_PID" ] && kill $SERVER_PID 2>/dev/null || true
+    [ -n "${DISK_TMP:-}" ] && rm -f "$DISK_TMP"
 }
 trap cleanup EXIT
 
-# Find a disk image for the server tests
+# Find a disk image for the server tests (a copy: the emulator writes to it)
 DISK=""
-for d in 608.hfs disk.hfs; do
+for d in extras/disks/608.hfs 608.hfs disk.hfs; do
     if [ -f "$d" ]; then
-        DISK="$d"
+        DISK_TMP="$(mktemp "${TMPDIR:-/tmp}/maxivmac-smoke.XXXXXX")"
+        cp "$d" "$DISK_TMP"
+        DISK="$DISK_TMP"
         break
     fi
 done

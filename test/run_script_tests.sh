@@ -1,18 +1,231 @@
 #!/bin/sh
-# Integration tests for the scripting system.
-# Requires a bootable disk image at test/fixtures/boot.hfs.
-set -e
+# Script integration tests: boot the reference disk headless and drive the
+# emulated Mac with the .dbg scripts in test/scripts/.
+#
+# Usage:  test/run_script_tests.sh [path/to/maxivmac]
+#         (or EMU=path/to/maxivmac test/run_script_tests.sh)
+# Exit:   0 if every test passes.  KEEP=1 keeps the work directory.
+#
+# Each test copies its script into its own directory under a temporary work
+# directory and runs the emulator from a different current directory, with
+# a fresh copy of extras/disks/608.hfs (System 6.0.8).  Needs the ROMs in
+# data/roms/.  POSIX (signals and disk locking are not tested on Windows).
 
-MAXIVMAC="${1:-./bld/macos/maxivmac}"
+set -u
 
-echo "=== boot_wait ==="
-"$MAXIVMAC" --headless --mac "Mac Plus" \
-    --disk test/fixtures/boot.hfs \
-    --dbg-script=test/scripts/boot_wait.dbg
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+EMU="${1:-${EMU:-$DIR/bld/macos/maxivmac}}"
+DISK="$DIR/extras/disks/608.hfs"
+SCRIPTS="$DIR/test/scripts"
 
-echo "=== must_timeout (expect failure) ==="
-! "$MAXIVMAC" --headless --mac "Mac Plus" \
-    --disk test/fixtures/boot.hfs \
-    --dbg-script=test/scripts/must_timeout.dbg
+case "$EMU" in /*) ;; *) EMU="$(pwd)/$EMU" ;; esac
+if [ ! -x "$EMU" ]; then
+	echo "ERROR: emulator not found at $EMU"
+	exit 1
+fi
+if [ ! -f "$DISK" ] || [ ! -f "$DIR/data/roms/MacPlus.ROM" ]; then
+	echo "SKIP: needs $DISK and data/roms/MacPlus.ROM"
+	exit 0
+fi
 
-echo "All script tests passed."
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-script-tests.XXXXXX")"
+if [ "${KEEP:-0}" = 1 ]; then
+	echo "Work directory: $WORK"
+else
+	trap 'rm -rf "$WORK"' EXIT
+fi
+
+PASS=0
+FAIL=0
+T=""      # current test directory
+OK=1      # current test still passing
+
+# begin NAME SCRIPT: set up $T with the script and a fresh disk in $T/cwd
+begin() {
+	T="$WORK/$1"
+	OK=1
+	mkdir -p "$T/cwd"
+	cp "$SCRIPTS/$2.dbg" "$T/"
+	cp "$DISK" "$T/cwd/disk.hfs"
+	printf '%-28s ' "$1"
+}
+
+# emu MODEL SCRIPT [args...]: run headless from $T/cwd, output in $T/out.txt,
+# exit status in $RC
+emu() {
+	model="$1"
+	script="$2"
+	shift 2
+	(cd "$T/cwd" && "$EMU" --headless --silent --model="$model" \
+		--dbg-script="$T/$script.dbg" "$@" disk.hfs </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+}
+
+# emu_bg MODEL SCRIPT LOG [args...]: same, in the background; PID in $BG
+emu_bg() {
+	model="$1"
+	script="$2"
+	log="$3"
+	shift 3
+	(cd "$T/cwd" && exec "$EMU" --headless --silent --model="$model" \
+		--dbg-script="$T/$script.dbg" "$@" disk.hfs </dev/null >"$log" 2>&1) &
+	BG=$!
+}
+
+# wait_for FILE PATTERN: poll up to 60 s for PATTERN in FILE
+wait_for() {
+	i=0
+	while [ $i -lt 600 ]; do
+		grep -q "$2" "$1" 2>/dev/null && return 0
+		sleep 0.1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+fail() {
+	[ $OK = 1 ] && echo "FAIL"
+	OK=0
+	echo "    $*"
+}
+
+expect_rc() { [ "$RC" = "$1" ] || fail "exit status $RC, expected $1"; }
+expect_out() { grep -q "$1" "${2:-$T/out.txt}" || fail "output lacks: $1"; }
+expect_file() { [ -f "$1" ] || fail "missing file: $1"; }
+expect_no_file() { [ ! -e "$1" ] || fail "unexpected file: $1"; }
+
+end() {
+	if [ $OK = 1 ]; then
+		echo "PASS"
+		PASS=$((PASS + 1))
+	else
+		FAIL=$((FAIL + 1))
+		echo "    --- last lines of $T/out.txt:"
+		tail -5 "$T/out.txt" 2>/dev/null | sed 's/^/    /'
+	fi
+}
+
+# ── Boot ───────────────────────────────────────────────────────────────
+
+for model in MacPlus MacII; do
+	begin "boot_wait-$model" boot_wait
+	emu $model boot_wait
+	expect_rc 0
+	expect_out 'text match "Trash"'
+	expect_file "$T/desktop.png"           # next to the script (#8)
+	expect_no_file "$T/cwd/desktop.png"
+	expect_no_file "$T/cwd/dbglog.txt"     # opt-in (#8)
+	end
+done
+
+# ── Timeouts and durations (#3, #4, #8) ────────────────────────────────
+
+begin must_timeout must_timeout
+emu MacPlus must_timeout
+expect_rc 1
+expect_out 'TIMEOUT (line 4).*(~2.00s)'
+expect_file "$T/fail-4.png"
+end
+
+begin durations durations
+emu MacPlus durations --dbglog="$T/dbglog.txt"
+expect_rc 0
+expect_out 'default-timeout = .*(~5.00s)'
+expect_out 'Waiting .*(~3.00s)'
+expect_file "$T/dbglog.txt"                # --dbglog (#8)
+end
+
+# ── Breakpoint commands in scripts (#5) ────────────────────────────────
+
+begin bp_continue bp_continue
+emu MacPlus bp_continue
+expect_rc 0
+expect_out 'Breakpoint 1: 2 command(s)'
+expect_out 'Breakpoint 2: text match "Trash"'
+expect_file "$T/from-bp.png"
+expect_file "$T/after.png"
+end
+
+begin bp_fail bp_fail
+emu MacPlus bp_fail
+expect_rc 1
+expect_out 'FAIL: error text seen'
+expect_file "$T/error.png"
+end
+
+# ── Screen match, mouse (#8, #15) ──────────────────────────────────────
+
+begin screen_match screen_match
+emu MacPlus screen_match
+expect_rc 0
+expect_out 'screen match'
+end
+
+begin drag_menu drag_menu
+emu MacPlus drag_menu
+expect_rc 0
+expect_out 'text match "Total Memory"'
+expect_file "$T/about.png"
+end
+
+# ── Data directory (#7) ────────────────────────────────────────────────
+
+begin no_datadir boot_wait
+mkdir -p "$T/bin"
+cp "$EMU" "$T/bin/maxivmac"
+(cd "$T/cwd" && "$T/bin/maxivmac" --headless --silent --model=MacPlus \
+	--romdir="$DIR/data/roms" --dbg-script="$T/boot_wait.dbg" disk.hfs \
+	</dev/null >"$T/out.txt" 2>&1)
+RC=$?
+expect_rc 1
+expect_out 'data directory not found'
+expect_out 'FAIL: text matching unavailable'
+end
+
+begin datadir_option boot_wait
+(cd "$T/cwd" && "$T/../no_datadir/bin/maxivmac" --headless --silent --model=MacPlus \
+	--datadir="$DIR/data" --dbg-script="$T/boot_wait.dbg" disk.hfs \
+	</dev/null >"$T/out.txt" 2>&1)
+RC=$?
+expect_rc 0
+expect_out 'text match "Trash"'
+end
+
+# ── Watchdog signals (#9) ──────────────────────────────────────────────
+
+begin signals hang
+emu_bg MacPlus hang "$T/out.txt"
+if wait_for "$T/out.txt" 'text match "Trash"'; then
+	kill -USR1 $BG
+	wait_for "$T/out.txt" 'SIGUSR1' || fail "no SIGUSR1 message"
+	kill -TERM $BG
+fi
+wait $BG
+RC=$?
+expect_rc 143
+expect_out 'SIGUSR1 (script waiting at line 3)'
+expect_out 'SIGTERM (script waiting at line 3)'
+expect_file "$T/signal-1.png"
+expect_file "$T/killed.png"
+end
+
+# ── Disk locking (#13) ─────────────────────────────────────────────────
+
+begin disk_lock hang
+cp "$SCRIPTS/short.dbg" "$T/"
+emu_bg MacPlus hang "$T/first.txt"
+if wait_for "$T/first.txt" 'text match "Trash"'; then
+	emu MacPlus short
+	expect_out "disk image 'disk.hfs' is in use by another program"
+else
+	fail "first emulator did not boot"
+fi
+kill -TERM $BG
+wait $BG
+end
+
+# ───────────────────────────────────────────────────────────────────────
+
+echo ""
+echo "Script tests: $PASS passed, $FAIL failed"
+[ $FAIL = 0 ]

@@ -429,3 +429,14 @@ set_source_files_properties(test/test_stb_image_impl.cpp PROPERTIES
     COMPILE_FLAGS "-Wno-error"
 )
 add_test(NAME tests COMMAND tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+
+# Shell-driven tests that boot the emulator (need data/roms and extras/disks)
+if(UNIX)
+    add_test(NAME debugger_smoke
+        COMMAND bash "${CMAKE_SOURCE_DIR}/test/debugger_smoke.sh" $<TARGET_FILE:maxivmac>
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME script_tests
+        COMMAND sh "${CMAKE_SOURCE_DIR}/test/run_script_tests.sh" $<TARGET_FILE:maxivmac>
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(debugger_smoke script_tests PROPERTIES TIMEOUT 600)
+endif()

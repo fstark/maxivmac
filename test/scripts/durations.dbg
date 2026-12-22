@@ -1,0 +1,6 @@
+# Durations are emulated time (#3, #4).
+set default-timeout 5s
+set default-timeout 120s
+wait text "Trash"
+wait for 3s
+exit 0

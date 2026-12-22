@@ -1,0 +1,3 @@
+# Runs briefly and exits.
+wait for 1s
+exit 0

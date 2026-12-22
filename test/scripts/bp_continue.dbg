@@ -1,0 +1,11 @@
+# Breakpoint commands in a script (#5): they run, continue, and the
+# script's own wait keeps waiting.
+set default-timeout 120s
+break text "Special"
+commands 1
+  guest screenshot "from-bp"
+  continue
+end
+wait text "Trash"
+guest screenshot "after"
+exit 0

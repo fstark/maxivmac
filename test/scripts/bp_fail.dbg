@@ -1,0 +1,8 @@
+# Breakpoint commands that abort the script (#5).
+set default-timeout 120s
+break text "Special"
+commands 1
+  guest screenshot "error"
+  fail "error text seen"
+end
+wait text "This will never appear"

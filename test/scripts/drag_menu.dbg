@@ -1,0 +1,8 @@
+# Choose Apple menu > About the Finder with guest drag (#15).
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest drag 20 10 40 28
+wait text "Total Memory" 20s
+guest screenshot "about"
+exit 0

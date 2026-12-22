@@ -1,5 +1,5 @@
-# Boot Mac Plus to Finder desktop, verify it arrives.
-set default-timeout 80000000
+# Boot to the Finder desktop.  The screenshot lands next to this script.
+set default-timeout 120s
 guest showtext on
-wait text "File"
+wait text "Trash"
 guest screenshot "desktop"

@@ -1,3 +1,26 @@
+# Tests
+
+| What | How to run | Time |
+|------|------------|------|
+| Unit tests (doctest) | `./bld/macos/tests` | ~1 s |
+| Golden-file non-regression | `./test/verify.sh` | ~4 s |
+| Debugger smoke tests (prompt and debug server) | `bash test/debugger_smoke.sh` | ~5 s |
+| Script integration tests | `sh test/run_script_tests.sh` | ~25 s |
+
+`ctest --test-dir bld/macos` runs the unit tests and, on macOS and Linux,
+the smoke and script tests.
+
+## Script integration tests
+
+`test/run_script_tests.sh [maxivmac]` boots `extras/disks/608.hfs`
+headless and drives it with the `.dbg` scripts in `test/scripts/`: boot
+on a Plus and a Mac II, timeouts and durations, breakpoint commands in a
+script, screen matching, choosing a menu item with `guest drag`, finding
+the data directory (and `--datadir`), the watchdog signals, and disk
+image locking.  Each test runs in its own temporary directory, from a
+different current directory, so script-relative paths are checked too.
+`KEEP=1` keeps the work directory (screenshots, logs) for inspection.
+
 # Non-Regression Tests
 
 Binary golden-file tests that verify the emulator produces identical CPU state
@@ -8,7 +31,7 @@ model, ROM and disk combination.
 ## Prerequisites
 
 - The emulator must be built: `cmake --build --preset macos`
-- ROMs must exist in `roms/` (one per model)
+- ROMs must exist in `data/roms/` (one per model)
 - The reference disk `extras/disks/608.hfs` must exist
 
 ## Quick Start
@@ -32,8 +55,8 @@ model name (= ROM base name), matching the `--model=` CLI argument:
 
 | File | `--model=` | ROM |
 |------|-----------|-----|
-| `MacPlus.golden` | `MacPlus` | `roms/MacPlus.ROM` |
-| `MacII.golden` | `MacII` | `roms/MacII.ROM` |
+| `MacPlus.golden` | `MacPlus` | `data/roms/MacPlus.ROM` |
+| `MacII.golden` | `MacII` | `data/roms/MacII.ROM` |
 
 To add a new model:
 
@@ -48,7 +71,7 @@ To add a new model:
 | `--record=PATH` | — | Record golden file |
 | `--verify=PATH` | — | Verify against golden file (exit 0=pass) |
 | `--snapshot-interval=N` | 100000 | Instructions between snapshots |
-| `--max-instructions=N` | 20000000 | Total instruction budget |
+| `--max-instructions=N` | 20000000 | Total instruction budget (record/verify only) |
 
 ## How It Works
 

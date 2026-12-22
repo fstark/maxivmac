@@ -1,0 +1,3 @@
+# Waits forever once booted: for signal and lock tests.
+wait text "Trash" 120s
+wait text "This will never appear"

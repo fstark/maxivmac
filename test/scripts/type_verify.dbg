@@ -1,6 +1,0 @@
-# Boot, open a DA, type text, verify it appears.
-set default-timeout 80000000
-wait text "File"
-guest type "Hello World"
-wait text "Hello World"
-guest screenshot "typed"

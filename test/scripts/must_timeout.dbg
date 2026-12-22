@@ -1,3 +1,4 @@
-# Verify that timeout produces non-zero exit.
-set default-timeout 1000
-wait text "This will never appear"
+# A timeout fails the script: exit 1, TIMEOUT (line 4), fail-4.png.
+set default-timeout 120s
+wait text "Trash"
+wait text "This will never appear" 2s

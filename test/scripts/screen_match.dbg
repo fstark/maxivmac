@@ -1,6 +1,7 @@
-# Boot to desktop, capture reference, verify screen match.
-set default-timeout 80000000
-wait text "File"
-break screen "test/fixtures/desktop.png" 90
-continue
-guest screenshot "matched"
+# A reference image is relative to the script (#8).
+set default-timeout 120s
+wait text "Trash"
+wait for 3s
+guest screenshot "ref"
+wait screen "ref.png" 10s
+exit 0
