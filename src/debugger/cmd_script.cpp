@@ -109,7 +109,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 			return;
 		}
 		bp.kind = Debugger::Breakpoint::Kind::Screen;
-		if (!bp.screenMatcher.loadReference(args[1].text))
+		if (!bp.screenMatcher.loadReference(dbg.scriptRelative(args[1].text)))
 		{
 			dbg.io().write("Error: cannot load reference PNG '%s'\n", args[1].text.c_str());
 			return;
@@ -198,6 +198,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	}
 
 	bp.timeoutBudget = bp.timeoutAt ? budget : 0;
+	bp.scriptLine = dbg.currentScriptLine();
 	uint32_t id = dbg.addBreakpoint(std::move(bp));
 	if (budget == 0)
 		dbg.io().write("Waiting (bp %u, no timeout)...\n", id);
@@ -207,15 +208,29 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	dbg.setRunning();
 }
 
+// Failure screenshot: <script-dir>/fail-<line>.png, or <script-dir>/<fallback>
+// when there is no script line (e.g. `fail` in breakpoint commands).  Without
+// a script, the script dir is the current directory (#8).
+static void SaveFailureScreenshot(Debugger &dbg, int line, const char *fallback)
+{
+	std::filesystem::path path = dbg.scriptRelative(
+		line > 0 ? "fail-" + std::to_string(line) + ".png" : std::string(fallback));
+	if (SaveScreenshot(path))
+		dbg.io().write("Screenshot saved: %s\n", path.string().c_str());
+}
+
 void CmdFail(Debugger &dbg, const std::vector<Token> &args)
 {
 	std::string msg = "script failed";
 	if (!args.empty() && !args[0].isEnd()) msg = args[0].text;
 
-	dbg.io().write("FAIL: %s\n", msg.c_str());
+	int line = dbg.currentScriptLine();
+	if (line > 0)
+		dbg.io().write("FAIL (line %d): %s\n", line, msg.c_str());
+	else
+		dbg.io().write("FAIL: %s\n", msg.c_str());
 
-	// Save a failure screenshot
-	SaveScreenshot("fail-screenshot.png");
+	SaveFailureScreenshot(dbg, line, "fail-screenshot.png");
 
 	std::exit(1);
 }
@@ -237,10 +252,15 @@ void CheckScriptTimeouts()
 		if (now < bp.timeoutAt) continue;
 
 		// Timeout fired!
-		dbg->io().write("TIMEOUT: wait (bp %u) expired after %s\n", bp.id,
-						DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond()).c_str());
+		if (bp.scriptLine > 0)
+			dbg->io().write("TIMEOUT (line %d): wait (bp %u) expired after %s\n", bp.scriptLine,
+							bp.id,
+							DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond()).c_str());
+		else
+			dbg->io().write("TIMEOUT: wait (bp %u) expired after %s\n", bp.id,
+							DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond()).c_str());
 
-		SaveScreenshot("timeout-screenshot.png");
+		SaveFailureScreenshot(*dbg, bp.scriptLine, "timeout-screenshot.png");
 
 		uint32_t bpId = bp.id;
 		dbg->deleteById(bpId);

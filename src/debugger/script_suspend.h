@@ -16,6 +16,8 @@ struct PendingScript
 {
 	std::vector<std::string> lines;
 	int nextLine = 0;
+	int firstLine = 0;		// file line number of lines[0] (0 = not from a file)
+	std::string scriptDir;	// directory of the script file, for relative paths
 	std::string sourceFile; // for error messages
 
 	bool exhausted() const { return nextLine >= static_cast<int>(lines.size()); }
@@ -25,6 +27,8 @@ struct PendingScript
 	{
 		lines.clear();
 		nextLine = 0;
+		firstLine = 0;
+		scriptDir.clear();
 		sourceFile.clear();
 	}
 };

@@ -265,6 +265,13 @@ struct Debugger::Impl
 	bool scriptBreak = false;
 	bool scriptMode = false;
 
+	/* Script being run by executeCommands (null outside a script) */
+	const std::vector<std::string> *runLines = nullptr;
+	size_t runIdx = 0;
+	int runFirstLine = 0;
+	std::string scriptDir;
+	bool inBpCommands = false;
+
 	/* I/O transport */
 	std::unique_ptr<DbgIO> io;
 	bool clientConnected = false;
@@ -712,10 +719,24 @@ int Debugger::commandTableSize() const
 
 /* ── Command execution for breakpoint auto-commands ─── */
 
-void Debugger::executeCommands(const std::vector<std::string> &cmds)
+void Debugger::executeCommands(const std::vector<std::string> &cmds, int firstLine)
 {
-	for (size_t i = 0; i < cmds.size(); ++i)
+	/* Nesting (`source` inside a script): save the outer script's cursor */
+	const auto *savedLines = impl_->runLines;
+	size_t savedIdx = impl_->runIdx;
+	int savedFirst = impl_->runFirstLine;
+	auto restore = [&]()
 	{
+		impl_->runLines = savedLines;
+		impl_->runIdx = savedIdx;
+		impl_->runFirstLine = savedFirst;
+	};
+	impl_->runLines = &cmds;
+	impl_->runFirstLine = firstLine;
+
+	for (impl_->runIdx = 0; impl_->runIdx < cmds.size(); ++impl_->runIdx)
+	{
+		size_t i = impl_->runIdx; // commands may advance runIdx (readScriptLine)
 		auto &line = cmds[i];
 		if (auto p = line.find_first_not_of(" \t"); p != std::string::npos && line[p] == '#')
 			continue;
@@ -731,15 +752,23 @@ void Debugger::executeCommands(const std::vector<std::string> &cmds)
 			if (impl_->state != DbgState::Stopped || impl_->scriptBreak)
 			{
 				// Script suspended — save remaining lines for resumption
-				bool wasBreak = impl_->scriptBreak;
 				impl_->scriptBreak = false;
-				impl_->pendingScript.lines = cmds;
-				impl_->pendingScript.nextLine = static_cast<int>(i + 1);
-				(void)wasBreak;
+				size_t next = impl_->runIdx + 1;
+				std::vector<std::string> keep = cmds; // cmds may alias pendingScript.lines
+				impl_->pendingScript.lines = std::move(keep);
+				impl_->pendingScript.nextLine = static_cast<int>(next);
+				impl_->pendingScript.firstLine = firstLine;
+				impl_->pendingScript.scriptDir = impl_->scriptDir;
+				restore();
 				return;
 			}
 		}
 	}
+	restore();
+
+	// A nested `source` finished: the outer script carries on
+	if (savedLines) return;
+
 	// All lines executed — clear any pending state
 	impl_->pendingScript.clear();
 
@@ -761,8 +790,10 @@ bool Debugger::tryResumeScript(const Breakpoint *firedBp)
 		// Condition met — resume the pending script from where it left off
 		auto &ps = impl_->pendingScript;
 		std::vector<std::string> remaining(ps.lines.begin() + ps.nextLine, ps.lines.end());
+		int firstLine = ps.firstLine ? ps.firstLine + ps.nextLine : 0;
+		impl_->scriptDir = ps.scriptDir;
 		ps.clear();
-		executeCommands(remaining);
+		executeCommands(remaining, firstLine);
 		return (impl_->state != DbgState::Stopped);
 	}
 	// Non-scriptOwned breakpoint → drop to interactive prompt
@@ -792,8 +823,83 @@ bool SourceFile(Debugger &dbg, std::string_view path)
 	}
 	std::fclose(f);
 
-	dbg.executeCommands(cmds);
+	std::error_code ec;
+	auto abs = std::filesystem::absolute(std::filesystem::path(p), ec);
+	dbg.setScriptDir(ec ? std::string{} : abs.parent_path().string());
+	dbg.executeCommands(cmds, 1);
 	return true;
+}
+
+/* ── Script context ──────────────────────────────────── */
+
+bool Debugger::runBreakpointCommands(const std::vector<std::string> &cmds)
+{
+	bool savedIn = impl_->inBpCommands;
+	const auto *savedLines = impl_->runLines; // breakpoint commands don't read script lines
+	impl_->inBpCommands = true;
+	impl_->runLines = nullptr;
+
+	for (auto &line : cmds)
+	{
+		if (auto p = line.find_first_not_of(" \t"); p == std::string::npos || line[p] == '#')
+			continue;
+		auto tokens = Tokenize(line);
+		if (tokens.empty() || tokens[0].isEnd()) continue;
+		auto *entry = DispatchCommand(tokens[0].text, s_commands, kNumCommands, impl_->io.get());
+		if (!entry) continue;
+		std::vector<Token> args(tokens.begin() + 1, tokens.end());
+		entry->handler(*this, args);
+		if (impl_->state != DbgState::Stopped) break; // like gdb: resuming ends the list
+	}
+
+	impl_->scriptBreak = false;
+	impl_->runLines = savedLines;
+	impl_->inBpCommands = savedIn;
+	return impl_->state != DbgState::Stopped;
+}
+
+bool Debugger::inBreakpointCommands() const
+{
+	return impl_->inBpCommands;
+}
+
+bool Debugger::readScriptLine(std::string &out)
+{
+	if (!impl_->runLines || impl_->runIdx + 1 >= impl_->runLines->size()) return false;
+	++impl_->runIdx;
+	out = (*impl_->runLines)[impl_->runIdx];
+	return true;
+}
+
+bool Debugger::inScript() const
+{
+	return impl_->runLines != nullptr;
+}
+
+int Debugger::currentScriptLine() const
+{
+	if (!impl_->runLines || impl_->runFirstLine == 0) return 0;
+	return impl_->runFirstLine + static_cast<int>(impl_->runIdx);
+}
+
+void Debugger::setScriptDir(std::string dir)
+{
+	impl_->scriptDir = std::move(dir);
+}
+
+std::filesystem::path Debugger::scriptRelative(const std::filesystem::path &p) const
+{
+	if (p.is_absolute() || impl_->scriptDir.empty()) return p;
+	return std::filesystem::path(impl_->scriptDir) / p;
+}
+
+bool Debugger::scriptWaitPending() const
+{
+	if (impl_->cycleBreakCount != 0 && impl_->cycleBreakScriptOwned) return true;
+	if (impl_->insnBreakCount != 0 && impl_->insnBreakScriptOwned) return true;
+	for (auto &bp : breakpoints())
+		if (bp.scriptOwned && bp.enabled) return true;
+	return false;
 }
 
 /* ── Build ExprContext from live CPU state ───────────── */
@@ -1050,20 +1156,17 @@ bool Debugger::instructionHook(uint32_t pc)
 
 		impl_->io->write("Breakpoint %u at $%08X\n", bp->id, pc);
 
-		/* Auto-execute commands */
-		if (!bp->commands.empty())
-		{
-			executeCommands(bp->commands);
-			if (impl_->state != DbgState::Stopped) return true;
-		}
-
 		/* Temporary breakpoints are one-shot — delete after firing */
 		bool wasTemporary = bp->temporary;
 		bool wasScriptOwned = bp->scriptOwned;
 		uint32_t bpId = bp->id;
+		std::vector<std::string> cmds = bp->commands;
 		if (wasTemporary) deleteById(bpId);
 
 		stop("");
+
+		/* Auto-execute commands; they decide whether to resume */
+		if (!cmds.empty() && runBreakpointCommands(cmds)) return true;
 
 		// If a scriptOwned BP fired, try resuming the pending script
 		if (wasScriptOwned && tryResumeScript(nullptr)) return true;
@@ -1142,19 +1245,17 @@ bool Debugger::trapHook(uint16_t trapWord)
 			impl_->io->write("Breakpoint %u on trap %s ($%04X)\n", bp->id,
 							 SymbolsTrapName(trapWord), trapWord);
 
-		if (!bp->commands.empty())
-		{
-			executeCommands(bp->commands);
-			if (impl_->state != DbgState::Stopped) return true;
-		}
-
 		/* Temporary breakpoints are one-shot — delete after firing */
 		bool wasTemporary = bp->temporary;
 		bool wasScriptOwned = bp->scriptOwned;
 		uint32_t bpId = bp->id;
+		std::vector<std::string> cmds = bp->commands;
 		if (wasTemporary) deleteById(bpId);
 
 		stop("");
+
+		/* Auto-execute commands; they decide whether to resume */
+		if (!cmds.empty() && runBreakpointCommands(cmds)) return true;
 
 		// If a scriptOwned BP fired, try resuming the pending script
 		if (wasScriptOwned && tryResumeScript(nullptr)) return true;

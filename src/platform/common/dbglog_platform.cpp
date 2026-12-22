@@ -8,7 +8,6 @@
 #include <SDL3/SDL.h>
 #endif
 
-#include "path_utils.h"
 
 #ifndef dbglog_ToStdErr
 #define dbglog_ToStdErr 0
@@ -21,27 +20,16 @@
 static FILE *s_dbglogFile = nullptr;
 #endif
 
-bool dbglog_open0(const char *appParent)
+bool dbglog_open0(const char *path)
 {
 #if dbglog_ToStdErr || dbglog_ToSDL_Log
+	(void)path;
 	return true;
 #else
-	if (nullptr == appParent)
-	{
-		s_dbglogFile = fopen("dbglog.txt", "w");
-	}
-	else
-	{
-		char *t = nullptr;
-
-		if (tMacErr::noErr == ChildPath(const_cast<char *>(appParent), "dbglog.txt", &t))
-		{
-			s_dbglogFile = fopen(t, "w");
-		}
-
-		free(t);
-	}
-
+	// Opt-in (--dbglog=PATH): no path, no file, and writes are dropped (#8)
+	if (nullptr == path || '\0' == path[0]) return true;
+	s_dbglogFile = fopen(path, "w");
+	if (nullptr == s_dbglogFile) fprintf(stderr, "Warning: cannot open debug log '%s'\n", path);
 	return (nullptr != s_dbglogFile);
 #endif
 }

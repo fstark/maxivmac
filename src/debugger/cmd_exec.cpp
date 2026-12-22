@@ -14,7 +14,10 @@
 
 void CmdRun(Debugger &dbg, const std::vector<Token> &)
 {
-	if (dbg.tryResumeScript(nullptr)) return;
+	// Resume a suspended script, unless this is a breakpoint's command list,
+	// or the script is waiting on its own condition (the wait resumes it).
+	if (!dbg.inBreakpointCommands() && !dbg.scriptWaitPending() && dbg.tryResumeScript(nullptr))
+		return;
 	dbg.io().write("[running]\n");
 	dbg.setRunning();
 }

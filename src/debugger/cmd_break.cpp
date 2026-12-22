@@ -420,16 +420,43 @@ void CmdCommands(Debugger &dbg, const std::vector<Token> &args)
 		if (bp.id == id)
 		{
 			bp.commands.clear();
-			dbg.io().write("Enter commands for breakpoint %u, one per line.\n", id);
-			dbg.io().write("Type 'end' to finish.\n");
-
-			char buf[1024];
-			while (dbg.io().readLine(buf, sizeof(buf)))
+			auto isEnd = [](const std::string &s)
 			{
-				size_t len = std::strlen(buf);
-				if (len > 0 && buf[len - 1] == '\n') buf[len - 1] = '\0';
-				if (std::strcmp(buf, "end") == 0) break;
-				bp.commands.push_back(buf);
+				size_t b = s.find_first_not_of(" \t\r");
+				size_t e = s.find_last_not_of(" \t\r");
+				return b != std::string::npos && s.compare(b, e - b + 1, "end") == 0;
+			};
+
+			if (dbg.inScript())
+			{
+				// In a script, the command list is the script's next lines (#5)
+				std::string line;
+				bool ended = false;
+				while (dbg.readScriptLine(line))
+				{
+					if (isEnd(line))
+					{
+						ended = true;
+						break;
+					}
+					bp.commands.push_back(line);
+				}
+				if (!ended) dbg.io().write("Warning: 'commands %u' has no 'end'\n", id);
+				dbg.io().write("Breakpoint %u: %zu command(s)\n", id, bp.commands.size());
+			}
+			else
+			{
+				dbg.io().write("Enter commands for breakpoint %u, one per line.\n", id);
+				dbg.io().write("Type 'end' to finish.\n");
+
+				char buf[1024];
+				while (dbg.io().readLine(buf, sizeof(buf)))
+				{
+					size_t len = std::strlen(buf);
+					if (len > 0 && buf[len - 1] == '\n') buf[len - 1] = '\0';
+					if (isEnd(buf)) break;
+					bp.commands.push_back(buf);
+				}
 			}
 			found = true;
 			break;
@@ -503,8 +530,10 @@ void CmdScreenshot(Debugger &dbg, const std::vector<Token> &args)
 		dbg.io().write("Usage: screenshot <filename>\n");
 		return;
 	}
-	std::string path = args[0].text;
-	if (path.find('.') == std::string::npos) path += ".png";
+	std::string name = args[0].text;
+	if (name.find('.') == std::string::npos) name += ".png";
+	// Relative names go next to the running script (#8)
+	std::string path = dbg.scriptRelative(name).string();
 	if (SaveScreenshot(path))
 		dbg.io().write("Screenshot saved: %s\n", path.c_str());
 	else

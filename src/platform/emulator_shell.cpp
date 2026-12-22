@@ -223,7 +223,7 @@ bool EmulatorShell::initPlatform(int argc, char **argv)
 
 	if (!backend_->init(this)) return false;
 	if (!initWhereAmI()) return false;
-	dbglog_open(appParent_);
+	dbglog_open(GetLaunchConfig().dbglogPath.c_str());
 
 	return true;
 }

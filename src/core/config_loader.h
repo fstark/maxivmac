@@ -34,6 +34,7 @@ struct LaunchConfig
 	bool help = false;
 	std::string title;	 // --title: window title (platform-specific)
 	std::string romDir;	 // --romdir: directory to search for ROM files
+	std::string dbglogPath; // --dbglog: emulator debug log file (default: none)
 	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
 
 	// StateRecorder options

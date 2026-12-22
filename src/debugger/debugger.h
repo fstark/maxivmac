@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -95,6 +96,8 @@ public:
 		std::vector<std::string> commands; // auto-execute on hit
 		uint32_t ignoreCount = 0;		   // remaining hits to skip
 
+		int scriptLine = 0; // script line of the `wait` that created it (0 = none)
+
 		// Timeout: scaled-cycle deadline (0 = no timeout)
 		ScaledCycleCount timeoutAt = 0;
 		ScaledCycleCount timeoutBudget = 0; // budget the deadline came from (for messages)
@@ -144,8 +147,32 @@ public:
 	std::vector<uint16_t> trapsEnabled() const;
 	std::vector<uint16_t> trapsDisabled() const;
 
-	// Breakpoint commands (used by cmd_break.cpp)
-	void executeCommands(const std::vector<std::string> &cmds);
+	// Run script lines (a sourced file, or the rest of a suspended script).
+	// firstLine is the file line number of cmds[0] (0 = not from a file).
+	// Suspends into the pending script when a line resumes the CPU.
+	void executeCommands(const std::vector<std::string> &cmds, int firstLine = 0);
+
+	// Run a breakpoint's auto-commands.  The caller has already stopped the
+	// debugger.  Leaves any pending script alone.  Returns true if the commands
+	// resumed execution (continue, step, wait...), false if still stopped.
+	bool runBreakpointCommands(const std::vector<std::string> &cmds);
+	bool inBreakpointCommands() const;
+
+	// For multi-line commands (`commands N` ... `end`) run from a script:
+	// take the script's next line.  False outside a script or at its end.
+	bool readScriptLine(std::string &out);
+	bool inScript() const;
+
+	// File line number of the script line being run (0 if none).
+	int currentScriptLine() const;
+
+	// Directory of the running script (set by SourceFile).  Relative paths
+	// in script commands (screenshots, reference images) resolve against it.
+	void setScriptDir(std::string dir);
+	std::filesystem::path scriptRelative(const std::filesystem::path &p) const;
+
+	// True while a script `wait` (or `wait for`) is still pending.
+	bool scriptWaitPending() const;
 
 	// Script resume check: resumes a pending script when a scriptOwned BP fires.
 	// Returns true if the CPU was resumed (caller should return immediately).

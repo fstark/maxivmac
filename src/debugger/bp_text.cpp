@@ -58,12 +58,14 @@ void ScriptCaptureText(std::string_view utf8Text, std::string_view trapName)
 		bool wasTemporary = bp.temporary;
 		bool wasScriptOwned = bp.scriptOwned;
 		uint32_t bpId = bp.id;
-
-		if (!bp.commands.empty()) dbg->executeCommands(bp.commands);
+		std::vector<std::string> cmds = bp.commands;
 
 		if (wasTemporary) dbg->deleteById(bpId);
 
 		dbg->stop("");
+
+		// Auto-execute commands; they decide whether to resume
+		if (!cmds.empty() && dbg->runBreakpointCommands(cmds)) return;
 
 		// Try resuming a pending script if scriptOwned
 		if (wasScriptOwned) dbg->tryResumeScript(nullptr);

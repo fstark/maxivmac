@@ -166,6 +166,7 @@ void PrintUsage(const char *progname)
 			"  --dbg-script=FILE  Execute .dbg script at debugger startup (repeatable)\n"
 			"  --debugserver[=PATH] Start debug server on Unix socket\n"
 			"  --title=TEXT     Window title\n"
+			"  --dbglog=PATH    Write the emulator's internal debug log to PATH\n"
 			"  --record=PATH    Record golden file for non-regression testing\n"
 			"  --verify=PATH    Verify against golden file (exit 0=pass, 1=fail)\n"
 			"  --trace=PATH     Write CPU+IO text trace to file\n"
@@ -358,6 +359,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--datadir=", 10) == 0)
 		{
 			lc.dataDir = arg + 10;
+			continue;
+		}
+		if (strncmp(arg, "--dbglog=", 9) == 0)
+		{
+			lc.dbglogPath = arg + 9;
 			continue;
 		}
 		if (strncmp(arg, "--serial-a=", 11) == 0)

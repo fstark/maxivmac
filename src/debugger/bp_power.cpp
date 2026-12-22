@@ -22,11 +22,14 @@ void CheckPowerOffBreakpoints()
 		bool wasTemporary = bp.temporary;
 		bool wasScriptOwned = bp.scriptOwned;
 		uint32_t bpId = bp.id;
+		std::vector<std::string> cmds = bp.commands;
 
-		if (!bp.commands.empty()) dbg->executeCommands(bp.commands);
 		if (wasTemporary) dbg->deleteById(bpId);
 
 		dbg->stop("");
+
+		// Auto-execute commands; they decide whether to resume
+		if (!cmds.empty() && dbg->runBreakpointCommands(cmds)) return;
 
 		if (wasScriptOwned) dbg->tryResumeScript(nullptr);
 		return;
