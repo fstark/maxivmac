@@ -20,6 +20,10 @@ void CmdLaunch(Debugger &dbg, const std::vector<Token> &args);
 void CmdExitToShell(Debugger &dbg, const std::vector<Token> &args);
 void CmdShutdown(Debugger &dbg, const std::vector<Token> &args);
 void CmdClick(Debugger &dbg, const std::vector<Token> &args);
+void CmdDrag(Debugger &dbg, const std::vector<Token> &args);
+void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args);
+void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args);
+void CmdMouseUp(Debugger &dbg, const std::vector<Token> &args);
 void CmdDialog(Debugger &dbg, const std::vector<Token> &args);
 
 /* ── Guest sub-command table ─────────────────────────── */
@@ -57,6 +61,21 @@ static CmdEntry s_guestCmds[] = {
 	{"click", "", CmdClick, "Click at coords or dialog button",
 	 "guest click button \"title\"\n  Click a dialog button by title.\n"
 	 "guest click <x> <y>\n  Click at screen coordinates.\n",
+	 "Guest"},
+	{"drag", "", CmdDrag, "Press, move and release the mouse (menus, dragging)",
+	 "guest drag <x1> <y1> <x2> <y2> [steps]\n"
+	 "  Press at (x1,y1), move to (x2,y2) with the button held (default 8 steps),\n"
+	 "  release there.  Press on a menu title and release on an item to choose it.\n"
+	 "  The script waits until the release has reached the guest.\n",
+	 "Guest"},
+	{"mousedown", "", CmdMouseDown, "Press the mouse button",
+	 "guest mousedown [<x> <y>]\n  Move to (x,y) if given, then press the button.\n",
+	 "Guest"},
+	{"mousemove", "", CmdMouseMove, "Move the mouse",
+	 "guest mousemove <x> <y>\n  Move the mouse (the button keeps its state).\n",
+	 "Guest"},
+	{"mouseup", "", CmdMouseUp, "Release the mouse button",
+	 "guest mouseup [<x> <y>]\n  Move to (x,y) if given, then release the button.\n",
 	 "Guest"},
 	{"dialog", "", CmdDialog, "Dump front dialog structure",
 	 "guest dialog\n  Show all items in the front dialog window.\n",

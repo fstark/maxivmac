@@ -18,6 +18,7 @@
 #include "platform/common/event_queue.h"
 #include "util/macroman.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <csignal>
 #include <cstdio>
@@ -513,6 +514,131 @@ void CmdClick(Debugger &dbg, const std::vector<Token> &args)
 	EventQ_Push({t, EvtQElKind::MousePos, {.pos = {clickH, clickV}}});
 	EventQ_Push({t + 40000, EvtQElKind::MouseButton, {.press = {0, true}}});
 	EventQ_Push({t + 120000, EvtQElKind::MouseButton, {.press = {0, false}}});
+}
+
+/* ── Mouse: press, move, release, drag (#15) ───────── */
+
+// Scaled cycles per guest tick at the current speed.  The mouse device takes
+// at most one event per 60 Hz tick, and a speed multiplier runs 2^speed ticks'
+// worth of CPU per tick, so spacing events by guest ticks keeps them apart.
+static ScaledCycleCount CyclesPerGuestTick()
+{
+	const uint64_t clockMult = g_rig ? static_cast<uint64_t>(g_rig->config().clockMult) : 1;
+	const uint64_t base = 130240ULL * clockMult * kCycleScale;
+	const unsigned shift = (g_speedValue == 0xFF) ? 6u : std::min<unsigned>(g_speedValue, 6u);
+	return base << shift;
+}
+
+static void PushMousePos(ScaledCycleCount t, int h, int v)
+{
+	EventQ_Push({t, EvtQElKind::MousePos, {.pos = {static_cast<int16_t>(h), static_cast<int16_t>(v)}}});
+}
+
+static void PushMouseButton(ScaledCycleCount t, bool down)
+{
+	EventQ_Push({t, EvtQElKind::MouseButton, {.press = {0, down}}});
+}
+
+// Suspend the script until the queued mouse events have reached the guest.
+static void SettleUntil(Debugger &dbg, ScaledCycleCount target, const char *what)
+{
+	uint32_t id = dbg.setCycleBreak(target, true);
+	dbg.io().write("%s (bp %u)...\n", what, id);
+	dbg.setRunning();
+}
+
+// Parse "<x> <y>" at args[i].  Returns false if absent.
+static bool ParsePoint(const std::vector<Token> &args, size_t i, int &h, int &v)
+{
+	if (i + 1 >= args.size() || !args[i].isNumber() || !args[i + 1].isNumber()) return false;
+	h = static_cast<int>(args[i].numValue);
+	v = static_cast<int>(args[i + 1].numValue);
+	return true;
+}
+
+void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args)
+{
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = g_ict.getCurrent();
+	int h = 0, v = 0;
+	char what[64];
+	if (ParsePoint(args, 0, h, v))
+	{
+		PushMousePos(t, h, v);
+		t += tick;
+		std::snprintf(what, sizeof(what), "mousedown at (%d,%d)", h, v);
+	}
+	else
+		std::snprintf(what, sizeof(what), "mousedown");
+	PushMouseButton(t, true);
+	SettleUntil(dbg, t + 5 * tick, what); // the press locks the queue for 4 ticks
+}
+
+void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args)
+{
+	int h = 0, v = 0;
+	if (!ParsePoint(args, 0, h, v))
+	{
+		dbg.io().write("Usage: guest mousemove <x> <y>\n");
+		return;
+	}
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = g_ict.getCurrent();
+	PushMousePos(t, h, v);
+	char what[64];
+	std::snprintf(what, sizeof(what), "mousemove to (%d,%d)", h, v);
+	SettleUntil(dbg, t + 2 * tick, what);
+}
+
+void CmdMouseUp(Debugger &dbg, const std::vector<Token> &args)
+{
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = g_ict.getCurrent();
+	int h = 0, v = 0;
+	char what[64];
+	if (ParsePoint(args, 0, h, v))
+	{
+		PushMousePos(t, h, v);
+		t += 2 * tick;
+		std::snprintf(what, sizeof(what), "mouseup at (%d,%d)", h, v);
+	}
+	else
+		std::snprintf(what, sizeof(what), "mouseup");
+	PushMouseButton(t, false);
+	SettleUntil(dbg, t + 5 * tick, what);
+}
+
+void CmdDrag(Debugger &dbg, const std::vector<Token> &args)
+{
+	int h1, v1, h2, v2;
+	if (!ParsePoint(args, 0, h1, v1) || !ParsePoint(args, 2, h2, v2))
+	{
+		dbg.io().write("Usage: guest drag <x1> <y1> <x2> <y2> [steps]\n");
+		return;
+	}
+	int steps = 8;
+	if (args.size() > 4 && args[4].isNumber()) steps = static_cast<int>(args[4].numValue);
+	if (steps < 1) steps = 1;
+
+	// Press at the start, hold so the guest can react (a menu draws), move in
+	// steps two ticks apart, hold, then release at the end.
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = g_ict.getCurrent();
+	PushMousePos(t, h1, v1);
+	t += tick;
+	PushMouseButton(t, true);
+	t += 6 * tick; // the press locks the queue for 4 ticks
+	for (int i = 1; i <= steps; ++i)
+	{
+		PushMousePos(t, h1 + (h2 - h1) * i / steps, v1 + (v2 - v1) * i / steps);
+		t += 2 * tick;
+	}
+	t += 2 * tick;
+	PushMouseButton(t, false);
+
+	char what[96];
+	std::snprintf(what, sizeof(what), "drag (%d,%d) -> (%d,%d)", h1, v1, h2, v2);
+	SettleUntil(dbg, t + 5 * tick, what);
 }
 
 static const char *itemTypeName(guest::DialogItemType t)
