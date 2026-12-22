@@ -34,7 +34,6 @@ src/debugger/
                           screenshot, launch, exittoshell, shutdown,
                           showtext, fail, clear keys
   script_suspend.h        PendingScript struct + resume logic
-  script_suspend.cpp      Script suspension/resumption implementation
   bp_text.h              ScriptCaptureText() + text BP matching
   bp_text.cpp            Text capture + match logic (no ring)
   bp_screen.h            Screen breakpoint condition
@@ -579,7 +578,6 @@ breakpoint, no linked-pair deletion.
 ```cmake
 # ── Scripting (in debugger section) ───────────────────
 src/debugger/cmd_script.cpp
-src/debugger/script_suspend.cpp
 src/debugger/bp_text.cpp
 src/debugger/bp_screen.cpp
 src/debugger/script_keymap.cpp
@@ -635,7 +633,6 @@ flow downward into existing infrastructure.  No circular deps.
 |---|---|
 | `test_script_keymap.cpp` | CharToMacKey table, modifier parsing |
 | `test_screen_match.cpp` | Pixel comparison at various thresholds |
-| `test_script_suspend.cpp` | Suspend/resume line tracking |
 
 Tests live in `test/debugger/` using doctest.
 

@@ -25,7 +25,7 @@ The README includes:
   conversion, text and images (PICT) supported; caveat about apps
   with private scraps needing an app switch to discover changes
 - Shared drive: host folder mounted as a Mac volume, file name
-  mapping, MacOS Roman conversion including line endings, automatic
+  mapping, MacOS Roman conversion for text files including line endings, automatic
   Type/Creator assignment, drag-and-drop a host folder to
   automatically mount it
 - Host commands: Launch (start an app from host), ExitToShell (quit
