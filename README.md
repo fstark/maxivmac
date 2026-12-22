@@ -262,11 +262,9 @@ from Mini vMac).
   [SDL3](https://libsdl.org/)
 
 
-### Building the Kanji (Japanese Mac Plus) variant
-The [recently discovered](https://web.archive.org/web/20250518175439/https://www.journaldulapin.com/2025/05/17/the-lost-japanese-rom-of-the-macintosh-plus-which-isnt-lost-anymore/) Japanese Mac Plus 256K ROM, which contains built-in KanjiTalk fonts for better performance, can now be used with Mini vMac. To emulate a Kanji model which can use this ROM, you can specify the new `-m Kanji` option in the setup tool. For example, this builds the Kanji variant for Apple Silicon, also enabling LocalTalk-over-UDP networking:
+### The Kanji (Japanese Mac Plus) model
 
-	./setuptool -n "minivmac-37.03-kanji" \  
-	  -m Kanji -t mcar -lt -lto udp -sgn 0 > setup.sh
+The [recently discovered](https://web.archive.org/web/20250518175439/https://www.journaldulapin.com/2025/05/17/the-lost-japanese-rom-of-the-macintosh-plus-which-isnt-lost-anymore/) Japanese Mac Plus 256K ROM, which contains built-in KanjiTalk fonts, works with `--model=MacPlusKanji` (ROM file `MacPlusKanji.ROM`).
 
 ## Source Tree
 

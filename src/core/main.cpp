@@ -26,6 +26,7 @@
 #include "core/diag.h"
 #include "core/config_loader.h"
 #include "config/mac_file.h"
+#include "platform/version.h"
 #include "core/rig.h"
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
@@ -581,6 +582,12 @@ void ProgramEarlyInit(int argc, char *argv[])
 	{
 		fprintf(stderr, "Error: --model and a .mac file cannot be used together\n");
 		std::exit(1);
+	}
+
+	if (s_launchConfig.showVersion)
+	{
+		std::printf("maxivmac %s\n", kMaxivmacVersion);
+		std::exit(0);
 	}
 
 	if (s_launchConfig.help)

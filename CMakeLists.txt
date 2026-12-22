@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(maxivmac VERSION 37.03 LANGUAGES C CXX)
+# The version comes from git tags (v0.1.0-alpha.1, ...), see
+# cmake/GenerateVersion.cmake; MAXIVMAC_VERSION overrides it.
+project(maxivmac LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # C++23
@@ -15,13 +17,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # MAXIVMAC_VERSION overrides git describe (e.g. for package builds without .git)
 set(MAXIVMAC_VERSION "" CACHE STRING "Version string (default: from git describe)")
 set(VERSION_GENERATED "${CMAKE_BINARY_DIR}/generated/version.cpp")
+set(INFO_PLIST_GENERATED "${CMAKE_BINARY_DIR}/Info.plist")
 add_custom_target(generate_version ALL
     COMMAND ${CMAKE_COMMAND}
         -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
         -DBINARY_DIR=${CMAKE_BINARY_DIR}
         -DVERSION_OVERRIDE=${MAXIVMAC_VERSION}
         -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
-    BYPRODUCTS "${VERSION_GENERATED}"
+    BYPRODUCTS "${VERSION_GENERATED}" "${INFO_PLIST_GENERATED}"
     COMMENT "Stamping git version"
 )
 # Ensure file exists for first configure (before first build)
@@ -455,9 +458,9 @@ endif()
 include(GNUInstallDirs)
 if(APPLE)
     set(MAXIVMAC_APP "maxivmac.app")
-    configure_file(cmake/Info.plist.in "${CMAKE_BINARY_DIR}/Info.plist" @ONLY)
     install(TARGETS maxivmac RUNTIME DESTINATION "${MAXIVMAC_APP}/Contents/MacOS")
-    install(FILES "${CMAKE_BINARY_DIR}/Info.plist" DESTINATION "${MAXIVMAC_APP}/Contents")
+    # Generated with the version at build time (cmake/GenerateVersion.cmake)
+    install(FILES "${INFO_PLIST_GENERATED}" DESTINATION "${MAXIVMAC_APP}/Contents")
     install(FILES src/resources/ICONAPPO.icns DESTINATION "${MAXIVMAC_APP}/Contents/Resources"
         RENAME maxivmac.icns)
     set(MAXIVMAC_DATA_DEST "${MAXIVMAC_APP}/Contents/Resources/data")

@@ -179,6 +179,7 @@ void PrintUsage(const char *progname)
 			"  --serial-b=MODE  Printer port backend (same modes as --serial-a)\n"
 			"  --slip-redir=SPEC  Port forward: tcp:hostport:guestip:guestport\n"
 			"  --shared=PATH    Mount host directory as shared drive (repeatable)\n"
+			"  --version        Show the version\n"
 			"  -h, --help       Show this help\n"
 			"\n"
 			"ROM auto-detection searches: ./<MODEL>.ROM, <romdir>/<MODEL>.ROM, <datadir>/roms/<MODEL>.ROM, roms/<MODEL>.ROM\n"
@@ -204,6 +205,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0)
 		{
 			lc.help = true;
+			continue;
+		}
+		if (strcmp(arg, "--version") == 0)
+		{
+			lc.showVersion = true;
 			continue;
 		}
 		if (strcmp(arg, "--fullscreen") == 0)

@@ -32,6 +32,7 @@ struct LaunchConfig
 	bool silent = false;
 	bool traceTraps = false;
 	bool help = false;
+	bool showVersion = false; // --version
 	std::string title;	 // --title: window title (platform-specific)
 	std::string romDir;	 // --romdir: directory to search for ROM files
 	std::string dbglogPath; // --dbglog: emulator debug log file (default: none)

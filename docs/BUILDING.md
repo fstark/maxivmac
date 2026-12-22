@@ -54,6 +54,17 @@ macOS app bundle, in `<prefix>/share/maxivmac/data`, two levels up from
 the binary (`bld/<preset>/maxivmac` in a checkout) or in `./data`.  Use
 `--datadir=DIR` to choose another.
 
+### Versions
+
+The version comes from git tags only: `git describe --tags --match "v*"`
+at build time.  Tag a commit `v0.1.0-alpha.1` to make it that release;
+later commits show as `v0.1.0-alpha.1-3-gabc1234`, and builds before the
+first tag as `dev-abc1234`.  `maxivmac --version` prints it, the launcher
+and overlay show it, and `build-init.sh` stamps it into the INIT.
+`-DMAXIVMAC_VERSION=...` overrides it (package builds without `.git`).
+The app's Info.plist shows the leading numbers (`0.1.0`), with the full
+string as the build number.
+
 ### Installing
 
 `cmake --install <build-dir> --prefix <dir>` produces `maxivmac.app` on
