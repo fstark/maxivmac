@@ -63,6 +63,7 @@ set(MINIVMAC_SOURCES
 
     # Utility
     src/util/macroman.cpp
+    src/util/exe_path.cpp
 
     # Storage
     src/storage/appledouble.cpp
@@ -415,6 +416,7 @@ add_executable(tests
     src/core/machine_config.cpp
     src/core/config_loader.cpp
     src/config/mac_file.cpp
+    src/util/exe_path.cpp
     src/guest/guest_dialog.cpp
     test/test_guest_dialog.cpp
     test/test_clip_pict.cpp

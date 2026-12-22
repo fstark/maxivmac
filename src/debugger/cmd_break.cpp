@@ -13,6 +13,8 @@
 #include "core/machine.h"
 #include "core/ict_scheduler.h"
 #include "cpu/trap_counter.h"
+#include "cpu/trap_tracer.h"
+#include "debugger/cmd_script.h"
 
 #include <cinttypes>
 #include <cstdio>
@@ -97,6 +99,7 @@ void CmdBreak(Debugger &dbg, const std::vector<Token> &args)
 			dbg.io().write("Usage: break text \"pattern\"\n");
 			return;
 		}
+		if (!RequireTextCapture(dbg)) return;
 		Debugger::Breakpoint bp;
 		bp.enabled = true;
 		bp.kind = Debugger::Breakpoint::Kind::Text;
@@ -488,6 +491,9 @@ void CmdShowtext(Debugger &dbg, const std::vector<Token> &args)
 		return;
 	}
 	dbg.io().write("showtext %s\n", ScriptShowTextGet() ? "on" : "off");
+	if (ScriptShowTextGet() && g_trapDefs.size() == 0)
+		dbg.io().write("Warning: no trap definitions loaded, no text will be captured "
+					   "(data directory not found; use --datadir=DIR)\n");
 }
 
 void CmdScreenshot(Debugger &dbg, const std::vector<Token> &args)

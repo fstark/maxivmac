@@ -8,6 +8,7 @@
 #include "core/config_loader.h"
 #include "core/model_defs.h"
 #include "core/md5.h"
+#include "util/exe_path.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -434,17 +435,76 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 	if (!entry.iconPath.empty()) entry.iconPath = ResolveMacPath(dataDir, entry.iconPath);
 }
 
+/* ── Data directory ─────────────────────────────────── */
+
+static std::string s_dataDirOverride;
+static bool s_dataDirResolved = false;
+static std::string s_dataDir;
+
+// A data directory is recognized by its trap definitions, so that an
+// unrelated "data" folder in the current directory isn't picked up.
+static bool IsDataDir(const fs::path &p)
+{
+	std::error_code ec;
+	return fs::is_regular_file(p / "debug" / "traps.def", ec);
+}
+
+static std::string Absolute(const fs::path &p)
+{
+	std::error_code ec;
+	fs::path c = fs::canonical(p, ec);
+	return (ec ? fs::absolute(p, ec) : c).string();
+}
+
+std::vector<std::string> DataDirCandidates(std::string_view appParent)
+{
+	std::vector<std::string> out;
+	if (!s_dataDirOverride.empty()) out.push_back(s_dataDirOverride);
+	if (!appParent.empty()) out.push_back(std::string(appParent) + "/data");
+
+	std::string exeDir = ExecutableDir();
+	if (!exeDir.empty())
+	{
+		fs::path e(exeDir);
+		out.push_back((e / "data").string());						 // zip: data/ next to the binary
+		out.push_back((e / ".." / "Resources" / "data").string());	 // macOS .app bundle
+		out.push_back((e / ".." / "share" / "maxivmac" / "data").string()); // Unix install
+		out.push_back((e / ".." / ".." / "data").string());			 // dev build: bld/<preset>/
+	}
+	out.push_back("data"); // current directory
+	return out;
+}
+
 std::string ResolveDataDir(std::string_view appParent)
 {
-	// 1. <appParent>/data/
-	if (!appParent.empty())
-	{
-		std::string candidate = std::string(appParent) + "/data";
-		if (fs::is_directory(candidate)) return candidate;
-	}
+	// An explicit --datadir is used as given, so a wrong one fails loudly
+	if (!s_dataDirOverride.empty())
+		return IsDataDir(s_dataDirOverride) ? Absolute(s_dataDirOverride) : std::string{};
 
-	// 2. CWD/data/
-	if (fs::is_directory("data")) return "data";
-
+	for (auto &c : DataDirCandidates(appParent))
+		if (IsDataDir(c)) return Absolute(c);
 	return {};
+}
+
+void SetDataDirOverride(std::string dir)
+{
+	s_dataDirOverride = std::move(dir);
+	s_dataDirResolved = false;
+}
+
+const std::string &DataDir()
+{
+	if (!s_dataDirResolved)
+	{
+		s_dataDir = ResolveDataDir("");
+		s_dataDirResolved = true;
+	}
+	return s_dataDir;
+}
+
+std::string DataPath(std::string_view rel)
+{
+	const std::string &dir = DataDir();
+	// Not found: keep the old CWD-relative path so errors name something sensible
+	return (dir.empty() ? std::string("data") : dir) + "/" + std::string(rel);
 }

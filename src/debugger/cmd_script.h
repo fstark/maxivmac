@@ -12,6 +12,14 @@ void CheckScriptTimeouts();
 // Get/set the default timeout budget for wait commands (scaled cycles, 0 = none).
 ScaledCycleCount ScriptDefaultTimeout();
 
+class Debugger;
+
+// Text matching (wait text, break text, showtext) needs the trap
+// definitions from data/debug/traps.def.  Returns true if they are loaded.
+// Otherwise prints an error and, in script mode, exits with status 1
+// rather than letting the script wait forever (#7).
+bool RequireTextCapture(Debugger &dbg);
+
 // Scaled cycles (g_ict units) per emulated second for the running model.
 // Used to convert durations such as "5s" in scripts.
 uint64_t ScriptCyclesPerSecond();

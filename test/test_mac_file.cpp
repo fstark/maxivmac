@@ -335,11 +335,45 @@ TEST_CASE("ValidateMacEntry: disk missing")
 
 TEST_CASE("ResolveDataDir: finds data/ in CWD")
 {
-	if (fs::is_directory("data"))
+	if (fs::is_regular_file("data/debug/traps.def"))
 	{
+		// Absolute; the test binary in bld/<preset>/ and CWD agree on the repo's data/
 		std::string result = ResolveDataDir("");
-		CHECK(result == "data");
+		CHECK(result == fs::canonical("data").string());
 	}
+}
+
+TEST_CASE("ResolveDataDir: --datadir override wins, and only it is used")
+{
+	auto tmp = fs::temp_directory_path() / "maxivmac_datadir_test";
+	fs::remove_all(tmp);
+	fs::create_directories(tmp / "debug");
+	{
+		std::ofstream(tmp / "debug" / "traps.def") << "# empty\n";
+	}
+
+	SetDataDirOverride(tmp.string());
+	CHECK(ResolveDataDir("") == fs::canonical(tmp).string());
+	CHECK(DataDir() == fs::canonical(tmp).string());
+	CHECK(DataPath("roms/MacII.ROM") == fs::canonical(tmp).string() + "/roms/MacII.ROM");
+
+	// A wrong override is not silently replaced by another candidate
+	SetDataDirOverride((tmp / "nope").string());
+	CHECK(ResolveDataDir("").empty());
+	CHECK(DataDir().empty());
+
+	SetDataDirOverride("");
+	fs::remove_all(tmp);
+}
+
+TEST_CASE("ResolveDataDir: a folder without debug/traps.def is not a data dir")
+{
+	auto tmp = fs::temp_directory_path() / "maxivmac_datadir_test2";
+	fs::remove_all(tmp);
+	fs::create_directories(tmp / "data" / "macs");
+	auto found = ResolveDataDir(tmp.string());
+	CHECK(found != fs::canonical(tmp / "data").string());
+	fs::remove_all(tmp);
 }
 
 TEST_CASE("ResolveDataDir: returns empty if not found")

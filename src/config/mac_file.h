@@ -73,8 +73,25 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir);
 //   rel    → rel            (CWD-relative, used as-is)
 std::string ResolveMacPath(std::string_view dataDir, std::string_view raw);
 
-// Resolve the data/ directory. Searches:
-//   1. <appParent>/data/
-//   2. CWD/data/
-// Returns empty string if not found.
+// Resolve the data/ directory (recognized by data/debug/traps.def).
+// Searches, in order:
+//   1. the --datadir override (only it, if set)
+//   2. <appParent>/data/
+//   3. relative to the executable: <exe>/data, <exe>/../Resources/data
+//      (macOS bundle), <exe>/../share/maxivmac/data, <exe>/../../data
+//      (dev build in bld/<preset>/)
+//   4. CWD/data/
+// Returns an absolute path, or an empty string if not found.
 std::string ResolveDataDir(std::string_view appParent);
+
+// The places ResolveDataDir looks, in order (for error messages).
+std::vector<std::string> DataDirCandidates(std::string_view appParent);
+
+// Set by --datadir.  Resets the DataDir() cache.
+void SetDataDirOverride(std::string dir);
+
+// Cached ResolveDataDir("").  Empty if not found.
+const std::string &DataDir();
+
+// DataDir() + "/" + rel, e.g. DataPath("debug/traps.def").
+std::string DataPath(std::string_view rel);

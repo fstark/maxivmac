@@ -511,7 +511,7 @@ void ImGuiBackend::bootFromLauncher(const MacFileEntry &entry)
 
 bool ImGuiBackend::createLauncher(std::vector<MacFileEntry> entries)
 {
-	launcherDataDir_ = "data"; // default; caller can set properly
+	launcherDataDir_ = DataDir();
 
 	/* Create the Launcher window */
 	Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;

@@ -1,6 +1,7 @@
 #include "storage/host_volume.h"
 #include "classic/mac_codes.h"
 #include "classic/mac_time.h"
+#include "config/mac_file.h"
 #include "core/diag.h"
 #include "platform/common/path_utils.h"
 #include "util/macroman.h"
@@ -156,7 +157,7 @@ bool HostVolume::mount(const std::filesystem::path &hostDir)
 	static bool s_typesLoaded = false;
 	if (!s_typesLoaded)
 	{
-		appledouble::LoadTypeMappings("data/debug/typemap.def");
+		appledouble::LoadTypeMappings(DataPath("debug/typemap.def"));
 		s_typesLoaded = true;
 	}
 

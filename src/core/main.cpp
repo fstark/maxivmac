@@ -25,6 +25,7 @@
 #include "core/main.h"
 #include "core/diag.h"
 #include "core/config_loader.h"
+#include "config/mac_file.h"
 #include "core/rig.h"
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
@@ -238,25 +239,35 @@ void EmulationFreeAlloc()
 */
 bool InitEmulation()
 {
+	if (DataDir().empty())
+	{
+		std::fprintf(stderr,
+					 "Warning: maxivmac data directory not found (use --datadir=DIR). Looked in:\n");
+		for (auto &c : DataDirCandidates(""))
+			std::fprintf(stderr, "  %s\n", c.c_str());
+		std::fprintf(stderr, "Trap names, low-memory globals and guest text capture are "
+							 "unavailable.\n");
+	}
+
 	/* Load type definitions for structured memory display (must precede trap defs) */
 	{
 		auto &tr = g_typeRegistry();
 		tr.init({get_vm_byte, get_vm_word, get_vm_long});
-		int n = tr.load("data/debug/types.def");
-		int e = tr.loadErrors("data/debug/errors.def");
+		int n = tr.load(DataPath("debug/types.def"));
+		int e = tr.loadErrors(DataPath("debug/errors.def"));
 		if (n > 0) std::fprintf(stderr, "type_registry: loaded %d types, %d error codes\n", n, e);
 	}
 
 	/* Load low-memory global definitions (must follow type registry) */
 	{
-		int n = g_globalRegistry().load("data/debug/globals.def", g_typeRegistry());
+		int n = g_globalRegistry().load(DataPath("debug/globals.def"), g_typeRegistry());
 		if (n > 0) std::fprintf(stderr, "global_registry: loaded %d globals\n", n);
 	}
 
 	/* Load external trap definitions for the hierarchical tracer */
 	{
-		int n = g_trapDefs.load("data/debug/traps.def");
-		int e = g_trapDefs.loadErrors("data/debug/errors.def");
+		int n = g_trapDefs.load(DataPath("debug/traps.def"));
+		int e = g_trapDefs.loadErrors(DataPath("debug/errors.def"));
 		if (n > 0) std::fprintf(stderr, "trap_defs: loaded %d traps, %d error codes\n", n, e);
 	}
 
@@ -559,6 +570,7 @@ void ProgramEarlyInit(int argc, char *argv[])
 		std::exit(DebugClientMain(argc - 1, argv + 1));
 
 	s_launchConfig = ParseCommandLine(argc, argv);
+	if (!s_launchConfig.dataDir.empty()) SetDataDirOverride(s_launchConfig.dataDir);
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
 
 	/* Apply --diag= early so device init can log */

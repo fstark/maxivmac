@@ -11,6 +11,7 @@
 #include "core/machine.h"
 #include "core/ict_scheduler.h"
 #include "core/rig.h"
+#include "cpu/trap_tracer.h"
 #include "guest/guest_dialog.h"
 #include "platform/platform.h"
 #include "platform/keycodes.h"
@@ -33,6 +34,19 @@ uint64_t ScriptCyclesPerSecond()
 	// at the Mac's 60.147 Hz tick rate.
 	const uint64_t clockMult = g_rig ? static_cast<uint64_t>(g_rig->config().clockMult) : 1;
 	return 130240ULL * clockMult * kCycleScale * 60147 / 1000;
+}
+
+bool RequireTextCapture(Debugger &dbg)
+{
+	if (g_trapDefs.size() > 0) return true;
+	dbg.io().write("Error: text matching needs the trap definitions, and none are loaded\n"
+				   "       (data directory not found; use --datadir=DIR)\n");
+	if (dbg.scriptMode())
+	{
+		dbg.io().write("FAIL: text matching unavailable\n");
+		std::exit(1);
+	}
+	return false;
 }
 
 void CmdWait(Debugger &dbg, const std::vector<Token> &args)
@@ -82,6 +96,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 			dbg.io().write("Usage: wait text \"pattern\" [timeout]\n");
 			return;
 		}
+		if (!RequireTextCapture(dbg)) return;
 		bp.kind = Debugger::Breakpoint::Kind::Text;
 		bp.textPattern = args[1].text;
 		bp.timeoutAt = computeDeadline(parseBudget(2));

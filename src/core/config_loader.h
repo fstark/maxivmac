@@ -34,7 +34,7 @@ struct LaunchConfig
 	bool help = false;
 	std::string title;	 // --title: window title (platform-specific)
 	std::string romDir;	 // --romdir: directory to search for ROM files
-	std::string dataDir; // resolved data/ directory (set by ResolveDataDir)
+	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
 
 	// StateRecorder options
 	std::string recordPath;		   // --record=<path>

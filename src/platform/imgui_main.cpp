@@ -74,7 +74,9 @@ int main(int argc, char **argv)
 		std::string dataDir = ResolveDataDir("");
 		if (dataDir.empty())
 		{
-			fprintf(stderr, "Error: data/ directory not found\n");
+			fprintf(stderr, "Error: maxivmac data directory not found (use --datadir=DIR). Looked in:\n");
+			for (auto &c : DataDirCandidates(""))
+				fprintf(stderr, "  %s\n", c.c_str());
 			shell.shutdown();
 			ProgramCleanup();
 			return 1;

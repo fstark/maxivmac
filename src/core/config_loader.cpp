@@ -151,6 +151,8 @@ void PrintUsage(const char *progname)
 			"                   Twig43, Twiggy  (default: MacII)\n"
 			"  --rom=PATH       Path to ROM file (auto-detected from model if omitted)\n"
 			"  --romdir=DIR     Directory to search for ROM files\n"
+			"  --datadir=DIR    maxivmac data directory (default: found next to the\n"
+			"                   executable, in the app bundle, or ./data)\n"
 			"  --ram=SIZE       RAM size: 1M, 2M, 4M, 8M (default: model-specific)\n"
 			"  --screen=WxHxD   Screen size: 512x342x1, 640x480x8, etc.\n"
 			"  --speed=N        Emulation speed: 0 (1x), 1 (2x), 2 (4x), 3 (8x), 4 (16x), 5 (32x)\n"
@@ -176,7 +178,7 @@ void PrintUsage(const char *progname)
 			"  --shared=PATH    Mount host directory as shared drive (repeatable)\n"
 			"  -h, --help       Show this help\n"
 			"\n"
-			"ROM auto-detection searches: ./<MODEL>.ROM, <romdir>/<MODEL>.ROM, roms/<MODEL>.ROM\n"
+			"ROM auto-detection searches: ./<MODEL>.ROM, <romdir>/<MODEL>.ROM, <datadir>/roms/<MODEL>.ROM, roms/<MODEL>.ROM\n"
 			"\n"
 			"Examples:\n"
 			"  %s --model=MacII system7.img\n"
@@ -351,6 +353,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--romdir=", 9) == 0)
 		{
 			lc.romDir = arg + 9;
+			continue;
+		}
+		if (strncmp(arg, "--datadir=", 10) == 0)
+		{
+			lc.dataDir = arg + 10;
 			continue;
 		}
 		if (strncmp(arg, "--serial-a=", 11) == 0)
@@ -631,8 +638,8 @@ std::string ResolveRomPath(const std::string &romPath, MacModel model, const std
 		if (fileExists(p)) return p;
 	}
 
-	// Try data/roms/<name> (new primary path)
-	p = std::string("data/roms/") + name;
+	// Try <datadir>/roms/<name> (primary path)
+	p = DataPath(std::string("roms/") + name);
 	if (fileExists(p)) return p;
 
 	// Try roms/<name> (legacy fallback)
