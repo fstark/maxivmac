@@ -50,6 +50,9 @@ in a monochrome composition.
 - Single red square (#FF3B30) — the only saturated element
 - No Apple logo on body
 - Used for: `icl4`/`icl8`, `.icns`, GitHub social preview
+- Source: `assets/icons/maxivmac-color.png` (32×32).  The app icon
+  `assets/icons/maxivmac.icns` is generated from it with hard pixel edges:
+  `tools/make_icns.py assets/icons/maxivmac-color.png assets/icons/maxivmac.icns`
 
 ## Derived Icons
 
