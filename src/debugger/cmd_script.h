@@ -9,6 +9,15 @@ using ScaledCycleCount = uint64_t;
 // Called from the tick handler (60 Hz).
 void CheckScriptTimeouts();
 
+// Signals for watchdogs (#9), POSIX only:
+//   SIGUSR1 — save <script-dir>/signal-<n>.png and keep running
+//   SIGTERM — (script mode) save <script-dir>/killed.png, flush, exit 143;
+//             a second SIGTERM terminates at once
+// The handlers only set flags; CheckScriptSignals() does the work at the
+// next tick.
+void InstallScriptSignalHandlers(bool handleTerm);
+void CheckScriptSignals();
+
 // Get/set the default timeout budget for wait commands (scaled cycles, 0 = none).
 ScaledCycleCount ScriptDefaultTimeout();
 

@@ -19,6 +19,8 @@
 #include "util/macroman.h"
 
 #include <cinttypes>
+#include <csignal>
+#include <cstdio>
 #include <cstdlib>
 
 ScaledCycleCount ScriptDefaultTimeout()
@@ -267,6 +269,86 @@ void CheckScriptTimeouts()
 
 		// In headless/scripting mode, exit with error
 		std::exit(1);
+	}
+}
+
+/* ── Watchdog signals (#9) ──────────────────────────── */
+
+static volatile std::sig_atomic_t s_sigUsr1 = 0;
+static volatile std::sig_atomic_t s_sigTerm = 0;
+
+#ifndef _WIN32
+static void OnSigUsr1(int)
+{
+	s_sigUsr1 = 1;
+}
+
+static void OnSigTerm(int)
+{
+	if (s_sigTerm)
+	{
+		// Second SIGTERM before a tick handled the first: give up now
+		std::signal(SIGTERM, SIG_DFL);
+		std::raise(SIGTERM);
+		return;
+	}
+	s_sigTerm = 1;
+}
+
+static void InstallHandler(int sig, void (*fn)(int))
+{
+	struct sigaction sa = {};
+	sa.sa_handler = fn;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = SA_RESTART;
+	sigaction(sig, &sa, nullptr);
+}
+#endif
+
+void InstallScriptSignalHandlers(bool handleTerm)
+{
+#ifndef _WIN32
+	InstallHandler(SIGUSR1, OnSigUsr1);
+	if (handleTerm) InstallHandler(SIGTERM, OnSigTerm);
+#else
+	(void)handleTerm;
+#endif
+}
+
+// " (script waiting at line N)", or "" — to say where a stuck script is
+static std::string WaitingAt(Debugger &dbg)
+{
+	for (auto &bp : dbg.breakpoints())
+		if (bp.scriptOwned && bp.enabled && bp.scriptLine > 0)
+			return " (script waiting at line " + std::to_string(bp.scriptLine) + ")";
+	return {};
+}
+
+void CheckScriptSignals()
+{
+	if (!s_sigUsr1 && !s_sigTerm) return;
+	auto *dbg = Debugger::instance();
+	if (!dbg) return;
+
+	if (s_sigUsr1)
+	{
+		s_sigUsr1 = 0;
+		static int s_count = 0;
+		auto path = dbg->scriptRelative("signal-" + std::to_string(++s_count) + ".png");
+		bool ok = SaveScreenshot(path);
+		dbg->io().write("SIGUSR1%s: %s %s\n", WaitingAt(*dbg).c_str(),
+						ok ? "screenshot saved:" : "cannot save screenshot", path.string().c_str());
+	}
+
+	if (s_sigTerm)
+	{
+		auto path = dbg->scriptRelative("killed.png");
+		bool ok = SaveScreenshot(path);
+		dbg->io().write("SIGTERM%s: %s %s\n", WaitingAt(*dbg).c_str(),
+						ok ? "screenshot saved:" : "cannot save screenshot", path.string().c_str());
+		dbg->io().flush();
+		std::fflush(stderr);
+		std::exit(128 + SIGTERM);
 	}
 }
 
