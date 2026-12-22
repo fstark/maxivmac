@@ -671,8 +671,9 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 
 	if (entry.speed >= 0) lc.speed = entry.speed;
 
+	// Shipped disks of an installed app are used from the user's copies
 	for (const auto &d : entry.disks)
-		lc.diskPaths.push_back(ResolveMacPath(dataDir, d));
+		lc.diskPaths.push_back(ResolveMacDisk(dataDir, d));
 
 	for (const auto &s : entry.sharedDirs)
 		lc.sharedDirs.push_back(ResolveMacPath(dataDir, s));

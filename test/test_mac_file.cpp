@@ -459,3 +459,72 @@ TEST_CASE("LaunchConfigFromMacEntry: relative path used as-is")
 	REQUIRE(lc.sharedDirs.size() == 1);
 	CHECK(lc.sharedDirs[0] == "localdir/");
 }
+
+// --- User disks (installed app) ---
+
+namespace
+{
+struct UserDiskFixture
+{
+	fs::path root = fs::temp_directory_path() / "maxivmac_userdisk_test";
+	fs::path data = root / "data";
+	fs::path user = root / "user";
+
+	UserDiskFixture()
+	{
+		fs::remove_all(root);
+		fs::create_directories(data / "disks");
+		std::ofstream(data / "disks" / "sys.hfs") << "pristine";
+		SetUserDataDirOverride(user.string());
+	}
+	~UserDiskFixture()
+	{
+		SetUserDataDirOverride("");
+		fs::remove_all(root);
+	}
+	void markInstalled() { std::ofstream(data / ".installed") << "x"; }
+	static std::string read(const fs::path &p)
+	{
+		std::ifstream f(p);
+		std::string s;
+		std::getline(f, s);
+		return s;
+	}
+};
+} // namespace
+
+TEST_CASE("ResolveMacDisk: checkout data dir uses disks in place")
+{
+	UserDiskFixture fx;
+	CHECK_FALSE(DataDirIsInstalled(fx.data.string()));
+	CHECK(ResolveMacDisk(fx.data.string(), "@disks/sys.hfs") == fx.data.string() + "/disks/sys.hfs");
+	CHECK_FALSE(fs::exists(fx.user));
+}
+
+TEST_CASE("ResolveMacDisk: installed app copies its disk once, then keeps the user's copy")
+{
+	UserDiskFixture fx;
+	fx.markInstalled();
+	CHECK(DataDirIsInstalled(fx.data.string()));
+
+	std::string mine = ResolveMacDisk(fx.data.string(), "@disks/sys.hfs");
+	CHECK(mine == (fx.user / "disks" / "sys.hfs").string());
+	CHECK(UserDiskFixture::read(mine) == "pristine");
+	CHECK_FALSE(fs::exists(mine + ".partial"));
+
+	// The user's changes survive: no second copy over them
+	std::ofstream(mine) << "changed by the guest";
+	CHECK(ResolveMacDisk(fx.data.string(), "@disks/sys.hfs") == mine);
+	CHECK(UserDiskFixture::read(mine) == "changed by the guest");
+	CHECK(UserDiskFixture::read(fx.data / "disks" / "sys.hfs") == "pristine");
+}
+
+TEST_CASE("ResolveMacDisk: plain paths and missing disks are not copied")
+{
+	UserDiskFixture fx;
+	fx.markInstalled();
+	CHECK(ResolveMacDisk(fx.data.string(), "/somewhere/else.hfs") == "/somewhere/else.hfs");
+	CHECK(ResolveMacDisk(fx.data.string(), "@disks/missing.hfs") ==
+		  fx.data.string() + "/disks/missing.hfs");
+	CHECK_FALSE(fs::exists(fx.user / "disks" / "missing.hfs"));
+}

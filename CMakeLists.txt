@@ -469,3 +469,5 @@ install(DIRECTORY data/debug data/defaults data/icons data/roms data/system
     DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(DIRECTORY dist/macs DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(FILES extras/disks/608.hfs DESTINATION "${MAXIVMAC_DATA_DEST}/disks")
+# Marks an installed data/: its disks are used from per-user copies
+install(FILES dist/installed.txt DESTINATION "${MAXIVMAC_DATA_DEST}" RENAME .installed)

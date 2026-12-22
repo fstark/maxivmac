@@ -95,3 +95,24 @@ const std::string &DataDir();
 
 // DataDir() + "/" + rel, e.g. DataPath("debug/traps.def").
 std::string DataPath(std::string_view rel);
+
+/* ── User disks (installed app) ──────────────────────────────────────────
+   An installed maxivmac (data/ holds an ".installed" marker, written by
+   `cmake --install`) never writes to the disks it ships: a machine's
+   @-disks are used from the user data directory, copied there on that
+   machine's first boot (an instant clone on APFS).  Disks given by path
+   are used in place, and so is everything when running from a checkout. */
+
+// True if dataDir belongs to an installed app (has the ".installed" marker).
+bool DataDirIsInstalled(std::string_view dataDir);
+
+// Per-user data directory: ~/Library/Application Support/maxivmac (macOS),
+// $XDG_DATA_HOME/maxivmac or ~/.local/share/maxivmac, %APPDATA%\maxivmac.
+std::string UserDataDir();
+void SetUserDataDirOverride(std::string dir); // tests
+
+// Path of the disk to use for the .mac value `raw` (e.g. "@disks/608.hfs").
+// For an @-disk of an installed app: the user's copy, created from the
+// app's disk if missing.  Otherwise ResolveMacPath(dataDir, raw).
+// On a failed copy, prints a warning and returns the app's disk.
+std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw);

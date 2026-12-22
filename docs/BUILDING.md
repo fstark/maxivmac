@@ -54,6 +54,21 @@ macOS app bundle, in `<prefix>/share/maxivmac/data`, two levels up from
 the binary (`bld/<preset>/maxivmac` in a checkout) or in `./data`.  Use
 `--datadir=DIR` to choose another.
 
+### Installing
+
+`cmake --install <build-dir> --prefix <dir>` produces `maxivmac.app` on
+macOS (with `data/` in `Contents/Resources`), or `bin/maxivmac` and
+`share/maxivmac/data` elsewhere.  It installs the machines in `dist/macs`
+and their System disks, not the development machines of `data/macs`.
+
+An installed maxivmac never writes to the disks it ships.  The first
+time a machine boots, its disks are copied to
+`~/Library/Application Support/maxivmac/disks/` (macOS; an instant clone
+on APFS), `$XDG_DATA_HOME/maxivmac` or `~/.local/share/maxivmac`
+(Linux), and used from there from then on.  Delete a copy to reset that
+machine.  Disks given by path, and everything when running from a
+checkout, are used in place.
+
 Mounted disk images are locked (`flock`) while the emulator runs, so
 another emulator or a tool such as hfsutils can't modify them at the
 same time (not on Windows).

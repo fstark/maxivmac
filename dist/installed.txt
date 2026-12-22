@@ -1,0 +1,5 @@
+This data directory belongs to an installed maxivmac.
+
+maxivmac never writes to the disks shipped here: each machine's disks are
+copied to the user data directory on that machine's first boot
+(~/Library/Application Support/maxivmac on macOS), and used from there.

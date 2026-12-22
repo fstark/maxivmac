@@ -12,10 +12,15 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+
+#ifdef __APPLE__
+#include <sys/clonefile.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -507,4 +512,105 @@ std::string DataPath(std::string_view rel)
 	const std::string &dir = DataDir();
 	// Not found: keep the old CWD-relative path so errors name something sensible
 	return (dir.empty() ? std::string("data") : dir) + "/" + std::string(rel);
+}
+
+/* ── User disks (installed app) ─────────────────────── */
+
+static std::string s_userDirOverride;
+
+bool DataDirIsInstalled(std::string_view dataDir)
+{
+	if (dataDir.empty()) return false;
+	std::error_code ec;
+	return fs::is_regular_file(fs::path(std::string(dataDir)) / ".installed", ec);
+}
+
+void SetUserDataDirOverride(std::string dir)
+{
+	s_userDirOverride = std::move(dir);
+}
+
+std::string UserDataDir()
+{
+	if (!s_userDirOverride.empty()) return s_userDirOverride;
+#if defined(_WIN32)
+	const char *appData = std::getenv("APPDATA");
+	return appData ? std::string(appData) + "\\maxivmac" : std::string{};
+#else
+	const char *home = std::getenv("HOME");
+#if defined(__APPLE__)
+	return home ? std::string(home) + "/Library/Application Support/maxivmac" : std::string{};
+#else
+	const char *xdg = std::getenv("XDG_DATA_HOME");
+	if (xdg && xdg[0]) return std::string(xdg) + "/maxivmac";
+	return home ? std::string(home) + "/.local/share/maxivmac" : std::string{};
+#endif
+#endif
+}
+
+// Copy src to dst through a temporary name, so an interrupted copy never
+// leaves a half disk behind.  Clones on APFS (instant, no space used).
+static bool CopyDisk(const fs::path &src, const fs::path &dst, std::string &err)
+{
+	std::error_code ec;
+	fs::create_directories(dst.parent_path(), ec);
+	if (ec)
+	{
+		err = ec.message();
+		return false;
+	}
+	fs::path tmp = dst;
+	tmp += ".partial";
+	fs::remove(tmp, ec);
+#ifdef __APPLE__
+	if (clonefile(src.c_str(), tmp.c_str(), 0) != 0)
+#endif
+	{
+		fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
+		if (ec)
+		{
+			err = ec.message();
+			fs::remove(tmp, ec);
+			return false;
+		}
+	}
+	fs::rename(tmp, dst, ec);
+	if (ec)
+	{
+		err = ec.message();
+		fs::remove(tmp, ec);
+		return false;
+	}
+	return true;
+}
+
+std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw)
+{
+	std::string shipped = ResolveMacPath(dataDir, raw);
+	if (raw.empty() || raw[0] != '@' || !DataDirIsInstalled(dataDir)) return shipped;
+
+	std::string userDir = UserDataDir();
+	if (userDir.empty())
+	{
+		fprintf(stderr, "Warning: no user data directory; using %s in place\n", shipped.c_str());
+		return shipped;
+	}
+
+	// "@disks/608.hfs" -> <user>/disks/608.hfs
+	fs::path mine = fs::path(userDir) / fs::path(std::string(raw.substr(1))).relative_path();
+	std::error_code ec;
+	if (fs::exists(mine, ec)) return mine.string();
+
+	if (!fs::exists(shipped, ec)) return shipped; // let the caller report it
+
+	std::string err;
+	if (!CopyDisk(shipped, mine, err))
+	{
+		fprintf(stderr, "Warning: cannot create %s (%s); using %s in place\n",
+				mine.string().c_str(), err.c_str(), shipped.c_str());
+		return shipped;
+	}
+	fprintf(stderr, "Created your copy of %s: %s\n", std::string(raw.substr(1)).c_str(),
+			mine.string().c_str());
+	return mine.string();
 }
