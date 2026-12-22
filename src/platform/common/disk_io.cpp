@@ -1,9 +1,14 @@
 #include "platform/common/disk_io.h"
 #include "util/macroman.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+
+#ifndef _WIN32
+#include <sys/file.h>
+#endif
 
 FILE *g_drives[NumDrives];	   /* open disk image files */
 char *g_driveNames[NumDrives]; /* paths of open disk images */
@@ -209,6 +214,35 @@ bool Sony_Insert0(FILE *refnum, bool locked, char *drivepath)
 	return IsOk;
 }
 
+/*
+	Lock a disk image for as long as it is mounted (released when the file
+	is closed), so that another emulator or a host tool such as hfsutils
+	can't change it under the guest's feet (#13).  Exclusive for read-write
+	images, shared for read-only ones.  Advisory: tools that take locks
+	(hfsutils does) fail cleanly instead of corrupting the image.
+	Not implemented on Windows, where locks are mandatory.
+*/
+static bool LockDiskImage(FILE *refnum, bool readOnly, const char *drivepath)
+{
+#ifndef _WIN32
+	if (flock(fileno(refnum), (readOnly ? LOCK_SH : LOCK_EX) | LOCK_NB) != 0)
+	{
+		if (errno == EWOULDBLOCK)
+		{
+			fprintf(stderr, "Error: disk image '%s' is in use by another program\n", drivepath);
+			return false;
+		}
+		/* Filesystems without lock support: mount anyway */
+		fprintf(stderr, "Warning: cannot lock disk image '%s': %s\n", drivepath, strerror(errno));
+	}
+#else
+	(void)refnum;
+	(void)readOnly;
+	(void)drivepath;
+#endif
+	return true;
+}
+
 bool Sony_Insert1(char *drivepath, bool silentfail)
 {
 	bool locked = false;
@@ -225,6 +259,10 @@ bool Sony_Insert1(char *drivepath, bool silentfail)
 		{
 			fprintf(stderr, "Error: Could not open disk image\n");
 		}
+	}
+	else if (!LockDiskImage(refnum, locked, drivepath))
+	{
+		fclose(refnum);
 	}
 	else
 	{
