@@ -10,6 +10,7 @@
 
 #include "core/machine.h"
 #include "core/ict_scheduler.h"
+#include "core/rig.h"
 #include "guest/guest_dialog.h"
 #include "platform/platform.h"
 #include "platform/keycodes.h"
@@ -21,43 +22,52 @@
 
 ScaledCycleCount ScriptDefaultTimeout()
 {
-	uint64_t v = 40'000'000;
+	uint64_t v = 0;
 	SettingGetUInt64("default-timeout", v);
 	return v;
+}
+
+uint64_t ScriptCyclesPerSecond()
+{
+	// Same tick length as the main loop (CYCLES_SCALED_PER_TICK in main.cpp),
+	// at the Mac's 60.147 Hz tick rate.
+	const uint64_t clockMult = g_rig ? static_cast<uint64_t>(g_rig->config().clockMult) : 1;
+	return 130240ULL * clockMult * kCycleScale * 60147 / 1000;
 }
 
 void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: wait text \"pattern\" [cycles]\n");
-		dbg.io().write("       wait screen \"ref.png\" [cycles] [pct]\n");
-		dbg.io().write("       wait for <cycles>\n");
-		dbg.io().write("       wait off [cycles]\n");
-		dbg.io().write("       wait <addr|symbol> [cycles]\n");
-		dbg.io().write("       wait trap <name> [cycles]\n");
+		dbg.io().write("Usage: wait text \"pattern\" [timeout]\n");
+		dbg.io().write("       wait screen \"ref.png\" [timeout] [pct]\n");
+		dbg.io().write("       wait for <duration>\n");
+		dbg.io().write("       wait off [timeout]\n");
+		dbg.io().write("       wait <addr|symbol> [timeout]\n");
+		dbg.io().write("       wait trap <name> [timeout]\n");
+		dbg.io().write("Durations: 5s, 500ms (emulated time), or scaled cycles (1M, 100k, 40000000)\n");
 		return;
 	}
 
+	const uint64_t hz = ScriptCyclesPerSecond();
+
 	// Determine cycle budget (0 = no timeout)
-	// Supports human-readable durations: 5s, 500ms, 1M, 100k, off
-	auto parseBudget = [&](size_t argIdx) -> ScaledCycleCount
+	// Supports human-readable durations: 5s, 500ms, 1M, 100k, off.
+	// Sets *consumed to the number of tokens the budget used (0 if absent).
+	ScaledCycleCount budget = 0;
+	auto parseBudget = [&](size_t argIdx, size_t *consumed = nullptr) -> ScaledCycleCount
 	{
-		if (argIdx < args.size() && !args[argIdx].isEnd())
-		{
-			uint64_t cycles;
-			if (ParseDuration(args[argIdx].text, 8'000'000, cycles))
-				return cycles;
-			// Fall through to raw number
-			if (args[argIdx].isNumber()) return args[argIdx].numValue;
-		}
-		return ScriptDefaultTimeout();
+		uint64_t cycles = 0;
+		size_t n = ParseDurationArg(args, argIdx, hz, cycles);
+		if (consumed) *consumed = n;
+		budget = n ? cycles : ScriptDefaultTimeout();
+		return budget;
 	};
 
-	auto computeDeadline = [&](ScaledCycleCount budget) -> ScaledCycleCount
+	auto computeDeadline = [&](ScaledCycleCount cycles) -> ScaledCycleCount
 	{
-		if (budget == 0) return 0; // infinite
-		return g_ict.getCurrent() + budget;
+		if (cycles == 0) return 0; // infinite
+		return g_ict.getCurrent() + cycles;
 	};
 
 	Debugger::Breakpoint bp;
@@ -69,7 +79,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	{
 		if (args.size() < 2 || args[1].isEnd())
 		{
-			dbg.io().write("Usage: wait text \"pattern\" [cycles]\n");
+			dbg.io().write("Usage: wait text \"pattern\" [timeout]\n");
 			return;
 		}
 		bp.kind = Debugger::Breakpoint::Kind::Text;
@@ -80,7 +90,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	{
 		if (args.size() < 2 || args[1].isEnd())
 		{
-			dbg.io().write("Usage: wait screen \"ref.png\" [cycles] [pct]\n");
+			dbg.io().write("Usage: wait screen \"ref.png\" [timeout] [pct]\n");
 			return;
 		}
 		bp.kind = Debugger::Breakpoint::Kind::Screen;
@@ -89,10 +99,12 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 			dbg.io().write("Error: cannot load reference PNG '%s'\n", args[1].text.c_str());
 			return;
 		}
-		bp.timeoutAt = computeDeadline(parseBudget(2));
-		// Optional threshold
-		if (args.size() >= 4 && args[3].isNumber())
-			bp.screenMatcher.threshold = static_cast<float>(args[3].numValue);
+		size_t used = 0;
+		bp.timeoutAt = computeDeadline(parseBudget(2, &used));
+		// Optional threshold, after the budget
+		size_t pctIdx = 2 + used;
+		if (used > 0 && pctIdx < args.size() && args[pctIdx].isNumber())
+			bp.screenMatcher.threshold = static_cast<float>(args[pctIdx].numValue);
 	}
 	else if (args[0].isWord("off"))
 	{
@@ -106,20 +118,15 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 			dbg.io().write("Usage: wait for <duration>\n");
 			return;
 		}
-		uint64_t budget;
-		if (!ParseDuration(args[1].text, 8'000'000, budget))
+		uint64_t forCycles = 0;
+		if (!ParseDurationArg(args, 1, hz, forCycles))
 		{
-			if (args[1].isNumber())
-				budget = args[1].numValue;
-			else
-			{
-				dbg.io().write("Cannot parse duration '%s'\n", args[1].text.c_str());
-				return;
-			}
+			dbg.io().write("Cannot parse duration '%s'\n", args[1].text.c_str());
+			return;
 		}
-		ScaledCycleCount target = g_ict.getCurrent() + budget;
+		ScaledCycleCount target = g_ict.getCurrent() + forCycles;
 		uint32_t id = dbg.setCycleBreak(target, true);
-		dbg.io().write("Waiting %'" PRIu64 " cycles (bp %u)...\n", budget, id);
+		dbg.io().write("Waiting %s (bp %u)...\n", DescribeDuration(forCycles, hz).c_str(), id);
 		dbg.setRunning();
 		return;
 	}
@@ -127,7 +134,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	{
 		if (args.size() < 2 || args[1].isEnd())
 		{
-			dbg.io().write("Usage: wait trap <name> [cycles]\n");
+			dbg.io().write("Usage: wait trap <name> [timeout]\n");
 			return;
 		}
 		uint32_t addr = 0;
@@ -175,13 +182,13 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 		bp.timeoutAt = computeDeadline(parseBudget(1));
 	}
 
+	bp.timeoutBudget = bp.timeoutAt ? budget : 0;
 	uint32_t id = dbg.addBreakpoint(std::move(bp));
-	auto deadline = dbg.breakpoints().back().timeoutAt;
-	if (deadline == 0)
+	if (budget == 0)
 		dbg.io().write("Waiting (bp %u, no timeout)...\n", id);
 	else
-		dbg.io().write("Waiting (bp %u, timeout %" PRIu64 " cycles)...\n", id,
-					   deadline - g_ict.getCurrent());
+		dbg.io().write("Waiting (bp %u, timeout %s)...\n", id,
+					   DescribeDuration(budget, hz).c_str());
 	dbg.setRunning();
 }
 
@@ -215,8 +222,8 @@ void CheckScriptTimeouts()
 		if (now < bp.timeoutAt) continue;
 
 		// Timeout fired!
-		dbg->io().write("TIMEOUT: wait (bp %u) expired after %" PRIu64 " cycles\n", bp.id,
-						bp.timeoutAt);
+		dbg->io().write("TIMEOUT: wait (bp %u) expired after %s\n", bp.id,
+						DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond()).c_str());
 
 		SaveScreenshot("timeout-screenshot.png");
 

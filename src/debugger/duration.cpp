@@ -5,6 +5,7 @@
 #include "debugger/duration.h"
 
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 
 bool ParseDuration(std::string_view text, uint64_t clockHz,
@@ -95,4 +96,43 @@ std::string FormatDuration(uint64_t cycles, uint64_t clockHz)
 
 	// Raw cycle count
 	return std::to_string(cycles);
+}
+
+size_t ParseDurationArg(const std::vector<Token> &args, size_t idx,
+						uint64_t clockHz, uint64_t &outCycles)
+{
+	if (idx >= args.size() || args[idx].isEnd()) return 0;
+	const Token &t = args[idx];
+
+	// "5s" arrives as Number 5 + glued Word s
+	if (t.isNumber() && idx + 1 < args.size() && args[idx + 1].isWord() &&
+		args[idx + 1].glued)
+	{
+		if (ParseDuration(t.text + args[idx + 1].text, clockHz, outCycles)) return 2;
+		return 0; // e.g. "5x": not a duration
+	}
+
+	if (ParseDuration(t.text, clockHz, outCycles)) return 1;
+
+	// $hex / 0xhex raw counts
+	if (t.isNumber())
+	{
+		outCycles = t.numValue;
+		return 1;
+	}
+	return 0;
+}
+
+std::string DescribeDuration(uint64_t cycles, uint64_t clockHz)
+{
+	if (cycles == 0) return "off";
+	char buf[96];
+	if (clockHz > 0)
+		std::snprintf(buf, sizeof(buf), "%llu scaled cycles (~%.2fs)",
+					  static_cast<unsigned long long>(cycles),
+					  static_cast<double>(cycles) / static_cast<double>(clockHz));
+	else
+		std::snprintf(buf, sizeof(buf), "%llu scaled cycles",
+					  static_cast<unsigned long long>(cycles));
+	return buf;
 }

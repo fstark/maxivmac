@@ -186,11 +186,12 @@ static CmdEntry s_commands[] = {
 	{"wait", "", CmdWait, "Wait for condition",
 	 "wait text \"pattern\" [timeout]\n  Resume until text appears (script suspends).\n"
 	 "wait screen \"ref.png\" [timeout] [pct]\n  Resume until screen matches reference.\n"
-	 "wait for <duration>\n  Resume for a fixed number of cycles.\n"
+	 "wait for <duration>\n  Resume for a fixed amount of emulated time.\n"
 	 "wait off [timeout]\n  Resume until guest power-off.\n"
 	 "wait <addr|symbol> [timeout]\n  Resume until address is reached.\n"
 	 "wait trap <name> [timeout]\n  Resume until trap fires.\n"
-	 "  Timeout accepts: raw cycles, 5s, 500ms, 1M, 100k, off\n",
+	 "  Durations: 5s, 500ms (emulated time), off, or scaled cycles\n"
+	 "  (68K cycles x 64: 1M, 100k, 40000000).\n",
 	 "Scripting"},
 	{"fail", "", CmdFail, "Abort with error",
 	 "fail [\"message\"]\n  Print error, save screenshot, exit with code 1.\n",

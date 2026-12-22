@@ -9,5 +9,9 @@ using ScaledCycleCount = uint64_t;
 // Called from the tick handler (60 Hz).
 void CheckScriptTimeouts();
 
-// Get/set the default timeout budget for wait commands.
+// Get/set the default timeout budget for wait commands (scaled cycles, 0 = none).
 ScaledCycleCount ScriptDefaultTimeout();
+
+// Scaled cycles (g_ict units) per emulated second for the running model.
+// Used to convert durations such as "5s" in scripts.
+uint64_t ScriptCyclesPerSecond();

@@ -12,7 +12,7 @@
 /* ── Setting definitions ────────────────────────────── */
 
 static const std::vector<SettingDef> s_defs = {
-	{"default-timeout", SettingType::UInt64, "Default cycle budget for 'wait' commands (0 = infinite)"},
+	{"default-timeout", SettingType::UInt64, "Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)"},
 	{"confirm", SettingType::Bool, "Require y/n confirmation for destructive commands"},
 };
 

@@ -95,8 +95,9 @@ public:
 		std::vector<std::string> commands; // auto-execute on hit
 		uint32_t ignoreCount = 0;		   // remaining hits to skip
 
-		// Timeout: cycle-count deadline (0 = no timeout)
+		// Timeout: scaled-cycle deadline (0 = no timeout)
 		ScaledCycleCount timeoutAt = 0;
+		ScaledCycleCount timeoutBudget = 0; // budget the deadline came from (for messages)
 	};
 
 	struct Watchpoint

@@ -125,9 +125,9 @@ breakpoint target:
 | Form | What it waits for |
 |---|---|
 | `wait text "pattern"` | Text match |
-| `wait text "pattern" <cycles>` | Text match with explicit timeout |
+| `wait text "pattern" <timeout>` | Text match with explicit timeout |
 | `wait screen "ref.png"` | Screen match |
-| `wait screen "ref.png" <cycles> <pct>` | Screen match with budget + threshold |
+| `wait screen "ref.png" <timeout> <pct>` | Screen match with budget + threshold |
 | `wait off` | Power-off |
 | `wait $40122E` | PC hits address |
 | `wait main` | PC hits symbol |
@@ -135,8 +135,8 @@ breakpoint target:
 
 **Timeout:** Each `wait` creates a paired instruction-count breakpoint
 as a deadline.  Whichever fires first (condition or timeout) wins and
-deletes the other.  The timeout defaults to the value set by the
-`timeout` command.
+deletes the other.  The timeout defaults to the `default-timeout`
+setting (`set default-timeout 30s`; 0 = infinite, the default).
 
 **On timeout failure:**
 - Save screenshot to `<script-dir>/fail-<line>.png`
@@ -152,19 +152,19 @@ when the condition fires and shows the prompt.
 
 ### timeout
 
+Replaced by the `default-timeout` setting:
+
 ```
-timeout <cycles>
+set default-timeout 30s
 ```
 
-Set the default cycle budget for `wait` commands that don't specify
-their own limit.
+Default: 0 (no timeout).
 
-Default: 40 000 000 cycles (~5s at 8 MHz).
-
-On an 8 MHz 68000, 8 000 000 cycles ≈ 1 second.
-
-Later: allow a suffix — `timeout 5s`, `timeout 500ms` — as syntactic
-sugar for cycle counts.
+Durations take a suffix (`5s`, `500ms`) or a raw count.  Raw counts are
+*scaled* cycles (68K cycles × 64, `kCycleScale`): one second is about
+501 M on an 8 MHz Plus and 1 G on a 16 MHz Mac II.  A second means one
+second of the real machine's CPU time, which matches the guest clock at
+1× speed only (see DEBUGGER.md, "Units").
 
 ### type
 
@@ -366,7 +366,7 @@ falls out for free.
 # Boot disk: thinkc-build.hfs (THINK C as startup app)
 # SharedDrive: shared/ (contains project + source)
 
-timeout 40000000                   # ~5s at 8MHz
+set default-timeout 5s
 
 # Dismiss unexpected "Replace?" dialogs automatically
 break text "Replace existing"

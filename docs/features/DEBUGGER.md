@@ -438,16 +438,16 @@ Settings are managed with `set <name> <value>` and `show [<name>]`:
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `default-timeout` | duration | 0 (infinite) | Default cycle budget for `wait` (0 = infinite) |
+| `default-timeout` | duration | 0 (infinite) | Default timeout for `wait` (0 = infinite) |
 | `confirm` | bool | off | Require y/n for destructive commands (e.g. `delete` all) |
 
 ```
 (dbg) set default-timeout 10s
-default-timeout = 80000000
+default-timeout = 5013468970 scaled cycles (~10.00s)
 (dbg) set confirm on
 confirm = on
 (dbg) show
-default-timeout      = 80000000    Default cycle budget for 'wait' commands (0 = infinite)
+default-timeout      = 5013468970  Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)
 confirm              = on          Require y/n confirmation for destructive commands
 ```
 
@@ -684,10 +684,19 @@ inter-key delays (~20ms at 8 MHz emulated speed).
 Timeout and duration values accept human-readable formats:
 - `5s` — 5 seconds of emulated time
 - `500ms` — 500 milliseconds
-- `5M` — 5 million cycles
-- `100k` — 100 thousand cycles
-- `40000000` — raw cycle count
+- `5M` — 5 million scaled cycles
+- `100k` — 100 thousand scaled cycles
+- `40000000` — raw scaled cycle count
 - `off` / `none` — no timeout (infinite)
+
+**Units.** Raw counts are *scaled* cycles: 68K cycles × 64
+(`kCycleScale`), the unit of the emulator's internal clock.  A second
+is the CPU time of one second on the real machine: about 501 M scaled
+cycles on an 8 MHz Plus/SE, 1 G on a 16 MHz Mac II.  At 1× speed this is
+exactly the guest's clock (`Ticks`, `Time`).  At higher speeds the guest
+gets more CPU per tick, so its clock advances more slowly than the
+duration: `wait for 10s` at 16× moves `Ticks` by about 38, not 600.
+Messages print both forms, e.g. `5013468970 scaled cycles (~10.00s)`.
 
 ```
 (dbg) set default-timeout 10s

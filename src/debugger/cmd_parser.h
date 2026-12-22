@@ -20,6 +20,7 @@ struct Token
 	Kind kind;
 	std::string text;
 	uint64_t numValue; // valid when kind == Number
+	bool glued = false; // no whitespace between this token and the previous one ("5s" → 5, s)
 
 	bool isWord() const { return kind == Kind::Word; }
 	bool isWord(std::string_view s) const { return kind == Kind::Word && text == s; }

@@ -8,6 +8,7 @@
 #include "debugger/symbols.h"
 #include "debugger/settings.h"
 #include "debugger/cmd_script.h"
+#include "debugger/duration.h"
 
 #include "core/extn_clip.h"
 #include "core/machine.h"
@@ -468,7 +469,8 @@ static void InfoScript(Debugger &dbg)
 	if (timeout == 0)
 		io.write("Default timeout: off (infinite)\n");
 	else
-		io.write("Default timeout: %" PRIu64 " cycles\n", timeout);
+		io.write("Default timeout: %s\n",
+				 DescribeDuration(timeout, ScriptCyclesPerSecond()).c_str());
 
 	// Active scriptOwned breakpoints
 	int count = 0;

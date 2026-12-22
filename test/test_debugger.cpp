@@ -654,7 +654,7 @@ TEST_CASE("settings init and get uint64")
 	SettingsInit();
 	uint64_t v = 0;
 	CHECK(SettingGetUInt64("default-timeout", v));
-	CHECK(v == 40'000'000);
+	CHECK(v == 0); // infinite by default (3b15175)
 }
 
 TEST_CASE("settings set and get uint64")
@@ -682,7 +682,7 @@ TEST_CASE("settings format uint64")
 	SettingsInit();
 	std::string out;
 	CHECK(SettingFormat("default-timeout", out));
-	CHECK(out == "40000000");
+	CHECK(out == "0");
 }
 
 TEST_CASE("settings unknown name returns false")
@@ -784,4 +784,107 @@ TEST_CASE("duration format M suffix")
 TEST_CASE("duration format off")
 {
 	CHECK(FormatDuration(0, 8'000'000) == "off");
+}
+
+/* ════════════════════════════════════════════════════════
+   Duration arguments (tokenized) — issue #3
+   ════════════════════════════════════════════════════════ */
+
+TEST_CASE("tokenize marks glued tokens")
+{
+	auto t = Tokenize("wait for 3s 500 ms");
+	// wait, for, 3, s, 500, ms, End
+	REQUIRE(t.size() == 7);
+	CHECK_FALSE(t[0].glued);
+	CHECK_FALSE(t[1].glued);
+	CHECK(t[2].isNumber());
+	CHECK_FALSE(t[2].glued);
+	CHECK(t[3].isWord("s"));
+	CHECK(t[3].glued);
+	CHECK_FALSE(t[4].glued);
+	CHECK_FALSE(t[5].glued);
+}
+
+TEST_CASE("tokenize quoted string then glued word")
+{
+	auto t = Tokenize("\"a\"b");
+	REQUIRE(t.size() == 3);
+	CHECK(t[1].glued);
+}
+
+TEST_CASE("tokenize x/10i still splits count and format")
+{
+	auto t = Tokenize("x/10i $400");
+	REQUIRE(t.size() == 6);
+	CHECK(t[2].isNumber());
+	CHECK(t[2].numValue == 10);
+	CHECK(t[3].isWord("i"));
+}
+
+TEST_CASE("duration arg rejoins number and unit")
+{
+	auto t = Tokenize("3s");
+	uint64_t c = 0;
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 2);
+	CHECK(c == 3000);
+
+	t = Tokenize("500ms");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 2);
+	CHECK(c == 500);
+
+	t = Tokenize("5M");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 2);
+	CHECK(c == 5'000'000);
+}
+
+TEST_CASE("duration arg raw numbers")
+{
+	uint64_t c = 0;
+	auto t = Tokenize("40000000");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 1);
+	CHECK(c == 40'000'000);
+
+	t = Tokenize("0x100");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 1);
+	CHECK(c == 0x100);
+
+	t = Tokenize("$100");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 1);
+	CHECK(c == 0x100);
+}
+
+TEST_CASE("duration arg off and absent")
+{
+	uint64_t c = 7;
+	auto t = Tokenize("off");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 1);
+	CHECK(c == 0);
+
+	c = 7;
+	t = Tokenize("");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 0);
+	CHECK(c == 7);
+}
+
+TEST_CASE("duration arg number followed by separate word")
+{
+	// "3 s" is not "3s": the number stands alone, the word is left
+	uint64_t c = 0;
+	auto t = Tokenize("3 s");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 1);
+	CHECK(c == 3);
+}
+
+TEST_CASE("duration arg rejects unknown unit")
+{
+	uint64_t c = 7;
+	auto t = Tokenize("5x");
+	CHECK(ParseDurationArg(t, 0, 1000, c) == 0);
+	CHECK(c == 7);
+}
+
+TEST_CASE("duration describe")
+{
+	CHECK(DescribeDuration(0, 1000) == "off");
+	CHECK(DescribeDuration(2500, 1000) == "2500 scaled cycles (~2.50s)");
 }

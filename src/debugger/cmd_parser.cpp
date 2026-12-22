@@ -76,13 +76,28 @@ std::vector<Token> Tokenize(std::string_view line)
 	int pos = 0;
 	int len = static_cast<int>(line.size());
 
+	/* Track adjacency so callers can rejoin tokens the lexer split,
+	   e.g. the duration "5s" (Number 5, Word s). */
+	size_t lastCount = 0;
+	int lastEnd = -1;
+	bool startGlued = false;
+
 	while (pos < len)
 	{
+		/* Close the token the previous iteration produced, if any */
+		if (tokens.size() != lastCount)
+		{
+			tokens.back().glued = startGlued;
+			lastCount = tokens.size();
+			lastEnd = pos;
+		}
+
 		/* Skip whitespace */
 		while (pos < len && line[pos] == ' ')
 			++pos;
 		if (pos >= len) break;
 
+		startGlued = (pos == lastEnd);
 		char c = line[pos];
 
 		/* Quoted string — everything between quotes is one Word token */
@@ -189,6 +204,7 @@ std::vector<Token> Tokenize(std::string_view line)
 		/* Unknown character — skip */
 		++pos;
 	}
+	if (tokens.size() != lastCount) tokens.back().glued = startGlued;
 
 	/* Sentinel */
 	Token end;

@@ -9,6 +9,7 @@
 #include "debugger/expr.h"
 #include "debugger/settings.h"
 #include "debugger/duration.h"
+#include "debugger/cmd_script.h"
 
 #include "core/machine.h"
 #include "cpu/m68k.h"
@@ -354,27 +355,19 @@ void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 			}
 			case SettingType::UInt64:
 			{
-				// Try duration parser first (handles 5s, 500ms, 5M, 100k, off, etc.)
-				uint64_t cycles;
-				if (ParseDuration(args[valueIdx].text, 8'000'000, cycles))
-				{
-					SettingSetUInt64(name, cycles);
-				}
-				else if (args[valueIdx].isNumber())
-				{
-					SettingSetUInt64(name, args[valueIdx].numValue);
-				}
-				else
+				// Durations (5s, 500ms, 5M, 100k, off) or raw scaled cycles
+				const uint64_t hz = ScriptCyclesPerSecond();
+				uint64_t cycles = 0;
+				if (!ParseDurationArg(args, static_cast<size_t>(valueIdx), hz, cycles))
 				{
 					dbg.io().write("Expected number or duration for '%.*s'\n",
 								   static_cast<int>(d.name.size()), d.name.data());
 					return;
 				}
-				std::string val;
-				SettingFormat(name, val);
+				SettingSetUInt64(name, cycles);
 				dbg.io().write("%.*s = %s\n",
 							   static_cast<int>(d.name.size()), d.name.data(),
-							   val.c_str());
+							   DescribeDuration(cycles, hz).c_str());
 				return;
 			}
 			case SettingType::String:
