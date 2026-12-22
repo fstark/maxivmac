@@ -317,6 +317,37 @@ void ImGuiBackend::runLoop()
 						continue;
 				}
 
+				if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+					 event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+					event.button.button == SDL_BUTTON_RIGHT)
+				{
+					PlatformEvent pe = translateSdlEvent(event);
+					if (pe.type != PlatformEvent::Type::None)
+					{
+						const uint8_t ctrlKey = SDLScan2MacKeyCode(SDL_SCANCODE_LCTRL);
+						if (ctrlKey != 0xFF)
+						{
+							PlatformEvent ctrlEvt;
+							ctrlEvt.type = (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+											 ? PlatformEvent::Type::KeyDown
+											 : PlatformEvent::Type::KeyUp;
+							ctrlEvt.macKeyCode = ctrlKey;
+
+							if (ctrlEvt.type == PlatformEvent::Type::KeyDown)
+							{
+								shell_->dispatchEvent(ctrlEvt);
+								shell_->dispatchEvent(pe);
+							}
+							else
+							{
+								shell_->dispatchEvent(pe);
+								shell_->dispatchEvent(ctrlEvt);
+							}
+							continue;
+						}
+					}
+				}
+
 				PlatformEvent pe = translateSdlEvent(event);
 				if (pe.type != PlatformEvent::Type::None) shell_->dispatchEvent(pe);
 			}
