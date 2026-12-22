@@ -75,7 +75,12 @@ public:
 		if (hasLogFile())
 			mirrorToLog(fmt, ap);
 		else
+		{
 			std::vprintf(fmt, ap);
+			// stdout is block-buffered when redirected to a file or pipe:
+			// flush so logs can be followed live and survive a kill (#6).
+			std::fflush(stdout);
+		}
 	}
 
 	void endResponse() override {}
