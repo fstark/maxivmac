@@ -732,7 +732,7 @@ static uint32_t GetROMCmpZeroMask()
 	{
 		return (cfg.romSize > 0x00020000) ? 0 : 0x00020000;
 	}
-	/* SE, Classic, PB100, II, IIx all use 0 */
+	/* SE, Classic, PB100, II all use 0 */
 	return 0;
 }
 
@@ -744,7 +744,7 @@ static uint32_t GetOverlayROMCmpZeroMask()
 	if (m <= MacModel::Mac512Ke) return 0x00100000;
 	if (m <= MacModel::Plus) return 0x00020000;
 	if (m <= MacModel::Classic) return 0x00300000;
-	/* PB100, II, IIx */
+	/* PB100, II */
 	return 0;
 }
 
@@ -850,7 +850,7 @@ static void FinishATTList()
 	}
 }
 
-/* Mac II/IIx: RAM24 setup with VIA2 bank select */
+/* Mac II: RAM24 setup with VIA2 bank select */
 static void SetUp_RAM24()
 {
 	const auto &cfg = g_rig->config();
@@ -924,7 +924,7 @@ static void SetUp_RAM24()
 	}
 }
 
-/* Mac II/IIx I/O address space */
+/* Mac II I/O address space */
 namespace io32
 {
 constexpr uint32_t kBase = 0x50000000;
@@ -943,7 +943,7 @@ constexpr uint32_t kBase = 0x00F00000;
 constexpr uint32_t kMask = 0x00F1E000;
 } // namespace io24
 
-/* Mac II/IIx: I/O space setup */
+/* Mac II: I/O space setup */
 static void SetUp_io()
 {
 	ATTer r{};
@@ -1061,7 +1061,7 @@ static void SetUp_io()
 	AddToATTList(&r);
 }
 
-/* Mac II/IIx: 24-bit address space setup */
+/* Mac II: 24-bit address space setup */
 static void SetUp_address24()
 {
 	const auto &cfg = g_rig->config();
@@ -1123,7 +1123,7 @@ static void SetUp_address24()
 	SetUp_io();
 }
 
-/* Mac II/IIx: 32-bit address space setup */
+/* Mac II: 32-bit address space setup */
 static void SetUp_address32()
 {
 	const auto &cfg = g_rig->config();
@@ -1238,7 +1238,7 @@ static void SetUp_address32()
 	SetUp_io();
 }
 
-/* Mac II/IIx: address space dispatcher */
+/* Mac II: address space dispatcher */
 static void SetUp_address_II()
 {
 	if (ADDR32)
@@ -1764,7 +1764,7 @@ void MemOverlay_ChangeNtfy()
 
 void Addr32_ChangeNtfy()
 {
-	/* Mac II/IIx use 24/32-bit addressing mode switch */
+	/* Mac II uses 24/32-bit addressing mode switch */
 	if (g_rig->config().isIIFamily())
 	{
 		SetUpMemBanks();
@@ -1899,8 +1899,8 @@ bool AddrSpac_Init()
 	   models like Classic (SCSIOvIRQ) and PB100 (PMU bus bit 4) can
 	   use VIA1 Port A bit 4 for something other than the overlay.
 
-	   For all other models (Plus, 512Ke, 128K, SE, SEFDHD, MacII,
-	   MacIIx) the two must stay in bi-directional sync — just as they
+	   For all other models (Plus, 512Ke, 128K, SE, SEFDHD,
+	   MacII) the two must stay in bi-directional sync — just as they
 	   were when they shared the same wire index.  No recursion guard
 	   is needed because WireBus::set() only fires callbacks on actual
 	   value changes. */
@@ -1991,7 +1991,7 @@ void MemoryReset()
 	SetUpMemBanks();
 }
 
-/* PowerOff_ChangeNtfy: only wired on Mac II/IIx (see AddrSpac_Init) */
+/* PowerOff_ChangeNtfy: only wired on Mac II (see AddrSpac_Init) */
 extern void PowerOff_ChangeNtfy();
 extern bool g_debuggerActive;
 

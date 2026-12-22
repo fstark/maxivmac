@@ -62,7 +62,7 @@ same time (not on Windows).
 
 | Flag | Description |
 |------|-------------|
-| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `MacIIx`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512Ke`, `MacPlusKanji`, `Twig43`, `Twiggy` (default: `MacII`) |
+| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512Ke`, `MacPlusKanji`, `Twig43`, `Twiggy` (default: `MacII`) |
 | `--rom=PATH` | Path to ROM file (auto-detected from model if omitted) |
 | `--romdir=DIR` | Directory to search for ROM files |
 | `--ram=SIZE` | RAM size: `1M`, `2M`, `4M`, `8M` (default: model-specific) |

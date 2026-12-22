@@ -156,7 +156,7 @@ of the sample period spent in the "on" phase.
 
 ### Classic Sound vs. ASC
 
-| Feature           | Classic Sound (Plus/SE/Classic) | ASC (Mac II/IIx/PB100)         |
+| Feature           | Classic Sound (Plus/SE/Classic) | ASC (Mac II/PB100)         |
 |-------------------|---------------------------------|---------------------------------|
 | Sound source      | Samples in top of main RAM      | Dedicated ASC chip with FIFO    |
 | Volume control    | 3-bit via VIA1 port A           | ASC register-based              |

@@ -22,7 +22,7 @@
 
 /* Global singleton */
 
-/* All supported models (Plus through IIx) have XPRAM */
+/* All supported models (Plus through II) have XPRAM */
 #define PARAMRAMSize 256
 
 #define GROUP1_BASE 0x10

@@ -202,7 +202,7 @@ maxivmac --model=MacPlus --shared ~/Desktop/shared MacPlus.mac
 
 | Flag | Description |
 |------|-------------|
-| `--model=MODEL` | `MacPlus` `MacSE` `MacII` `MacIIx` `Classic` `PB100` `Mac128K` `Mac512Ke` … (default: `MacII`) |
+| `--model=MODEL` | `MacPlus` `MacSE` `MacII` `Classic` `PB100` `Mac128K` `Mac512Ke` … (default: `MacII`) |
 | `--rom=PATH` | ROM file (auto-detected from model name if omitted) |
 | `--romdir=DIR` | Additional directory to search for ROMs |
 | `--datadir=DIR` | maxivmac `data/` directory (default: found next to the executable) |

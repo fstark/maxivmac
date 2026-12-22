@@ -98,7 +98,6 @@ Key flags: `--model`, `--rom`, `--romdir`, `--ram`, `--screen`, `--speed`, `--sc
 | Classic | 68000 | 512 KB | 512×342×1 | Classic | ADB |
 | PB100 | 68000 | 256 KB | 640×400×1 | ASC | PMU |
 | II | 68020+FPU | 256 KB | 640×480×8 | ASC | ADB |
-| IIx | 68030+FPU | 256 KB | 640×480×8 | ASC | ADB |
 
 ## MachineConfig Key Fields
 

@@ -8,9 +8,9 @@
 #include "core/model_defs.h"
 #include "core/config_loader.h"
 
-TEST_CASE("ModelDef table has 12 entries")
+TEST_CASE("ModelDef table has 11 entries")
 {
-	CHECK(kModelDefs.size() == 12);
+	CHECK(kModelDefs.size() == 11);
 }
 
 TEST_CASE("ModelDef table covers all MacModel values")
@@ -18,7 +18,7 @@ TEST_CASE("ModelDef table covers all MacModel values")
 	constexpr MacModel allModels[] = {
 		MacModel::Twig43,  MacModel::Twiggy, MacModel::Mac128K, MacModel::Mac512Ke,
 		MacModel::Kanji,   MacModel::Plus,	 MacModel::SE,		MacModel::SEFDHD,
-		MacModel::Classic, MacModel::PB100,	 MacModel::II,		MacModel::IIx,
+		MacModel::Classic, MacModel::PB100,	 MacModel::II,
 	};
 	for (auto m : allModels)
 	{
@@ -95,7 +95,7 @@ TEST_CASE("ModelDefForSlug finds all models by slug")
 {
 	const char *slugs[] = {
 		"Twig43", "Twiggy", "128K",	   "512Ke", "Kanji", "Plus",
-		"SE",	  "SEFDHD", "Classic", "PB100", "II",	 "IIx",
+		"SE",	  "SEFDHD", "Classic", "PB100", "II",
 	};
 	for (const char *s : slugs)
 	{
@@ -114,8 +114,7 @@ TEST_CASE("ParseModelName accepts slug")
 	CHECK(m == MacModel::Plus);
 	CHECK(ParseModelName("II", m));
 	CHECK(m == MacModel::II);
-	CHECK(ParseModelName("IIx", m));
-	CHECK(m == MacModel::IIx);
+	CHECK_FALSE(ParseModelName("IIx", m));
 }
 
 TEST_CASE("ParseModelName accepts legacy aliases")
@@ -145,7 +144,7 @@ TEST_CASE("ModelToString round-trips")
 	constexpr MacModel allModels[] = {
 		MacModel::Twig43,  MacModel::Twiggy, MacModel::Mac128K, MacModel::Mac512Ke,
 		MacModel::Kanji,   MacModel::Plus,	 MacModel::SE,		MacModel::SEFDHD,
-		MacModel::Classic, MacModel::PB100,	 MacModel::II,		MacModel::IIx,
+		MacModel::Classic, MacModel::PB100,	 MacModel::II,
 	};
 	for (auto m : allModels)
 	{

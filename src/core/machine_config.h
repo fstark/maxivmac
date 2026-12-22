@@ -48,7 +48,6 @@ enum class MacModel : int
 	Classic = 8,
 	PB100 = 9,
 	II = 10,
-	IIx = 11,
 };
 
 /* Relational operators for MacModel — ordered by enum value. */
@@ -88,7 +87,7 @@ struct MachineConfig
 	const char *romFileName = "MacII.ROM";
 
 	// Extension / NuBus space
-	uint32_t extnBlockBase = 0x50F0C000; // Mac II/IIx default
+	uint32_t extnBlockBase = 0x50F0C000; // Mac II default
 	uint8_t extnLn2Spc = 7;				 // 128 bytes (legacy + register blocks)
 
 	// Derived feature flags (set by model factory)
@@ -119,7 +118,7 @@ struct MachineConfig
 	VIAConfig via2Config;
 
 	// Helper predicates
-	bool isIIFamily() const { return model == MacModel::II || model == MacModel::IIx; }
+	bool isIIFamily() const { return model == MacModel::II; }
 	bool isCompactMac() const { return model <= MacModel::Plus; }
 	bool isSEFamily() const
 	{

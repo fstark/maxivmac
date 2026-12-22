@@ -29,7 +29,7 @@ by a separately-allocated VRAM block.
 Same as compact Macs but using the SE/Classic ROM.  Screen hack patches
 are at different ROM offsets.  Always 1 bpp.
 
-### 2.3 Mac II family (MacII, MacIIx)
+### 2.3 Mac II
 
 * **Location:** dedicated VRAM at `g_vidMem`, mapped by the NuBus
   address decoder at `0xF9900000`
@@ -57,7 +57,7 @@ are at different ROM offsets.  Always 1 bpp.
 |---|---|:---:|:---:|:---:|
 | 128K–Plus | main RAM top | 512×342 | 0 (1 bpp) | no |
 | SE–Classic | main RAM top | 512×342 | 0 (1 bpp) | no |
-| Mac II/IIx | VRAM (NuBus) | 640×480 | 3 (8 bpp) | yes |
+| Mac II | VRAM (NuBus) | 640×480 | 3 (8 bpp) | yes |
 | PB100 | VRAM | 640×400 | 0 (1 bpp) | no |
 
 ## 3. Depth encoding

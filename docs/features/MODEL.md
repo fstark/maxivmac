@@ -16,7 +16,7 @@ A static, immutable description of a Macintosh hardware platform.
 Defined in C++ as `constexpr` data.  Ships compiled into the binary.
 The user never edits a Model.
 
-Each of the 12 `MacModel` enum values has exactly one Model
+Each of the 11 `MacModel` enum values has exactly one Model
 definition.  A Model describes:
 
 - Identity: enum id, internal name (e.g. "Macintosh Plus"), CLI
@@ -144,9 +144,13 @@ A `.mac` file with zero disks is valid — the Mac boots to the
 
 ### Models
 
-All 12 `MacModel` values have Model definitions:
+All 11 `MacModel` values have Model definitions:
 Twig43, Twiggy, Mac128K, Mac512Ke, Kanji, Plus, SE, SEFDHD,
-Classic, PB100, II, IIx.
+Classic, PB100, II.
+
+The IIx was removed: its ROM file was a copy of the Mac II ROM and it
+ran on the 68020 core, so it was a Mac II under another name. A real
+IIx needs 68030 emulation.
 
 ### Bundled Macintoshes
 

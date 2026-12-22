@@ -64,7 +64,7 @@ for the guest but is by far the most complex:
 
 This is a possible future project but is **out of scope** for the initial
 networking milestone. The SLIP approach works on *every* model the emulator
-supports (Plus through IIx) and requires zero new hardware emulation.
+supports (Plus through II) and requires zero new hardware emulation.
 
 ### Why SLIP, Not PPP?
 
@@ -279,7 +279,7 @@ networking plan resumes from Milestone 1 below, which assumes a working
 
 | Approach | Guest SW | Host Complexity | Models | Privileges | Lines of Code |
 |----------|----------|-----------------|--------|------------|---------------|
-| **SLIP over SCC + libslirp** | MacTCP only | Low | All (Plus→IIx) | None | ~300 |
+| **SLIP over SCC + libslirp** | MacTCP only | Low | All (Plus→II) | None | ~300 |
 | PPP over SCC + libslirp | MacTCP + MacPPP | Medium | All | None | ~2,500 |
 | Emulated NuBus Ethernet | MacTCP or OT | Very High | Mac II only | None | ~5,000+ |
 | Emulated PDS Ethernet (SE/30) | MacTCP or OT | Very High | SE/30 only | None | ~5,000+ |

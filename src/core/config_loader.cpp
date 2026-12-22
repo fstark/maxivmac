@@ -146,7 +146,7 @@ void PrintUsage(const char *progname)
 			"Usage: %s [options] [disk1.img] [disk2.img] ...\n"
 			"\n"
 			"Options:\n"
-			"  --model=MODEL    Mac model (= ROM base name): MacPlus, MacSE, MacII, MacIIx,\n"
+			"  --model=MODEL    Mac model (= ROM base name): MacPlus, MacSE, MacII,\n"
 			"                   Classic, PB100, SEFDHD, Mac128K, Mac512Ke, MacPlusKanji,\n"
 			"                   Twig43, Twiggy  (default: MacII)\n"
 			"  --rom=PATH       Path to ROM file (auto-detected from model if omitted)\n"

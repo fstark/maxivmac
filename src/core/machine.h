@@ -20,7 +20,6 @@
 #define kEmMd_Classic 8
 #define kEmMd_PB100 9
 #define kEmMd_II 10
-#define kEmMd_IIx 11
 
 #define RAMSafetyMarginFudge 4
 

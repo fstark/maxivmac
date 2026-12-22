@@ -107,7 +107,7 @@ parameters are available for reading.
 
 Address varies by model:
 - Compact Macs (Plus, SE, Classic, etc.): `$F0C020`
-- Mac II / IIx: `$50F0C020`
+- Mac II: `$50F0C020`
 
 ### Clipboard commands (`extn_clip.cpp`)
 

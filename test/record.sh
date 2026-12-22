@@ -5,7 +5,7 @@
 #
 # Usage:  ./test/record.sh                    # record all listed models
 #         ./test/record.sh MacPlus             # record only MacPlus
-#         ./test/record.sh MacPlus MacII MacIIx  # record specific models
+#         ./test/record.sh MacPlus MacII  # record specific models
 
 set -e
 
@@ -18,7 +18,7 @@ DISK_TMP="$TESTDIR/.608_record.hfs"
 
 # ── Models to record ──────────────────────────────────
 # Add new models here as they become bootable.
-ALL_MODELS="MacPlus MacSE MacII MacIIx Classic Mac512Ke"
+ALL_MODELS="MacPlus MacSE MacII Classic Mac512Ke"
 # PB100 Mac128K
 
 if [ $# -gt 0 ]; then

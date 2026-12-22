@@ -327,7 +327,7 @@ static uint32_t getSonyDriverBase()
 	if (m == MacModel::Mac128K) return 0x1690;
 	if (m <= MacModel::Plus) return 0x17D30;
 	if (m <= MacModel::Classic) return 0x34680;
-	return 0x2D72C; /* II/IIx */
+	return 0x2D72C; /* II */
 }
 #define Sony_DriverBase getSonyDriverBase()
 
