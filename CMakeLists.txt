@@ -12,11 +12,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # ---------------------------------------------------------------------------
 # Version from git (generated at build time)
 # ---------------------------------------------------------------------------
+# MAXIVMAC_VERSION overrides git describe (e.g. for package builds without .git)
+set(MAXIVMAC_VERSION "" CACHE STRING "Version string (default: from git describe)")
 set(VERSION_GENERATED "${CMAKE_BINARY_DIR}/generated/version.cpp")
 add_custom_target(generate_version ALL
     COMMAND ${CMAKE_COMMAND}
         -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
         -DBINARY_DIR=${CMAKE_BINARY_DIR}
+        -DVERSION_OVERRIDE=${MAXIVMAC_VERSION}
         -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
     BYPRODUCTS "${VERSION_GENERATED}"
     COMMENT "Stamping git version"
@@ -27,6 +30,7 @@ if(NOT EXISTS "${VERSION_GENERATED}")
         COMMAND ${CMAKE_COMMAND}
             -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
             -DBINARY_DIR=${CMAKE_BINARY_DIR}
+            -DVERSION_OVERRIDE=${MAXIVMAC_VERSION}
             -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
     )
 endif()
@@ -440,3 +444,28 @@ if(UNIX)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_tests_properties(debugger_smoke script_tests PROPERTIES TIMEOUT 600)
 endif()
+
+# ---------------------------------------------------------------------------
+# Install: maxivmac.app on macOS, bin/ + share/ elsewhere
+# ---------------------------------------------------------------------------
+# The app carries its data/ (found next to the executable at run time, see
+# ResolveDataDir): debugger definitions, default icons, ROMs, the Tool Disk,
+# and the machines and System disks from dist/.  The development machines in
+# data/macs (which use disks outside git) are not installed.
+include(GNUInstallDirs)
+if(APPLE)
+    set(MAXIVMAC_APP "maxivmac.app")
+    configure_file(cmake/Info.plist.in "${CMAKE_BINARY_DIR}/Info.plist" @ONLY)
+    install(TARGETS maxivmac RUNTIME DESTINATION "${MAXIVMAC_APP}/Contents/MacOS")
+    install(FILES "${CMAKE_BINARY_DIR}/Info.plist" DESTINATION "${MAXIVMAC_APP}/Contents")
+    install(FILES src/resources/ICONAPPO.icns DESTINATION "${MAXIVMAC_APP}/Contents/Resources"
+        RENAME maxivmac.icns)
+    set(MAXIVMAC_DATA_DEST "${MAXIVMAC_APP}/Contents/Resources/data")
+else()
+    install(TARGETS maxivmac RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    set(MAXIVMAC_DATA_DEST "${CMAKE_INSTALL_DATADIR}/maxivmac/data")
+endif()
+install(DIRECTORY data/debug data/defaults data/icons data/roms data/system
+    DESTINATION "${MAXIVMAC_DATA_DEST}")
+install(DIRECTORY dist/macs DESTINATION "${MAXIVMAC_DATA_DEST}")
+install(FILES extras/disks/608.hfs DESTINATION "${MAXIVMAC_DATA_DEST}/disks")

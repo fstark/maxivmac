@@ -1,0 +1,6 @@
+# Mac Plus · System 6.0.8 (shipped with the app)
+name = Mac Plus · System 6
+description = The classic compact Macintosh, System 6.0.8.
+model = Plus
+disk = @disks/608.hfs
+icon = @icons/128-2.png
