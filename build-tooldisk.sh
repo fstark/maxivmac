@@ -88,8 +88,8 @@ DBG_SCRIPT="$TOOLDISK_DIR/build-tooldisk.dbg"
 
 if [[ -x "$MAXIVMAC" ]]; then
     echo "Booting emulator to create Desktop file..."
-#    "$MAXIVMAC" --headless --dbg-script="$DBG_SCRIPT" "$MAC_FILE" || true
-    "$MAXIVMAC" --dbg-script="$DBG_SCRIPT" "$MAC_FILE" || true
+    "$MAXIVMAC" --headless --dbg-script="$DBG_SCRIPT" "$MAC_FILE" || true
+    # "$MAXIVMAC" --dbg-script="$DBG_SCRIPT" "$MAC_FILE" || true
 else
     echo "Warning: maxivmac not found at $MAXIVMAC — skipping Desktop file creation."
     echo "         The Finder will show a warning on first mount."
