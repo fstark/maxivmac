@@ -46,7 +46,17 @@ The emulator requires a ROM file and at least one disk image:
 ./bld/macos/maxivmac --model=MacPlus disk.img
 ```
 
-ROM auto-detection searches `./`, `roms/`, and `--romdir` for `<MODEL>.ROM`.
+ROM auto-detection searches `./`, `--romdir`, `<datadir>/roms/` and `roms/` for `<MODEL>.ROM`.
+
+maxivmac finds its `data/` directory (ROMs, `.mac` machines, debugger
+definitions) next to the executable, in `Contents/Resources/data` of a
+macOS app bundle, in `<prefix>/share/maxivmac/data`, two levels up from
+the binary (`bld/<preset>/maxivmac` in a checkout) or in `./data`.  Use
+`--datadir=DIR` to choose another.
+
+Mounted disk images are locked (`flock`) while the emulator runs, so
+another emulator or a tool such as hfsutils can't modify them at the
+same time (not on Windows).
 
 ### Command-Line Options
 
@@ -75,7 +85,11 @@ ROM auto-detection searches `./`, `roms/`, and `--romdir` for `<MODEL>.ROM`.
 | `--verify=PATH` | Verify against golden file (exit 0=pass, 1=fail) |
 | `--trace=PATH` | Write CPU+IO text trace to file |
 | `--trace-cpu=PATH` | Write CPU-only text trace to file |
+| `--snapshot-interval=N` | With `--record`/`--verify`: instructions between snapshots |
+| `--max-instructions=N` | With `--record`/`--verify`: instructions to run (no effect otherwise) |
 | `--title=TEXT` | Window title |
+| `--datadir=DIR` | maxivmac `data/` directory (default: next to the executable, in the app bundle, or `./data`) |
+| `--dbglog=PATH` | Write the emulator's internal debug log to PATH (default: none) |
 | `-h`, `--help` | Show help |
 | positional args | Disk image paths |
 

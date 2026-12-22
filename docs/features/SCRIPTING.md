@@ -6,8 +6,10 @@ launch apps, and shut down.  These compose freely with existing
 debugger commands (breakpoints, tracing, memory inspection), so you
 can instrument a scripted run.
 
-Commands that inject guest-side actions (`launch`, `exittoshell`,
-`shutdown`) require the SharedDrive INIT to be loaded in the guest.
+Commands that act on the guest take the `guest` prefix (`guest type`,
+`guest key`, `guest screenshot`, …).  Those that ask the guest to do
+something (`guest launch`, `guest exittoshell`, `guest shutdown`)
+require the SharedDrive INIT to be loaded in the guest.
 
 ## Core model
 
@@ -29,13 +31,38 @@ breakpoint features (conditions, ignore counts, attached commands).
 Scripts are regular `.dbg` files, run with existing flags:
 
 ```sh
-maxivmac -disk boot.hfs --headless --dbg-script=build.dbg          # headless, max speed
-maxivmac -disk boot.hfs --debugger --dbg-script=build.dbg          # visible window, drops to prompt on finish
+maxivmac --headless --dbg-script=build.dbg boot.hfs          # no window
+maxivmac --debugger --dbg-script=build.dbg boot.hfs          # visible window, drops to prompt on finish
 ```
 
-`--headless` implies max speed and no display window.  If any command
-fails (timeout, explicit `fail`), the emulator exits non-zero, prints
-the error to stderr, and saves a screenshot.
+`--headless` runs without a display window.  If any command fails
+(timeout, explicit `fail`), the emulator exits with status 1, prints
+the error with the script line number, and saves a screenshot.
+
+**Files.** Relative paths in a script (`guest screenshot`, `wait screen`
+reference images) are relative to the script's directory, not to the
+current directory.  Failure screenshots go there too, named after the
+script line (`fail-<line>.png`).
+
+**Data directory.** Text matching needs the trap definitions in
+`data/debug/`.  maxivmac finds `data/` next to its executable (or in
+the app bundle, or `./data`); `--datadir=DIR` overrides.  Without it,
+`wait text` and `break text` fail at once instead of waiting forever.
+
+**Log.** The debugger flushes stdout after every line, so a log
+redirected to a file can be followed live (`tail -f`) and survives a
+kill.
+
+**Watchdogs.** An external watchdog can ask a hung script what it's
+looking at (POSIX):
+
+```sh
+kill -USR1 <pid>   # saves <script-dir>/signal-<n>.png, keeps running
+kill -TERM <pid>   # saves <script-dir>/killed.png, flushes, exits 143
+```
+
+Both print the line the script is waiting at.  A second `SIGTERM`
+terminates at once.
 
 Since it's just a `.dbg` file, you can also `source build.dbg` from
 the interactive debugger prompt.
@@ -128,6 +155,7 @@ breakpoint target:
 | `wait text "pattern" <timeout>` | Text match with explicit timeout |
 | `wait screen "ref.png"` | Screen match |
 | `wait screen "ref.png" <timeout> <pct>` | Screen match with budget + threshold |
+| `wait for 2s` | A fixed amount of emulated time |
 | `wait off` | Power-off |
 | `wait $40122E` | PC hits address |
 | `wait main` | PC hits symbol |
@@ -139,10 +167,9 @@ deletes the other.  The timeout defaults to the `default-timeout`
 setting (`set default-timeout 30s`; 0 = infinite, the default).
 
 **On timeout failure:**
+- Print `TIMEOUT (line N): …` to the debugger output
 - Save screenshot to `<script-dir>/fail-<line>.png`
-- Print error to stderr
-- In headless mode: exit non-zero
-- In interactive mode: drop to debugger prompt
+- Exit with status 1
 
 **Interactive use:** If you type `wait` at the prompt with no pending
 script, it behaves like `tbreak <condition>` + `continue` — stops
@@ -166,22 +193,22 @@ Durations take a suffix (`5s`, `500ms`) or a raw count.  Raw counts are
 second of the real machine's CPU time, which matches the guest clock at
 1× speed only (see DEBUGGER.md, "Units").
 
-### type
+### guest type
 
 ```
-type "hello world"
+guest type "hello world"
 ```
 
 Inject text as keystrokes.  UTF-8 in the script, converted to MacRoman
 key events in the guest.  Each character produces a key-down/key-up
 pair.  Does not resume the guest — just enqueues input.
 
-### key
+### guest key
 
 ```
-key return
-key cmd-K
-key cmd-shift-S
+guest key return
+guest key cmd-K
+guest key cmd-shift-S
 ```
 
 Inject a single key press, optionally with modifiers.  Does not resume
@@ -199,33 +226,46 @@ followed by ~20ms pause before the next event.  Times are converted
 to cycles.  If the queue is empty, the first event is immediate;
 subsequent events are scheduled relative to the previous one.
 
-`type` and `key` both push to the same queue — you can interleave
-them freely, and the timing is cumulative.
+`guest type` and `guest key` both push to the same queue — you can
+interleave them freely, and the timing is cumulative.
 
-### info keys
-
-```
-info keys
-```
-
-Show the pending input queue — future key-down/key-up events and
-their scheduled cycle counts.  Useful for debugging when keystrokes
-aren't being consumed as expected.
-
-### clear keys
+### guest clearkeys
 
 ```
-clear keys
+guest clearkeys
 ```
 
 Discard all pending key events from the input queue.
 
-### showtext
+### guest click, guest drag, and the mouse
 
 ```
-showtext on
-showtext off
-showtext
+guest click button "OK"          # a dialog button, by title
+guest click 100 50               # press and release at once
+guest drag 20 10 40 28           # press, move with the button held, release
+guest drag 20 10 40 28 16        #   ... in 16 steps (default 8)
+guest mousedown 20 10            # lower level: press (moving first if x y given)
+guest mousemove 40 28            #   move
+guest mouseup                    #   release (moving first if x y given)
+```
+
+`guest click` releases the button right after pressing it: fine for
+buttons, but it can't choose a menu item.  To choose one, press on the
+menu title and release on the item: `guest drag 20 10 40 28` chooses
+the first item of the Apple menu.  The guest receives mouse events at
+most once per tick, so these commands space their events in guest
+ticks and suspend the script until the last one has been delivered.
+
+The application must be idle: a gesture made while it is busy (e.g. the
+Finder still drawing its windows after boot) is over before it calls
+`MenuSelect`.  Wait for the screen to settle first (`wait for 5s`).
+
+### guest showtext
+
+```
+guest showtext on
+guest showtext off
+guest showtext
 ```
 
 Toggle live display of captured text to the console.  When enabled,
@@ -239,10 +279,10 @@ every `Text`-typed trap parameter is printed as it fires:
 Useful for discovering what strings to match with `wait text` or
 `break text`.  With no argument, toggles.
 
-### launch
+### guest launch
 
 ```
-launch "Shared Drive:My App"
+guest launch "Shared Drive:My App"
 ```
 
 Launch an application by its Mac path.  The INIT handles this via
@@ -254,30 +294,32 @@ The INIT's jGNE filter runs in the context of the current app, so
 new one.  Under MultiFinder, `_Launch` should spawn a new process
 instead of replacing the current one, but this needs testing.
 
-### screenshot
+### guest screenshot
 
 ```
-screenshot "label"
+guest screenshot "label"
 ```
 
-Save the current framebuffer to `<script-dir>/label.png`.
+Save the current framebuffer to `<script-dir>/label.png` (a relative
+name is relative to the script's directory; outside a script, to the
+current directory).
 
 Also saved automatically on timeout/failure (`<script-dir>/fail-<line>.png`).
 
-### exittoshell
+### guest exittoshell
 
 ```
-exittoshell
+guest exittoshell
 ```
 
 Queue an `_ExitToShell` command to the INIT, terminating the current
 application.  Under non-MultiFinder this returns to the Finder (or
 whatever launched the app).
 
-### shutdown
+### guest shutdown
 
 ```
-shutdown
+guest shutdown
 ```
 
 Queue a `_ShutDown` command to the INIT — the Mac goes through its
@@ -320,6 +362,18 @@ text breakpoint eventually fires (or times out), the script resumes.
 
 This means user breakpoints compose: they interrupt execution, you
 inspect, you continue, and the script picks up where it left off.
+`continue` only resumes the script itself when it isn't waiting on a
+condition of its own.
+
+**Breakpoint commands during a script.**  A breakpoint with `commands`
+stops, runs its commands, and carries on only if they resume (`continue`,
+`step`, a `wait`); otherwise you get the prompt, as above.  The commands
+never touch the suspended script: the `wait` it's in keeps waiting.  So
+to react to something and carry on, end the list with `continue`; to
+abort, end it with `fail`.
+
+In a script, `commands N` takes the script's next lines, up to `end`,
+as the command list.
 
 ## Composability with existing commands
 
@@ -328,36 +382,37 @@ existing features work:
 
 ```
 # Persistent text breakpoint with auto-commands (≈ "ontext")
-break text "Replace existing"
-  commands
-    key return
-  end
+break text "Replace existing"          # breakpoint 1
+commands 1
+  guest key return
+  continue
+end
 
 # Catch errors — persistent, never deleted
-break text "Error"
-  commands
-    screenshot "error"
-    fail "compile error"
-  end
+break text "Error"                     # breakpoint 2
+commands 2
+  guest screenshot "error"
+  fail "compile error"
+end
 
 # Trace every instruction between two UI events
 wait text "Open"
 trace insns on
-key return
+guest key return
 wait text "MyFile.c"
 trace insns off
 
 # Break on a trap during a compile
 wait text "SharedDrive.c"
 break GetResource
-key cmd-K
-wait text "Build succeeded" 400000000
+guest key cmd-K
+wait text "Build succeeded" 60s
 delete 1
 ```
 
-Note: persistent breakpoints with `commands` that include `key` or
-`continue` give you reactive handlers — the old `ontext` concept
-falls out for free.
+Note: persistent breakpoints with `commands` that end with `continue`
+give you reactive handlers — the old `ontext` concept falls out for
+free.  `commands` takes the breakpoint's number, as printed by `break`.
 
 ## Example: build an INIT with THINK C
 
@@ -370,26 +425,26 @@ set default-timeout 5s
 
 # Dismiss unexpected "Replace?" dialogs automatically
 break text "Replace existing"
-  commands
-    key return
-    continue
-  end
+commands 1
+  guest key return
+  continue
+end
 
 # THINK C launches, shows Open dialog
 wait text "Open"
-key tab                            # switch to SharedDrive volume
-type "Shared Drive"
-key return
+guest key tab                      # switch to SharedDrive volume
+guest type "Shared Drive"
+guest key return
 
 # Project opens, source window visible
 wait text "SharedDrive.c"
 
 # Build
-key cmd-K
-wait text "Save code resource" 400000000   # long compile — ~50s budget
-key return
+guest key cmd-K
+wait text "Save code resource" 60s # long compile
+guest key return
 
 # Back to editor = build complete
 wait text "SharedDrive.c"
-shutdown
+guest shutdown
 ```

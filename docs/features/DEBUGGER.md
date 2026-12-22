@@ -43,7 +43,13 @@ multiple scripts are processed in order.
 Script parsing rules:
 - Lines starting with `#` are comments.
 - Empty / whitespace-only lines are skipped.
-- `commands … end` blocks work normally.
+- `commands N … end` blocks take the script's lines up to `end`.
+- Relative paths (screenshots, reference images) are relative to the
+  script's directory.
+
+The debugger needs `data/debug/` (trap, type and global definitions).
+It is found next to the executable, in the macOS app bundle, or in
+`./data`; `--datadir=DIR` overrides.
 
 ---
 
@@ -339,8 +345,9 @@ Instruction log output matches the `--log-start` format.
 ### Breakpoint Commands
 
 Any breakpoint or watchpoint can have a list of commands that execute
-automatically when it fires.  Commands are entered interactively after
-`commands <id>`:
+automatically when it fires.  At the prompt, commands are entered
+interactively after `commands <id>`; in a script, they are the
+script's next lines up to `end`:
 
 ```
 (dbg) break GetResource
@@ -362,6 +369,13 @@ When breakpoint 1 fires, the debugger:
 
 This lets Beatrix capture exactly the instructions inside a trap call
 without drowning in output.
+
+Every kind of breakpoint (address, trap, text, screen, power-off) works
+the same way: it stops, runs its commands, and carries on only if the
+commands resume execution (`continue`, `step`, `finish`, a `wait`…).
+Commands after the one that resumes are not run.  Without a resuming
+command, you get the prompt.  Breakpoint commands never resume a
+suspended script: a script's `wait` keeps waiting.
 
 Another example — log every call to SetTrapAddress:
 ```
@@ -675,7 +689,7 @@ inter-key delays (~20ms at 8 MHz emulated speed).
 |---------|-------------|
 | `wait text "pattern" [timeout]` | Suspend script until captured text contains pattern |
 | `wait screen "ref.png" [timeout] [pct]` | Suspend script until screen matches reference |
-| `wait for <duration>` | Suspend script for N emulated CPU cycles |
+| `wait for <duration>` | Suspend script for an amount of emulated time (`2s`, `500ms`) |
 | `wait off [timeout]` | Suspend script until guest power-off |
 | `wait <addr\|symbol> [timeout]` | Suspend script until address is reached |
 | `wait trap <name> [timeout]` | Suspend script until trap fires |
@@ -712,8 +726,11 @@ before matching.
 `wait screen` performs OCR on the current frame buffer and does a
 substring match on the recognized text.
 
-`wait for` simply pauses script execution for the given number of
-cycles, allowing the guest to run freely.
+`wait for` simply pauses script execution for the given duration,
+allowing the guest to run freely.
+
+On a timeout the script fails: it prints `TIMEOUT (line N): …`, saves
+`<script-dir>/fail-<line>.png` and exits with status 1.
 
 ### Guest OS Control
 
@@ -764,8 +781,36 @@ to have `windowKind == 2` (dialog).
 
 `click button` performs a case-insensitive substring match on button
 titles, computes the button's center in global coordinates, and
-injects mouse-move + mouse-down + mouse-up events with appropriate
-timing (~15ms between events).
+injects mouse-move + mouse-down + mouse-up events in quick succession.
+
+### Mouse
+
+| Command | Description |
+|---------|-------------|
+| `guest drag <x1> <y1> <x2> <y2> [steps]` | Press at (x1,y1), move with the button held, release at (x2,y2) |
+| `guest mousedown [<x> <y>]` | Press the button (moving first if a point is given) |
+| `guest mousemove <x> <y>` | Move the mouse |
+| `guest mouseup [<x> <y>]` | Release the button (moving first if a point is given) |
+
+`guest click` releases at once, so it can't choose a menu item: use
+`guest drag` from the menu title to the item, e.g. `guest drag 20 10 40 28`
+for the first item of the Apple menu.  Events are spaced in guest ticks
+(the guest takes at most one mouse event per tick), and the script
+waits until the last one is delivered.  The application must be idle
+when the gesture starts.
+
+### Screenshots and watchdogs
+
+| Command / signal | Description |
+|------------------|-------------|
+| `guest screenshot "name"` | Save the screen to `<script-dir>/name.png` |
+| `kill -USR1 <pid>` | Save `<script-dir>/signal-<n>.png` and keep running |
+| `kill -TERM <pid>` | (script mode) save `<script-dir>/killed.png`, flush, exit 143 |
+
+The signal messages say which script line is waiting, which is what a
+watchdog wants to know about a hung script.  Debugger output is flushed
+after every line, so a redirected log is complete when the emulator is
+killed.
 
 ### Text Display
 
