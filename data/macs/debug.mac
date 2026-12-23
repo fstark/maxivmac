@@ -6,4 +6,3 @@ model = Plus
 disk = @disks/ii-753.hfs
 disk = macsrc/build.hfs
 shared = macsrc/init
-icon = @icons/128-2.png

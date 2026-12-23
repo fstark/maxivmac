@@ -7,6 +7,7 @@
 #include "platform/imgui_launcher.h"
 #include "platform/platform_config.h"
 #include "platform/gl_texture.h"
+#include "platform/imgui_machine_picture.h"
 #include "core/model_defs.h"
 #include <algorithm>
 #include <imgui.h>
@@ -30,6 +31,30 @@ namespace
 {
 
 constexpr std::string_view kDefaultLauncherPage = "main";
+constexpr float kIconSize = 96.0f;
+
+MachinePicture pictureFor(const MacFileEntry &e)
+{
+	PictureInput in;
+	in.model = e.model;
+	in.caseId = e.caseId;
+	in.screenW = e.screenW;
+	in.screenH = e.screenH;
+	in.screenDepthLog2 = e.screenDepth;
+	in.bootDiskMissing = !e.allDisksAvailable;
+	return ComposeMachinePicture(in);
+}
+
+Look nextLook(Look look)
+{
+	switch (look)
+	{
+		case Look::Outline: return Look::Shaded;
+		case Look::Shaded: return Look::ShadedOutline;
+		case Look::ShadedOutline: return Look::Outline;
+	}
+	return Look::ShadedOutline;
+}
 
 std::string normalizedPageName(const MacFileEntry &entry)
 {
@@ -52,12 +77,16 @@ Launcher::~Launcher()
 {
 	for (auto tex : textures_)
 		if (tex) glDeleteTextures(1, &tex);
+	ReleaseMachinePictureTextures();
 }
 
 /* Store parsed .mac entries for display. */
 void Launcher::init(std::vector<MacFileEntry> entries)
 {
 	entries_ = std::move(entries);
+	pictures_.clear();
+	for (const auto &e : entries_)
+		pictures_.push_back(pictureFor(e));
 	rebuildVisiblePages();
 }
 
@@ -79,6 +108,7 @@ void Launcher::loadTextures()
 void Launcher::draw()
 {
 	selectedMac_ = nullptr;
+	if (ImGui::IsKeyPressed(ImGuiKey_L, false)) look_ = nextLook(look_);
 
 	/* Draw the info popup first so its dismiss check runs before
 	   drawInfoButton() can set displayedMac_ on the same frame. */
@@ -214,7 +244,7 @@ void Launcher::drawCards()
 		cols = 3;
 		cardW = (avail - (cols - 1) * gap) / cols;
 	}
-	float cardH = 135.0f;
+	float cardH = kIconSize + 71.0f; /* icon + name and three text lines */
 
 	float totalW = cols * cardW + (cols - 1) * gap;
 	float offsetX = (avail - totalW) * 0.5f;
@@ -338,31 +368,20 @@ void Launcher::drawCardHover(const MacFileEntry &e, bool valid)
 	}
 }
 
-/* Draw the card icon: PNG texture if available, else a colored square with
-   the first letter of the machine name. */
-void Launcher::drawCardIcon(int index, float cardW, bool valid)
+/* Draw the card icon: the .mac file's PNG if it has one, else the
+   generated machine picture. */
+void Launcher::drawCardIcon(int index, float cardW, bool /*valid*/)
 {
-	float iconSize = 64.0f;
-	ImGui::SetCursorPosX((cardW - iconSize) * 0.5f);
+	ImGui::SetCursorPosX((cardW - kIconSize) * 0.5f);
 
 	if (index < (int)textures_.size() && textures_[index])
 	{
-		ImGui::Image((ImTextureID)(uintptr_t)textures_[index], ImVec2(iconSize, iconSize));
+		ImGui::Image((ImTextureID)(uintptr_t)textures_[index], ImVec2(kIconSize, kIconSize));
+		return;
 	}
-	else
-	{
-		const auto &e = entries_[index];
-		ImVec2 iconPos = ImGui::GetCursorScreenPos();
-		ImU32 iconColor = valid ? IM_COL32(100, 149, 237, 255) : IM_COL32(80, 80, 80, 255);
-		ImGui::GetWindowDrawList()->AddRectFilled(
-			iconPos, ImVec2(iconPos.x + iconSize, iconPos.y + iconSize), iconColor, 6.0f);
-		char initial[2] = {e.name.empty() ? '?' : e.name[0], 0};
-		ImVec2 letterSize = ImGui::CalcTextSize(initial);
-		ImGui::GetWindowDrawList()->AddText(ImVec2(iconPos.x + (iconSize - letterSize.x) * 0.5f,
-												   iconPos.y + (iconSize - letterSize.y) * 0.5f),
-											IM_COL32(255, 255, 255, 255), initial);
-		ImGui::Dummy(ImVec2(iconSize, iconSize));
-	}
+	DrawMachinePicture(ImGui::GetWindowDrawList(), pictures_[index], look_,
+					   ImGui::GetCursorScreenPos(), kIconSize);
+	ImGui::Dummy(ImVec2(kIconSize, kIconSize));
 }
 
 /* Draw the card text lines: name (bold), CPU · RAM, resolution, boot disk
@@ -379,17 +398,26 @@ void Launcher::drawCardText(const MacFileEntry &e, float cardW, bool valid)
 	ImGui::GetWindowDrawList()->AddText(ImVec2(namePos.x + 1.0f, namePos.y), IM_COL32(0, 0, 0, 255),
 										e.name.c_str());
 
-	/* CPU · RAM and resolution from ModelDef */
+	/* CPU · RAM and screen: the .mac file's overrides, else the model's defaults */
 	const ModelDef *def = ModelDefFor(e.model);
 	if (def)
 	{
+		const uint32_t ramKB = e.ramOverrideMB ? e.ramOverrideMB * 1024
+											   : (def->ramASize + def->ramBSize) / 1024;
 		char cpuLine[32];
-		snprintf(cpuLine, sizeof(cpuLine), "%s · %u MB", def->use68020 ? "68020" : "68000",
-				 (def->ramASize + def->ramBSize) / (1024 * 1024));
+		if (ramKB >= 1024)
+			snprintf(cpuLine, sizeof(cpuLine), "%s · %u MB", def->use68020 ? "68020" : "68000",
+					 ramKB / 1024);
+		else
+			snprintf(cpuLine, sizeof(cpuLine), "%s · %u KB", def->use68020 ? "68020" : "68000", ramKB);
 		drawCenteredText(cpuLine, cardW);
 
-		char resLine[16];
-		snprintf(resLine, sizeof(resLine), "%ux%u", def->screen.width, def->screen.height);
+		const bool custom = e.screenW && e.screenH;
+		const unsigned w = custom ? e.screenW : def->screen.width;
+		const unsigned h = custom ? e.screenH : def->screen.height;
+		const unsigned depthLog2 = custom ? e.screenDepth : def->screen.depth;
+		char resLine[24];
+		snprintf(resLine, sizeof(resLine), "%ux%ux%u", w, h, 1u << depthLog2);
 		drawCenteredText(resLine, cardW);
 	}
 

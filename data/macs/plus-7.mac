@@ -6,4 +6,3 @@ disk = @disks/ii-701.hfs
 disk = macsrc/build.hfs
 shared = @shared/shared
 shared = macsrc/init
-icon = @icons/128-2.png

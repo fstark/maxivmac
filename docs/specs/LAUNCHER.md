@@ -20,10 +20,13 @@ the available `.mac` files to boot.
 `.mac` files are loaded from `data/macs/` at startup.
 
 - 4-column grid (falls back to 3 columns if the available width per card drops below 120 px).
-- Cards are 135 px tall, 16 px gap between cards, centered in the window.
+- Cards are 167 px tall (96 px icon + text), 16 px gap between cards, centered in the window.
 - Each card shows:
-  - A 64×64 px icon: PNG loaded from the `iconPath` field in the `.mac` file, or a
-    colored square with the machine's first letter if no icon is available.
+  - A 96×96 px icon: a picture of the machine generated from the `.mac` file (its case,
+    its monitor and its screen), see [machine_icons](../machine_icons/README.md). An
+    `icon =` PNG in the `.mac` file replaces it.  Pressing **L** cycles through the three
+    looks (outline, shaded, shaded with an outline); the default is shaded with an
+    outline.
   - Machine name below the icon.
 
 **Valid card** (ROM and all disk images present and found on disk):
