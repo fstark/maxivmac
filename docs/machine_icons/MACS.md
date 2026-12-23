@@ -123,28 +123,23 @@ flat.
 
 ---
 
-## Front geometry (to measure)
+## Front geometry
 
-For each case we need, in mm from the top-left of the front face:
+In mm from the top-left of the front face. None of this is published: it
+is measured from photos, scaled by the published width. These values are
+in [machine_picture.cpp](../../src/launcher/machine_picture.cpp); change
+both together.
 
-- the visible screen rectangle (compacts and portable);
-- the bezel or recess around it;
-- the floppy slots;
-- the badge;
-- any grooves or lines.
+| Case | Face / foot | Bezel rect (x, y, w, h) | Glass rect | Slots (centre line) | Badge | Other | Source |
+|---|---|---|---|---|---|---|---|
+| 128K / 512K / Plus | face 0–294, foot 294–345, inset 6 | 21, 28, 207, 156 | 29, 35, 189, 142 | x 122–222, y 228 | 16 mm square plate at 21, 246 | keyboard jack 18 × 20 at 205, 305 | 128K photo, straight on (good) |
+| SE / SE-HD / SE FDHD | face 0–298, foot 298–345, vertically ribbed | 23, 24, 200, 182 | 31, 32, 184, 156 | x 132–218, y 225.5 and 261.5 (HD: upper slot plugged) | logo at 34, 287 | 8 horizontal ribs from y 212, every 9 mm; drive lights at x 224; name at 182–226, y 286 | SE photo, three-quarter view (rough) |
+| Classic | face 0–312, lower panel from 233, foot 312–335, inset 8 | 19, 29, 205, 177 | 30, 41, 183, 150 | x 107–198, y 244 | logo at 30, 262, name to its right | drive light at 206, 244 | Classic photo, three-quarter view (rough) |
+| PowerBook 100 (lid) | estimate | 36, 18, 207, 135 | LCD 42.5, 24, 194, 121 | — | — | trackball, keyboard rows | not measured |
+| II | estimate | — | — | x 255–345 and 362–452, y 73 | logo at 36, 72 | top line at y 26, bottom recess 18 mm | not measured |
 
-None of this is published. Measure it from straight-on photos, scaling by
-the published width. Record the photo's source next to each row.
-
-| Case | Screen rect (x, y, w, h mm) | Bezel rect | Slots | Badge | Source photo |
-|---|---|---|---|---|---|
-| 128K / 512K / Plus | TBD | TBD | TBD | TBD | |
-| SE / SE FDHD | TBD | TBD | TBD | TBD | |
-| Classic | TBD | TBD | TBD | TBD | |
-| PowerBook 100 (lid) | TBD | TBD | — | TBD | |
-| II | — | — | TBD | TBD | |
-
-The [mockup](README.md#mockup) uses rough estimates for these, done by eye.
+The picture is centred in the glass. A compact Mac's 512×342 picture is
+180.6 × 120.7 mm (72 dpi).
 
 ---
 

@@ -288,6 +288,16 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 		{
 			out.iconPath = std::string(val);
 		}
+		else if (key == "case")
+		{
+			out.caseId = ParseCaseName(val);
+			if (!out.caseId)
+			{
+				errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": unknown case '" +
+						   std::string(val) + "'";
+				return false;
+			}
+		}
 		else if (key == "speed")
 		{
 			out.speed = parseSpeedSpec(val, errorOut);

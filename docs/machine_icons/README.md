@@ -26,16 +26,21 @@ collected here.
 
 ## Decisions so far
 
-- **Front view only**, in two looks:
+- **Front view only**, in three looks:
   - **outline:** black-and-white line art;
-  - **shaded:** platinum grey or beige, with light shading.
+  - **shaded:** platinum grey, beige or dark grey, with soft strokes;
+  - **shaded with an outline:** the same colours with black strokes.
 - **The ROM model picks the default case.** One ROM can match several
   real cases, so a cosmetic `case =` key in the `.mac` file overrides it:
   a beige or platinum Plus, a 512K drawn for a 512Ke, an SE with two
   floppies or with a hard disk. Emulation never reads this key. Only
   machines maxivmac really emulates get a case: no SE/30 or IIcx while
   there is no 68030. Default cases are listed in
-  [MACS.md](MACS.md#emulated-models--default-case).
+  [MACS.md](MACS.md#emulated-models--default-case). Values (any letter
+  case): `128K`, `512K`, `Plus`, `Plus-platinum`, `SE`, `SE-HD`,
+  `SE-FDHD`, `Classic`, `PB100`, `II`.
+- **Badges:** a generic fruit shape on Apple machines, a plain nameplate
+  on generic monitors.
 - **The screen setting picks the monitor.** Standard Apple resolutions get
   the matching Apple monitor. Anything else gets a generic monitor. See
   [MONITORS.md](MONITORS.md#matching-rule).
@@ -48,6 +53,10 @@ collected here.
   rectangle. They are not part of the case drawing.
 
 ## Drawing model
+
+The code is in [src/launcher/machine_picture.cpp](../../src/launcher/machine_picture.cpp).
+To review every picture at once, `bld/<preset>/machine-pictures sheet.svg [size]`
+writes a contact sheet of all cases and monitors in all looks.
 
 Every case and monitor is described in real millimetres:
 
@@ -109,18 +118,12 @@ an optional `.mac` key.
 
 ## Open questions
 
-- **Icon size.** The card shows 64 px today. The mockup suggests 96. Card
-  height and grid columns would change with it
-  (see [specs/LAUNCHER.md](../specs/LAUNCHER.md)).
-- **The `case =` key:** its spelling and its values, including colour
-  variants such as a beige vs platinum Plus.
+- **Icon size.** 96 px is the plan, 128 the alternative. Card height and
+  grid columns change with it (see [specs/LAUNCHER.md](../specs/LAUNCHER.md)).
+- **Default look:** outline, shaded, or shaded with an outline.
 - **The screen-content hint:** a key in the `.mac` file (name and values),
   learned through the INIT, or both. Where would snapshots be stored?
-- **Badge:** a generic fruit shape, the real Apple logo, or none. Generic
-  monitors get a plain nameplate.
 - **Outline look:** should it force monochrome screen contents?
-- **Generic monitor size:** strictly in proportion to the resolution
-  (~76 dpi), or scaled down for large resolutions, as in the mockup?
 - **Rendering:** draw with ImDrawList every frame, or render once into a
   texture per entry?
 - **Twiggy prototypes:** draw them as a 128K, or as their own case?

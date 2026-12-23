@@ -8,6 +8,8 @@
 #pragma once
 
 #include "core/machine_config.h"
+#include "launcher/machine_picture.h"
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,6 +37,9 @@ struct MacFileEntry
 
 	// Icon (optional PNG path, resolved after validation)
 	std::string iconPath;
+
+	// Case drawn in the launcher (cosmetic; default comes from the model)
+	std::optional<CaseId> caseId;
 
 	// Overrides (0 = use model default)
 	uint32_t ramOverrideMB = 0;

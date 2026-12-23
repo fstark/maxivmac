@@ -1,0 +1,117 @@
+/*
+	test_machine_picture.cpp
+
+	Tests for the launcher machine pictures: case names, default cases,
+	monitor matching and composition.
+*/
+
+#include "doctest/doctest.h"
+#include "config/mac_file.h"
+#include "launcher/machine_picture.h"
+#include <algorithm>
+
+static PictureInput input(MacModel m, uint16_t w = 0, uint16_t h = 0, uint8_t depthLog2 = 0)
+{
+	PictureInput in;
+	in.model = m;
+	in.screenW = w;
+	in.screenH = h;
+	in.screenDepthLog2 = depthLog2;
+	return in;
+}
+
+static int countRole(const MachinePicture &pic, Role role)
+{
+	return static_cast<int>(
+		std::ranges::count_if(pic.prims, [role](const Prim &p) { return p.role == role; }));
+}
+
+TEST_CASE("Case names round-trip and ignore case")
+{
+	for (CaseId id : {CaseId::Mac128K, CaseId::Mac512K, CaseId::Plus, CaseId::PlusPlatinum, CaseId::SE,
+					  CaseId::SEHD, CaseId::SEFDHD, CaseId::Classic, CaseId::PB100, CaseId::MacII})
+		CHECK(ParseCaseName(CaseName(id)) == id);
+	CHECK(ParseCaseName("plus-PLATINUM") == CaseId::PlusPlatinum);
+	CHECK_FALSE(ParseCaseName("SE/30"));
+	CHECK_FALSE(ParseCaseName(""));
+}
+
+TEST_CASE("Default case per model")
+{
+	CHECK(DefaultCaseFor(MacModel::Twiggy) == CaseId::Mac128K);
+	CHECK(DefaultCaseFor(MacModel::Mac512Ke) == CaseId::Mac512K);
+	CHECK(DefaultCaseFor(MacModel::Kanji) == CaseId::Plus);
+	CHECK(DefaultCaseFor(MacModel::SEFDHD) == CaseId::SEFDHD);
+	CHECK(DefaultCaseFor(MacModel::PB100) == CaseId::PB100);
+	CHECK(DefaultCaseFor(MacModel::II) == CaseId::MacII);
+}
+
+TEST_CASE("Monitor matching follows MONITORS.md")
+{
+	CHECK(MonitorForScreen(640, 480, 0) == MonitorId::HiResMono);
+	CHECK(MonitorForScreen(640, 480, 3) == MonitorId::Rgb13);
+	CHECK(MonitorForScreen(512, 384, 3) == MonitorId::Rgb12);
+	CHECK(MonitorForScreen(640, 870, 0) == MonitorId::Portrait);
+	CHECK(MonitorForScreen(832, 624, 3) == MonitorId::Color16);
+	CHECK(MonitorForScreen(1152, 870, 0) == MonitorId::TwoPage);
+	CHECK(MonitorForScreen(1152, 870, 3) == MonitorId::Color21);
+	CHECK(MonitorForScreen(1024, 768, 3) == MonitorId::Generic);
+}
+
+TEST_CASE("Compact Mac at its native screen has no monitor")
+{
+	MachinePicture pic = ComposeMachinePicture(input(MacModel::Plus));
+	CHECK(pic.caseId == CaseId::Plus);
+	CHECK(pic.monitor == MonitorId::None);
+	CHECK(countRole(pic, Role::Dither) == 1); // mono desktop
+}
+
+TEST_CASE("Mac II uses the model's default screen")
+{
+	MachinePicture pic = ComposeMachinePicture(input(MacModel::II));
+	CHECK(pic.monitor == MonitorId::Rgb13); // 640x480x8
+	CHECK(countRole(pic, Role::DesktopColor) == 1);
+}
+
+TEST_CASE("Compact Mac with a non-native screen gets an external monitor")
+{
+	MachinePicture pic = ComposeMachinePicture(input(MacModel::Plus, 728, 474, 0));
+	CHECK(pic.monitor == MonitorId::Generic);
+	CHECK(countRole(pic, Role::Glass) == 2); // the external CRT and the dark built-in one
+	CHECK(countRole(pic, Role::Dither) == 1);
+}
+
+TEST_CASE("Case override and missing boot disk")
+{
+	PictureInput in = input(MacModel::Plus);
+	in.caseId = CaseId::PlusPlatinum;
+	in.bootDiskMissing = true;
+	MachinePicture pic = ComposeMachinePicture(in);
+	CHECK(pic.caseId == CaseId::PlusPlatinum);
+	CHECK(std::ranges::any_of(pic.prims, [](const Prim &p) { return p.glyph == '?'; }));
+}
+
+TEST_CASE("Pictures fit in the unit square")
+{
+	for (auto in : {input(MacModel::Plus), input(MacModel::PB100), input(MacModel::II, 1152, 870, 0),
+					input(MacModel::SE, 1024, 768, 0), input(MacModel::II, 1024, 768, 3)})
+	{
+		for (const Prim &p : ComposeMachinePicture(in).prims)
+		{
+			CHECK(p.x >= -0.001f);
+			CHECK(p.y >= -0.001f);
+			CHECK(p.x + p.w <= 1.001f);
+			CHECK(p.y + p.h <= 1.001f);
+		}
+	}
+}
+
+TEST_CASE("ParseMacFile: case key")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(ParseMacFileFromString("name = T\nmodel = SE\ncase = SE-HD\n", "t.mac", e, err));
+	CHECK(e.caseId == CaseId::SEHD);
+	CHECK_FALSE(ParseMacFileFromString("name = T\nmodel = SE\ncase = SE/30\n", "t.mac", e, err));
+	CHECK(err.find("unknown case") != std::string::npos);
+}

@@ -99,22 +99,16 @@ monitor next to it, and its own screen is drawn dark.
 
 ## Generic monitor
 
-A third-party monitor with no specific model. It is drawn in a cooler grey
-than Apple's platinum, with a plain nameplate instead of a logo, so it
-reads as "not Apple".
+A late-80s third-party CRT with no specific model. It is drawn in a cooler
+grey than Apple's platinum, with a darker bezel, so it reads as "not
+Apple":
 
-It is sized from the resolution, assuming roughly 72–80 dpi like the
-period's Apple monitors:
-
-- image width ≈ W / 76 in, image height ≈ H / 76 in;
-- case = image + a bezel of ~1.2 in on the sides and top, and a ~2.5 in
-  chin;
-- a neck-and-foot stand, unlike the Apple monitors, which sit flat on the
-  CPU.
-
-The mockup scales more gently, about W^0.55, so that very large screens
-don't dwarf the CPU. Which of the two to keep is an open question in the
-README.
+- the picture is sized from the resolution at 80 dpi;
+- the glass is the picture plus 12 mm on the sides and 11 mm top and bottom;
+- the case adds 32 mm on the sides, 30 mm on top and a 62 mm chin;
+- the chin holds a plain nameplate, two knobs and a green power light;
+- it stands on a tilt-swivel pedestal, unlike the Apple monitors, which
+  sit flat on the CPU.
 
 ---
 

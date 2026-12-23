@@ -55,6 +55,7 @@ set(MINIVMAC_SOURCES
     src/core/model_defs.cpp
     src/core/config_loader.cpp
     src/config/mac_file.cpp
+    src/launcher/machine_picture.cpp
     src/core/wire_bus.cpp
     src/core/ict_scheduler.cpp
     src/core/rig.cpp
@@ -348,6 +349,16 @@ set_source_files_properties(tools/icon_extract/stb_impl.cpp PROPERTIES
 )
 
 # ---------------------------------------------------------------------------
+# Machine picture contact sheet (launcher icons review)
+# ---------------------------------------------------------------------------
+add_executable(machine-pictures
+    tools/machine_pictures/machine_pictures.cpp
+    src/launcher/machine_picture.cpp
+)
+target_include_directories(machine-pictures PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_options(machine-pictures PRIVATE -Wall -Wextra -Werror)
+
+# ---------------------------------------------------------------------------
 # AppleDouble → MacBinary converter
 # ---------------------------------------------------------------------------
 add_executable(ad2bin
@@ -419,6 +430,8 @@ add_executable(tests
     test/test_ui.cpp
     test/test_model_defs.cpp
     test/test_mac_file.cpp
+    test/test_machine_picture.cpp
+    src/launcher/machine_picture.cpp
     src/core/model_defs.cpp
     src/core/machine_config.cpp
     src/core/config_loader.cpp
