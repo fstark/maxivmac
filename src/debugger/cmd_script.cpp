@@ -39,6 +39,18 @@ uint64_t ScriptCyclesPerSecond()
 	return 130240ULL * clockMult * kCycleScale * 60147 / 1000;
 }
 
+// Scaled cycles per guest tick at the current speed.  The mouse and keyboard
+// devices take at most one event per 60 Hz tick, and a speed multiplier runs 2^speed ticks'
+// worth of CPU per tick, so spacing events by guest ticks keeps them apart
+// and gives the guest's own clock (Ticks, VBL tasks) the same time at any speed.
+static ScaledCycleCount CyclesPerGuestTick()
+{
+	const uint64_t clockMult = g_rig ? static_cast<uint64_t>(g_rig->config().clockMult) : 1;
+	const uint64_t base = 130240ULL * clockMult * kCycleScale;
+	const unsigned shift = (g_speedValue == 0xFF) ? 6u : std::min<unsigned>(g_speedValue, 6u);
+	return base << shift;
+}
+
 bool RequireTextCapture(Debugger &dbg)
 {
 	if (g_trapDefs.size() > 0) return true;
@@ -353,80 +365,227 @@ void CheckScriptSignals()
 	}
 }
 
+/* ── Keyboard: type, key, keydown, keyup (#37) ─────── */
+
+// Key timing is in guest ticks, so a key is held for the same guest time at
+// any speed and on any model.  Code that polls the keyboard (GetKeys, the
+// KeyMap global, a VBL task) looks once per tick, and a real key press lasts
+// 3-9 ticks.  Successive key events are a tick apart: the keyboard takes at
+// most one per tick.
+static constexpr unsigned kKeyHoldTicks = 6; // ~100 ms
+static constexpr unsigned kKeyGapTicks = 6;	 // between the keys of `guest type`
+
+struct KeyTiming
+{
+	ScaledCycleCount hold;
+	ScaledCycleCount gap;
+};
+
+static KeyTiming DefaultKeyTiming()
+{
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	return {kKeyHoldTicks * tick, kKeyGapTicks * tick};
+}
+
+// Parse "[hold <duration>] [gap <duration>]" from args[i] on.  `5s` and
+// `100ms` are guest time (60.15 ticks per second at the current speed); plain
+// numbers are scaled cycles.
+static bool ParseKeyTiming(Debugger &dbg, const std::vector<Token> &args, size_t i, KeyTiming &kt,
+						   bool allowGap)
+{
+	const uint64_t hz = CyclesPerGuestTick() * 60147 / 1000;
+	while (i < args.size() && !args[i].isEnd())
+	{
+		const bool isHold = args[i].isWord("hold");
+		const bool isGap = allowGap && args[i].isWord("gap");
+		if (!isHold && !isGap)
+		{
+			dbg.io().write("Error: unexpected '%s' (expected hold%s <duration>)\n",
+						   args[i].text.c_str(), allowGap ? " or gap" : "");
+			return false;
+		}
+		uint64_t cycles = 0;
+		const size_t n = ParseDurationArg(args, i + 1, hz, cycles);
+		if (n == 0 || cycles == 0)
+		{
+			dbg.io().write("Error: '%s' needs a duration, e.g. %s 100ms\n", args[i].text.c_str(),
+						   args[i].text.c_str());
+			return false;
+		}
+		(isHold ? kt.hold : kt.gap) = cycles;
+		i += 1 + n;
+	}
+	return true;
+}
+
+// The tokenizer splits "cmd-shift-S" into glued tokens: rejoin them.  Sets
+// *next to the first token after the spec.
+static std::string KeySpecText(const std::vector<Token> &args, size_t *next)
+{
+	std::string spec;
+	size_t i = 0;
+	for (; i < args.size() && !args[i].isEnd(); ++i)
+	{
+		if (i > 0 && !args[i].glued) break;
+		spec += args[i].text;
+	}
+	*next = i;
+	return spec;
+}
+
+static void PushKey(ScaledCycleCount t, uint8_t key, bool down)
+{
+	EventQ_Push({t, EvtQElKind::Key, {.press = {key, down}}});
+}
+
+static constexpr struct
+{
+	uint8_t mask;
+	uint8_t key;
+} kModifierKeys[] = {
+	{kModCmd, MKC_Command},
+	{kModShift, MKC_Shift},
+	{kModOption, MKC_Option},
+	{kModCtrl, MKC_Control},
+};
+
+// Press the modifiers at t, then the key a tick later.  Returns the time of
+// the last event.
+static ScaledCycleCount PushPress(ScaledCycleCount t, const KeySpec &ks, ScaledCycleCount tick)
+{
+	if (ks.modifiers)
+	{
+		for (const auto &m : kModifierKeys)
+			if (ks.modifiers & m.mask) PushKey(t, m.key, true);
+		t += tick;
+	}
+	PushKey(t, ks.keycode, true);
+	return t;
+}
+
+// Release the key at t, then the modifiers a tick later.  Returns the time of
+// the last event.
+static ScaledCycleCount PushRelease(ScaledCycleCount t, const KeySpec &ks, ScaledCycleCount tick)
+{
+	PushKey(t, ks.keycode, false);
+	if (ks.modifiers)
+	{
+		t += tick;
+		for (auto it = std::rbegin(kModifierKeys); it != std::rend(kModifierKeys); ++it)
+			if (ks.modifiers & it->mask) PushKey(t, it->key, false);
+	}
+	return t;
+}
+
+// When the next key may start: now, or `gap` after the key events still
+// queued, so that keys from successive commands follow each other.
+static ScaledCycleCount NextKeyTime(ScaledCycleCount gap)
+{
+	const ScaledCycleCount latest = EventQ_LatestKeyTime();
+	return latest > g_ict.nextCount ? latest + gap : latest;
+}
+
+static void SettleUntil(Debugger &dbg, ScaledCycleCount target, const char *what);
+
 void CmdType(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: type \"text\"\n");
+		dbg.io().write("Usage: guest type \"text\" [hold <duration>] [gap <duration>]\n");
 		return;
 	}
 
+	KeyTiming kt = DefaultKeyTiming();
+	if (!ParseKeyTiming(dbg, args, 1, kt, true)) return;
+
 	// Convert UTF-8 argument to MacRoman for key lookup
 	std::string macRoman = MacRomanFromUTF8(args[0].text);
-	ScaledCycleCount t = EventQ_LatestKeyTime() + 160000;
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = NextKeyTime(kt.gap);
 
 	for (uint8_t ch : macRoman)
 	{
 		auto [keycode, needShift] = CharToMacKey(ch);
 		if (keycode == 0xFF) continue; // unmappable
 
-		if (needShift) EventQ_Push({t, EvtQElKind::Key, {.press = {MKC_Shift, true}}});
-		EventQ_Push({t, EvtQElKind::Key, {.press = {keycode, true}}});
-		EventQ_Push({t + 80000, EvtQElKind::Key, {.press = {keycode, false}}});
-		if (needShift) EventQ_Push({t + 80000, EvtQElKind::Key, {.press = {MKC_Shift, false}}});
-		t += 160000; // ~20ms inter-key gap at 8 MHz
+		const KeySpec ks{keycode, static_cast<uint8_t>(needShift ? kModShift : 0)};
+		t = PushPress(t, ks, tick);
+		t = PushRelease(t + kt.hold, ks, tick);
+		t += kt.gap;
 	}
 
 	dbg.io().write("type \"%s\"\n", args[0].text.c_str());
 }
 
-void CmdKey(Debugger &dbg, const std::vector<Token> &args)
+// Parse "<keyspec> [hold ...]" into ks; prints the error and returns false
+// if the key is unknown.
+static bool ParseKeyArgs(Debugger &dbg, const std::vector<Token> &args, const char *usage,
+						 std::string &spec, KeySpec &ks, KeyTiming *kt)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: key <keyspec>  (e.g. cmd-S, return, cmd-shift-N)\n");
-		return;
+		dbg.io().write("%s", usage);
+		return false;
 	}
-
-	// Reconstruct keyspec from tokens (tokenizer splits on '-')
-	std::string spec;
-	for (const auto &tok : args)
-	{
-		if (tok.isEnd()) break;
-		spec += tok.text;
-	}
-
-	KeySpec ks = ParseKeySpec(spec);
+	size_t next = 0;
+	spec = KeySpecText(args, &next);
+	ks = ParseKeySpec(spec);
 	if (ks.keycode == 0xFF)
 	{
 		dbg.io().write("Error: cannot resolve key '%s'\n", spec.c_str());
-		return;
+		return false;
 	}
+	if (kt) return ParseKeyTiming(dbg, args, next, *kt, false);
+	if (next < args.size() && !args[next].isEnd())
+	{
+		dbg.io().write("Error: unexpected '%s'\n", args[next].text.c_str());
+		return false;
+	}
+	return true;
+}
 
-	ScaledCycleCount t = EventQ_LatestKeyTime() + 160000;
+void CmdKey(Debugger &dbg, const std::vector<Token> &args)
+{
+	std::string spec;
+	KeySpec ks;
+	KeyTiming kt = DefaultKeyTiming();
+	if (!ParseKeyArgs(dbg, args,
+					  "Usage: guest key <keyspec> [hold <duration>]  (e.g. cmd-S, return, "
+					  "escape hold 500ms)\n",
+					  spec, ks, &kt))
+		return;
 
-	// Press modifiers
-	if (ks.modifiers & kModCmd) EventQ_Push({t, EvtQElKind::Key, {.press = {MKC_Command, true}}});
-	if (ks.modifiers & kModShift) EventQ_Push({t, EvtQElKind::Key, {.press = {MKC_Shift, true}}});
-	if (ks.modifiers & kModOption) EventQ_Push({t, EvtQElKind::Key, {.press = {MKC_Option, true}}});
-	if (ks.modifiers & kModCtrl) EventQ_Push({t, EvtQElKind::Key, {.press = {MKC_Control, true}}});
-
-	// Key down/up
-	EventQ_Push({t + 10000, EvtQElKind::Key, {.press = {ks.keycode, true}}});
-	EventQ_Push({t + 90000, EvtQElKind::Key, {.press = {ks.keycode, false}}});
-
-	// Release modifiers
-	ScaledCycleCount release = t + 100000;
-	if (ks.modifiers & kModCtrl)
-		EventQ_Push({release, EvtQElKind::Key, {.press = {MKC_Control, false}}});
-	if (ks.modifiers & kModOption)
-		EventQ_Push({release, EvtQElKind::Key, {.press = {MKC_Option, false}}});
-	if (ks.modifiers & kModShift)
-		EventQ_Push({release, EvtQElKind::Key, {.press = {MKC_Shift, false}}});
-	if (ks.modifiers & kModCmd)
-		EventQ_Push({release, EvtQElKind::Key, {.press = {MKC_Command, false}}});
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = PushPress(NextKeyTime(tick), ks, tick);
+	PushRelease(t + kt.hold, ks, tick);
 
 	dbg.io().write("Key: %s\n", spec.c_str());
+}
+
+// keydown/keyup wait until the events have reached the guest, like the mouse
+// commands, so the next command sees the key held (or released).
+void CmdKeyDown(Debugger &dbg, const std::vector<Token> &args)
+{
+	std::string spec;
+	KeySpec ks;
+	if (!ParseKeyArgs(dbg, args, "Usage: guest keydown <keyspec>  (e.g. shift, escape, cmd-Q)\n",
+					  spec, ks, nullptr))
+		return;
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = PushPress(NextKeyTime(tick), ks, tick);
+	SettleUntil(dbg, t + 3 * tick, ("keydown " + spec).c_str());
+}
+
+void CmdKeyUp(Debugger &dbg, const std::vector<Token> &args)
+{
+	std::string spec;
+	KeySpec ks;
+	if (!ParseKeyArgs(dbg, args, "Usage: guest keyup <keyspec>  (e.g. shift, escape, cmd-Q)\n",
+					  spec, ks, nullptr))
+		return;
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = PushRelease(NextKeyTime(tick), ks, tick);
+	SettleUntil(dbg, t + 3 * tick, ("keyup " + spec).c_str());
 }
 
 void CmdClearKeys(Debugger &dbg, const std::vector<Token> &)
@@ -517,17 +676,6 @@ void CmdClick(Debugger &dbg, const std::vector<Token> &args)
 }
 
 /* ── Mouse: press, move, release, drag (#15) ───────── */
-
-// Scaled cycles per guest tick at the current speed.  The mouse device takes
-// at most one event per 60 Hz tick, and a speed multiplier runs 2^speed ticks'
-// worth of CPU per tick, so spacing events by guest ticks keeps them apart.
-static ScaledCycleCount CyclesPerGuestTick()
-{
-	const uint64_t clockMult = g_rig ? static_cast<uint64_t>(g_rig->config().clockMult) : 1;
-	const uint64_t base = 130240ULL * clockMult * kCycleScale;
-	const unsigned shift = (g_speedValue == 0xFF) ? 6u : std::min<unsigned>(g_speedValue, 6u);
-	return base << shift;
-}
 
 static void PushMousePos(ScaledCycleCount t, int h, int v)
 {

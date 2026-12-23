@@ -197,11 +197,13 @@ second of the real machine's CPU time, which matches the guest clock at
 
 ```
 guest type "hello world"
+guest type "a long string for an editor" hold 20ms gap 20ms
 ```
 
 Inject text as keystrokes.  UTF-8 in the script, converted to MacRoman
 key events in the guest.  Each character produces a key-down/key-up
-pair.  Does not resume the guest — just enqueues input.
+pair (with Shift around it when needed).  Does not resume the guest —
+just enqueues input.
 
 ### guest key
 
@@ -209,6 +211,7 @@ pair.  Does not resume the guest — just enqueues input.
 guest key return
 guest key cmd-K
 guest key cmd-shift-S
+guest key escape hold 500ms
 ```
 
 Inject a single key press, optionally with modifiers.  Does not resume
@@ -217,17 +220,44 @@ the guest — just enqueues a key-down/key-up pair into the input queue.
 **Modifiers:** `cmd`, `shift`, `opt`, `ctrl` — combined with `-`.
 
 **Special keys:** `return`, `enter`, `tab`, `escape`, `delete`, `space`,
-`left`, `right`, `up`, `down`, `f1`–`f15`.
+`left`, `right`, `up`, `down`, `f1`–`f15`; the modifiers and `capslock`
+can also be pressed on their own.
+
+### guest keydown, guest keyup
+
+```
+guest keydown shift
+guest key tab
+guest keyup shift
+
+guest keydown escape          # held until keyup
+wait for 1s
+guest keyup escape
+```
+
+Press a key (or modifiers and a key, `keydown cmd-Q`) and keep it down
+until `guest keyup` with the same keyspec.  Like the mouse commands,
+the script waits until the guest has seen the event, so the next
+command finds the key down (or up) in `KeyMap` ($174) and `GetKeys`.
 
 #### Key timing
 
-Each key event has built-in timing: ~10ms press (key-down → key-up)
-followed by ~20ms pause before the next event.  Times are converted
-to cycles.  If the queue is empty, the first event is immediate;
-subsequent events are scheduled relative to the previous one.
+By default a key is held **100 ms** (6 ticks) and `guest type` leaves
+100 ms between keys, about 5 keys a second: as long as a human press,
+so that code which polls the keyboard once per tick (`GetKeys`, the
+`KeyMap` global, a VBL task, "press a key to stop" loops) sees it.
+Modifiers go down a tick before the key and up a tick after it.
 
-`guest type` and `guest key` both push to the same queue — you can
-interleave them freely, and the timing is cumulative.
+`hold <duration>` (both commands) and `gap <duration>` (`guest type`)
+change that, for instance to type long strings faster into an
+application that reads the event queue.  These durations are **guest
+time**: `100ms` is 6 guest ticks at any speed and on any model, unlike
+`wait for`, whose seconds are CPU time (see "Units" in DEBUGGER.md).
+Plain numbers are scaled cycles.
+
+`guest type`, `guest key` and `guest keydown`/`keyup` all push to the
+same queue: a command's keys start after the keys already queued, so
+you can interleave them freely.
 
 ### guest clearkeys
 

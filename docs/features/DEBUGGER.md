@@ -671,6 +671,8 @@ enable fully automated test scenarios.
 | `guest type "text"` | Type a string as keyboard input (MacRoman) |
 | `guest key <name>` | Press a named key (Return, Escape, Tab, F1–F15, arrows, etc.) |
 | `guest key cmd-<k>` | Key with modifiers (cmd, shift, option, ctrl) |
+| `guest key <name> hold <duration>` | Hold the key longer (default 100 ms) |
+| `guest keydown <keyspec>` / `guest keyup <keyspec>` | Press and keep down, then release (`shift`, `escape`, `cmd-Q`) |
 | `guest clearkeys` | Flush all pending key events from the queue |
 
 ```
@@ -680,8 +682,12 @@ type "Hello, world!"
 (dbg) guest key cmd-s
 ```
 
-Keys are injected as timed events into the event queue with realistic
-inter-key delays (~20ms at 8 MHz emulated speed).
+Keys are injected as timed events into the event queue.  Each key is
+held 100 ms of guest time (6 ticks, at any speed) with 100 ms between
+the keys of `guest type`, so code that polls `KeyMap`/`GetKeys` once
+per tick sees it; `hold <duration>` and `gap <duration>` change that.
+`guest keydown`/`keyup` wait until the guest has seen the event.
+See SCRIPTING.md, "Key timing".
 
 ### Wait Commands
 

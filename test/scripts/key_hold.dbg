@@ -1,0 +1,18 @@
+# Keys are held long enough for code that polls KeyMap (#37).
+# Escape is key code $35: bit 5 of byte 6 of KeyMap ($174), i.e. $17A = $20.
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest keydown escape
+wait for 50ms
+x/16bx 0x174
+guest keyup escape
+wait for 50ms
+x/16bx 0x174
+guest keydown shift
+x/16bx 0x174
+guest keyup shift
+guest key escape hold 2s
+wait for 200ms
+x/16bx 0x174
+exit 0

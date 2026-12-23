@@ -1,0 +1,15 @@
+# Type a folder name in the Finder: keys still reach event-driven apps (#37).
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest key cmd-O
+wait text "System Folder" 20s
+wait for 2s
+guest key cmd-N
+wait text "Empty Folder" 20s
+wait for 2s
+guest type "Hi There"
+guest key return
+wait text "Hi There" 30s
+guest screenshot "typed"
+exit 0

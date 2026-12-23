@@ -15,6 +15,8 @@ void CmdShowtext(Debugger &dbg, const std::vector<Token> &args);
 void CmdScreenshot(Debugger &dbg, const std::vector<Token> &args);
 void CmdType(Debugger &dbg, const std::vector<Token> &args);
 void CmdKey(Debugger &dbg, const std::vector<Token> &args);
+void CmdKeyDown(Debugger &dbg, const std::vector<Token> &args);
+void CmdKeyUp(Debugger &dbg, const std::vector<Token> &args);
 void CmdClearKeys(Debugger &dbg, const std::vector<Token> &args);
 void CmdLaunch(Debugger &dbg, const std::vector<Token> &args);
 void CmdExitToShell(Debugger &dbg, const std::vector<Token> &args);
@@ -41,10 +43,24 @@ static CmdEntry s_guestCmds[] = {
 	 "guest screenshot <filename>\n  Save the current framebuffer to a PNG file.\n",
 	 "Guest"},
 	{"type", "", CmdType, "Inject text as keystrokes",
-	 "guest type \"text\"\n  Convert text to Mac key events and inject into event queue.\n",
+	 "guest type \"text\" [hold <duration>] [gap <duration>]\n"
+	 "  Convert text to Mac key events and inject into event queue.  Each key is\n"
+	 "  held 100ms with 100ms between keys (guest time); hold/gap change that.\n",
 	 "Guest"},
 	{"key", "", CmdKey, "Inject a key press",
-	 "guest key <keyspec>\n  Inject a single key press (e.g. cmd-S, return, cmd-shift-N).\n",
+	 "guest key <keyspec> [hold <duration>]\n"
+	 "  Inject a single key press (e.g. cmd-S, return, cmd-shift-N), held 100ms\n"
+	 "  of guest time unless hold says otherwise (e.g. escape hold 500ms).\n",
+	 "Guest"},
+	{"keydown", "", CmdKeyDown, "Press a key and keep it down",
+	 "guest keydown <keyspec>\n"
+	 "  Press a key or modifier (e.g. shift, escape, cmd-Q) and keep it down until\n"
+	 "  guest keyup.  The script waits until the guest has seen the press.\n",
+	 "Guest"},
+	{"keyup", "", CmdKeyUp, "Release a key",
+	 "guest keyup <keyspec>\n"
+	 "  Release a key pressed with guest keydown (same keyspec).  The script waits\n"
+	 "  until the guest has seen the release.\n",
 	 "Guest"},
 	{"clearkeys", "", CmdClearKeys, "Clear pending key events",
 	 "guest clearkeys\n  Remove all pending future key events from the queue.\n",

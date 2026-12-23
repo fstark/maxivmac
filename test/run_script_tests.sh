@@ -168,6 +168,26 @@ expect_out 'text match "Total Memory"'
 expect_file "$T/about.png"
 end
 
+# ── Keyboard (#37) ─────────────────────────────────────────────────────
+
+for model in MacPlus MacII; do
+	begin "key_hold-$model" key_hold
+	emu $model key_hold
+	expect_rc 0
+	# Escape ($35) down: KeyMap $174 byte 6 = $20; up: all clear; Shift ($38)
+	expect_out '^\$00000174: 00 00 00 00 00 00 20 00 00 00 00 00 00 00 00 00'
+	expect_out '^\$00000174: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00'
+	expect_out '^\$00000174: 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00'
+	end
+
+	begin "type_finder-$model" type_finder
+	emu $model type_finder
+	expect_rc 0
+	expect_out 'text match "Hi There"'
+	expect_file "$T/typed.png"
+	end
+done
+
 # ── Data directory (#7) ────────────────────────────────────────────────
 
 begin no_datadir boot_wait

@@ -162,6 +162,15 @@ static constexpr NamedKey kNamedKeys[] = {
 	{"f10", MKC_F10},
 	{"f11", MKC_F11},
 	{"f12", MKC_F12},
+	// Modifiers on their own, for guest keydown/keyup (#37)
+	{"cmd", MKC_Command},
+	{"command", MKC_Command},
+	{"shift", MKC_Shift},
+	{"opt", MKC_Option},
+	{"option", MKC_Option},
+	{"ctrl", MKC_Control},
+	{"control", MKC_Control},
+	{"capslock", MKC_CapsLock},
 };
 
 static uint8_t LookupKeyName(std::string_view name)
