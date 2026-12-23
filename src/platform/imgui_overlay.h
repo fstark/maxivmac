@@ -28,6 +28,7 @@ public:
 	void setToolDiskIcon(uint32_t texId) { toolDiskIconTex_ = texId; }
 
 private:
+	void drawScreenshotButton(ImGuiBackend *backend, float width, float height);
 	void drawPrimaryControls(UIState currentState, EmulatorShell *shell, ImGuiBackend *backend,
 							 UIState &requestedState);
 	void drawAdvancedControls(ImGuiBackend *backend);

@@ -43,6 +43,8 @@ enum class UIAction : uint8_t
 	Zoom,
 	Screenshot,
 	SaveScreenshot,
+	SaveIconSnapshot,	// current screen becomes the launcher icon
+	RemoveIconSnapshot, // launcher icon goes back to the stylised desktop
 	SpeedUp,
 	SpeedDown,
 	SpeedReset,
@@ -124,6 +126,10 @@ public:
 	/* Action dispatch (used by overlay and shortcuts) */
 	void executeAction(UIAction action);
 
+	/* Launcher icon snapshot: only for machines started from a .mac file. */
+	bool canSaveIconSnapshot() const;
+	bool hasIconSnapshot() const;
+
 	/* Tool Disk state queries (used by overlay) */
 	bool isToolDiskMounted() const;
 	bool isToolDiskAvailable() const;
@@ -203,6 +209,8 @@ private:
 	void setSpeed(int idx);
 	void captureScreenshot();
 	void captureScreenshotToFile();
+	void saveIconSnapshot();
+	void removeIconSnapshot();
 	void openFileDialog();
 	void mountToolDisk();
 	void toggleZoom();

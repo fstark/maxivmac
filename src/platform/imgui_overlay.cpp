@@ -110,6 +110,36 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 
 /* ── Primary controls ────────────────────────────────── */
 
+/* Screenshot (S) with a small ▾ part that opens the screenshot menu. */
+void ControlOverlay::drawScreenshotButton(ImGuiBackend *backend, float width, float height)
+{
+	const float arrowW = 22;
+	if (ImGui::Button("Screenshot (S)", ImVec2(width - arrowW - 2, height)))
+		backend->executeAction(UIAction::Screenshot);
+	if (!hoverHelp_ && ImGui::IsItemHovered())
+		hoverHelp_ = "Copy the Mac screen to the clipboard as a PNG (S). Shift+S saves it to a file. The arrow opens more choices, such as using the screen as this machine's launcher icon.";
+	ImGui::SameLine(0, 2);
+	if (ImGui::Button("##shotMenu", ImVec2(arrowW, height))) ImGui::OpenPopup("##shotMenuPopup");
+	const ImVec2 c = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
+							(ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
+	ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(c.x - 4, c.y - 2), ImVec2(c.x + 4, c.y - 2),
+												  ImVec2(c.x, c.y + 3), ImGui::GetColorU32(ImGuiCol_Text));
+	if (!hoverHelp_ && ImGui::IsItemHovered()) hoverHelp_ = "More screenshot choices.";
+
+	if (!ImGui::BeginPopup("##shotMenuPopup")) return;
+	if (ImGui::MenuItem("Copy to clipboard", "S")) backend->executeAction(UIAction::Screenshot);
+	if (ImGui::MenuItem("Save to file...", "Shift+S")) backend->executeAction(UIAction::SaveScreenshot);
+	ImGui::Separator();
+	const bool can = backend->canSaveIconSnapshot();
+	if (ImGui::MenuItem("Use as launcher icon", nullptr, false, can))
+		backend->executeAction(UIAction::SaveIconSnapshot);
+	if (!can && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Only for machines started from a .mac file");
+	if (backend->hasIconSnapshot() && ImGui::MenuItem("Remove launcher icon"))
+		backend->executeAction(UIAction::RemoveIconSnapshot);
+	ImGui::EndPopup();
+}
+
 void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *shell,
 										 ImGuiBackend *backend, UIState &requestedState)
 {
@@ -123,10 +153,7 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 	if (!hoverHelp_ && ImGui::IsItemHovered())
 		hoverHelp_ = "Load a disk image into the emulated Mac. The volume appears on the Finder desktop, just as if you inserted a real floppy or mounted a hard disk.";
 	ImGui::SameLine(0, sp);
-	if (ImGui::Button("Screenshot (S)", ImVec2(btn2W, btnH)))
-		backend->executeAction(UIAction::Screenshot);
-	if (!hoverHelp_ && ImGui::IsItemHovered())
-		hoverHelp_ = "Copy the Mac screen to the clipboard as a PNG (S). Press Shift+S to open a Save dialog and write it to a file on disk.";
+	drawScreenshotButton(backend, btn2W, btnH);
 
 	/* Row 2: Fullscreen | Zoom */
 	bool isFS = (currentState == UIState::Fullscreen);

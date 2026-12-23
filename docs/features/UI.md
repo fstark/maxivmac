@@ -98,7 +98,7 @@ Always visible in the upper part of the panel.
 | Pixel Perfect / Stretched | M | Toggle scaling mode |
 | Zoom | Z | Snap to largest Pixel Perfect multiple, centered |
 | Speed: 1× 2× 4× 8× 16× 32× ∞ | ← / → / 0 | Speed presets; selected preset is highlighted |
-| Screenshot | S | Capture guest screen as PNG to the host clipboard |
+| Screenshot | S | Capture guest screen as PNG to the host clipboard (Shift+S: save to a file). Its ▾ menu also offers **Use as launcher icon** (only for a machine started from a `.mac` file) and **Remove launcher icon**; see [machine_icons](../machine_icons/README.md#screen-contents) |
 | Reboot | R | Warm-restart the emulated Mac |
 | Power Off | — | Terminate emulation (no Ctrl shortcut) |
 

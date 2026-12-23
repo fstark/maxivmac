@@ -9,6 +9,7 @@
 #include "platform/gl_texture.h"
 #include "platform/imgui_machine_picture.h"
 #include "launcher/learned_systems.h"
+#include "launcher/snapshots.h"
 #include "core/model_defs.h"
 #include <algorithm>
 #include <imgui.h>
@@ -34,6 +35,69 @@ namespace
 constexpr std::string_view kDefaultLauncherPage = "main";
 constexpr float kIconSize = 96.0f;
 
+// A snapshot is used only if it matches the screen the .mac file sets up.
+bool usableSnapshot(const MacFileEntry &e)
+{
+	const std::string path = SnapshotPathFor(e.filePath);
+	int w = 0, h = 0, channels = 0;
+	if (path.empty() || !stbi_info(path.c_str(), &w, &h, &channels)) return false;
+	const ModelDef *def = ModelDefFor(e.model);
+	const bool custom = e.screenW && e.screenH;
+	const int screenW = custom ? e.screenW : def->screen.width;
+	const int screenH = custom ? e.screenH : def->screen.height;
+	return w == screenW && h == screenH;
+}
+
+// Shrinks by a whole factor, averaging each block, so a 1-bit desktop
+// reads as grey instead of flickering into noise.
+std::vector<uint8_t> shrinkRgba(const uint8_t *src, int w, int h, int k, int &ow, int &oh)
+{
+	ow = w / k;
+	oh = h / k;
+	std::vector<uint8_t> out(static_cast<size_t>(ow) * oh * 4);
+	for (int y = 0; y < oh; y++)
+		for (int x = 0; x < ow; x++)
+			for (int c = 0; c < 4; c++)
+			{
+				int sum = 0;
+				for (int dy = 0; dy < k; dy++)
+					for (int dx = 0; dx < k; dx++)
+						sum += src[((y * k + dy) * w + (x * k + dx)) * 4 + c];
+				out[(static_cast<size_t>(y) * ow + x) * 4 + c] = static_cast<uint8_t>(sum / (k * k));
+			}
+	return out;
+}
+
+// Loads a snapshot at about `targetW` pixels wide, smoothly filtered.
+uint32_t loadSnapshotTexture(const std::string &path, float targetW)
+{
+	int w = 0, h = 0, channels = 0;
+	uint8_t *pixels = stbi_load(path.c_str(), &w, &h, &channels, 4);
+	if (!pixels) return 0;
+	const int k = std::max(1, static_cast<int>(w / std::max(targetW, 1.0f)));
+	int ow = 0, oh = 0;
+	const std::vector<uint8_t> small = shrinkRgba(pixels, w, h, k, ow, oh);
+	stbi_image_free(pixels);
+
+	GLuint tex = 0;
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, small.data());
+	return tex;
+}
+
+// Width of the snapshot area in the picture (unit square), or 0.
+float snapshotWidth(const MachinePicture &pic)
+{
+	for (const Prim &p : pic.prims)
+		if (p.role == Role::Snapshot) return p.w;
+	return 0;
+}
+
 MachinePicture pictureFor(const MacFileEntry &e, const LearnedSystems &systems)
 {
 	PictureInput in;
@@ -44,6 +108,7 @@ MachinePicture pictureFor(const MacFileEntry &e, const LearnedSystems &systems)
 	in.screenDepthLog2 = e.screenDepth;
 	in.bootDiskMissing = !e.allDisksAvailable;
 	in.systemVersion = LearnedSystemVersion(systems, e.filePath);
+	in.hasSnapshot = usableSnapshot(e);
 	return ComposeMachinePicture(in);
 }
 
@@ -79,6 +144,8 @@ Launcher::~Launcher()
 {
 	for (auto tex : textures_)
 		if (tex) glDeleteTextures(1, &tex);
+	for (auto tex : snapshotTex_)
+		if (tex) glDeleteTextures(1, &tex);
 	ReleaseMachinePictureTextures();
 }
 
@@ -93,16 +160,19 @@ void Launcher::init(std::vector<MacFileEntry> entries)
 	rebuildVisiblePages();
 }
 
-/* Load PNG icon textures for entries that have an icon path.
+/* Load the icon PNGs (`icon =`) and the icon snapshots.
    Must be called after the GL context is ready. */
 void Launcher::loadTextures()
 {
 	textures_.resize(entries_.size(), 0);
+	snapshotTex_.resize(entries_.size(), 0);
 	for (size_t i = 0; i < entries_.size(); ++i)
 	{
 		const auto &path = entries_[i].iconPath;
-		if (path.empty()) continue;
-		textures_[i] = loadPngTexture(path.c_str());
+		if (!path.empty()) textures_[i] = loadPngTexture(path.c_str());
+		const float w = snapshotWidth(pictures_[i]);
+		if (w > 0) // drawn at 2x for Retina displays
+			snapshotTex_[i] = loadSnapshotTexture(SnapshotPathFor(entries_[i].filePath), w * kIconSize * 2);
 	}
 }
 
@@ -382,8 +452,9 @@ void Launcher::drawCardIcon(int index, float cardW, bool /*valid*/)
 		ImGui::Image((ImTextureID)(uintptr_t)textures_[index], ImVec2(kIconSize, kIconSize));
 		return;
 	}
+	const uint32_t snapshot = index < (int)snapshotTex_.size() ? snapshotTex_[index] : 0;
 	DrawMachinePicture(ImGui::GetWindowDrawList(), pictures_[index], look_,
-					   ImGui::GetCursorScreenPos(), kIconSize);
+					   ImGui::GetCursorScreenPos(), kIconSize, (ImTextureID)(uintptr_t)snapshot);
 	ImGui::Dummy(ImVec2(kIconSize, kIconSize));
 }
 

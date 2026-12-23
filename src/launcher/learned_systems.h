@@ -17,6 +17,9 @@
 #include <string>
 #include <string_view>
 
+// The same .mac file reached by different relative paths gets one key.
+std::string CanonicalMacPath(std::string_view macPath);
+
 using LearnedSystems = std::map<std::string, uint16_t>; // .mac path → BCD version
 
 // <UserDataDir>/learned-systems.txt, or empty if there is no user directory.

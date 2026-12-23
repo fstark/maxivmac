@@ -105,8 +105,15 @@ the measurements go in these docs.
 
 In order of preference:
 
-1. **A snapshot** of the guest screen saved at the end of the last
-   session (not done yet, #35).
+1. **A snapshot** of the guest screen, saved only when the user asks for
+   it: Ctrl panel › Screenshot ▾ › **Use as launcher icon** (**Remove
+   launcher icon** goes back to the stylised desktop). Nothing is captured
+   automatically, for privacy and so icons never change by surprise. It is
+   stored in the per-user data directory as
+   `snapshots/<.mac name>-<hash of its path>.png`, and is ignored if its
+   size no longer matches the machine's screen setting. A compact Mac with
+   an external monitor shows it on the external monitor. The launcher
+   shrinks it by averaging, so a 1-bit desktop reads as grey.
 2. **A stylised desktop:** a disk with "?" when the boot disk is missing;
    otherwise a grey black-and-white desktop, or a colour one when the
    screen has colour. System 6 always gets the black-and-white desktop,

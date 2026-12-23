@@ -11,16 +11,15 @@
 
 namespace fs = std::filesystem;
 
-namespace
-{
-
-// The same .mac file reached by different relative paths gets one key.
-std::string keyFor(std::string_view macPath)
+std::string CanonicalMacPath(std::string_view macPath)
 {
 	std::error_code ec;
 	fs::path p = fs::weakly_canonical(fs::path(macPath), ec);
 	return ec ? std::string(macPath) : p.string();
 }
+
+namespace
+{
 
 bool writeAll(const std::string &file, const LearnedSystems &systems)
 {
@@ -71,7 +70,7 @@ bool RememberSystemVersion(std::string_view file, std::string_view macPath, uint
 {
 	if (file.empty() || macPath.empty() || bcd == 0) return false;
 	LearnedSystems systems = LoadLearnedSystems(file);
-	uint16_t &slot = systems[keyFor(macPath)];
+	uint16_t &slot = systems[CanonicalMacPath(macPath)];
 	if (slot == bcd) return true;
 	slot = bcd;
 	return writeAll(std::string(file), systems);
@@ -79,6 +78,6 @@ bool RememberSystemVersion(std::string_view file, std::string_view macPath, uint
 
 uint16_t LearnedSystemVersion(const LearnedSystems &systems, std::string_view macPath)
 {
-	const auto it = systems.find(keyFor(macPath));
+	const auto it = systems.find(CanonicalMacPath(macPath));
 	return it == systems.end() ? 0 : it->second;
 }

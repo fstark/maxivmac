@@ -77,6 +77,7 @@ enum class Role : uint8_t
 	Stripes,	  // striped title bar
 	TitleGray,
 	TitleColor,
+	Snapshot, // the user's saved screen (grey when not available)
 };
 
 enum class Shape : uint8_t
@@ -104,6 +105,7 @@ enum class ScreenContent : uint8_t
 	ColorDesktop,
 	Off,
 	MissingDisk,
+	Snapshot,
 };
 
 struct PictureInput
@@ -115,6 +117,7 @@ struct PictureInput
 	uint8_t screenDepthLog2 = 0;
 	bool bootDiskMissing = false;
 	uint16_t systemVersion = 0; // BCD (0x0608), as learned from the INIT; 0 = unknown
+	bool hasSnapshot = false;	// a snapshot of this machine's screen will be drawn
 };
 
 struct MachinePicture

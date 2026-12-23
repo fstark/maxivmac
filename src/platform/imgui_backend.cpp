@@ -56,6 +56,7 @@ extern "C" void platformRemoveMenuKeyEquivalents();
 #include <vector>
 
 #include "platform/host_pasteboard.h"
+#include "launcher/snapshots.h"
 #include "stb_image_write.h"
 
 /* ── Shortcut table ──────────────────────────────────── */
@@ -865,6 +866,12 @@ void ImGuiBackend::executeAction(UIAction action)
 		case UIAction::SaveScreenshot:
 			captureScreenshotToFile();
 			break;
+		case UIAction::SaveIconSnapshot:
+			saveIconSnapshot();
+			break;
+		case UIAction::RemoveIconSnapshot:
+			removeIconSnapshot();
+			break;
 		case UIAction::SpeedUp:
 			adjustSpeed(+1);
 			break;
@@ -999,6 +1006,34 @@ void ImGuiBackend::captureScreenshot()
 		GetHostPasteboard().setImage(png.data(), png.size());
 		overlay_.flash("Screenshot copied to clipboard", 2000);
 	}
+}
+
+bool ImGuiBackend::canSaveIconSnapshot() const
+{
+	return shell_ && shell_->getFramebuffer() && !GetLaunchConfig().macFilePath.empty();
+}
+
+bool ImGuiBackend::hasIconSnapshot() const
+{
+	return !GetLaunchConfig().macFilePath.empty() && HasSnapshot(GetLaunchConfig().macFilePath);
+}
+
+void ImGuiBackend::saveIconSnapshot()
+{
+	if (!canSaveIconSnapshot()) return;
+	auto png = buildScreenshotPng(
+		reinterpret_cast<const uint32_t *>(shell_->getFramebuffer()), emuTexW_, emuTexH_);
+	if (SaveSnapshot(GetLaunchConfig().macFilePath, png))
+		overlay_.flash("Screen saved as the launcher icon", 2000);
+	else
+		overlay_.flash("Could not save the launcher icon", 3000);
+}
+
+void ImGuiBackend::removeIconSnapshot()
+{
+	if (GetLaunchConfig().macFilePath.empty()) return;
+	if (RemoveSnapshot(GetLaunchConfig().macFilePath))
+		overlay_.flash("Launcher icon reset", 2000);
 }
 
 struct ScreenshotSaveContext

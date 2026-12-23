@@ -63,6 +63,7 @@ struct Frame
 	ImVec2 origin;
 	float size;
 	float alpha;
+	ImTextureID snapshot;
 };
 
 void drawRect(const Frame &f, const Prim &p, const Paint &paint)
@@ -70,7 +71,9 @@ void drawRect(const Frame &f, const Prim &p, const Paint &paint)
 	const ImVec2 a = snap({f.origin.x + p.x * f.size, f.origin.y + p.y * f.size});
 	const ImVec2 b = snap({f.origin.x + (p.x + p.w) * f.size, f.origin.y + (p.y + p.h) * f.size});
 	const float r = p.r * f.size;
-	if (paint.dither || paint.stripes)
+	if (p.role == Role::Snapshot && f.snapshot)
+		f.dl->AddImage(f.snapshot, a, b, ImVec2(0, 0), ImVec2(1, 1), color({255, 255, 255, 255}, f.alpha));
+	else if (paint.dither || paint.stripes)
 	{
 		const GLuint tex = paint.dither ? g_ditherTex : g_stripesTex;
 		const ImVec2 uv1{(b.x - a.x) / 2, (b.y - a.y) / 2};
@@ -110,10 +113,11 @@ void drawGlyph(const Frame &f, const Prim &p)
 
 } // namespace
 
-void DrawMachinePicture(ImDrawList *dl, const MachinePicture &pic, Look look, ImVec2 pos, float size)
+void DrawMachinePicture(ImDrawList *dl, const MachinePicture &pic, Look look, ImVec2 pos, float size,
+						ImTextureID snapshot)
 {
 	ensurePatterns();
-	const Frame f{dl, pos, size, ImGui::GetStyle().Alpha};
+	const Frame f{dl, pos, size, ImGui::GetStyle().Alpha, snapshot};
 	const int sizePx = static_cast<int>(size);
 	for (const Prim &p : pic.prims)
 	{

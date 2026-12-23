@@ -107,6 +107,7 @@ void addContent(Builder &b, Box s, ScreenContent c)
 		case ScreenContent::MonoDesktop: addMonoDesktop(b, s); break;
 		case ScreenContent::ColorDesktop: addColorDesktop(b, s); break;
 		case ScreenContent::MissingDisk: addMissingDisk(b, s); break;
+		case ScreenContent::Snapshot: b.rect(Role::Snapshot, Finish::Platinum, s, 0, false); break;
 		case ScreenContent::Off: break; // the glass shows through
 	}
 }
@@ -369,6 +370,7 @@ Screen screenOf(const PictureInput &in)
 ScreenContent contentFor(const PictureInput &in, uint8_t depthLog2)
 {
 	if (in.bootDiskMissing) return ScreenContent::MissingDisk;
+	if (in.hasSnapshot) return ScreenContent::Snapshot;
 	// System 6 draws a black-and-white desktop even on a colour screen.
 	const bool system6 = in.systemVersion != 0 && in.systemVersion < 0x0700;
 	if (system6) return ScreenContent::MonoDesktop;
@@ -597,6 +599,7 @@ Rgba screenColor(Role r)
 		case Role::Ink: return kBlack;
 		case Role::TitleGray: return {214, 214, 214};
 		case Role::TitleColor: return {201, 212, 238};
+		case Role::Snapshot: return {154, 154, 154};
 		default: return kWhite; // Paper, Stripes
 	}
 }
