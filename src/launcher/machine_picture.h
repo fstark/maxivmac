@@ -114,6 +114,7 @@ struct PictureInput
 	uint16_t screenH = 0;
 	uint8_t screenDepthLog2 = 0;
 	bool bootDiskMissing = false;
+	uint16_t systemVersion = 0; // BCD (0x0608), as learned from the INIT; 0 = unknown
 };
 
 struct MachinePicture

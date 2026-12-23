@@ -33,6 +33,8 @@
 #include "core/ict_scheduler.h"
 #include "core/state_recorder.hpp"
 #include "core/md5.h"
+#include "core/extn_system.h"
+#include "launcher/learned_systems.h"
 #include "cpu/cpu.h"
 #include "cpu/m68k.h"
 #include "cpu/trap_tracer.h"
@@ -495,6 +497,19 @@ const LaunchConfig &GetLaunchConfig()
 // arguments lost. It seems logical at some point that both ways (the commmand line and the
 // selector) should have the exact same configuration elements without having to make sure we
 // copy/past/update several places.
+/* When booted from a .mac file, remember the System version the guest INIT
+   reports, so the launcher can draw the right desktop in the icon. */
+static void rememberGuestSystem()
+{
+	if (s_launchConfig.macFilePath.empty()) return;
+	SetInitIdentListener(
+		[](const InitInfo &info)
+		{
+			RememberSystemVersion(LearnedSystemsPath(), s_launchConfig.macFilePath,
+								  static_cast<uint16_t>(info.systemVersion()));
+		});
+}
+
 void SetLaunchConfig(const LaunchConfig &lc)
 {
 	/* Merge selector choices onto the CLI-parsed config.
@@ -515,6 +530,8 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	if (!lc.serialA.empty()) s_launchConfig.serialA = lc.serialA;
 	if (!lc.serialB.empty()) s_launchConfig.serialB = lc.serialB;
 	if (!lc.slipRedirs.empty()) s_launchConfig.slipRedirs = lc.slipRedirs;
+	if (!lc.macFilePath.empty()) s_launchConfig.macFilePath = lc.macFilePath;
+	rememberGuestSystem();
 
 	s_machineConfig = BuildMachineConfig(s_launchConfig);
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);

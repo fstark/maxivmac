@@ -17,6 +17,7 @@ static constexpr int kMinApiVersion = 1;
 static constexpr int kMaxApiVersion = 1;
 
 static InitInfo s_initInfo;
+static std::function<void(const InitInfo &)> s_initIdentListener;
 
 // --- InitInfo implementation ---
 
@@ -93,6 +94,7 @@ void ExtnSystemDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 				 "machine=%d sysVer=$%04X sysHeapFree=%d → %s\n",
 				 apiVer, version.c_str(), fileName.c_str(), machType, sysVer, sysHeapFree,
 				 compatible ? "OK" : "REJECTED");
+			if (s_initIdentListener) s_initIdentListener(s_initInfo);
 			break;
 		}
 		default:
@@ -104,4 +106,9 @@ void ExtnSystemDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 const InitInfo &ExtnSystemInitInfo()
 {
 	return s_initInfo;
+}
+
+void SetInitIdentListener(std::function<void(const InitInfo &)> listener)
+{
+	s_initIdentListener = std::move(listener);
 }

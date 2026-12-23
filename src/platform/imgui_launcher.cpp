@@ -8,6 +8,7 @@
 #include "platform/platform_config.h"
 #include "platform/gl_texture.h"
 #include "platform/imgui_machine_picture.h"
+#include "launcher/learned_systems.h"
 #include "core/model_defs.h"
 #include <algorithm>
 #include <imgui.h>
@@ -33,7 +34,7 @@ namespace
 constexpr std::string_view kDefaultLauncherPage = "main";
 constexpr float kIconSize = 96.0f;
 
-MachinePicture pictureFor(const MacFileEntry &e)
+MachinePicture pictureFor(const MacFileEntry &e, const LearnedSystems &systems)
 {
 	PictureInput in;
 	in.model = e.model;
@@ -42,6 +43,7 @@ MachinePicture pictureFor(const MacFileEntry &e)
 	in.screenH = e.screenH;
 	in.screenDepthLog2 = e.screenDepth;
 	in.bootDiskMissing = !e.allDisksAvailable;
+	in.systemVersion = LearnedSystemVersion(systems, e.filePath);
 	return ComposeMachinePicture(in);
 }
 
@@ -85,8 +87,9 @@ void Launcher::init(std::vector<MacFileEntry> entries)
 {
 	entries_ = std::move(entries);
 	pictures_.clear();
+	const LearnedSystems systems = LoadLearnedSystems(LearnedSystemsPath());
 	for (const auto &e : entries_)
-		pictures_.push_back(pictureFor(e));
+		pictures_.push_back(pictureFor(e, systems));
 	rebuildVisiblePages();
 }
 

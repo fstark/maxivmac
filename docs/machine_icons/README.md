@@ -106,15 +106,18 @@ the measurements go in these docs.
 In order of preference:
 
 1. **A snapshot** of the guest screen saved at the end of the last
-   session.
-2. **A stylised desktop** chosen from a hint: System 6 or 7, mono or
-   colour.
-3. **A fallback:** a plain grey desktop, or a disk with "?" when the boot
-   disk is missing.
+   session (not done yet, #35).
+2. **A stylised desktop:** a disk with "?" when the boot disk is missing;
+   otherwise a grey black-and-white desktop, or a colour one when the
+   screen has colour. System 6 always gets the black-and-white desktop,
+   since it draws one even on a colour screen.
 
-The hint could come from the guest INIT, which can report the System
-version on the first boot, cached by the launcher. It could also come from
-an optional `.mac` key.
+The System version comes from the guest INIT: at each boot from a `.mac`
+file, the host records the version the INIT reports in
+`learned-systems.txt` in the per-user data directory (`~/Library/Application
+Support/maxivmac` on macOS), one line per `.mac` file. Until a machine has
+booted once with the INIT, its version is unknown and only the screen depth
+decides.
 
 ## Open questions
 

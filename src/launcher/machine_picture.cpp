@@ -369,6 +369,9 @@ Screen screenOf(const PictureInput &in)
 ScreenContent contentFor(const PictureInput &in, uint8_t depthLog2)
 {
 	if (in.bootDiskMissing) return ScreenContent::MissingDisk;
+	// System 6 draws a black-and-white desktop even on a colour screen.
+	const bool system6 = in.systemVersion != 0 && in.systemVersion < 0x0700;
+	if (system6) return ScreenContent::MonoDesktop;
 	return depthLog2 > 0 ? ScreenContent::ColorDesktop : ScreenContent::MonoDesktop;
 }
 

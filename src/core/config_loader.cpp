@@ -674,6 +674,7 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.screenH = entry.screenH;
 	lc.screenDepth = entry.screenDepth;
 	lc.serialA = entry.serialA;
+	lc.macFilePath = entry.filePath;
 
 	if (entry.speed >= 0) lc.speed = entry.speed;
 

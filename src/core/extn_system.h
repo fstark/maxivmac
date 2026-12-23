@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -45,3 +46,6 @@ private:
 
 void ExtnSystemDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult);
 const InitInfo &ExtnSystemInitInfo();
+
+// Called each time the guest INIT identifies itself (once per boot).
+void SetInitIdentListener(std::function<void(const InitInfo &)> listener);

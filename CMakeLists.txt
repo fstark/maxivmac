@@ -56,6 +56,7 @@ set(MINIVMAC_SOURCES
     src/core/config_loader.cpp
     src/config/mac_file.cpp
     src/launcher/machine_picture.cpp
+    src/launcher/learned_systems.cpp
     src/core/wire_bus.cpp
     src/core/ict_scheduler.cpp
     src/core/rig.cpp
@@ -433,6 +434,8 @@ add_executable(tests
     test/test_mac_file.cpp
     test/test_machine_picture.cpp
     src/launcher/machine_picture.cpp
+    src/launcher/learned_systems.cpp
+    test/test_learned_systems.cpp
     src/core/model_defs.cpp
     src/core/machine_config.cpp
     src/core/config_loader.cpp
