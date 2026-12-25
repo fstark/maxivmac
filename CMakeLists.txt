@@ -73,6 +73,7 @@ set(MINIVMAC_SOURCES
     # Utility
     src/util/macroman.cpp
     src/util/exe_path.cpp
+    src/util/wav_writer.cpp
 
     # Storage
     src/storage/appledouble.cpp
@@ -455,6 +456,8 @@ add_executable(tests
     src/core/extn_clip.cpp
     src/core/extn_clip_pict.cpp
     src/platform/host_pasteboard.cpp
+    test/test_wav_writer.cpp
+    src/util/wav_writer.cpp
     test/test_stb_image_impl.cpp
 )
 target_include_directories(tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/libs/stb" "${CMAKE_SOURCE_DIR}/tools/icon_extract")

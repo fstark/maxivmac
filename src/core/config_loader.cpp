@@ -206,6 +206,7 @@ void PrintUsage(const char *progname)
 			"  --unthrottled    With --headless: don't wait for real time.  Implies --speed=0,\n"
 			"                   so the Mac gets the right CPU time per tick, only sooner\n"
 			"  --silent         Disable audio output\n"
+			"  --audio-out=PATH Write what the Mac plays to a WAV file, even with --silent\n"
 			"  --trace-traps    Enable hierarchical A-line trap tracing to stderr\n"
 			"  --diag=LIST      Enable diagnostic traces (comma-separated: %s)\n"
 			"  --debugger       Start with debugger prompt (paused at first instruction)\n"
@@ -432,6 +433,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--datadir=", 10) == 0)
 		{
 			lc.dataDir = arg + 10;
+			continue;
+		}
+		if (strncmp(arg, "--audio-out=", 12) == 0)
+		{
+			lc.audioOutPath = arg + 12;
 			continue;
 		}
 		if (strncmp(arg, "--dbglog=", 9) == 0)

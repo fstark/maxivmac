@@ -28,6 +28,7 @@
 #include "config/mac_file.h"
 #include "platform/common/keyboard_map.h"
 #include "platform/common/tick_timer.h"
+#include "platform/sdl_sound.h"
 #include "platform/version.h"
 #include "core/rig.h"
 #include "core/machine_config.h"
@@ -786,6 +787,12 @@ bool ProgramMain()
 
 	/* Apply --diag= subsystem flags (may re-apply; idempotent) */
 	ApplyDiagFlags(s_launchConfig.diagSubsystems);
+
+	if (!s_launchConfig.audioOutPath.empty() && !SoundRecordTo(s_launchConfig.audioOutPath))
+	{
+		std::fprintf(stderr, "Error: cannot write to '%s'\n", s_launchConfig.audioOutPath.c_str());
+		return false;
+	}
 
 	/* Execute startup debug scripts (after registries so trap names resolve) */
 	if (auto *dbg = Debugger::instance())

@@ -33,6 +33,7 @@ struct LaunchConfig
 	bool headless = false;
 	bool unthrottled = false; // --unthrottled: don't wait for real time (headless only)
 	bool silent = false;
+	std::string audioOutPath; // --audio-out: WAV file of what the Mac plays
 	bool traceTraps = false;
 	bool help = false;
 	bool showVersion = false; // --version

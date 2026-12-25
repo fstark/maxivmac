@@ -354,7 +354,7 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | 68030: IIx, IIcx, SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) | Models named in the personas (`FEATURES.md`) | CPU tests, PMMU, bus errors | L |
 | MCP server for the debugger | Specified in `MCP.md`; nothing exists yet | DBG-3, DBG-7, DBG-8 | M |
 | Low-memory snapshot as debugger commands (later) | "What changed since I clicked?": copy $000-$FFF, then list the globals that differ, with typed values, or break when one changes. The old graphical debugger had a version of this, but that debugger was unusable and was removed. `info globals` shows no values today | | S-M |
-| Audio capture to a file ([#14](https://github.com/fstark/maxivmac/issues/14)) | Makes sound testable | DEV-4 | S-M |
+| ~~Audio capture to a file~~ ([#39](https://github.com/fstark/maxivmac/issues/39)) | Makes sound testable. **Done**: `--audio-out`. Its first find: the Mac II startup sound is almost flat | DEV-4 | S-M |
 | Classic II and LC ([#12](https://github.com/fstark/maxivmac/issues/12)) | Sound Manager testing | 68030 | L |
 | LocalTalk between instances | Networked games | New SCC packet layer. The old code is in `7618a0d^:src/devices/scc.cpp`, its transports in `origin/reference:src/LTOVRUDP.h` (UDP) and `LTOVRBPF.h` (macOS, needs root) | L |
 | Real floppy emulation | Copy-protected disks | Real IWM | L |

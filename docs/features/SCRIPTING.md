@@ -49,6 +49,13 @@ other without waiting for real time: the result is the same as with
 `--speed=0`, about 20 times sooner.  What depends on the outside world (`slip`,
 `pty`) may then time out.
 
+**Sound.** `--audio-out=PATH` records everything the Mac plays to a WAV file
+(16-bit, mono, 22255 Hz), even headless or with `--silent`.  It has exactly 370
+samples per tick from the first one, silence included, so sample `n` belongs to
+tick `n / 370` since power on: `cycle / 130240` of `info time` on an 8 MHz Mac at
+1×.  Above 1× the length is right, but the Mac had too much CPU time and gaps may
+be hidden.
+
 **Files.** Relative paths in a script (`guest screenshot`, `wait screen`
 reference images) are relative to the script's directory, not to the
 current directory.  Failure screenshots go there too, named after the

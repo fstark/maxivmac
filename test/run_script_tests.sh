@@ -442,6 +442,35 @@ t_info_time() {
 }
 run info_time t_info_time
 
+# ── Sound recording (#39) ──────────────────────────────────────────────
+
+# loud FILE FROM_TICK TICKS: how many samples aren't silent, in part of a recording
+loud() {
+	tail -c +$((45 + $2 * 740)) "$1" | head -c $(($3 * 740)) | od -An -v -t d2 |
+		awk '{ for (i = 1; i <= NF; i++) if ($i != 0) n++ } END { print n + 0 }'
+}
+
+# The Mac beeps when it starts, then the idle Finder is silent
+t_audio_out() {
+	begin audio_out time
+	emu MacPlus time --unthrottled --audio-out=one.wav
+	expect_rc 0
+	cp "$DISK" "$T/cwd/disk.hfs" # the first run wrote to it
+	emu MacPlus time --unthrottled --audio-out=two.wav
+	cmp -s "$T/cwd/one.wav" "$T/cwd/two.wav" || fail "two runs give different sounds"
+	end="$(time_field "$T/out.txt" cycle 2)"
+	end=$((${end:-0} / 130240))
+	size="$(wc -c <"$T/cwd/one.wav")"
+	near "$(((size - 44) / 740))" "$end" 1 "length in ticks"
+	[ "$(loud "$T/cwd/one.wav" 0 60)" -gt 1000 ] || fail "no startup beep"
+	[ "$(loud "$T/cwd/one.wav" $((end - 60)) 58)" = 0 ] || fail "the idle Mac isn't silent"
+	emu MacPlus time --audio-out=nowhere/a.wav
+	expect_rc 1
+	expect_out "cannot write to 'nowhere/a.wav'"
+	end
+}
+run audio_out t_audio_out
+
 # ── Watchdog signals (#9) ──────────────────────────────────────────────
 
 t_signals() {
