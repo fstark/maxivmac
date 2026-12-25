@@ -21,6 +21,10 @@ void CheckScriptTimeouts();
 void InstallScriptSignalHandlers(bool handleTerm);
 void CheckScriptSignals();
 
+// --time-limit: when it is reached, save <script-dir>/time-limit.png if there is a
+// script, and exit with status 124.  Called at each tick, with or without a debugger.
+void CheckTimeLimit();
+
 // Get/set the default timeout budget for wait commands (scaled cycles, 0 = none).
 ScaledCycleCount ScriptDefaultTimeout();
 

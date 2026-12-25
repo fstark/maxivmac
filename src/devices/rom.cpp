@@ -12,7 +12,10 @@
 #include "core/common.h"
 
 #include "devices/rom.h"
+#include "devices/sony.h"
 #include "core/rig.h"
+#include "core/config_loader.h"
+#include "core/main.h"
 
 
 /* Sony driver patch is used for all models except PB100 */
@@ -332,6 +335,47 @@ static uint32_t getSonyDriverBase()
 #define Sony_DriverBase getSonyDriverBase()
 
 /*
+	For --disk-cost: add a loop at pto that asks the host whether the wait is over,
+	then goes on to the driver's Prime routine, and make it the new Prime.
+	Returns the end of the code.
+*/
+static uint8_t *Sony_InstallWait(uint8_t *pto)
+{
+	static constexpr uint8_t kLoop[] = {
+		0x48, 0xE7, 0x00, 0xC0,							/* MOVEM.L A0-A1,-(SP) */
+		0x55, 0x4F,										/* SUBQ    #2,A7 */
+		0x3F, 0x3C, 0x00, SonyDevice::kCmndPrimeWait,	/* MOVE.W  #command,-(A7) */
+		0x41, 0xFA, 0x00, 0x00,							/* LEA     header(PC),A0 */
+		0x2F, 0x18,										/* MOVE.L  (A0)+,-(A7) */
+		0x20, 0x50,										/* MOVEA.L (A0),A0 */
+		0x20, 0x8F,										/* MOVE.L  A7,(A0) : call the host */
+		0x5C, 0x4F,										/* ADDQ    #6,A7 */
+		0x30, 0x1F,										/* MOVE.W  (A7)+,D0 */
+		0x4C, 0xDF, 0x03, 0x00,							/* MOVEM.L (SP)+,A0-A1 */
+		0x4A, 0x40,										/* TST.W   D0 */
+		0x66, 0xE0,										/* BNE.S   start */
+		0x60, 0x00, 0x00, 0x00,							/* BRA.W   Prime */
+	};
+	static constexpr int kHeaderOffsetAt = 12; /* of the LEA */
+	static constexpr int kPrimeOffsetAt = 34;  /* of the BRA */
+	static constexpr int kDriverPrimeAt = 0x0A;
+
+	uint8_t *driver = Sony_DriverBase + g_rom;
+	uint8_t *header = driver + sizeof(sony_driver);
+	uint8_t *prime = driver + do_get_mem_word(driver + kDriverPrimeAt);
+
+	if ((pto - g_rom) & 1) ++pto;
+	MoveBytes(const_cast<uint8_t *>(kLoop), pto, sizeof(kLoop));
+	/* Offsets are from the word that holds them */
+	auto putOffset = [pto](int at, const uint8_t *target)
+	{ do_put_mem_word(pto + at, static_cast<uint16_t>(target - (pto + at))); };
+	putOffset(kHeaderOffsetAt, header);
+	putOffset(kPrimeOffsetAt, prime);
+	do_put_mem_word(driver + kDriverPrimeAt, static_cast<uint16_t>(pto - driver));
+	return pto + sizeof(kLoop);
+}
+
+/*
 	Patch the Sony disk driver into g_rom at the model-specific
 	base address, followed by the extension trap, disk icon,
 	and optional screen-size hack.
@@ -364,6 +408,8 @@ static void Sony_Install()
 	g_diskIconAddr = (pto - g_rom) + g_rig->config().romBase;
 	MoveBytes(const_cast<uint8_t *>(my_disk_icon), pto, sizeof(my_disk_icon));
 	pto += sizeof(my_disk_icon);
+
+	if (GetLaunchConfig().diskCost) pto = Sony_InstallWait(pto);
 
 	ApplyScreenHack(pto);
 
@@ -441,6 +487,11 @@ bool ROMDevice::init()
 		if (m != MacModel::PB100)
 		{
 			Sony_Install();
+		}
+		else if (GetLaunchConfig().diskCost)
+		{
+			fprintf(stderr, "Error: --disk-cost doesn't work on a PowerBook 100\n");
+			return false;
 		}
 	}
 

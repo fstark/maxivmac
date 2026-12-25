@@ -720,6 +720,10 @@ TEST_CASE("settings unknown name returns false")
 	CHECK_FALSE(SettingGetUInt64("nonexistent", u));
 	std::string s;
 	CHECK_FALSE(SettingFormat("nonexistent", s));
+	CHECK_FALSE(SettingSetString("confirm", "on"));
+	CHECK(SettingSetString("disk-cost", "5ms,250"));
+	CHECK(SettingFormat("disk-cost", s));
+	CHECK(s == "5ms,250");
 }
 
 TEST_CASE("settings type mismatch returns false")

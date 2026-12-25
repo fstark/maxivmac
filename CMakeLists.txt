@@ -73,6 +73,8 @@ set(MINIVMAC_SOURCES
     # Utility
     src/util/macroman.cpp
     src/util/exe_path.cpp
+    src/util/wav_writer.cpp
+    src/util/time_limit.cpp
 
     # Storage
     src/storage/appledouble.cpp
@@ -141,6 +143,7 @@ set(MINIVMAC_SOURCES
     src/devices/rom.cpp
     src/devices/scsi.cpp
     src/devices/sony.cpp
+    src/devices/disk_cost.cpp
     src/devices/screen.cpp
     src/devices/video.cpp
     src/devices/mouse.cpp
@@ -463,6 +466,10 @@ add_executable(tests
     src/core/extn_clip.cpp
     src/core/extn_clip_pict.cpp
     src/platform/host_pasteboard.cpp
+    test/test_disk_cost.cpp
+    src/devices/disk_cost.cpp
+    test/test_wav_writer.cpp
+    src/util/wav_writer.cpp
     test/test_stb_image_impl.cpp
 )
 target_include_directories(tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/libs/stb" "${CMAKE_SOURCE_DIR}/tools/icon_extract")

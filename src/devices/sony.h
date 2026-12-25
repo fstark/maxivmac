@@ -4,6 +4,7 @@
 #pragma once
 
 #include "devices/device.h"
+#include "devices/disk_cost.h"
 #include <cstdint>
 #include <string.h>
 
@@ -21,4 +22,16 @@ public:
 	void setQuitOnEject();
 	void unmountAllDisks();
 	void update();
+
+	// Time of each read and write.  The driver must have been installed with its
+	// waiting loop (see Sony_InstallWait in rom.cpp).
+	void setDiskCost(const DiskCost &cost) { diskWait_.setCost(cost); }
+
+	// Command of the waiting loop: result 1 = ask again, 0 = go on
+	static constexpr uint8_t kCmndPrimeWait = 9;
+
+private:
+	uint16_t primeWait(uint32_t p);
+
+	DiskWait diskWait_;
 };

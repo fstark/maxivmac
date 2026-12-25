@@ -452,6 +452,7 @@ CInfoPBRec                union    108
 | Command | Description |
 |---------|-------------|
 | `info insn` | Print current instruction count |
+| `info time` | Print the time, to measure how long something takes (see below) |
 | `info script` | Show pending script state, default timeout, active waits |
 | `log [N]` | Show last N guest console log lines (default 20) |
 | `log grep <pattern>` | Show guest log lines matching pattern |
@@ -463,6 +464,31 @@ CInfoPBRec                union    108
 | `help [cmd]` | Show help (see below) |
 | `quit` | Exit emulator |
 
+**Timing.** `info time` prints one line:
+
+```
+(dbg) info time
+cycle=966741153 ticks=7422 since-last=4905
+```
+
+- `cycle`: CPU cycles since the start, as in the 68000 manuals.  Not the
+  scaled cycles of `wait`, which are 64 times smaller.
+- `ticks`: the guest's `Ticks` global.
+- `since-last`: CPU cycles since the previous `info time` (0 the first time).
+
+So this times the code between two addresses:
+
+```
+wait 0x12340
+info time
+wait 0x12388
+info time
+```
+
+The time includes any interrupt in between: measure several times and keep the
+smallest.  A tick has 130,240 cycles on an 8 MHz Mac and twice that on a Mac II,
+at 1× only (`--speed=0` or `--unthrottled`).
+
 ### Settings
 
 Settings are managed with `set <name> <value>` and `show [<name>]`:
@@ -471,6 +497,7 @@ Settings are managed with `set <name> <value>` and `show [<name>]`:
 |---------|------|---------|-------------|
 | `default-timeout` | duration | 0 (infinite) | Default timeout for `wait` (0 = infinite) |
 | `confirm` | bool | off | Require y/n for destructive commands (e.g. `delete` all) |
+| `disk-cost` | text | off | Time of each disk read or write, e.g. `5ms,250`. Needs `--disk-cost` at start (see SCRIPTING.md) |
 
 ```
 (dbg) set default-timeout 10s
@@ -480,6 +507,7 @@ confirm = on
 (dbg) show
 default-timeout      = 5013468970  Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)
 confirm              = on          Require y/n confirmation for destructive commands
+disk-cost            = off         Time of each disk read or write: 5ms,250 (5 ms, then 250 KB/s) or off
 ```
 
 ### Errors
@@ -769,6 +797,8 @@ cycles on an 8 MHz Plus/SE, 1 G on a 16 MHz Mac II.  At 1× speed this is
 exactly the guest's clock (`Ticks`, `Time`).  At higher speeds the guest
 gets more CPU per tick, so its clock advances more slowly than the
 duration: `wait for 10s` at 16× moves `Ticks` by about 38, not 600.
+To run a script quickly at 1×, use `--headless --unthrottled`: `wait for 10s`
+is then 10 s for the Mac too, and takes about half a second.
 Messages print both forms, e.g. `5013468970 scaled cycles (~10.00s)`.
 
 ```
@@ -855,6 +885,7 @@ when the gesture starts.
 | `guest screenshot "name"` | Save the screen to `<script-dir>/name.png` |
 | `kill -USR1 <pid>` | Save `<script-dir>/signal-<n>.png` and keep running |
 | `kill -TERM <pid>` | (script mode) save `<script-dir>/killed.png`, flush, exit 143 |
+| `--time-limit=SECONDS` | After this much real time, save `<script-dir>/time-limit.png` and exit 124 |
 
 The signal messages say which script line is waiting, which is what a
 watchdog wants to know about a hung script.  Debugger output is flushed

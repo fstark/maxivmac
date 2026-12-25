@@ -11,6 +11,7 @@
 #include "debugger/duration.h"
 
 #include "core/extn_clip.h"
+#include "core/ict_scheduler.h"
 #include "core/machine.h"
 #include "core/rig.h"
 #include "cpu/m68k.h"
@@ -504,12 +505,27 @@ static void InfoScript(Debugger &dbg)
 		io.write("Active wait conditions: none\n");
 }
 
+// For timing: real CPU cycles, unlike the scaled ones of the wait commands
+static void InfoTime(Debugger &dbg)
+{
+	static uint64_t s_last = 0;
+	static bool s_haveLast = false;
+
+	const uint64_t cycle = g_ict.getCurrent() / kCycleScale;
+	const uint64_t since = s_haveLast ? cycle - s_last : 0;
+	uint32_t ticks = 0;
+	PeekMem(0x16A, 4, ticks);
+	dbg.io().write("cycle=%" PRIu64 " ticks=%u since-last=%" PRIu64 "\n", cycle, ticks, since);
+	s_last = cycle;
+	s_haveLast = true;
+}
+
 void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
 		dbg.usage(
-			"info <break|reg|trace|traps|globals|types|symbol|insn|via|scrap|console|script>");
+			"info <break|reg|trace|traps|globals|types|symbol|insn|via|scrap|console|script|time>");
 		return;
 	}
 
@@ -538,9 +554,13 @@ void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 		InfoConsole(dbg, args);
 	else if (sub == "script")
 		InfoScript(dbg);
+	else if (sub == "time")
+	{
+		if (ExpectEnd(dbg, args, 1)) InfoTime(dbg);
+	}
 	else
 		dbg.error("unknown info sub-command '%s'.  Available: break, reg, trace, traps, globals, "
-				  "types, symbol, insn, via, scrap, console, script",
+				  "types, symbol, insn, via, scrap, console, script, time",
 				  sub.c_str());
 }
 

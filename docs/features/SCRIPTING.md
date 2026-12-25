@@ -42,6 +42,34 @@ It also fails if the emulator quits before the script's end.  With a prompt to
 return to (`--debugger`, `--debugserver`) the script stops there instead.  See
 "Errors" in DEBUGGER.md.
 
+**Speed.** By default a script runs at 16×: quick, but the Mac gets 16 times
+its normal CPU time per tick, so nothing about timing or performance can be
+tested.  With `--headless --unthrottled` it runs at 1×, one tick after the
+other without waiting for real time: the result is the same as with
+`--speed=0`, about 20 times sooner.  What depends on the outside world (`slip`,
+`pty`) may then time out.
+
+**Sound.** `--audio-out=PATH` records everything the Mac plays to a WAV file
+(16-bit, mono, 22255 Hz), even headless or with `--silent`.  It has exactly 370
+samples per tick from the first one, silence included, so sample `n` belongs to
+tick `n / 370` since power on: `cycle / 130240` of `info time` on an 8 MHz Mac at
+1×.  Above 1× the length is right, but the Mac had too much CPU time and gaps may
+be hidden.
+
+**Disk speed.** A disk access normally costs the Mac almost nothing.  To test a
+program that reads while it works, `--disk-cost=5ms,250` makes each read or write
+take 5 ms, then 250 KB/s:
+
+- the first part is elapsed time: interrupts run meanwhile without making it
+  longer;
+- the second is CPU time, as the CPU of these Macs moves the bytes itself: what
+  interrupts take is added to it.
+
+To start the Mac quickly and measure afterwards, use `--disk-cost=off`, then
+`set disk-cost 5ms,250` in the script.  Measure at 1× (`--unthrottled`).  It is a
+model: the time doesn't depend on the place on the disk, and never varies.  Shared
+folders stay free, and the PowerBook 100 isn't supported.
+
 **Files.** Relative paths in a script (`guest screenshot`, `wait screen`
 reference images) are relative to the script's directory, not to the
 current directory.  Failure screenshots go there too, named after the
@@ -66,6 +94,14 @@ kill -TERM <pid>   # saves <script-dir>/killed.png, flushes, exits 143
 
 Both print the line the script is waiting at.  A second `SIGTERM`
 terminates at once.
+
+**Time limit.** `--time-limit=60` ends the emulator after 60 s of real time,
+whatever it is doing, so that a test can't leave one running with its disks
+locked.  It prints `TIME LIMIT (60 s)` with the line the script is waiting at,
+saves `<script-dir>/time-limit.png` and exits with status 124, as the `timeout`
+command does.  If the emulator is blocked, for instance at the debugger prompt,
+it ends 2 s later without a screenshot.  Unlike `default-timeout`, it doesn't
+depend on the guest's time, and covers more than `wait`.
 
 Since it's just a `.dbg` file, you can also `source build.dbg` from
 the interactive debugger prompt.

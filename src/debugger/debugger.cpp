@@ -172,8 +172,9 @@ static CmdEntry s_commands[] = {
 	 "  diag all on/off — toggle everything.\n",
 	 "Tracing"},
 	{"info", "i", CmdInfo, "Show info about debugger state",
-	 "info <break|reg|traps|globals|symbol|insn|via|scrap|console>\n  Show various debugger "
-	 "information.\n",
+	 "info <break|reg|traps|globals|symbol|insn|via|scrap|console|time>\n  Show various debugger "
+	 "information.\n"
+	 "  info time: CPU cycles since the start, Ticks, and cycles since the last info time.\n",
 	 "Information"},
 	{"log", "", CmdLog, "Show guest log / log to file",
 	 "log [N]\n  Show last N guest log lines (default 20).\n"

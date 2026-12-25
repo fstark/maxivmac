@@ -498,6 +498,118 @@ t_clock() {
 }
 run clock t_clock
 
+# ── Without waiting for real time (#38) ────────────────────────────────
+
+# ticks FILE: the guest's Ticks shown by the script, as hex digits
+ticks() { sed -n 's/.*\$0000016A: *\([0-9A-F]*\).*/\1/p' "$1" | tail -1; }
+
+# The same script takes the guest to the same place, only sooner
+t_unthrottled() {
+	begin unthrottled ticks
+	emu MacPlus ticks --speed=0
+	expect_rc 0
+	normal="$(ticks "$T/out.txt")"
+	start="$(date +%s)"
+	emu MacPlus ticks --unthrottled
+	expect_rc 0
+	[ $(($(date +%s) - start)) -le 5 ] || fail "10 s of guest time took more than 5 s"
+	fast="$(ticks "$T/out.txt")"
+	[ -n "$normal" ] && [ "$normal" = "$fast" ] || fail "Ticks is '$fast' instead of '$normal'"
+	"$EMU" --unthrottled --model=MacPlus </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 1
+	expect_out 'needs --headless'
+	end
+}
+run unthrottled t_unthrottled
+
+# ── info time (#41) ────────────────────────────────────────────────────
+
+# time_field FILE FIELD LINE: a value of the LINE-th "info time" of the script
+time_field() { sed -n "s/.*$2=\([0-9]*\).*/\1/p" "$1" | sed -n "$3p"; }
+
+# near VALUE WANTED MARGIN WHAT
+near() {
+	[ -n "$1" ] && [ $(($1 - $2)) -ge -"$3" ] && [ $(($1 - $2)) -le "$3" ] ||
+		fail "$4 is '$1', expected $2 (+/- $3)"
+}
+
+t_info_time() {
+	begin info_time time
+	emu MacPlus time --unthrottled
+	expect_rc 0
+	[ "$(time_field "$T/out.txt" since-last 1)" = 0 ] || fail "the first since-last isn't 0"
+	near "$(time_field "$T/out.txt" since-last 2)" 7833545 200 "one second"
+	near "$(($(time_field "$T/out.txt" ticks 2) - $(time_field "$T/out.txt" ticks 1)))" 60 1 "Ticks"
+	end
+}
+run info_time t_info_time
+
+# ── Sound recording (#39) ──────────────────────────────────────────────
+
+# loud FILE FROM_TICK TICKS: how many samples aren't silent, in part of a recording
+loud() {
+	tail -c +$((45 + $2 * 740)) "$1" | head -c $(($3 * 740)) | od -An -v -t d2 |
+		awk '{ for (i = 1; i <= NF; i++) if ($i != 0) n++ } END { print n + 0 }'
+}
+
+# The Mac beeps when it starts, then the idle Finder is silent
+t_audio_out() {
+	begin audio_out time
+	emu MacPlus time --unthrottled --audio-out=one.wav
+	expect_rc 0
+	cp "$DISK" "$T/cwd/disk.hfs" # the first run wrote to it
+	emu MacPlus time --unthrottled --audio-out=two.wav
+	cmp -s "$T/cwd/one.wav" "$T/cwd/two.wav" || fail "two runs give different sounds"
+	end="$(time_field "$T/out.txt" cycle 2)"
+	end=$((${end:-0} / 130240))
+	size="$(wc -c <"$T/cwd/one.wav")"
+	near "$(((size - 44) / 740))" "$end" 1 "length in ticks"
+	[ "$(loud "$T/cwd/one.wav" 0 60)" -gt 1000 ] || fail "no startup beep"
+	[ "$(loud "$T/cwd/one.wav" $((end - 60)) 58)" = 0 ] || fail "the idle Mac isn't silent"
+	emu MacPlus time --audio-out=nowhere/a.wav
+	expect_rc 1
+	expect_out "cannot write to 'nowhere/a.wav'"
+	end
+}
+run audio_out t_audio_out
+
+# ── Disk cost (#40) ────────────────────────────────────────────────────
+
+# The script times, on an idle Mac: a read of 100 KB, a write, a read of 512
+# bytes, then a read without any cost
+t_disk_cost() {
+	begin disk_cost disk_cost
+	emu MacPlus disk_cost --unthrottled --disk-cost=off
+	expect_rc 0
+	expect_out '^disk-cost = 5ms,250$'
+	out="$T/out.txt"
+	near "$(time_field "$out" since-last 2)" 3172586 158629 "100 KB read, in cycles (405 ms)"
+	near "$(($(time_field "$out" ticks 2) - $(time_field "$out" ticks 1)))" 24 1 "Ticks in the read"
+	near "$(time_field "$out" since-last 4)" 3172586 158629 "100 KB write, in cycles (405 ms)"
+	free="$(time_field "$out" since-last 8)" # what a read takes anyway
+	near "$free" 3300 1000 "free read, in cycles"
+	near "$(($(time_field "$out" since-last 6) - ${free:-0}))" 54835 2742 \
+		"512 byte read, in cycles (7 ms)"
+	end
+}
+run disk_cost t_disk_cost
+
+t_disk_cost_errors() {
+	begin disk_cost_errors disk_cost
+	emu MacPlus disk_cost --unthrottled
+	expect_rc 1
+	expect_out 'start the emulator with --disk-cost=off'
+	emu MacPlus disk_cost --disk-cost=5,250
+	expect_rc 1
+	expect_out "is LATENCYms,RATE"
+	emu PB100 disk_cost --disk-cost=5ms,250
+	expect_rc 1
+	expect_out "doesn't work on a PowerBook 100"
+	end
+}
+run disk_cost_errors t_disk_cost_errors
+
 # ── Watchdog signals (#9) ──────────────────────────────────────────────
 
 t_signals() {
@@ -518,6 +630,48 @@ t_signals() {
 	end
 }
 run signals t_signals
+
+# ── Time limit (#42) ───────────────────────────────────────────────────
+
+# seconds_of COMMAND...: run it, and set SECS to its time and RC to its status
+seconds_of() {
+	secs_start="$(date +%s)"
+	"$@"
+	SECS=$(($(date +%s) - secs_start))
+}
+
+# A script that waits for ever, then one that ends at the prompt with nobody there
+t_time_limit() {
+	begin time_limit hang
+	seconds_of emu MacPlus hang --unthrottled --time-limit=3
+	expect_rc 124
+	[ $SECS -le 6 ] || fail "took $SECS s instead of 3"
+	expect_out 'TIME LIMIT (3 s) (script waiting at line 3): screenshot saved'
+	expect_file "$T/time-limit.png"
+
+	printf 'wait for 1s\ndebugger\n' >"$T/prompt.dbg"
+	mkfifo "$T/stdin" # opened for reading and writing: open, and never any input
+	at_prompt() {
+		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --time-limit=2 \
+			--dbg-script="$T/prompt.dbg" disk.hfs <>"$T/stdin" >"$T/out.txt" 2>&1)
+		RC=$?
+	}
+	seconds_of at_prompt
+	expect_rc 124
+	[ $SECS -le 6 ] || fail "took $SECS s instead of 4"
+	expect_out 'TIME LIMIT (2 s)'
+
+	# The disk is free again, and a script that ends in time is not affected
+	cp "$SCRIPTS/short.dbg" "$T/"
+	emu MacPlus short --time-limit=60
+	expect_rc 0
+	grep -q 'in use' "$T/out.txt" && fail "the disk is still locked"
+	emu MacPlus short --time-limit=0
+	expect_rc 1
+	expect_out 'needs a number of seconds'
+	end
+}
+run time_limit t_time_limit
 
 # ── Disk locking (#13) ─────────────────────────────────────────────────
 

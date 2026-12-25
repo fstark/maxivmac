@@ -97,7 +97,10 @@ same time (not on Windows).
 | `--scale=N` | Window scale factor (default: 2) |
 | `--fullscreen` | Start in fullscreen mode |
 | `--headless` | Run without GUI (for testing/automation) |
+| `--unthrottled` | With `--headless`: don't wait for real time. Implies `--speed=0`, so the Mac gets the right CPU time per tick, only sooner |
 | `--silent` | Disable audio output |
+| `--disk-cost=LATENCYms,RATE` | Make each disk read or write take time, e.g. `5ms,250`: 5 ms, then 250 KB/s (default: none). `off` lets a script set it later |
+| `--audio-out=PATH` | Write what the Mac plays to a WAV file, even with `--silent` |
 | `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command` |
 | `--shared=PATH` | Mount host directory as shared drive (repeatable) |
 | `--serial-a=MODE` | Modem port backend: `loopback`, `file:tx=PATH[,rx=PATH]`, `pty`, `slip` |
@@ -105,6 +108,7 @@ same time (not on Windows).
 | `--slip-redir=SPEC` | Port forward: `tcp:hostport:guestip:guestport` |
 | `--debugger` | Start with debugger prompt (paused at first instruction) |
 | `--dbg-script=FILE` | Execute `.dbg` script at debugger startup (repeatable) |
+| `--time-limit=SECONDS` | Exit with status 124 after this much real time, even if the emulator is stuck |
 | `--debugserver[=PATH]` | Start debug server on Unix socket |
 | `--trace-traps` | Enable A-line trap tracing to stderr |
 | `--diag=LIST` | Enable diagnostic traces (comma-separated: `extfs`, `guest`, `sd`, …) |

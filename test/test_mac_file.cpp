@@ -277,7 +277,7 @@ TEST_CASE("ParseMacFile: overlay key")
 	}
 }
 
-TEST_CASE("NeedsFixedClock: only for runs that must be repeatable")
+TEST_CASE("NeedsFixedClock: only for runs that must be repeatable, or don't follow real time")
 {
 	LaunchConfig lc;
 	CHECK_FALSE(NeedsFixedClock(lc));
@@ -285,6 +285,7 @@ TEST_CASE("NeedsFixedClock: only for runs that must be repeatable")
 	SUBCASE("record") { lc.recordPath = "a.golden"; }
 	SUBCASE("verify") { lc.verifyPath = "a.golden"; }
 	SUBCASE("trace") { lc.tracePath = "a.txt"; }
+	SUBCASE("unthrottled") { lc.unthrottled = true; }
 	CHECK(NeedsFixedClock(lc));
 }
 

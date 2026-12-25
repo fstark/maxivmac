@@ -34,6 +34,7 @@ bool SettingSetBool(std::string_view name, bool value);
 bool SettingGetUInt64(std::string_view name, uint64_t &out);
 bool SettingSetUInt64(std::string_view name, uint64_t value);
 bool SettingGetString(std::string_view name, std::string &out);
+bool SettingSetString(std::string_view name, std::string value);
 
 // Format a setting's current value as a human-readable string.
 bool SettingFormat(std::string_view name, std::string &out);

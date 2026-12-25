@@ -28,7 +28,9 @@
 #include "config/mac_file.h"
 #include "platform/common/keyboard_map.h"
 #include "platform/common/tick_timer.h"
+#include "platform/sdl_sound.h"
 #include "platform/version.h"
+#include "util/time_limit.h"
 #include "core/rig.h"
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
@@ -44,6 +46,7 @@
 #include "debugger/dbg_io.h"
 #include "debugger/bp_screen.h"
 #include "debugger/cmd_script.h"
+#include "debugger/settings.h"
 #include "debugger/symbols.h"
 #include "lang/type_registry.h"
 #include "lang/global_registry.h"
@@ -210,6 +213,7 @@ static void SixtiethEndNotify()
 		CheckScriptSignals();
 		if (auto *dbg = Debugger::instance()) dbg->pollClient();
 	}
+	CheckTimeLimit();
 }
 
 static void ExtraTimeBeginNotify()
@@ -540,7 +544,8 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	s_launchConfig.modelExplicit = lc.modelExplicit;
 	s_launchConfig.romPath = lc.romPath;
 	s_launchConfig.ramMB = lc.ramMB;
-	s_launchConfig.speed = lc.speed;
+	/* --unthrottled chose the speed: 1x, or the one of the command line */
+	if (!s_launchConfig.unthrottled) s_launchConfig.speed = lc.speed;
 	/* Disks and shared folders given on the command line come after the machine's own */
 	auto putFirst = [](std::vector<std::string> &all, const std::vector<std::string> &own)
 	{ all.insert(all.begin(), own.begin(), own.end()); };
@@ -615,6 +620,8 @@ void ProgramEarlyInit(int argc, char *argv[])
 	s_launchConfig = ParseCommandLine(argc, argv);
 	if (!s_launchConfig.dataDir.empty()) SetDataDirOverride(s_launchConfig.dataDir);
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
+	if (s_launchConfig.unthrottled) g_skipThrottle = true;
+	if (s_launchConfig.timeLimit) StartTimeLimit(s_launchConfig.timeLimit);
 
 	/* Apply --diag= early so device init can log */
 	ApplyDiagFlags(s_launchConfig.diagSubsystems);
@@ -784,6 +791,18 @@ bool ProgramMain()
 
 	/* Apply --diag= subsystem flags (may re-apply; idempotent) */
 	ApplyDiagFlags(s_launchConfig.diagSubsystems);
+
+	if (s_launchConfig.diskCost)
+	{
+		if (auto *d = g_rig->findDevice<SonyDevice>()) d->setDiskCost(*s_launchConfig.diskCost);
+		SettingSetString("disk-cost", FormatDiskCost(*s_launchConfig.diskCost));
+	}
+
+	if (!s_launchConfig.audioOutPath.empty() && !SoundRecordTo(s_launchConfig.audioOutPath))
+	{
+		std::fprintf(stderr, "Error: cannot write to '%s'\n", s_launchConfig.audioOutPath.c_str());
+		return false;
+	}
 
 	/* Execute startup debug scripts (after registries so trap names resolve) */
 	if (auto *dbg = Debugger::instance())

@@ -1,0 +1,6 @@
+# Times one second of the guest's own time, once Ticks is running.
+wait text "Trash" 120s
+info time
+wait for 1s
+info time
+exit 0

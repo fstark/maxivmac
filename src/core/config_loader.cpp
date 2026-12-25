@@ -103,7 +103,8 @@ const char *OverlayKeyLabel(OverlayKey key)
 bool NeedsFixedClock(const LaunchConfig &launch)
 {
 	return !launch.dbgScripts.empty() || !launch.recordPath.empty() || !launch.verifyPath.empty() ||
-		   !launch.tracePath.empty() || !launch.traceCpuPath.empty() || launch.logCount > 0;
+		   !launch.tracePath.empty() || !launch.traceCpuPath.empty() || launch.logCount > 0 ||
+		   launch.unthrottled;
 }
 
 /* A wrong model can damage what it runs, so never fall back to another one. */
@@ -114,6 +115,21 @@ bool NeedsFixedClock(const LaunchConfig &launch)
 		fprintf(stderr, " %.*s", static_cast<int>(def.name.size()), def.name.data());
 	fprintf(stderr, "\n");
 	exit(1);
+}
+
+// A whole number of seconds, up to a day
+static unsigned parseTimeLimit(const std::string &s)
+{
+	static constexpr unsigned long kMax = 24 * 60 * 60;
+	const bool digits = !s.empty() && s.find_first_not_of("0123456789") == std::string::npos;
+	const unsigned long seconds = digits ? strtoul(s.c_str(), nullptr, 10) : 0;
+	if (seconds == 0 || seconds > kMax)
+	{
+		fprintf(stderr, "Error: --time-limit needs a number of seconds (1 to %lu), not '%s'\n", kMax,
+				s.c_str());
+		exit(1);
+	}
+	return static_cast<unsigned>(seconds);
 }
 
 // Parse RAM size string like "1M", "2M", "4M", "8M" or just a number in bytes
@@ -202,11 +218,19 @@ void PrintUsage(const char *progname)
 			"  --scale=N        Window scale factor (default: 2)\n"
 			"  --fullscreen     Start in fullscreen mode\n"
 			"  --headless       Run without GUI (for testing/automation)\n"
+			"  --unthrottled    With --headless: don't wait for real time.  Implies --speed=0,\n"
+			"                   so the Mac gets the right CPU time per tick, only sooner\n"
 			"  --silent         Disable audio output\n"
+			"  --audio-out=PATH Write what the Mac plays to a WAV file, even with --silent\n"
+			"  --disk-cost=LATENCYms,RATE  Time of each disk read or write, e.g. 5ms,250 for\n"
+			"                   5 ms, then 250 KB/s (default: none).  \"off\" lets a script set\n"
+			"                   it later, with: set disk-cost 5ms,250\n"
 			"  --trace-traps    Enable hierarchical A-line trap tracing to stderr\n"
 			"  --diag=LIST      Enable diagnostic traces (comma-separated: %s)\n"
 			"  --debugger       Start with debugger prompt (paused at first instruction)\n"
 			"  --dbg-script=FILE  Execute .dbg script at debugger startup (repeatable)\n"
+			"  --time-limit=SECONDS  Exit with status 124 after this much real time, even if\n"
+			"                   the emulator is stuck\n"
 			"  --debugserver[=PATH] Start debug server on Unix socket\n"
 			"  --overlay-key=KEY  Key that opens the overlay: ctrl (default), right-ctrl,\n"
 			"                   right-option or right-command.  With any but ctrl, the\n"
@@ -269,6 +293,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			lc.headless = true;
 			continue;
 		}
+		if (strcmp(arg, "--unthrottled") == 0)
+		{
+			lc.unthrottled = true;
+			continue;
+		}
 		if (strcmp(arg, "--silent") == 0)
 		{
 			lc.silent = true;
@@ -293,6 +322,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--dbg-script=", 13) == 0)
 		{
 			lc.dbgScripts.emplace_back(arg + 13);
+			continue;
+		}
+		if (strncmp(arg, "--time-limit=", 13) == 0)
+		{
+			lc.timeLimit = parseTimeLimit(arg + 13);
 			continue;
 		}
 		if (strcmp(arg, "--debugserver") == 0)
@@ -424,6 +458,22 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--datadir=", 10) == 0)
 		{
 			lc.dataDir = arg + 10;
+			continue;
+		}
+		if (strncmp(arg, "--disk-cost=", 12) == 0)
+		{
+			lc.diskCost = ParseDiskCost(arg + 12);
+			if (!lc.diskCost)
+			{
+				fprintf(stderr, "Error: --disk-cost is LATENCYms,RATE (e.g. 5ms,250) or off, not '%s'\n",
+						arg + 12);
+				exit(1);
+			}
+			continue;
+		}
+		if (strncmp(arg, "--audio-out=", 12) == 0)
+		{
+			lc.audioOutPath = arg + 12;
 			continue;
 		}
 		if (strncmp(arg, "--dbglog=", 9) == 0)
@@ -558,6 +608,14 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		std::fprintf(stderr, "Error: --debugger and --debugserver are mutually exclusive\n");
 		std::exit(1);
 	}
+
+	if (lc.unthrottled && !lc.headless)
+	{
+		std::fprintf(stderr, "Error: --unthrottled needs --headless\n");
+		std::exit(1);
+	}
+	/* Above 1x the Mac gets more CPU time per tick, which is what this avoids */
+	if (lc.unthrottled && lc.speed < 0) lc.speed = 0;
 
 	/* --dbg-script implies --debugger (unless --debugserver is active) */
 	if (!lc.dbgScripts.empty() && !lc.debugger && lc.debugServerPath.empty()) lc.debugger = true;
