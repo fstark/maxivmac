@@ -148,7 +148,22 @@ public:
 		const uint32_t end = pc_;
 		op({0x60FE}); /* BRA * */
 
+		ipl_ = 0;
 		m68k_reset();
+		return resume(end);
+	}
+
+	/* Change the interrupt level, as the VIA does, then run on */
+	Result interrupt(uint8_t level)
+	{
+		ipl_ = level;
+		m68k_IPLchangeNtfy();
+		return resume(pc_ - 2);
+	}
+
+private:
+	Result resume(uint32_t end)
+	{
 		Result r{};
 		r.exception = -1; /* never finished */
 		for (int i = 0; i < 1000 && r.exception < 0; i++)
@@ -165,7 +180,6 @@ public:
 		return r;
 	}
 
-private:
 	MachineConfig config_{};
 	ATTer att_{};
 	uint8_t ipl_ = 0;
@@ -475,4 +489,43 @@ TEST_CASE("cpu: CMP2 and CHK2 match signed and unsigned ranges")
 		CAPTURE(bits);
 		CHECK(bad == 0);
 	}
+}
+
+/* ── STOP (CPU-4) ─────────────────────────────────────── */
+
+TEST_CASE("cpu: STOP waits for an interrupt above the mask")
+{
+	for (bool is68020 : {false, true})
+	{
+		CAPTURE(is68020);
+		BareMachine m(is68020);
+		/* STOP #$2300 ; MOVEQ #7,D0 */
+		Result r = m.begin().setD(0, 0).op({0x4E72, 0x2300, 0x7007}).run();
+		const uint32_t next = kCode + 6 + 4;
+		CHECK(r.exception == -1);
+		CHECK(m68k_getPC_public() == next);
+		CHECK((m68k_getSR_public() & 0xFF00) == 0x2300);
+		CHECK(r.d[0] == 0);
+
+		/* Not above the mask: still stopped */
+		CHECK(m.interrupt(3).exception == -1);
+
+		r = m.interrupt(4);
+		CHECK(r.exception == 24 + 4);
+		CHECK(get_vm_long(r.a[7] + 2) == next); /* returns to after the STOP */
+	}
+}
+
+TEST_CASE("cpu: STOP with interrupts masked, tracing and user mode")
+{
+	BareMachine m(false);
+	/* STOP #$2700 ; NOP */
+	CHECK(m.begin().op({0x4E72, 0x2700, 0x4E71}).run().exception == -1);
+	CHECK(m.interrupt(6).exception == -1);
+	/* A reset gets out of it */
+	CHECK(m.begin().op({0x4E71}).run().exception == 0);
+	/* MOVE #$A700,SR ; STOP #$2700: traced, so it doesn't stop */
+	CHECK(m.begin().op({0x46FC, 0xA700, 0x4E72, 0x2700, 0x4E71}).run().exception == 9);
+	/* MOVE #$0000,SR ; STOP #$2700: privilege violation */
+	CHECK(m.begin().op({0x46FC, 0x0000, 0x4E72, 0x2700, 0x4E71}).run().exception == 8);
 }

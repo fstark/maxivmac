@@ -145,6 +145,7 @@ static struct regstruct
 
 	bool TracePending;
 	bool ExternalInterruptPending;
+	bool Stopped; /* by STOP, until the next exception */
 	uint8_t *fIPL;
 #ifdef r_regs
 	struct regstruct *save_regs;
@@ -4485,6 +4486,8 @@ static void ExceptionTo(uint32_t newpc, int nr)
 {
 	uint16_t saveSR = m68k_getSR();
 
+	V_regs.Stopped = false;
+
 	if (0 == V_regs.s)
 	{
 		V_regs.usp = m68k_areg(7);
@@ -6881,11 +6884,9 @@ static void DoCodeFdefault()
 
 static void m68k_setstopped()
 {
-	/* not implemented. doesn't seemed to be used on Mac Plus */
-	Exception(4); /* fake an illegal instruction */
-#if m68k_logExceptions
-	dbglog_WriteNote("*** set stopped");
-#endif
+	/* m68k_go_nCycles does the waiting */
+	V_regs.Stopped = true;
+	NeedToGetOut();
 }
 
 static void DoCodeStop()
@@ -8637,6 +8638,13 @@ void m68k_go_nCycles(uint32_t n)
 			V_regs.ExternalInterruptPending = false;
 			DoCheckExternalInterruptPending();
 		}
+		if (V_regs.Stopped)
+		{
+			/* Only an interrupt can end this, and none arrives before we return */
+			V_MaxCyclesToGo = 0;
+			V_regs.MoreCyclesToGo = 0;
+			break;
+		}
 		if (V_regs.t1 != 0)
 		{
 			do_trace();
@@ -8870,6 +8878,7 @@ void m68k_reset()
 
 	V_regs.ExternalInterruptPending = false;
 	V_regs.TracePending = false;
+	V_regs.Stopped = false;
 	V_regs.intmask = 7;
 
 	if (s_cpuConfig->use68020)

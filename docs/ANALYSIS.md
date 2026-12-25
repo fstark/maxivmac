@@ -48,7 +48,7 @@ The weak points are elsewhere:
 | 3 | CI has been off since June 2026 | R | S | [TST-1](#46-tests-and-ci) |
 | 4 | Golden tests report PASS when device I/O diverges, and the I/O checksum itself includes uninitialised bytes | R | S | TST-2 |
 | 5 | "Max" speed freezes the app, one click or key away ([#28](https://github.com/fstark/maxivmac/issues/28)) | C | S | [UI-1](#44-application-and-ui) |
-| 6 | Wrong CPU results: X flag after shifts, `BFFFO`, `CMP2`/`CHK2`, `STOP` | R | S-M | [CPU-1](#42-cpu-and-fpu) to CPU-4 (1 to 3 done) |
+| 6 | Wrong CPU results: X flag after shifts, `BFFFO`, `CMP2`/`CHK2`, `STOP` | R | S-M | [CPU-1](#42-cpu-and-fpu) to CPU-4 (done) |
 | 7 | The guest Control key is unreachable, and a right-click types "a" | C | S | UI-2 |
 | 8 | Restart resets only some devices | C | M | [DEV-1](#43-devices-and-machine) |
 | 9 | The clock always starts on 14 March 1990, and PRAM is never saved | C | S-M | DEV-2, DEV-3 |
@@ -206,7 +206,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | CPU-1 | **X flag is wrong after ASL/ASR** if another flag-setting instruction runs first. The lazy X code reads the wrong operand copies (`:3423-3451`). *Inherited.* | **Done.** Multi-word shifts and arithmetic gave wrong results. ADD, SUB, NEG and the other shifts and rotates were right | R | S |
 | CPU-2 | **`BFFFO` returns the wrong bit number** for memory operands at offset 8 or more, and for registers at offset 32 or more (`:7805`). *Inherited.* | **Done.** The result counts from the full offset, as in WinUAE | R | S |
 | CPU-3 | **`CMP2`/`CHK2` report in-range values as out of range** when the unsigned range crosses the sign bit (`:7045`). *Inherited.* | **Done.** Caused false bounds exceptions | R | S |
-| CPU-4 | **`STOP` raises an illegal-instruction exception** (`:6874`). | Software using it fails; an easy way to idle is lost. The 128K to SE FDHD ROMs never use it | R | M |
+| CPU-4 | **`STOP` raises an illegal-instruction exception** (`:6874`). | **Done.** It now waits for an interrupt. Software using it failed; the 128K to SE FDHD ROMs never use it. The host could also sleep while the guest is stopped | R | M |
 | CPU-5 | **`DIVS.W` of 0x80000000 by -1** is undefined behaviour (`:6183`). arm64 survives it. | Likely host crash on x86 (S) | C | S |
 | CPU-6 | `CAS2` long form writes only words, and loads the update registers on failure (`:7185-7215`). *Inherited.* | Wrong results | C | S |
 | CPU-7 | 68020 `MOVEM` with predecrement stores the wrong value for its own address register (`:4574`, `:6376`). | Wrong value in memory | C | S |
@@ -469,7 +469,7 @@ order takes priority over the phases below, which still list the items in detail
 3. [x] Clean up the documentation
 4. [ ] Small bugs: ~~shared drive guards (SD-1, 2, 4, 8, 9, 12, 15, 21)~~ done;
    ~~Max speed, Control key, clock, disks ejected on restart, debugger PC, headless
-   crash~~ done; ~~CPU-1 to CPU-3~~ done; then the clipboard (CLP-1 to CLP-5)
+   crash~~ done; ~~CPU-1 to CPU-4~~ done; then the clipboard (CLP-1 to CLP-5)
 5. [ ] Debugger, scripting and LLM support, so that an agent can use the Mac and
    see what happens without help
 6. [ ] Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1
@@ -504,7 +504,7 @@ it red.
 - [ ] Clipboard: restore the lost redesign (CLP-1 to CLP-5)
 - [ ] Shared drive: SD-1, SD-2, SD-4, SD-5, SD-6, SD-8, SD-9, SD-21, and lock
       files that can't be converted back (SD-3)
-- [ ] CPU: ~~CPU-1 to CPU-3~~, CPU-4 to CPU-8, each with a test in `test/test_cpu.cpp`
+- [ ] CPU: ~~CPU-1 to CPU-4~~, CPU-5 to CPU-8, each with a test in `test/test_cpu.cpp`
 - [ ] App: Max speed, Control key, quit confirmation, overlay events, mouse
       release, launcher speed, headless crash (UI-1, UI-2, UI-4 to UI-7, UI-15)
 - [ ] Errors visible in the app (UI-3)
