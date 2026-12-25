@@ -612,7 +612,7 @@ Long term, `--log-start`/`--log-count` becomes:
 5. **Hook the CPU loop** in `m68k.cpp` — the one-line `g_recorder.cpu()`
    call behind the `active()` guard.
 6. **Test record mode:** `--record=test.golden --model plus --rom=...
-   extras/disks/608.hfs` — should produce a small binary file, then
+   extras/disks/6.0.8.hfs` — should produce a small binary file, then
    `exit(0)`.
 7. **Test verify mode:** run the same command with `--verify=test.golden`
    — should print `PASS`.

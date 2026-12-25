@@ -116,7 +116,7 @@ bool DataDirIsInstalled(std::string_view dataDir);
 std::string UserDataDir();
 void SetUserDataDirOverride(std::string dir); // tests
 
-// Path of the disk to use for the .mac value `raw` (e.g. "@disks/608.hfs").
+// Path of the disk to use for the .mac value `raw` (e.g. "@disks/6.0.8.hfs").
 // For an @-disk of an installed app: the user's copy, created from the
 // app's disk if missing.  Otherwise ResolveMacPath(dataDir, raw).
 // On a failed copy, prints a warning and returns the app's disk.

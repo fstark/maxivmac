@@ -9,14 +9,14 @@
 # The tests run in parallel, JOBS at a time (default: half the CPUs).
 # Each test copies its script into its own directory under a temporary work
 # directory and runs the emulator from a different current directory, with
-# a fresh copy of extras/disks/608.hfs (System 6.0.8).  Needs the ROMs in
+# a fresh copy of extras/disks/6.0.8.hfs (System 6.0.8).  Needs the ROMs in
 # data/roms/.  POSIX (signals and disk locking are not tested on Windows).
 
 set -u
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 EMU="${1:-${EMU:-$DIR/bld/macos/maxivmac}}"
-DISK="$DIR/extras/disks/608.hfs"
+DISK="$DIR/extras/disks/6.0.8.hfs"
 SCRIPTS="$DIR/test/scripts"
 
 case "$EMU" in /*) ;; *) EMU="$(pwd)/$EMU" ;; esac

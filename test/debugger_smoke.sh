@@ -272,7 +272,7 @@ refuse() {
 
 # Tests 32-34: no machine, or an unknown one (UI-15)
 refuse "headless without a machine" "--headless needs a machine" --headless
-refuse "headless with only a disk" "--headless needs a machine" --headless extras/disks/608.hfs
+refuse "headless with only a disk" "--headless needs a machine" --headless extras/disks/6.0.8.hfs
 refuse "unknown model" "unknown model 'MacIIx'" --headless --model=MacIIx
 
 echo ""
@@ -301,7 +301,7 @@ trap cleanup EXIT
 
 # Find a disk image for the server tests (a copy: the emulator writes to it)
 DISK=""
-for d in extras/disks/608.hfs 608.hfs disk.hfs; do
+for d in extras/disks/6.0.8.hfs 608.hfs disk.hfs; do
     if [ -f "$d" ]; then
         DISK_TMP="$(mktemp "${TMPDIR:-/tmp}/maxivmac-smoke.XXXXXX")"
         cp "$d" "$DISK_TMP"

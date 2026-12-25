@@ -13,7 +13,7 @@ the golden, smoke and script tests.  Add `-j4` to run them side by side.
 
 ## Script integration tests
 
-`test/run_script_tests.sh [maxivmac]` boots `extras/disks/608.hfs`
+`test/run_script_tests.sh [maxivmac]` boots `extras/disks/6.0.8.hfs`
 headless and drives it with the `.dbg` scripts in `test/scripts/`: boot
 on a Plus and a Mac II, timeouts and durations, errors that must stop the
 script, scripts that call scripts, breakpoint commands in a script, screen matching, choosing a menu item with `guest drag`, finding
@@ -35,7 +35,7 @@ model, ROM and disk combination.
 
 - The emulator must be built: `cmake --build --preset macos`
 - ROMs must exist in `data/roms/` (one per model)
-- The reference disk `extras/disks/608.hfs` must exist
+- The reference disk `extras/disks/6.0.8.hfs` must exist
 
 ## Quick Start
 
@@ -45,7 +45,7 @@ model, ROM and disk combination.
 ./test/record.sh Plus      # re-record one model
 ```
 
-`verify.sh` discovers all `test/*.golden` files, copies a fresh `608.hfs`
+`verify.sh` discovers all `test/*.golden` files, copies a fresh `6.0.8.hfs`
 for each run, and reports PASS/FAIL per model (exit nonzero on any failure).
 All models run at once.  Pass model names to verify only some of them.
 

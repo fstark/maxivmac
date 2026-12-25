@@ -9,7 +9,7 @@ Usage: macsrc/tests/drive.py [--init DIR] [--mac TEXT] [--only NAME[,NAME...]] [
 Takes about 2 minutes.  Needs hfsutils, bld/macos/maxivmac and bld/macos/ad2bin.
 Each Mac boots once, then goes back to a checkpoint before each test.  Tests check
 the files on the host, or the text on the Mac's screen.  A System whose
-disk is missing is skipped: 7.1 is extras/disks/710.hfs, 7.5.3 data/disks/ii-753.hfs.
+disk is missing is skipped: 7.1 is extras/disks/7.1.hfs, 7.5.3 data/disks/ii-753.hfs.
 """
 import argparse, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -25,7 +25,7 @@ ACCENTS = 'café crème END\n'
 SYSTEMS = {
     '608': (TESTS / '608.hfs', 'Macintosh', ':System Folder:', 'TeachText'),
     '701': (TESTS / '701.hfs', 'Macintosh', ':System Folder:', 'TeachText'),
-    '710': (ROOT / 'extras/disks/710.hfs', 'Macintosh', ':System Folder:Extensions:', 'TeachText'),
+    '710': (ROOT / 'extras/disks/7.1.hfs', 'Macintosh', ':System Folder:Extensions:', 'TeachText'),
     '753': (ROOT / 'data/disks/ii-753.hfs', 'System 7.5.3 mini', ':System Folder:Extensions:', 'SimpleText'),
 }
 

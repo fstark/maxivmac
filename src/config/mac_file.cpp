@@ -610,7 +610,7 @@ std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw)
 		return shipped;
 	}
 
-	// "@disks/608.hfs" -> <user>/disks/608.hfs
+	// "@disks/6.0.8.hfs" -> <user>/disks/6.0.8.hfs
 	fs::path mine = fs::path(userDir) / fs::path(std::string(raw.substr(1))).relative_path();
 	std::error_code ec;
 	if (fs::exists(mine, ec)) return mine.string();
