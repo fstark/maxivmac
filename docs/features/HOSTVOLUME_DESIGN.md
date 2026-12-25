@@ -1,6 +1,10 @@
 # HostVolume — Detailed Design
 
-Implements the specification in [HOSTVOLUME.md](HOSTVOLUME.md).
+`HostVolume` sits between two different views of the same files.  The guest
+thinks in catalog IDs, open-file handles and MacRoman names; the AppleDouble
+library is stateless and thinks in host paths.  `HostVolume` owns the catalog
+and open forks for one shared folder and translates between them, so each
+folder has its own instance and its own ID space.
 
 All code must follow [STYLE.md](../STYLE.md) and [NAMING.md](../NAMING.md).
 

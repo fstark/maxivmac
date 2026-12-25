@@ -1,5 +1,9 @@
 # Clipboard Sync — Redesign
 
+> **Built, then lost by accident** on 10 May 2026 (CLP-1 in
+> [ANALYSIS.md](ANALYSIS.md)).  To be restored.  The finished guest code is
+> `git show 7a70d00:macsrc/init/clip.c`.
+
 Replaces the current polling-and-comparing change detection with an
 event-driven sequence number and explicit staging/commit protocol.
 Fixes the "only first image sync works" bug and eliminates all
@@ -7,7 +11,7 @@ feedback loops by construction.
 
 Applies to all clipboard types (TEXT, PICT, future).  The rendering
 mechanics (two-pass compositing, QuickDraw, PNG encode/decode) are
-unchanged — see [PICT_CLIPBOARD_DESIGN.md](PICT_CLIPBOARD_DESIGN.md).
+unchanged — see [features/CLIPBOARD.md](features/CLIPBOARD.md).
 
 ---
 

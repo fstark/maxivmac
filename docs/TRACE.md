@@ -487,7 +487,7 @@ Yes, it's a global.  This is pragmatic: it needs to be called from two
 different compilation units (m68k.cpp and machine.cpp) in the inner loop.
 Passing it through every function call in the emulator's hot path would be
 invasive and pointless — there's exactly one recorder instance.  When we
-later move globals into Machine (Step 3 of CLEANUP.md), this moves with
+later move globals into Machine, this moves with
 them.
 
 ---
@@ -623,7 +623,7 @@ Long term, `--log-start`/`--log-count` becomes:
 12. **Write `test.sh`** and verify the full workflow.
 
 Steps 1–7 are the MVP.  Steps 8–10 add I/O awareness.  Steps 11–12
-close the loop with CLEANUP.md Step 1.
+close the loop.
 
 ---
 

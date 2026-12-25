@@ -174,7 +174,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-11 | **Names sharing 31 characters collide.** One file is hidden, and edits can hit the wrong one (HV:1141). `APPLEDOUBLE.md` describes a `~N` scheme that was never built. | Build the `~N` scheme | R | M |
 | SD-12 | **Two shared folders get mixed up.** Working directory 1 and drive slot 1 both encode to -32001 (`drive_constants.h`). `WD_DESIGN.md` says this cannot happen. Each `HSetVol` also uses up a new number (EX:932). | Separate ranges, reuse entries | C | M |
 | SD-13 | **Shared drives vanish after a guest restart.** Mounts are queued once and never again (`drive_manager.cpp:90, 217`). | On INIT start, close forks and queue mounts again | C | S |
-| SD-14 | **Partial paths fail** in Create, Delete, Rename, DirCreate and CatMove (EX:656-750). This probably explains "files end up at root" in `TODO_FILE_SHARING.md`. | One shared path resolver | C | S-M |
+| SD-14 | **Partial paths fail** in Create, Delete, Rename, DirCreate and CatMove (EX:656-750). This probably explains "files end up at root". | One shared path resolver | C | S-M |
 | SD-15 | **Folder layout is lost** when a folder is renamed or moved: its sidecar stays behind (HV:520, HV:592). | Move the sidecar too | C | S |
 | SD-16 | Read-only opens can still write. | Check permission in `writeFork` | C | S |
 | SD-17 | Symlinks inside a shared folder give the guest access outside it. | Containment check, or document it | C | S |
@@ -320,9 +320,9 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | PKG-1 | **The installed macOS app is not redistributable.** It links this machine's Homebrew paths for SDL3, libslirp, glib and gettext, is arm64 only, and requires macOS 27.2 while `Info.plist` claims 11.0. | Set a deployment target; bundle the libraries; sign | R | M |
 | PKG-2 | No release workflow, although `CICD.md` describes one. No Windows DLL copy, and no Linux desktop file. | Add a tag-triggered release job | C | M |
 | PKG-3 | `BUILDING.md` lists MSVC, but the compiler flags are GCC-style with no condition. | Drop the claim or support it | C | S |
-| PKG-4 | **The ROM policy contradicts itself.** ROMs are committed (twice: `data/roms/`, `extras/roms/`) and installed; `ROADMAP.md` says users supply them. | **Decided: ship them.** Update `ROADMAP.md` (done) and drop the duplicate set | R | S |
+| PKG-4 | **The ROM policy contradicts itself.** ROMs are committed (twice: `data/roms/`, `extras/roms/`) and installed; `ROADMAP.md` says users supply them. | **Decided: ship them.** Done: `ROADMAP.md` updated, duplicate set removed | R | S |
 | PKG-5 | `extras/disks/608.hfs` is exactly 100 MiB, GitHub's limit for one file. | Shrink it, or keep it outside git | R | S |
-| PKG-6 | Leftovers: `foo/`, eight `debug_*.dbg` at the root, `src/resources/`, unbuilt sources (`imgui_main.cpp`, `headless_main.cpp`, `null_keyboard.cpp`), and scripts that need the absent `reference/` folder. | Delete or move | R | S |
+| PKG-6 | Leftovers: `foo/`, eight `debug_*.dbg` at the root, `src/resources/`, unbuilt sources (`imgui_main.cpp`, `headless_main.cpp`, `null_keyboard.cpp`), and scripts that need the absent `reference/` folder. | **Done**, except the scripts that need `reference/` | R | S |
 
 ---
 
@@ -368,11 +368,9 @@ tests and save states possible. Do one device at a time, starting with the RTC.
 and scheduler, while the live ones are globals. Move the live state in, pass
 typed device pointers instead of calling `findDevice<T>()`, and delete the rest.
 
-**3. Clean `scc.cpp` (M).** About 60% of its 2,703 lines never compile. Delete
-the `SCC_dolog`, `SCC_TrackMore` and `EmLocalTalk` branches. Turning on
-`EmLocalTalk` would not link anyway: its transport functions are declared but
-no longer exist. Rebuild LocalTalk later as a separate module. Do the same for
-`ASC_dolog`.
+**3. Clean `scc.cpp`. Done.** The branches that never compiled are gone (2,703
+lines to 1,097), as are those in `asc.cpp` and `iwm.cpp`. Rebuild LocalTalk later
+as a separate module.
 
 **4. Break the circular layering (M-L).** `src/core/common.h` includes
 `platform/platform.h`, and core, devices, storage and debugger all depend on it.
@@ -422,25 +420,21 @@ speed isn't what users are missing.
 
 ## 8. Documentation
 
-`docs/` holds about 43,000 lines, more than half the size of the C++ code, and
-30 of its files are plans. Much of it describes work already finished, or code
-that has changed since.
+Finished plans, designs, audits and TODO lists were deleted on 2026-12-25, after
+moving what still mattered into the remaining pages. Git history has the rest.
 
-**Stale documents**
+**Still to correct**
 
 | Document | What is wrong |
 |----------|---------------|
-| `ISSUES.md` | #8 (`endian.h`) is fixed, #10 (no tests) is wrong, and the counts in #4 and #6 are old. #1, #2, #5 (partly), #7 and #9 still hold. |
-| `CYCLES.md` | Both flags it describes are gone from the code |
-| `CODE_QUALITY.md` | Says there is no CI; the workflow exists but is off |
-| `PLATFORM_ARCH.md` | Describes the removed `sdl.cpp` |
-| `TODO.md` | Most "SharedDrive INIT" items are done: `eofErr`, `posErr`, `rfNumErr`, `opWrErr`, negative counts, file location |
-| `TODO_NETWORKING.md` | SLIP is written; the "bytes are discarded" text is old |
 | `SHAREDRIVE.md`, `APPLEDOUBLE.md`, `WD_DESIGN.md` | Describe behaviour the code doesn't have (see SD-11 and SD-12) |
-| `UI.md`, `UI_VALIDATE.md`, `README.md` | Old shortcuts, and the wrong Control key workaround |
+| `CLIPBOARD.md` | The architecture part names files that no longer exist. Rewrite with CLP-1 |
+| `UI.md`, `UI_VALIDATE.md`, `README.md` | Old shortcuts, and the wrong Control key workaround. Fix with UI-2 |
 | `DEBUGGER.md` | Examples that don't work (DBG-2) |
-| `DEAD_CODE*.md` | Says LocalTalk can be enabled with a flag |
-| `test/README.md` | Says 20 million instructions and that any mismatch fails; it is 30 million, and I/O mismatches pass |
+
+**Kept until the shared drive is redesigned:** `SHAREDRIVE_DESIGN.md`,
+`HOSTVOLUME_DESIGN.md`, `APPLEDOUBLE_DESIGN.md`, `CACHE_DESIGN.md`, `WD_DESIGN.md`
+and `HFS_TRAPS.md`.
 
 **External reference: [mac_rom](https://github.com/jonathanschilling/mac_rom)**
 
@@ -459,17 +453,31 @@ the Twiggies, Classic, PowerBook 100 or Mac II.
 The instructions are exact, but the comments are interpretation and some are wrong.
 It is derived from Apple's code, so consult it, but don't copy it into this repository.
 
-**Suggestion**
-
-1. Move finished `*_PLAN.md` and `*_DESIGN.md` files to `docs/done/`.
-2. Keep one user-facing page per feature.
-3. Move open items from `TODO*.md`, `ISSUES.md`, `LATER.md` and `BUGS.md` to
-   GitHub issues, and delete those files.
-4. Close or update #32, #33, #35 and #36: commits for them are already on master.
-
 ---
 
 ## 9. Roadmap
+
+### Current order (agreed 2026-12-25)
+
+The next release is for macOS only, and new features wait until it is out. This
+order takes priority over the phases below, which still list the items in detail.
+
+1. [x] Make the golden tests trustworthy (TST-2)
+2. [x] Delete dead code
+3. [x] Clean up the documentation
+4. [ ] Small bugs: shared drive guards (SD-1, 2, 4, 8, 9, 21), clipboard (CLP-1 to
+   CLP-5), Max speed, Control key, clock, disks ejected on restart, debugger PC,
+   headless crash, and CPU-1 to CPU-3
+5. [ ] Debugger, scripting and LLM support, so that an agent can use the Mac and
+   see what happens without help
+6. [ ] Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1
+   and 7.5.3 (a 7.1 disk is still needed)
+7. [ ] Discuss the shared drive design using those results, then rework it
+8. [ ] Package the Mac app (PKG-1), with errors shown in the app (UI-3), and make the
+   README images, which are all missing (`media/MEDIA_NEEDED.md`)
+
+**Ready when:** the Plus and Mac II machines run from the launcher, no known bug
+can damage host files, and the app starts on a Mac without Homebrew.
 
 Each phase ends with a check, so it is clear when it is done. Phases 0 and 1 are
 mostly small fixes and give the best return.

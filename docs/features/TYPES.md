@@ -527,7 +527,3 @@ Multiple `.def` files can be loaded to separate concerns (e.g.,
 `types_files.def`, `types_quickdraw.def`, `types_windows.def`), or
 everything can live in one `types.def`.  The initial implementation
 uses a single file.
-
-## Design
-
-See [TYPES_DESIGN.md](TYPES_DESIGN.md) (to be written).

@@ -6,7 +6,7 @@ argument-hint: "Optional: path to directory or file scope, e.g. src/core/"
 
 # C/C++ Code Quality Assessment v2
 
-Produce a structured, reproducible quality scorecard for this C/C++ codebase using the **v2 weighted framework** defined in `docs/QUALITY_FRAMEWORK_V2_PROPOSAL.md`. 10 metrics × 0–100 raw, weighted to a **total of /1000**.
+Produce a structured, reproducible quality scorecard for this C/C++ codebase using the **v2 weighted framework** defined in [FRAMEWORK.md](FRAMEWORK.md) (in this folder). 10 metrics × 0–100 raw, weighted to a **total of /1000**.
 
 Two runs on the same commit MUST produce the same score. Progress between assessments matters more than absolute scores.
 
@@ -57,7 +57,7 @@ If found, read and note previous scores and raw numbers for delta computation.
 
 Run ALL measurement commands from the framework document for each metric. Record every raw number. Do not skip any metric.
 
-Refer to `docs/QUALITY_FRAMEWORK_V2_PROPOSAL.md` for the exact measurement commands and formulas for each metric. The metrics are:
+Refer to [FRAMEWORK.md](FRAMEWORK.md) (in this folder) for the exact measurement commands and formulas for each metric. The metrics are:
 
 | # | Metric | Weight | Tool |
 |---|--------|--------|------|

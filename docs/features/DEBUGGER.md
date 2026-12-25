@@ -729,8 +729,8 @@ Messages print both forms, e.g. `5013468970 scaled cycles (~10.00s)`.
 StdText, and TextBox traps.  Text is converted from MacRoman to UTF-8
 before matching.
 
-`wait screen` performs OCR on the current frame buffer and does a
-substring match on the recognized text.
+`wait screen` compares the current frame buffer with a reference PNG,
+pixel by pixel.  It does not recognise text.
 
 `wait for` simply pauses script execution for the given duration,
 allowing the guest to run freely.
