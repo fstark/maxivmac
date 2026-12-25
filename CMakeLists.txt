@@ -18,11 +18,20 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(MAXIVMAC_VERSION "" CACHE STRING "Version string (default: from git describe)")
 set(VERSION_GENERATED "${CMAKE_BINARY_DIR}/generated/version.cpp")
 set(INFO_PLIST_GENERATED "${CMAKE_BINARY_DIR}/Info.plist")
+# Oldest macOS the app runs on, for Info.plist.  Homebrew sets a deployment
+# target; without one, use this Mac's major version.
+set(MACOS_MINIMUM "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+if(APPLE AND MACOS_MINIMUM STREQUAL "")
+    execute_process(COMMAND sw_vers -productVersion
+        OUTPUT_VARIABLE MACOS_MINIMUM OUTPUT_STRIP_TRAILING_WHITESPACE)
+    string(REGEX REPLACE "\\..*" ".0" MACOS_MINIMUM "${MACOS_MINIMUM}")
+endif()
 add_custom_target(generate_version ALL
     COMMAND ${CMAKE_COMMAND}
         -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
         -DBINARY_DIR=${CMAKE_BINARY_DIR}
         -DVERSION_OVERRIDE=${MAXIVMAC_VERSION}
+        -DMACOS_MINIMUM=${MACOS_MINIMUM}
         -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
     BYPRODUCTS "${VERSION_GENERATED}" "${INFO_PLIST_GENERATED}"
     COMMENT "Stamping git version"
@@ -34,6 +43,7 @@ if(NOT EXISTS "${VERSION_GENERATED}")
             -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
             -DBINARY_DIR=${CMAKE_BINARY_DIR}
             -DVERSION_OVERRIDE=${MAXIVMAC_VERSION}
+            -DMACOS_MINIMUM=${MACOS_MINIMUM}
             -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
     )
 endif()
@@ -549,6 +559,8 @@ endif()
 install(DIRECTORY data/debug data/defaults data/roms data/system
     DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(DIRECTORY dist/macs DESTINATION "${MAXIVMAC_DATA_DEST}")
-install(FILES extras/disks/6.0.8.hfs DESTINATION "${MAXIVMAC_DATA_DEST}/disks")
+# The disks used by dist/macs (also listed in .gitattributes)
+install(FILES extras/disks/6.0.8.hfs extras/disks/7.1.hfs
+    DESTINATION "${MAXIVMAC_DATA_DEST}/disks")
 # Marks an installed data/: its disks are used from per-user copies
 install(FILES dist/installed.txt DESTINATION "${MAXIVMAC_DATA_DEST}" RENAME .installed)

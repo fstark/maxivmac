@@ -6,8 +6,8 @@ ships, what doesn't, and why.
 
 See [ANALYSIS.md, section 9](../ANALYSIS.md#9-roadmap) for the order of work.
 
-**Changed on 25 December 2026:** v1.0 is for macOS only, as an app that also
-starts on a Mac without Homebrew. Windows, Linux and CI come later, so the
+**Changed on 25 December 2026:** v1.0 is for macOS only, installed with
+Homebrew, which builds it from source. Windows, Linux and CI come later, so the
 sections about them below describe the longer-term plan.
 See [../GLOSSARY.md](../GLOSSARY.md) for terminology.
 
@@ -181,7 +181,7 @@ Do it early to avoid conflicts with later work.
 
 | Platform | Arch | Distribution | Priority |
 |----------|------|-------------|----------|
-| macOS | arm64 + x86_64 | Homebrew tap | v1.0 |
+| macOS | arm64 (Homebrew dropped Intel) | Homebrew, `fstark/tap/maxivmac` | v1.0 |
 | Windows | x86_64 + arm64 | ZIP download | After v1.0 |
 | Linux | x86_64 | git clone + cmake | After v1.0 |
 
@@ -201,7 +201,7 @@ Do it early to avoid conflicts with later work.
 
 **On tag:**
 4. All of the above, plus:
-5. macOS: universal binary, publish to Homebrew tap.
+5. macOS: publish the recipe to the Homebrew tap (`fstark/tap`).
 6. Windows: x86_64 + arm64 ZIPs with SDL3 DLL.
 7. Linux: source tarball.
 8. Create GitHub Release with all artifacts.

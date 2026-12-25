@@ -23,8 +23,9 @@ endif()
 
 # Version of the INIT we ship, compiled into it as a Pascal string (a length
 # byte, then "dev-..." or "v1...").  It is older than ours: the INIT is only
-# rebuilt when it changes.
-set(INIT_FILE "${SOURCE_DIR}/macsrc/init/._maxivmac INIT")
+# rebuilt when it changes.  Read from the Tool Disk, which carries the INIT:
+# release archives leave out the ._ file in macsrc/init (see .gitattributes).
+set(INIT_FILE "${SOURCE_DIR}/data/system/tools.hfs")
 set(INIT_VERSION "")
 if(EXISTS "${INIT_FILE}")
     file(READ "${INIT_FILE}" INIT_HEX HEX)

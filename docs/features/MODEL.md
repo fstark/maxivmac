@@ -160,8 +160,8 @@ Two `.mac` files ship with the binary:
 
 | File | Name | Model | Disk | Notes |
 |------|------|-------|------|-------|
-| `plus-608.mac` | Mac Plus · System 6 | Plus | `@disks/plus-608.hfs` | Classic compact Mac |
-| `macii-7.mac` | Mac II · System 7 | II | `@disks/macii-7.hfs` | Color, networking via SLIP |
+| `plus-608.mac` | Mac Plus · System 6 | Plus | `@disks/6.0.8.hfs` | Classic compact Mac |
+| `macii-71.mac` | Mac II · System 7 | II | `@disks/7.1.hfs` | Color |
 
 ### Bundled Assets
 

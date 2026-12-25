@@ -37,7 +37,7 @@ The overlay shows three states:
 | Stale      | `Mac II · System 6.0.7 · INIT dev-abc`  | yellow |
 
 "Stale" means that the INIT isn't the one we ship.  Its version is read
-from `macsrc/init/._maxivmac INIT` when the app is built
+from the Tool Disk (`data/system/tools.hfs`) when the app is built
 (`cmake/GenerateVersion.cmake`), so a new version of the app doesn't make
 an unchanged INIT stale.
 

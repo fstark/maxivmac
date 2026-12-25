@@ -23,7 +23,7 @@ It builds with standard CMake and C++. Just clone the repo, run one command,
 and you can be reading — or changing — the code within minutes. Full
 build time is less than 10 seconds on modern hardware.
 
-**Supported platforms:** macOS (arm64 + x86_64) · Windows (x86_64 + arm64) · Linux
+**Supported platforms:** macOS (Apple silicon) · Windows (x86_64 + arm64) · Linux
 
 ---
 

@@ -180,21 +180,21 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-15 | **Folder layout is lost** when a folder is renamed or moved: its sidecar stays behind (HV:520, HV:592). | **Done.** The sidecar moves too | C | S |
 | SD-16 | Read-only opens can still write. | **Done.** `wrPermErr`, also for files the host protects | C | S |
 | SD-17 | Symlinks inside a shared folder give the guest access outside it. | Containment check, or document it | C | S |
-| SD-18 | Every drive reports slot 0's size and counts (DR:608); totals wrap at 4 GB. | Per-slot, clamped values | C | S |
+| SD-18 | Every drive reports slot 0's size and counts (DR:608); totals wrap at 4 GB. | **Done.** Each drive has its own size, up to 2 GB, and the free space of the host up to 1000 MB | C | S |
 | SD-19 | Image import clears text imported just before, so a clipboard holding both loses the text (`macsrc/init/pict.c:261`). | **Done** with CLP-2 | C | S |
 | SD-20 | INIT: async calls never run their completion routine, and a full system heap makes the host exit (EX:1144). | Call `ioCompletion`; return an error | C | M |
 | SD-21 | **Flat `SetVol` ignores the folder it is given** and always selects the root (`extn_extfs.cpp:947`). Selecting the folder returned by a Standard File dialog is common on System 6, so this is a likely second cause of "files end up at root" (with SD-14). It also accepts only a bare volume name, not `Shared:Folder:`. | **Done.** Working directories and paths both work | C | S |
 | SD-22 | **System 7 File Manager calls were not handled:** `PBHOpenDF` ($1A), `PBMakeFSSpec` ($1B), file IDs ($14-$16), `PBExchangeFiles` ($17), `PBCatSearch` ($18). They fall through to the system, which finds no HFS volume behind ours. | `PBHOpenDF` and `PBMakeFSSpec` are done in the INIT source: without them System 7 could not copy a file from the drive (error -35), and 7.5.3 could not open one. File IDs, exchange and search still go to the system: the Finder and Find File do without them. See `SHAREDRIVE_DESIGN.md`, "Tested on each System" | C | M |
 | SD-23 | **Host changes never appear in headless runs.** Only the GUI loop calls `ExtFS_RefreshCatalogs` (`imgui_backend.cpp:434`). | **Done.** The guest poll refreshes, and open Finder windows follow | C | S |
 | SD-24 | **Unmounting from the host leaves a ghost volume in the guest.** `drive unmount` frees only the host side. A reused slot shows the new folder under the old name (`drive.c:1080`). | **Done.** The INIT polls for it, and the slot stays taken until then | C | S-M |
-| SD-25 | Small gaps: Read ignores newline mode (a host log line is enough), VCB file and folder counts stay 0, `ioVNxtCNID` is made up, and `FreeFCB` clears only one field. | Fill in the fields | C | S |
+| SD-25 | Small gaps: Read ignores newline mode (a host log line is enough), `ioVNxtCNID` is made up, and `FreeFCB` clears only one field. | Fill in the fields | C | S |
 | SD-26 | Text conversion depends only on type `TEXT` and can't be turned off for some files, such as C sources. | Per-type or per-folder setting, decided with SD-3 | C | S-M |
 | SD-27 | Host files of 4 GB or more show a wrapped size, so a copy made in the guest is silently cut short. | **Done.** Files over 2 GB are left out, with a log line | C | S |
 | SD-28 | **File dates were converted as UTC**, but a classic Mac works in local time. Harmless while its clock was wrong too; with the right time every file would be off by the time zone, and wrong dates written back to the host. | **Done.** One conversion, with the offset the guest clock uses (`classic/mac_time.h`) | C | S |
 | SD-29 | **The Finder reports that a shared drive "needs minor repairs"**, then that the desktop could not be completely rebuilt (System 6). At the end of a rebuild it looks up the drive by name in directory 1, the root's parent, and we answered "file not found". | **Done.** `GetCatInfo` finds the root by its name | C | S |
 | SD-30 | **Full paths without a volume reference are not recognised on System 7:** `PBGetCatInfo("shared:File")` with `ioVRefNum` 0 goes to the ROM, which answers -58. | **Done**, also for `PBMakeFSSpec` | C | S |
 | SD-31 | **An open file could be deleted.** SimpleText tries to delete the document it is saving and counts on the refusal: Save As lost the document, without a message. | **Done.** `fBsyErr` (-47), as on HFS. Files left open are closed when the Mac restarts | R | S |
-| SD-32 | On System 7 the drive's window says "zero K in disk" and the desktop shows a plain icon instead of ours. | Fill in the volume's fields; see how System 7 asks for the icon | R | S |
+| SD-32 | On System 7 the drive's window says "zero K in disk", and "1,000 MB available" whatever the host has. | **Done**, on System 6 too: the Finder reads the size from the VCB, which the INIT now keeps up to date. (The "plain icon" first noted here was the pattern of an open window: System 7 does show our icon.) | R | S |
 | CLP-1 | **The clipboard redesign was lost by accident.** It was finished on 2026-05-10 (`c98a49c`, `7a70d00`). Three hours later `18f46c8`, a logging change, overwrote `clip.c` with an older copy, and `0f455b5` dropped the host half. Causes CLP-2 to CLP-4. | **Done**, with a different guest side: the lost one let a background application overwrite a host copy under MultiFinder. See `CLIPBOARD.md`; `macsrc/tests/clipboard.sh` guards it | R (git) | M |
 | CLP-2 | Copying text and an image together from the Mac loses the text: each one replaces the whole host clipboard (`host_pasteboard.cpp:90, 141`). The lost version made two calls too. | **Done.** Staged, then written in one go | C | S |
 | CLP-3 | Image changes are missed: only dimensions are compared, in both directions (`extn_clip.cpp:238`, `extn_clip_pict.cpp:127`). | **Done.** Contents are compared | C | S |
@@ -332,7 +332,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
-| PKG-1 | **The installed macOS app is not redistributable.** It links this machine's Homebrew paths for SDL3, libslirp, glib and gettext, is arm64 only, and requires macOS 27.2 while `Info.plist` claims 11.0. | Set a deployment target; bundle the libraries; sign | R | M |
+| PKG-1 | **Homebrew: ready locally, nothing published.** Done: the recipe (`dist/homebrew/maxivmac.rb`), a 6.6 MB source archive (`.gitattributes`), a Mac II with System 7.1 in `dist/macs`, the right minimum macOS version. Left: a real `brew install` test, a version tag, and the repository `fstark/homebrew-tap`. The System disks we install don't contain the INIT, so the clipboard and shared drives don't work until the user installs it from the Tool Disk | **Decided:** `brew install fstark/tap/maxivmac`, built from source, Apple silicon only (Homebrew dropped Intel); no Apple Developer account, so no signing or notarisation | R | M |
 | PKG-2 | No release workflow, although `CICD.md` describes one. No Windows DLL copy, and no Linux desktop file. | Add a tag-triggered release job | C | M |
 | PKG-3 | `BUILDING.md` lists MSVC, but the compiler flags are GCC-style with no condition. | Drop the claim or support it | C | S |
 | PKG-4 | **The ROM policy contradicts itself.** ROMs are committed (twice: `data/roms/`, `extras/roms/`) and installed; `ROADMAP.md` says users supply them. | **Decided: ship them.** Done: `ROADMAP.md` updated, duplicate set removed | R | S |
@@ -488,16 +488,16 @@ order takes priority over the phases below, which still list the items in detail
    quickly from a known state (`checkpoint`, `restore`)~~ done
 6. [x] ~~Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1 and
    7.5.3 (`macsrc/tests/drive.py`)~~ done
-7. [ ] Rework the shared drive. Decided: keep patching File Manager calls, without the
+7. [x] Rework the shared drive. Decided: keep patching File Manager calls, without the
    File System Manager
    - [x] ~~Protect host files (SD-3, 5, 6, 7, 11, 16, 27)~~ done
    - [x] ~~Make it reliable (SD-10, 13, 14, 23, 24, 30)~~ done
-   - [ ] Polish on System 7 (SD-32)
-8. [ ] Package the Mac app (PKG-1), with errors shown in the app (UI-3), and make the
+   - [x] ~~Polish on System 7 (SD-32, and SD-18)~~ done
+8. [ ] Publish through Homebrew (PKG-1), with errors shown in the app (UI-3), and make the
    README images, which are all missing (`media/MEDIA_NEEDED.md`)
 
 **Ready when:** the Plus and Mac II machines run from the launcher, no known bug
-can damage host files, and the app starts on a Mac without Homebrew.
+can damage host files, and `brew install` gives a working app.
 
 Each phase ends with a check, so it is clear when it is done. Phases 0 and 1 are
 mostly small fixes and give the best return.

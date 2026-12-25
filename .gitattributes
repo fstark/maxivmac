@@ -1,0 +1,17 @@
+# Left out of source archives (git archive, GitHub's release tarballs), which
+# the Homebrew recipe builds from.  Everything stays in the repository.
+#
+# An ignored folder can't have exceptions, so extras/disks lists its contents:
+# the disks that CMakeLists.txt installs (6.0.8.hfs, 7.1.hfs) must stay.
+/extras/mydriver export-ignore
+/extras/utils export-ignore
+/extras/trans.txt export-ignore
+/extras/disks/* export-ignore
+/extras/disks/6.0.8.hfs -export-ignore
+/extras/disks/7.1.hfs -export-ignore
+/macdocs export-ignore
+/macsrc/build.hfs export-ignore
+/macsrc/tests/*.hfs export-ignore
+/assets/video export-ignore
+# macOS's tar takes these for its own metadata and fails to unpack the archive
+._* export-ignore

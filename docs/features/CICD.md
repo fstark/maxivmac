@@ -22,7 +22,7 @@ See [GLOSSARY.md](../GLOSSARY.md) for terminology.
 
 | Platform | Arch | Runner |
 |----------|------|--------|
-| macOS | arm64 + x86_64 | `macos-latest` (arm64), `macos-13` (x86_64) |
+| macOS | arm64 | `macos-latest` |
 | Windows | x86_64 + arm64 | `windows-latest` (x86_64), cross-compile arm64 |
 | Linux | x86_64 | `ubuntu-latest` |
 
@@ -32,7 +32,7 @@ See [GLOSSARY.md](../GLOSSARY.md) for terminology.
 
 ### Build
 
-Build with CMake on all five platform×arch combinations.
+Build with CMake on all four platform×arch combinations.
 Dependencies are vendored (SDL3, imgui, etc.) so no package manager
 fetches are needed — the build is self-contained.
 
@@ -56,11 +56,11 @@ Everything above, plus:
 
 ### macOS
 
-Build a universal binary (arm64 + x86_64 fat binary). Publish to a
-Homebrew tap so users can install with one command:
+Publish the recipe to a Homebrew tap so users can install with one
+command. Apple silicon only: Homebrew dropped Intel support.
 
 ```
-brew install maxivmac/tap/maxivmac
+brew install fstark/tap/maxivmac
 ```
 
 No notarization. No signed `.app` bundle. Homebrew builds from source
@@ -100,7 +100,7 @@ First public release of maxivmac.
 ## Installation
 
 ### macOS
-brew install fstark/maxivmac/maxivmac
+brew install fstark/tap/maxivmac
 
 ### Windows
 Download maxivmac-win-x86_64-v1.0.0.zip or
@@ -126,19 +126,22 @@ get `v1.0.0-7-gabcdef` or `dev-abcdef` if no tags exist.
 
 ## Homebrew Tap
 
-Requires a separate repository: `fstark/homebrew-maxivmac`
-containing `Formula/maxivmac.rb`.
+Requires a separate repository, `fstark/homebrew-tap`, containing
+`Formula/maxivmac.rb`. The recipe is prepared in
+`dist/homebrew/maxivmac.rb`. It builds from the source archive that GitHub
+makes for a tag; `.gitattributes` keeps most System disks out of it, and the
+`._` files that macOS's `tar` fails on.
 
 The tap is updated by a separate workflow
 (`.github/workflows/homebrew-update.yml`) triggered when a release
 is **published** (not drafted). Steps:
 
 1. Download the release source tarball, compute SHA256.
-2. Check out `fstark/homebrew-maxivmac` using a
+2. Check out `fstark/homebrew-tap` using a
    `HOMEBREW_TAP_TOKEN` secret.
 3. `sed`-replace the URL and SHA256 in the formula.
 4. Commit and push as `github-actions[bot]`.
-5. Smoke-test: install via `brew` on macOS arm64 + x86_64 runners,
+5. Smoke-test: install via `brew` on a macOS arm64 runner,
    run `maxivmac --version` to verify.
 
 ---
@@ -152,8 +155,8 @@ Three workflow files:
 Single job with a platform matrix.
 
 - **Trigger:** push, pull_request.
-- **Matrix:** macOS-arm64, macOS-x86_64, Windows-x86_64,
-  Windows-arm64, Linux-x86_64.
+- **Matrix:** macOS-arm64, Windows-x86_64, Windows-arm64,
+  Linux-x86_64.
 - **Steps:** checkout → configure (CMake preset) → build → unit
   tests → golden test (conditional on ROM presence).
 
@@ -164,8 +167,7 @@ Single job with a platform matrix.
   1. `build-and-test` — reuses CI matrix, all platforms must pass.
   2. `create-release` — create draft GitHub Release with body
      from annotated tag message + install template.
-  3. `package` — download build artifacts → create macOS universal
-     binary → package Windows ZIPs with DLLs + ROMs → package
+  3. `package` — download build artifacts → package Windows ZIPs with DLLs + ROMs → package
      Linux tarball → upload all to the draft release.
 
 ### `.github/workflows/homebrew-update.yml`
@@ -173,9 +175,9 @@ Single job with a platform matrix.
 - **Trigger:** release published.
 - **Jobs:**
   1. `update-formula` — download tarball, compute SHA256, push
-     updated formula to `fstark/homebrew-maxivmac`.
-  2. `test-install` — smoke-test `brew install` on macOS arm64
-     + x86_64, verify `maxivmac --version`.
+     updated formula to `fstark/homebrew-tap`.
+  2. `test-install` — smoke-test `brew install` on macOS arm64,
+     verify `maxivmac --version`.
 
 ---
 

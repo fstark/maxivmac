@@ -73,7 +73,8 @@ Avoid: golden file (when referring to the test), regression test
 ### Homebrew Tap
 
 A third-party Homebrew repository hosting the maxivmac formula.
-macOS users install via `brew install maxivmac`.  Builds from source,
+`github.com/fstark/homebrew-tap`; users install with
+`brew install fstark/tap/maxivmac`.  Builds from source,
 bypassing Gatekeeper/notarization.
 
 ### Data Directory

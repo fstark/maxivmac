@@ -1,0 +1,5 @@
+# Mac II · System 7.1 (shipped with the app)
+name = Mac II · System 7
+description = Color Macintosh, System 7.1.
+model = II
+disk = @disks/7.1.hfs
