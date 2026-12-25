@@ -141,6 +141,19 @@ t_boot_wait() {
 run boot_wait-MacPlus t_boot_wait MacPlus
 run boot_wait-MacII t_boot_wait MacII
 
+# The delays the ROM measures at startup must not depend on --speed
+t_cpu_timing() {
+	begin "$4" cpu_timing
+	emu "$1" cpu_timing --unthrottled --speed="$2"
+	expect_rc 0
+	expect_out "^\\\$00000D00: $3"
+	end
+}
+for speed in 0 1 2 3 4 5; do
+	run cpu_timing-MacSE-$speed t_cpu_timing MacSE $speed '0273 0115'
+	run cpu_timing-MacII-$speed t_cpu_timing MacII $speed '04E5 022A'
+done
+
 # ── Timeouts and durations (#3, #4, #8) ────────────────────────────────
 
 t_must_timeout() {

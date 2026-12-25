@@ -470,7 +470,9 @@ to avoid timer drift during extra emulation cycles between ticks.
 
 Exception: timer 2 keeps running when it was loaded with a short interval
 (`T2C_ShortTime`), because some sound code crashes if too many instructions
-run during it.  See the comment in `src/devices/via_base.h`.
+run during it.  See the comment in `src/devices/via_base.h`.  It also keeps
+running until the ROM turns on the 60 Hz interrupt, because ROMs from the SE on
+measure the CPU speed with it at startup (`VIABase::measuringCPU`).
 
 ### Cycle Counting
 

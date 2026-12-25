@@ -83,6 +83,8 @@ public:
 		the completion sound in Jigsaw Puzzle (Captain's Software),
 		HyperCard's ballerina demo and "The Manhole", alert sounds in
 		the Sound control panel, and ResEdit's "Try Scale With Sound".
+		Also set while the ROM measures the CPU speed at startup, see
+		measuringCPU().
 	*/
 	bool T2C_ShortTime = false;
 	uint64_t T2LastTime = 0;
@@ -105,4 +107,5 @@ private:
 	void clrInterruptFlag(uint8_t viaInt);
 	void clear();
 	void checkT1IntReady();
+	bool measuringCPU() const;
 };

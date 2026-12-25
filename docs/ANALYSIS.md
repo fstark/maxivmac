@@ -242,6 +242,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-15 | **`MacII.ROM` is the IIx ROM.** Its checksum is `97221136`; the reference setup lists that for the IIx, accepts it for the II, and gives `9779D2C4` as the II's first choice. So the ROM needed for [#16](https://github.com/fstark/maxivmac/issues/16) is already here, and no original Mac II ROM is. | Name it correctly; decide which ROM the II should use | R | S |
 | DEV-16 | SE FDHD: the ROM's own disk driver answers status calls 6 (format list) and 10 (MFM status). The replacement returns `statusErr` for both (`sony.cpp:1391`). | Answer both calls | C | S |
 | DEV-17 | Mac II, System 6 without 32-Bit QuickDraw: Monitors offers "Thousands", and choosing it garbles the screen and hangs the Mac. | Plain System 6 stops at 256 colours: direct colour came with 32-Bit QuickDraw (1989), which is built into System 7. Low priority; find out whether a real card hid these modes | C | S |
+| DEV-18 | **The delays the ROM measures at startup were wrong above 1x:** on the Mac II from 8x (so at the default 16x), on the SE and Classic at 32x. The VIA timer stood still during the extra cycles, so the count behind `TimeDBRA` wrapped. SCSI timeouts were over 100 times too long, and the SE took 10 s to boot at 32x instead of 1 s. | **Done.** Timer 2 keeps running until the ROM turns on the 60 Hz interrupt | R | S |
 
 #### Device completeness
 

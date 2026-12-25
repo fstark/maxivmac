@@ -6,7 +6,7 @@
 | CPU core tests, without a ROM or devices (doctest) | `./bld/macos/cpu_tests` | ~1 s |
 | Golden-file non-regression | `./test/verify.sh` | ~2 s |
 | Debugger smoke tests (prompt and debug server) | `bash test/debugger_smoke.sh` | ~5 s |
-| Script integration tests | `sh test/run_script_tests.sh` | ~10 s |
+| Script integration tests | `sh test/run_script_tests.sh` | ~35 s |
 
 `ctest --test-dir bld/macos` runs the unit and CPU tests and, on macOS and Linux,
 the golden, smoke and script tests.  Add `-j4` to run them side by side.
@@ -15,7 +15,7 @@ the golden, smoke and script tests.  Add `-j4` to run them side by side.
 
 `test/run_script_tests.sh [maxivmac]` boots `extras/disks/6.0.8.hfs`
 headless and drives it with the `.dbg` scripts in `test/scripts/`: boot
-on a Plus and a Mac II, timeouts and durations, errors that must stop the
+on a Plus and a Mac II, the CPU speed the ROM measures at each `--speed`, timeouts and durations, errors that must stop the
 script, scripts that call scripts, breakpoint commands in a script, screen matching, choosing a menu item with `guest drag`, finding
 the data directory (and `--datadir`), restarting from the Finder and with
 `guest reset`, `guest clipboard`, Max speed, `--unthrottled`, `info time`, sound recording, `--disk-cost`, the host clock, the watchdog signals, `--time-limit`, and disk

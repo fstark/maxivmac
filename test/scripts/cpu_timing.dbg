@@ -1,0 +1,4 @@
+# The loop counts the ROM measured at startup: TimeDBRA and TimeSCCDB.
+set default-timeout 1000s
+wait text "Trash"
+x/2wx 0xd00

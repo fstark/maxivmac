@@ -539,7 +539,7 @@ uint32_t VIABase::access(uint32_t Data, bool WriteMem, uint32_t addr)
 				clrInterruptFlag(kIntT2);
 				T2_Active = 1;
 
-				if ((d_.T2C_F < (128UL << 16)) && (d_.T2C_F != 0))
+				if (((d_.T2C_F < (128UL << 16)) && (d_.T2C_F != 0)) || measuringCPU())
 				{
 					T2C_ShortTime = true;
 				}
@@ -734,6 +734,18 @@ uint32_t VIABase::access(uint32_t Data, bool WriteMem, uint32_t addr)
 			break;
 	}
 	return Data;
+}
+
+/*
+	At startup, ROMs from the SE on count how many loops the CPU does in 1 ms
+	of timer 2, for the delays of the whole session (TimeDBRA at $D00, and the
+	SCC and SCSI ones after it).  If the timer stood still meanwhile, the count
+	would wrap: SCSI timeouts became over 100 times too long.  The ROM does this
+	before it turns on the 60 Hz interrupt, which a running system always uses.
+*/
+bool VIABase::measuringCPU() const
+{
+	return viaNum_ == 1 && (d_.IER & (1 << kIntCA1)) == 0;
 }
 
 void VIABase::extraTimeBegin()
