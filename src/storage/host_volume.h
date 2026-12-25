@@ -39,6 +39,7 @@ namespace storage
 using OSErr = int16_t;
 
 inline constexpr OSErr kNoErr = 0;
+inline constexpr OSErr kDskFulErr = -34; /* disk full, or fork too large */
 inline constexpr OSErr kNsvErr = -35;	 /* no such volume */
 inline constexpr OSErr kIoErr = -36;	 /* I/O error */
 inline constexpr OSErr kFnfErr = -43;	 /* file not found */
@@ -49,6 +50,9 @@ inline constexpr OSErr kOpWrErr = -49;	 /* file already open for write */
 inline constexpr OSErr kParamErr = -50;	 /* parameter error */
 inline constexpr OSErr kRfNumErr = -51;	 /* bad refnum */
 inline constexpr OSErr kDirNFErr = -120; /* directory not found */
+
+// HFS keeps fork lengths in a signed 32-bit integer.
+inline constexpr uint32_t kMaxForkSize = 0x7FFFFFFF;
 
 /* ── Catalog entry ────────────────────────────────── */
 
@@ -292,6 +296,7 @@ public:
 
 	// Move a file or directory to a different parent.  Updates host paths
 	// for the entry and all descendants.  Renames the sidecar too.
+	// Returns kDupFNErr rather than replace anything.
 	OSErr move(uint32_t srcDirID, std::string_view macName, uint32_t dstDirID);
 
 	// Rename a file or directory within its current parent.
@@ -421,6 +426,10 @@ private:
 								   uint32_t parentDirID, uint32_t cnid, std::string_view macName);
 
 	CatalogEntry *mutableFindByCNID(uint32_t cnid);
+
+	// Rename a file or folder and its sidecar on the host, never replacing
+	// anything.  Returns kDupFNErr if the destination, in dstDirID, exists.
+	OSErr renameOnHost(const std::string &from, const std::string &to, uint32_t dstDirID);
 
 	// Reconstruct the host path for a directory given its CNID.
 	std::string resolveParentPath(uint32_t parentDirID) const;

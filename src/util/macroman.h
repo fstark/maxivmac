@@ -142,3 +142,7 @@ std::string UTF8FromMacRoman(std::span<const uint8_t> macRoman);
 
 /* UTF-8 string → MacRoman bytes.  Unmappable code points become '?'. */
 std::string MacRomanFromUTF8(std::string_view utf8);
+
+/* How many bytes of utf8 the first `count` MacRoman characters take up.
+   Lowers count to the number of characters there are, if fewer. */
+size_t UTF8SizeOfMacRomanPrefix(std::string_view utf8, size_t &count);

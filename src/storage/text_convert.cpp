@@ -38,4 +38,20 @@ void UTF8FileFromMacRoman(const std::filesystem::path &hostPath, std::span<const
 	out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
 }
 
+bool SetTextFileSize(const std::filesystem::path &hostPath, uint32_t macRomanSize)
+{
+	size_t count = macRomanSize;
+	auto utf8 = ReadFileContents(hostPath);
+	size_t keep = ::UTF8SizeOfMacRomanPrefix(utf8, count);
+
+	/* Cut or extend in place: nothing before the new end is re-encoded, so
+	   characters MacRoman can't express survive.  A zero is one byte in
+	   both encodings. */
+	size_t newSize = keep + (macRomanSize - count);
+	if (newSize == utf8.size()) return true;
+	std::error_code ec;
+	std::filesystem::resize_file(hostPath, newSize, ec);
+	return !ec;
+}
+
 } // namespace appledouble

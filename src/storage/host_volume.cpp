@@ -9,6 +9,7 @@
 #define CACHE_LOG(fmt, ...) DIAG(CACHE, fmt "\n", ##__VA_ARGS__)
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -145,7 +146,8 @@ uint32_t HostVolume::currentMacDate()
 
 bool HostVolume::mount(const std::filesystem::path &hostDir)
 {
-	if (!fs::is_directory(hostDir)) return false;
+	std::error_code ec;
+	if (!fs::is_directory(hostDir, ec)) return false;
 
 	rootPath_ = hostDir;
 	catalog_.clear();
@@ -392,6 +394,10 @@ void HostVolume::volumeStats(uint32_t &outFiles, uint32_t &outDirs, uint32_t &ou
 
 /* ── File/directory creation ──────────────────────── */
 
+/* The three operations below may find something on the host that is not in the
+   catalog: a file added since the last scan, or one the guest can't see.  They
+   leave it alone, and drop the folder's entries so that the next look shows it. */
+
 uint32_t HostVolume::createFile(uint32_t parentDirID, std::string_view macName, OSErr &errOut)
 {
 	if (findByName(parentDirID, macName))
@@ -410,10 +416,11 @@ uint32_t HostVolume::createFile(uint32_t parentDirID, std::string_view macName, 
 	std::string hostName = appledouble::HostNameFromMac(macName);
 	std::string hostPath = parentPath + "/" + hostName;
 
-	FILE *fp = fopen(hostPath.c_str(), "wb");
+	FILE *fp = fopen(hostPath.c_str(), "wbx"); // x: fail if it exists
 	if (!fp)
 	{
-		errOut = kIoErr;
+		errOut = (errno == EEXIST) ? kDupFNErr : kIoErr;
+		if (errOut == kDupFNErr) invalidateDir(parentDirID);
 		return 0;
 	}
 	fclose(fp);
@@ -454,7 +461,9 @@ uint32_t HostVolume::createDir(uint32_t parentDirID, std::string_view macName, O
 	std::error_code ec;
 	if (!fs::create_directory(hostPath, ec))
 	{
-		errOut = kIoErr;
+		std::error_code ignored;
+		errOut = fs::exists(fs::symlink_status(hostPath, ignored)) ? kDupFNErr : kIoErr;
+		if (errOut == kDupFNErr) invalidateDir(parentDirID);
 		return 0;
 	}
 
@@ -479,18 +488,20 @@ OSErr HostVolume::remove(uint32_t parentDirID, std::string_view macName)
 	const CatalogEntry *e = findByName(parentDirID, macName);
 	if (!e) return kFnfErr;
 
-	if (e->isDirectory)
+	/* childCount() may load the folder, which moves the catalog in memory */
+	const uint32_t cnid = e->cnid;
+	const bool isDir = e->isDirectory, isVirtual = e->isVirtual;
+	const std::string hostPath = e->hostPath;
+
+	if (isDir && childCount(cnid) > 0) return kFBsyErr;
+	if (!isVirtual && !appledouble::DeleteWithSidecar(hostPath))
 	{
-		if (childCount(e->cnid) > 0) return kFBsyErr;
+		/* Already gone is fine.  A folder that won't go still holds files
+		   the guest can't see. */
 		std::error_code ec;
-		fs::remove(e->hostPath, ec);
-	}
-	else
-	{
-		appledouble::DeleteWithSidecar(e->hostPath);
+		if (fs::exists(fs::symlink_status(hostPath, ec))) return isDir ? kFBsyErr : kIoErr;
 	}
 
-	uint32_t cnid = e->cnid;
 	for (auto it = catalog_.begin(); it != catalog_.end(); ++it)
 	{
 		if (it->cnid == cnid)
@@ -504,6 +515,15 @@ OSErr HostVolume::remove(uint32_t parentDirID, std::string_view macName)
 
 /* ── Move / rename ────────────────────────────────── */
 
+OSErr HostVolume::renameOnHost(const std::string &from, const std::string &to, uint32_t dstDirID)
+{
+	auto ec = appledouble::RenameWithSidecar(from, to);
+	if (!ec) return kNoErr;
+	if (ec != std::errc::file_exists) return kIoErr;
+	invalidateDir(dstDirID);
+	return kDupFNErr;
+}
+
 OSErr HostVolume::move(uint32_t srcDirID, std::string_view macName, uint32_t dstDirID)
 {
 	const CatalogEntry *e = findByName(srcDirID, macName);
@@ -512,22 +532,14 @@ OSErr HostVolume::move(uint32_t srcDirID, std::string_view macName, uint32_t dst
 	std::string dstPath = resolveParentPath(dstDirID);
 	if (dstPath.empty()) return kFnfErr;
 
-	std::string newHostPath = dstPath + "/" + fs::path(e->hostPath).filename().string();
-
-	if (e->isDirectory)
-	{
-		std::error_code ec;
-		fs::rename(e->hostPath, newHostPath, ec);
-		if (ec) return kIoErr;
-	}
-	else
-	{
-		if (!appledouble::RenameWithSidecar(e->hostPath, newHostPath)) return kIoErr;
-	}
-
 	uint32_t cnid = e->cnid;
 	std::string oldHostPath = e->hostPath;
 	bool isDir = e->isDirectory;
+	std::string newHostPath = dstPath + "/" + fs::path(oldHostPath).filename().string();
+
+	if (srcDirID == dstDirID) return kNoErr;
+	if (findByName(dstDirID, macName)) return kDupFNErr; // may invalidate e
+	if (OSErr err = renameOnHost(oldHostPath, newHostPath, dstDirID)) return err;
 
 	for (auto &entry : catalog_)
 	{
@@ -586,20 +598,11 @@ OSErr HostVolume::rename(uint32_t dirID, std::string_view oldMacName, std::strin
 	std::string newHostName = appledouble::HostNameFromMac(newMacName);
 	std::string newHostPath = parentPath + "/" + newHostName;
 
-	if (e->isDirectory)
-	{
-		std::error_code ec;
-		fs::rename(e->hostPath, newHostPath, ec);
-		if (ec) return kIoErr;
-	}
-	else
-	{
-		if (!appledouble::RenameWithSidecar(e->hostPath, newHostPath)) return kIoErr;
-	}
-
 	uint32_t cnid = e->cnid;
 	std::string oldHostPath = e->hostPath;
 	bool isDir = e->isDirectory;
+
+	if (OSErr err = renameOnHost(oldHostPath, newHostPath, dirID)) return err;
 
 	for (auto &entry : catalog_)
 	{
@@ -853,6 +856,11 @@ OSErr HostVolume::readFork(uint32_t handle, uint32_t offset, std::span<uint8_t> 
 
 	/* Non-TEXT data fork */
 	FILE *fp = of.fp;
+	if (!fp) // the virtual icon's, always empty
+	{
+		outRead = 0;
+		return kNoErr;
+	}
 	fseek(fp, static_cast<long>(offset), SEEK_SET);
 	size_t got = fread(buf.data(), 1, buf.size(), fp);
 	outRead = static_cast<uint32_t>(got);
@@ -871,6 +879,8 @@ OSErr HostVolume::writeFork(uint32_t handle, uint32_t offset, std::span<const ui
 
 	const OpenFork &of = it->second;
 	CatalogEntry *e = mutableFindByCNID(of.cnid);
+	outWritten = 0;
+	if (uint64_t{offset} + data.size() > kMaxForkSize) return kDskFulErr;
 
 	// Entry may be null if evicted between open and write.
 	// Fork I/O uses of.hostPath/of.isText copied at open time.
@@ -883,13 +893,9 @@ OSErr HostVolume::writeFork(uint32_t handle, uint32_t offset, std::span<const ui
 
 	if (of.fork == ForkType::Resource)
 	{
-		if (isVirtual)
-		{
-			outWritten = 0;
-			return kWPrErr;
-		}
+		if (isVirtual) return kWPrErr;
 
-		appledouble::WriteResourceFork(hostPath, offset, data);
+		if (!appledouble::WriteResourceFork(hostPath, offset, data)) return kDskFulErr;
 		if (e)
 		{
 			e->rsrcForkSize = appledouble::ResourceForkSize(hostPath);
@@ -916,6 +922,7 @@ OSErr HostVolume::writeFork(uint32_t handle, uint32_t offset, std::span<const ui
 
 	/* Non-TEXT data fork */
 	FILE *fp = of.fp;
+	if (!fp) return kWPrErr;
 	fseek(fp, static_cast<long>(offset), SEEK_SET);
 	size_t wrote = fwrite(data.data(), 1, data.size(), fp);
 	fflush(fp);
@@ -940,17 +947,25 @@ OSErr HostVolume::setEOF(uint32_t handle, uint32_t newSize)
 
 	// Entry may be null if evicted between open and setEOF.
 	const std::string &hostPath = e ? e->hostPath : of.hostPath;
+	bool isText = e ? e->isText : of.isText;
 	bool isVirtual = e && e->isVirtual;
+
+	if (newSize > kMaxForkSize) return kDskFulErr;
+	if (isVirtual) return kWPrErr;
 
 	if (!e && !of.hostPath.empty())
 		CACHE_LOG("setEOF: cnid=%u evicted, using of.hostPath", of.cnid);
 
 	if (of.fork == ForkType::Resource)
 	{
-		if (isVirtual) return kWPrErr;
-
-		appledouble::SetResourceForkSize(hostPath, newSize, typeMap_);
+		if (!appledouble::SetResourceForkSize(hostPath, newSize, typeMap_)) return kDskFulErr;
 		if (e) e->rsrcForkSize = newSize;
+	}
+	else if (isText)
+	{
+		/* newSize counts Mac characters, not bytes in the host file */
+		if (!appledouble::SetTextFileSize(hostPath, newSize)) return kIoErr;
+		if (e) e->dataForkSize = newSize;
 	}
 	else if (of.fp)
 	{
@@ -1124,10 +1139,13 @@ void HostVolume::ensureScanned(uint32_t dirID)
 
 	uint32_t added = 0, updated = 0, pruned = 0;
 
-	// Walk one level of the host directory.
-	for (const auto &entry : fs::directory_iterator(hostPath, ec))
+	// Walk one level of the host directory.  Its own error code: a file that
+	// vanishes while we look at it must not end the walk.
+	std::error_code walkEc;
+	for (fs::directory_iterator it(hostPath, walkEc), end; !walkEc && it != end;
+		 it.increment(walkEc))
 	{
-		if (ec) break;
+		const auto &entry = *it;
 		std::string name = entry.path().filename().string();
 		if (name.empty() || name[0] == '.') continue;
 		if (appledouble::IsSidecar(name)) continue;
@@ -1250,7 +1268,8 @@ void HostVolume::invalidateTextSize(CatalogEntry &entry)
 	else
 	{
 		std::error_code ec;
-		entry.dataForkSize = static_cast<uint32_t>(fs::file_size(entry.hostPath, ec));
+		auto size = fs::file_size(entry.hostPath, ec);
+		entry.dataForkSize = ec ? 0 : static_cast<uint32_t>(size);
 	}
 }
 

@@ -400,6 +400,8 @@ add_executable(tests
     test/test_debugger.cpp
     test/test_appledouble.cpp
     test/test_host_volume.cpp
+    test/test_extfs.cpp
+    src/core/extn_extfs.cpp
     test/test_stubs.cpp
     test/test_resource_fork.cpp
     test/test_event_queue.cpp

@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 
 namespace fs = std::filesystem;
 
@@ -1484,4 +1485,226 @@ TEST_CASE("HostVolume: move preserves CNID after invalidation")
 	REQUIRE(e2 != nullptr);
 	CHECK(e2->cnid == cnid);
 	CHECK(e2->parentDirID == dirBCnid);
+}
+
+/* ── Protecting host files ────────────────────────── */
+
+namespace
+{
+
+constexpr uint32_t kRoot = storage::HostVolume::kRootDirID;
+
+std::string readFile(const fs::path &p)
+{
+	std::ifstream f(p, std::ios::binary);
+	return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+/* Set the end of file of a text file, given as the guest's byte count. */
+storage::OSErr setTextEOF(const fs::path &dir, const char *name, uint32_t size)
+{
+	storage::HostVolume vol;
+	vol.mount(dir);
+	auto *e = vol.findByName(kRoot, name);
+	REQUIRE(e != nullptr);
+	uint32_t cnid = e->cnid;
+	REQUIRE(vol.setFileInfo(cnid, classic::FourCC("TEXT"), classic::FourCC("ttxt"), 0) == 0);
+	uint32_t was = 0;
+	storage::OSErr err;
+	uint32_t h = vol.openFork(cnid, storage::ForkType::Data, was, err);
+	REQUIRE(h != 0);
+	err = vol.setEOF(h, size);
+	vol.closeFork(h);
+	if (err == 0) CHECK(vol.findByCNID(cnid)->dataForkSize == size);
+	return err;
+}
+
+} // namespace
+
+TEST_CASE("HostVolume: setEOF on a text file counts Mac characters")
+{
+	TempDir td;
+	const std::string text = "caf\u00e9 caf\u00e9 END"; // 13 characters, 15 bytes
+	writeFile(td.path / "t", text);
+
+	SUBCASE("same length leaves the file alone")
+	{
+		CHECK(setTextEOF(td.path, "t", 13) == 0);
+		CHECK(readFile(td.path / "t") == text);
+	}
+	SUBCASE("shorter")
+	{
+		CHECK(setTextEOF(td.path, "t", 9) == 0);
+		CHECK(readFile(td.path / "t") == "caf\u00e9 caf\u00e9");
+	}
+	SUBCASE("longer")
+	{
+		CHECK(setTextEOF(td.path, "t", 15) == 0);
+		CHECK(readFile(td.path / "t") == text + std::string(2, '\0'));
+	}
+	SUBCASE("empty")
+	{
+		CHECK(setTextEOF(td.path, "t", 0) == 0);
+		CHECK(readFile(td.path / "t").empty());
+	}
+}
+
+TEST_CASE("HostVolume: setEOF on a text file keeps characters the Mac can't show")
+{
+	TempDir td;
+	writeFile(td.path / "t", "\U0001F600 one\r\ntwo\r\nthree"); // CRLF counts as one
+	CHECK(setTextEOF(td.path, "t", 9) == 0);
+	CHECK(readFile(td.path / "t") == "\U0001F600 one\r\ntwo");
+}
+
+TEST_CASE("HostVolume: create does not overwrite a file added on the host")
+{
+	TempDir td;
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	CHECK(vol.childCount(kRoot) == 0);
+	writeFile(td.path / "report", "precious");
+	fs::create_directory(td.path / "folder");
+
+	storage::OSErr err = 0;
+	CHECK(vol.createFile(kRoot, "report", err) == 0);
+	CHECK(err == storage::kDupFNErr);
+	CHECK(readFile(td.path / "report") == "precious");
+
+	CHECK(vol.createDir(kRoot, "folder", err) == 0);
+	CHECK(err == storage::kDupFNErr);
+
+	/* The guest can now see what is in the way */
+	CHECK(vol.findByName(kRoot, "report") != nullptr);
+}
+
+TEST_CASE("HostVolume: move does not replace an existing file")
+{
+	TempDir td;
+	fs::create_directory(td.path / "sub");
+	writeFile(td.path / "a", "mine");
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	uint32_t sub = vol.findByName(kRoot, "sub")->cnid;
+
+	SUBCASE("known to the catalog")
+	{
+		writeFile(td.path / "sub" / "a", "theirs");
+		CHECK(vol.childCount(sub) == 1);
+	}
+	SUBCASE("added on the host since the last scan")
+	{
+		CHECK(vol.childCount(sub) == 0);
+		writeFile(td.path / "sub" / "a", "theirs");
+	}
+	CHECK(vol.move(kRoot, "a", sub) == storage::kDupFNErr);
+	CHECK(readFile(td.path / "a") == "mine");
+	CHECK(readFile(td.path / "sub" / "a") == "theirs");
+	CHECK(vol.findByName(kRoot, "a") != nullptr);
+}
+
+TEST_CASE("HostVolume: move to the same folder changes nothing")
+{
+	TempDir td;
+	writeFile(td.path / "a", "mine");
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	CHECK(vol.move(kRoot, "a", kRoot) == storage::kNoErr);
+	CHECK(readFile(td.path / "a") == "mine");
+	CHECK(vol.childCount(kRoot) == 1);
+}
+
+TEST_CASE("HostVolume: rename does not replace a file the guest can't see")
+{
+	TempDir td;
+	writeFile(td.path / "a", "mine");
+	writeFile(td.path / ".hidden", "theirs");
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	CHECK(vol.rename(kRoot, "a", ".hidden") == storage::kDupFNErr);
+	writeFile(td.path / "late", "theirs");
+	CHECK(vol.rename(kRoot, "a", "late") == storage::kDupFNErr);
+	CHECK(readFile(td.path / "a") == "mine");
+	CHECK(readFile(td.path / ".hidden") == "theirs");
+	CHECK(readFile(td.path / "late") == "theirs");
+}
+
+TEST_CASE("HostVolume: moving and renaming a folder keeps its layout")
+{
+	TempDir td;
+	fs::create_directory(td.path / "dir");
+	fs::create_directory(td.path / "dest");
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	uint32_t dir = vol.findByName(kRoot, "dir")->cnid;
+	uint32_t dest = vol.findByName(kRoot, "dest")->cnid;
+	std::array<uint8_t, 16> d{1, 2, 3}, x{4, 5, 6};
+	REQUIRE(vol.setDirInfo(dir, d, x) == 0);
+
+	REQUIRE(vol.rename(kRoot, "dir", "renamed") == 0);
+	CHECK(fs::exists(td.path / "._renamed"));
+	REQUIRE(vol.move(kRoot, "renamed", dest) == 0);
+	CHECK(fs::exists(td.path / "dest" / "._renamed"));
+	CHECK_FALSE(fs::exists(td.path / "._renamed"));
+}
+
+TEST_CASE("HostVolume: forks can't grow past a sane size")
+{
+	TempDir td;
+	writeFile(td.path / "bin", "data");
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	uint32_t cnid = vol.findByName(kRoot, "bin")->cnid;
+	const std::vector<uint8_t> bytes(32, 0xAA);
+	for (auto fork : {storage::ForkType::Data, storage::ForkType::Resource})
+	{
+		uint32_t size = 0, wrote = 99;
+		storage::OSErr err;
+		uint32_t h = vol.openFork(cnid, fork, size, err);
+		REQUIRE(h != 0);
+		CHECK(vol.writeFork(h, 0xFFFFFFF0, bytes, wrote) == storage::kDskFulErr);
+		CHECK(wrote == 0);
+		CHECK(vol.setEOF(h, 0xFFFFFFF0) == storage::kDskFulErr);
+		vol.closeFork(h);
+	}
+	CHECK(readFile(td.path / "bin") == "data");
+}
+
+TEST_CASE("HostVolume: the virtual icon's empty data fork")
+{
+	TempDir td;
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	vol.setVirtualIcon({1, 2, 3});
+	uint32_t cnid = vol.findByName(kRoot, "Icon\r")->cnid;
+	uint32_t size = 9, n = 9;
+	storage::OSErr err;
+	uint32_t h = vol.openFork(cnid, storage::ForkType::Data, size, err);
+	REQUIRE(h != 0);
+	std::vector<uint8_t> buf(4);
+	CHECK(vol.readFork(h, 0, buf, n) == storage::kNoErr);
+	CHECK(n == 0);
+	CHECK(vol.writeFork(h, 0, buf, n) == storage::kWPrErr);
+	CHECK(vol.setEOF(h, 4) == storage::kWPrErr);
+}
+
+TEST_CASE("HostVolume: removing a folder")
+{
+	TempDir td;
+	fs::create_directory(td.path / "dir");
+	storage::HostVolume vol;
+	vol.mount(td.path);
+
+	SUBCASE("that has children not loaded yet")
+	{
+		for (int i = 0; i < 200; ++i)
+			writeFile(td.path / "dir" / ("f" + std::to_string(i)), "x");
+		CHECK(vol.remove(kRoot, "dir") == storage::kFBsyErr);
+	}
+	SUBCASE("that holds only hidden files")
+	{
+		writeFile(td.path / "dir" / ".git", "x");
+		CHECK(vol.remove(kRoot, "dir") == storage::kFBsyErr);
+		CHECK(vol.findByName(kRoot, "dir") != nullptr);
+	}
 }

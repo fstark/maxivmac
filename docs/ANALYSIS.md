@@ -156,15 +156,15 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
-| SD-1 | **SetEOF cuts text files short.** The guest's MacRoman length is applied to the UTF-8 file (HV:955). Saving `café café END` leaves `café café E`. | Convert, resize, re-encode | R | S |
-| SD-2 | **Create and move silently overwrite.** `createFile` checks only the cached catalog, then opens with `"wb"` (HV:397). `move` never checks the destination (HV:507). `rename` checks only the catalog. Files the host added since the last scan are lost; so are dotfiles and names that don't map to MacRoman (C). | Exclusive create, no-replace rename, return `dupFNErr` | R | S |
+| SD-1 | **SetEOF cuts text files short.** The guest's MacRoman length is applied to the UTF-8 file (HV:955). Saving `café café END` leaves `café café E`. | **Done.** The file is cut or extended in place, so nothing is re-encoded | R | S |
+| SD-2 | **Create and move silently overwrite.** `createFile` checks only the cached catalog, then opens with `"wb"` (HV:397). `move` never checks the destination (HV:507). `rename` checks only the catalog. Files the host added since the last scan are lost; so are dotfiles and names that don't map to MacRoman (C). | **Done.** Exclusive create and rename; the guest gets `dupFNErr` | R | S |
 | SD-3 | **Writing one byte rewrites the whole text file, with losses.** Emoji and CJK become `?`, and CRLF becomes LF, even in untouched parts (HV:902). A type change while a file is open also flips the conversion mode (HV:662, C). | Fix the mode at open; show files that don't round-trip as locked; keep CRLF | R | M |
-| SD-4 | **Guest-triggered host crash.** `offset + size` wraps in 32 bits, then `memcpy` writes out of bounds (AD:430). The offset comes from guest registers. | 64-bit checks and a request size cap | R | S |
-| SD-5 | **Failed writes report success.** Sidecar and text writers return `void`, so a full disk gives `noErr`. On error, the INIT also reads the file handle as the byte count (DR:203, DR:270). | Return status everywhere | C | S-M |
+| SD-4 | **Guest-triggered host crash.** `offset + size` wraps in 32 bits, then `memcpy` writes out of bounds (AD:430). The offset comes from guest registers. | **Done.** 64-bit checks, forks capped at 2 GB (resource forks 16 MB), transfers at 128 MB | R | S |
+| SD-5 | **Failed writes report success.** Sidecar and text writers return `void`, so a full disk gives `noErr`. On error, the INIT also reads the file handle as the byte count (DR:203, DR:270). | Return status everywhere. Done: a failed read or write now gives the guest 0 bytes. The INIT also ignores errors from SetEOF (`drive.c:294`) | C | S-M |
 | SD-6 | **Files are rewritten in place.** A crash or a full disk loses the whole file or resource fork (AD:222, AD:379). | Temporary file, then rename | C | S |
 | SD-7 | **Sidecar rewrites drop data.** Only 16 bytes of Finder info and the resource fork survive (AD:163). An unreadable sidecar is overwritten. | Keep unknown entries | C | M |
-| SD-8 | **Filesystem exceptions are not caught.** `file_size`, `last_write_time` and directory iteration can throw (AD:294, AD:527, HV:1128). A file vanishing during a scan can end the emulator. | `error_code` overloads | C | S |
-| SD-9 | **Dangling pointer when listing folders.** `childCount` can grow the catalog vector while `pbWriteDirFields` holds a pointer into it (EX:464). | Copy the entry first | C | S |
+| SD-8 | **Filesystem exceptions are not caught.** `file_size`, `last_write_time` and directory iteration can throw (AD:294, AD:527, HV:1128). A file vanishing during a scan can end the emulator. | **Done.** `error_code` overloads | C | S |
+| SD-9 | **Dangling pointer when listing folders.** `childCount` can grow the catalog vector while `pbWriteDirFields` holds a pointer into it (EX:464). | **Done.** The entry is copied | C | S |
 
 #### Wrong behaviour
 
@@ -172,21 +172,22 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 |----|---------|-----|:---:|:----:|
 | SD-10 | **Renaming a folder empties its subfolders.** Paths are updated only for cached entries, and the cache is dropped about every 2 s (HV:553, HV:625). | Derive paths from the parent chain | R | S-M |
 | SD-11 | **Names sharing 31 characters collide.** One file is hidden, and edits can hit the wrong one (HV:1141). `APPLEDOUBLE.md` describes a `~N` scheme that was never built. | Build the `~N` scheme | R | M |
-| SD-12 | **Two shared folders get mixed up.** Working directory 1 and drive slot 1 both encode to -32001 (`drive_constants.h`). `WD_DESIGN.md` says this cannot happen. Each `HSetVol` also uses up a new number (EX:932). | Separate ranges, reuse entries | C | M |
+| SD-12 | **Two shared folders get mixed up.** Working directory 1 and drive slot 1 both encode to -32001 (`drive_constants.h`). `WD_DESIGN.md` says this cannot happen. Each `HSetVol` also uses up a new number (EX:932). | **Done.** Folders are numbered after the drives, and reused | C | M |
 | SD-13 | **Shared drives vanish after a guest restart.** Mounts are queued once and never again (`drive_manager.cpp:90, 217`). | On INIT start, close forks and queue mounts again | C | S |
 | SD-14 | **Partial paths fail** in Create, Delete, Rename, DirCreate and CatMove (EX:656-750). This probably explains "files end up at root". | One shared path resolver | C | S-M |
-| SD-15 | **Folder layout is lost** when a folder is renamed or moved: its sidecar stays behind (HV:520, HV:592). | Move the sidecar too | C | S |
+| SD-15 | **Folder layout is lost** when a folder is renamed or moved: its sidecar stays behind (HV:520, HV:592). | **Done.** The sidecar moves too | C | S |
 | SD-16 | Read-only opens can still write. | Check permission in `writeFork` | C | S |
 | SD-17 | Symlinks inside a shared folder give the guest access outside it. | Containment check, or document it | C | S |
 | SD-18 | Every drive reports slot 0's size and counts (DR:608); totals wrap at 4 GB. | Per-slot, clamped values | C | S |
 | SD-19 | Image import clears text imported just before, so a clipboard holding both loses the text (`macsrc/init/pict.c:261`). | One `ZeroScrap` per import | C | S |
 | SD-20 | INIT: async calls never run their completion routine, and a full system heap makes the host exit (EX:1144). | Call `ioCompletion`; return an error | C | M |
-| SD-21 | **Flat `SetVol` ignores the folder it is given** and always selects the root (`extn_extfs.cpp:947`). Selecting the folder returned by a Standard File dialog is common on System 6, so this is a likely second cause of "files end up at root" (with SD-14). It also accepts only a bare volume name, not `Shared:Folder:`. | Use the decoded working directory, as the HFS branch does | C | S |
+| SD-21 | **Flat `SetVol` ignores the folder it is given** and always selects the root (`extn_extfs.cpp:947`). Selecting the folder returned by a Standard File dialog is common on System 6, so this is a likely second cause of "files end up at root" (with SD-14). It also accepts only a bare volume name, not `Shared:Folder:`. | **Done.** Working directories and paths both work | C | S |
 | SD-22 | **System 7 File Manager calls are not handled:** `PBHOpenDF` ($1A), `PBMakeFSSpec` ($1B), file IDs ($14-$16), `PBExchangeFiles` ($17), `PBCatSearch` ($18). They fall through to the system, which finds no HFS volume behind ours. | Part of the System 7 redesign; see `SHAREDRIVE_DESIGN.md`, "Background" | C | M |
 | SD-23 | **Host changes never appear in headless runs.** Only the GUI loop calls `ExtFS_RefreshCatalogs` (`imgui_backend.cpp:434`). | Refresh from the guest poll, as first planned | C | S |
 | SD-24 | **Unmounting from the host leaves a ghost volume in the guest.** `drive unmount` frees only the host side. A reused slot shows the new folder under the old name (`drive.c:1080`). | Tell the INIT to eject the slot | C | S-M |
 | SD-25 | Small gaps: Read ignores newline mode (a host log line is enough), VCB file and folder counts stay 0, `ioVNxtCNID` is made up, and `FreeFCB` clears only one field. | Fill in the fields | C | S |
 | SD-26 | Text conversion depends only on type `TEXT` and can't be turned off for some files, such as C sources. | Per-type or per-folder setting, decided with SD-3 | C | S-M |
+| SD-27 | Host files of 4 GB or more show a wrapped size, so a copy made in the guest is silently cut short. | Hide them, or show them as locked | C | S |
 | CLP-1 | **The clipboard redesign was lost by accident.** It was finished on 2026-05-10 (`c98a49c`, `7a70d00`). Three hours later `18f46c8`, a logging change, overwrote `clip.c` with an older copy, and `0f455b5` dropped the host half. Causes CLP-2 to CLP-4. | Restore the protocol in `CLIPBOARD_SYNC_DESIGN.md` | R (git) | M |
 | CLP-2 | Copying text and an image together from the Mac loses the text: each one replaces the whole host clipboard (`host_pasteboard.cpp:90, 141`). The lost version made two calls too. | Publish both in one `SDL_SetClipboardData` | C | S |
 | CLP-3 | Image changes are missed: only dimensions are compared, in both directions (`extn_clip.cpp:238`, `extn_clip_pict.cpp:127`). | Compare content; `HostPasteboard::seq()` does, but nothing calls it | C | S |
@@ -311,7 +312,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | TST-5 | Golden files cover 5 of 11 models and compare registers only. | Add RAM and screen hashes, and the other models | C | S |
 | TST-6 | Some tests check a copy of the code: `test_ui.cpp` has its own speed table, different from the real one. | Test the real code | C | S |
 | TST-7 | Smoke tests use `\|\| true`, and count missing ROMs or disks as a pass. | Fail or report a skip | C | S |
-| TST-8 | Sanitizers are not in CI, and the CMake option doesn't cover `tests`. Nothing is fuzzed. | Sanitizer job; fuzz AppleDouble, PICT, `.mac` and SLIP | C | S-M |
+| TST-8 | Sanitizers are not in CI, though the CMake option now covers `tests` too. Nothing is fuzzed. | Sanitizer job; fuzz AppleDouble, PICT, `.mac` and SLIP | C | S-M |
 
 ### 4.7 Build, packaging and repository
 
@@ -465,8 +466,8 @@ order takes priority over the phases below, which still list the items in detail
 1. [x] Make the golden tests trustworthy (TST-2)
 2. [x] Delete dead code
 3. [x] Clean up the documentation
-4. [ ] Small bugs: shared drive guards (SD-1, 2, 4, 8, 9, 21), clipboard (CLP-1 to
-   CLP-5), Max speed, Control key, clock, disks ejected on restart, debugger PC,
+4. [ ] Small bugs: ~~shared drive guards (SD-1, 2, 4, 8, 9, 12, 15, 21)~~ done;
+   clipboard (CLP-1 to CLP-5), Max speed, Control key, clock, disks ejected on restart, debugger PC,
    headless crash, and CPU-1 to CPU-3
 5. [ ] Debugger, scripting and LLM support, so that an agent can use the Mac and
    see what happens without help
