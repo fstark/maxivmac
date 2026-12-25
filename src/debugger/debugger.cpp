@@ -180,7 +180,7 @@ static CmdEntry s_commands[] = {
 	{"guest", "g", CmdGuest, "Guest interaction commands",
 	 "guest <subcommand> [args...]\n  Interact with the guest OS.\n"
 	 "  Subcommands: drive, showtext, screenshot, type, key,\n"
-	 "  clearkeys, launch, exittoshell, shutdown, click, dialog.\n"
+	 "  clearkeys, launch, exittoshell, shutdown, click, dialog, clipboard.\n"
 	 "  Use 'help guest <subcmd>' for detailed subcommand help.\n",
 	 "Guest"},
 	{"wait", "", CmdWait, "Wait for condition",

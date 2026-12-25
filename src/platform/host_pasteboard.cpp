@@ -1,104 +1,75 @@
 /*
-	host_pasteboard.cpp — Unified host clipboard implementation.
-
-	Merges the former clipboard.cpp, clipboard_image.cpp, and
-	host_pasteboard.cpp into a single HostPasteboard class that
-	owns all SDL clipboard interaction.
+	host_pasteboard.cpp — The host clipboard, as the guest sees it.
 */
 
 #include "platform/host_pasteboard.h"
-#include "core/emulation_config.h"
-#include "platform/common/osglu_common.h"
-#include "platform/common/param_buffers.h"
 #include "core/diag.h"
 #include "util/macroman.h"
 
-#include <SDL3/SDL.h>
 #include "stb_image.h"
 
-#include <cstring>
-
-/* ── Singleton ───────────────────────────────────────── */
-
-static HostPasteboard s_pasteboard;
+#include <span>
+#include <utility>
 
 HostPasteboard &GetHostPasteboard()
 {
+	static HostPasteboard s_pasteboard;
 	return s_pasteboard;
 }
 
-/* ── SDL event handler ───────────────────────────────── */
+/* Take new contents.  Returns false if they are what we already have. */
+bool HostPasteboard::replace(std::string text, std::vector<uint8_t> png)
+{
+	if (text == text_ && png == png_) return false;
+
+	int w = 0, h = 0, comp = 0;
+	if (!png.empty() &&
+		!stbi_info_from_memory(png.data(), static_cast<int>(png.size()), &w, &h, &comp))
+	{
+		w = h = 0;
+	}
+	text_ = std::move(text);
+	png_ = std::move(png);
+	imgW_ = w;
+	imgH_ = h;
+	return true;
+}
+
+/* ── Host side ───────────────────────────────────────── */
 
 void HostPasteboard::onClipboardUpdate()
 {
-	/* Read from SDL — outside the lock (may block on IPC) */
-	char *utf8 = SDL_GetClipboardText();
-	std::string newText;
-	if (utf8)
+	if (!system_) return;
+
+	std::string utf8;
+	std::vector<uint8_t> png;
+	system_->read(utf8, png);
+
+	/* Our own copies come back here too: same contents, so nothing changes */
+	if (!replace(MacRomanFromUTF8(utf8), std::move(png)))
 	{
-		newText = MacRomanFromUTF8(utf8);
-		SDL_free(utf8);
-	}
-
-	size_t pngLen = 0;
-	void *pngRaw = SDL_GetClipboardData("image/png", &pngLen);
-	std::vector<uint8_t> newPng;
-	int newW = 0, newH = 0;
-	if (pngRaw && pngLen > 0)
-	{
-		newPng.assign(static_cast<uint8_t *>(pngRaw), static_cast<uint8_t *>(pngRaw) + pngLen);
-		SDL_free(pngRaw);
-
-		int comp = 0;
-		stbi_info_from_memory(newPng.data(), static_cast<int>(newPng.size()), &newW, &newH, &comp);
-	}
-
-	/* Compare and update under the lock */
-	std::lock_guard lock(mu_);
-
-	if (newText == text_ && newPng == png_)
-	{
-		DIAG(CLIP, "SDL clipboard update: identical content, skipped\n");
+		DIAG(CLIP, "host clipboard: same contents, skipped\n");
 		return;
 	}
-
-	uint32_t oldSeq = seq_;
-	text_ = std::move(newText);
-	png_ = std::move(newPng);
-	imgW_ = newW;
-	imgH_ = newH;
 	seq_++;
-
-	DIAG(CLIP, "SDL clipboard update: text=%zuB png=%zuB → seq %u→%u\n", text_.size(), png_.size(),
-		 oldSeq, seq_);
+	fromGuest_ = false;
+	DIAG(CLIP, "host clipboard: text=%zuB png=%zuB, seq %u\n", text_.size(), png_.size(), seq_);
 }
 
-/* ── Text ────────────────────────────────────────────── */
-
-bool HostPasteboard::hasText() const
+void HostPasteboard::copyFromHost(std::string_view utf8, std::vector<uint8_t> png)
 {
-	std::lock_guard lock(mu_);
-	return !text_.empty();
+	if (system_) system_->write(std::string(utf8), png);
+	replace(MacRomanFromUTF8(utf8), std::move(png));
+	seq_++;
+	fromGuest_ = false;
+	DIAG(CLIP, "host copy: text=%zuB png=%zuB, seq %u\n", text_.size(), png_.size(), seq_);
 }
 
-std::string HostPasteboard::getTextMacRoman() const
-{
-	std::lock_guard lock(mu_);
-	return text_;
-}
-
-void HostPasteboard::setText(const uint8_t *macRoman, uint32_t len)
-{
-	std::string utf8 = UTF8FromMacRoman({macRoman, len});
-	SDL_SetClipboardText(utf8.c_str());
-}
-
-/* ── Images ──────────────────────────────────────────── */
+/* ── Contents ────────────────────────────────────────── */
 
 bool HostPasteboard::hasImage(int *width, int *height) const
 {
-	std::lock_guard lock(mu_);
-	if (png_.empty()) return false;
+	if (imgW_ == 0 || imgH_ == 0) return false;
 	if (width) *width = imgW_;
 	if (height) *height = imgH_;
 	return true;
@@ -106,16 +77,11 @@ bool HostPasteboard::hasImage(int *width, int *height) const
 
 std::vector<uint8_t> HostPasteboard::getImageRGBA(int *width, int *height) const
 {
-	std::vector<uint8_t> pngCopy;
-	{
-		std::lock_guard lock(mu_);
-		if (png_.empty()) return {};
-		pngCopy = png_;
-	}
+	if (png_.empty()) return {};
 
 	int w, h, comp;
 	uint8_t *pixels =
-		stbi_load_from_memory(pngCopy.data(), static_cast<int>(pngCopy.size()), &w, &h, &comp, 4);
+		stbi_load_from_memory(png_.data(), static_cast<int>(png_.size()), &w, &h, &comp, 4);
 	if (!pixels) return {};
 
 	if (width) *width = w;
@@ -125,53 +91,63 @@ std::vector<uint8_t> HostPasteboard::getImageRGBA(int *width, int *height) const
 	return result;
 }
 
-static std::vector<uint8_t> s_clipBuffer;
+/* ── Guest copies ────────────────────────────────────── */
 
-static const void *ClipDataCallback(void * /*userdata*/, const char *mime, size_t *size)
+void HostPasteboard::publishGuestCopy(std::string_view macRoman, std::vector<uint8_t> png)
 {
-	if (std::strcmp(mime, "image/png") == 0)
+	std::string utf8 =
+		UTF8FromMacRoman({reinterpret_cast<const uint8_t *>(macRoman.data()), macRoman.size()});
+
+	/*
+		Keep the text as it will be read back from the system, not as the guest sent
+		it: a line feed, for one, comes back as a return.  Otherwise our own copy would
+		look like a new one made on the host.
+	*/
+	if (!replace(MacRomanFromUTF8(utf8), std::move(png)))
 	{
-		*size = s_clipBuffer.size();
-		return s_clipBuffer.data();
+		/* An application that only passes on what it got from another one */
+		DIAG(CLIP, "guest copy: same contents, skipped\n");
+		return;
 	}
-	*size = 0;
-	return nullptr;
+	fromGuest_ = true;
+	DIAG(CLIP, "guest copy: text=%zuB png=%zuB, seq stays %u\n", text_.size(), png_.size(), seq_);
+	if (system_) system_->write(utf8, png_);
 }
 
-void HostPasteboard::setImage(const uint8_t *pngData, size_t len)
+void HostPasteboard::beginGuestCopy()
 {
-	s_clipBuffer.assign(pngData, pngData + len);
-	static const char *mimes[] = {"image/png"};
-	SDL_SetClipboardData(ClipDataCallback, nullptr, nullptr, mimes, 1);
+	abandonGuestCopy();
+	collecting_ = true;
 }
 
-/* ── Change tracking ─────────────────────────────────── */
-
-uint32_t HostPasteboard::seq() const
+void HostPasteboard::setGuestText(std::string_view macRoman)
 {
-	std::lock_guard lock(mu_);
-	return seq_;
+	if (collecting_)
+		stagedText_ = macRoman;
+	else
+		publishGuestCopy(macRoman, {});
 }
 
-/* ── Legacy param-buffer interface ───────────────────── */
-
-tMacErr HostPasteboard::legacyExport(PbufIndex i)
+void HostPasteboard::setGuestImage(std::vector<uint8_t> png)
 {
-	uint8_t *s = static_cast<uint8_t *>(g_pbufDat[i]);
-	uint32_t L = g_pbufSize[i];
-	setText(s, L);
-	return tMacErr::noErr;
+	if (collecting_)
+		stagedPng_ = std::move(png);
+	else
+		publishGuestCopy({}, std::move(png));
 }
 
-tMacErr HostPasteboard::legacyImport(PbufIndex *r)
+void HostPasteboard::commitGuestCopy()
 {
-	std::string mr = getTextMacRoman();
+	if (stagedText_.empty() && stagedPng_.empty())
+		DIAG(CLIP, "guest copy: nothing the host can use\n");
+	else
+		publishGuestCopy(stagedText_, std::move(stagedPng_));
+	abandonGuestCopy();
+}
 
-	PbufIndex t;
-	tMacErr err = PbufNew(static_cast<uint32_t>(mr.size()), &t);
-	if (err != tMacErr::noErr) return err;
-
-	std::memcpy(g_pbufDat[t], mr.data(), mr.size());
-	*r = t;
-	return tMacErr::noErr;
+void HostPasteboard::abandonGuestCopy()
+{
+	collecting_ = false;
+	stagedText_.clear();
+	stagedPng_.clear();
 }

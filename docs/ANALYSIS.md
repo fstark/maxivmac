@@ -179,7 +179,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-16 | Read-only opens can still write. | Check permission in `writeFork` | C | S |
 | SD-17 | Symlinks inside a shared folder give the guest access outside it. | Containment check, or document it | C | S |
 | SD-18 | Every drive reports slot 0's size and counts (DR:608); totals wrap at 4 GB. | Per-slot, clamped values | C | S |
-| SD-19 | Image import clears text imported just before, so a clipboard holding both loses the text (`macsrc/init/pict.c:261`). | One `ZeroScrap` per import | C | S |
+| SD-19 | Image import clears text imported just before, so a clipboard holding both loses the text (`macsrc/init/pict.c:261`). | **Done** with CLP-2 | C | S |
 | SD-20 | INIT: async calls never run their completion routine, and a full system heap makes the host exit (EX:1144). | Call `ioCompletion`; return an error | C | M |
 | SD-21 | **Flat `SetVol` ignores the folder it is given** and always selects the root (`extn_extfs.cpp:947`). Selecting the folder returned by a Standard File dialog is common on System 6, so this is a likely second cause of "files end up at root" (with SD-14). It also accepts only a bare volume name, not `Shared:Folder:`. | **Done.** Working directories and paths both work | C | S |
 | SD-22 | **System 7 File Manager calls are not handled:** `PBHOpenDF` ($1A), `PBMakeFSSpec` ($1B), file IDs ($14-$16), `PBExchangeFiles` ($17), `PBCatSearch` ($18). They fall through to the system, which finds no HFS volume behind ours. | Part of the System 7 redesign; see `SHAREDRIVE_DESIGN.md`, "Background" | C | M |
@@ -189,13 +189,13 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-26 | Text conversion depends only on type `TEXT` and can't be turned off for some files, such as C sources. | Per-type or per-folder setting, decided with SD-3 | C | S-M |
 | SD-27 | Host files of 4 GB or more show a wrapped size, so a copy made in the guest is silently cut short. | Hide them, or show them as locked | C | S |
 | SD-28 | **File dates were converted as UTC**, but a classic Mac works in local time. Harmless while its clock was wrong too; with the right time every file would be off by the time zone, and wrong dates written back to the host. | **Done.** One conversion, with the offset the guest clock uses (`classic/mac_time.h`) | C | S |
-| CLP-1 | **The clipboard redesign was lost by accident.** It was finished on 2026-05-10 (`c98a49c`, `7a70d00`). Three hours later `18f46c8`, a logging change, overwrote `clip.c` with an older copy, and `0f455b5` dropped the host half. Causes CLP-2 to CLP-4. | Restore the protocol in `CLIPBOARD_SYNC_DESIGN.md` | R (git) | M |
-| CLP-2 | Copying text and an image together from the Mac loses the text: each one replaces the whole host clipboard (`host_pasteboard.cpp:90, 141`). The lost version made two calls too. | Publish both in one `SDL_SetClipboardData` | C | S |
-| CLP-3 | Image changes are missed: only dimensions are compared, in both directions (`extn_clip.cpp:238`, `extn_clip_pict.cpp:127`). | Compare content; `HostPasteboard::seq()` does, but nothing calls it | C | S |
-| CLP-4 | An app not seen before re-imports the host clipboard over the Mac's, losing styles and private types, because sync state is kept per app. | Global state, as in the redesign | C | S |
-| CLP-5 | Transparent areas of an imported image turn black: alpha is ignored (`pict_convert.cpp:143-189`). | Composite over white first | C | S |
-| CLP-6 | Image copy on a Mac II with System 6 and no 32-Bit QuickDraw may crash: 8-bit QuickDraw is accepted, then `NewGWorld` is called (`pict.c:23, 125, 280`). | Check for 32-Bit QuickDraw | S | S |
-| CLP-7 | On a Plus, the INIT rewrites the scrap inside `WaitNextEvent`, which disturbs the selection in ResEdit's icon editor. Not seen on a Mac II. Retest after CLP-1. | | S | S |
+| CLP-1 | **The clipboard redesign was lost by accident.** It was finished on 2026-05-10 (`c98a49c`, `7a70d00`). Three hours later `18f46c8`, a logging change, overwrote `clip.c` with an older copy, and `0f455b5` dropped the host half. Causes CLP-2 to CLP-4. | **Done**, with a different guest side: the lost one let a background application overwrite a host copy under MultiFinder. See `CLIPBOARD.md`; `macsrc/tests/clipboard.sh` guards it | R (git) | M |
+| CLP-2 | Copying text and an image together from the Mac loses the text: each one replaces the whole host clipboard (`host_pasteboard.cpp:90, 141`). The lost version made two calls too. | **Done.** Staged, then written in one go | C | S |
+| CLP-3 | Image changes are missed: only dimensions are compared, in both directions (`extn_clip.cpp:238`, `extn_clip_pict.cpp:127`). | **Done.** Contents are compared | C | S |
+| CLP-4 | An app not seen before re-imports the host clipboard over the Mac's, losing styles and private types, because sync state is kept per app. | **Done.** Only host copies are imported. State stays per application, as MultiFinder needs | C | S |
+| CLP-5 | Transparent areas of an imported image turn black: alpha is ignored (`pict_convert.cpp:143-189`). | **Done.** Composited over white | C | S |
+| CLP-6 | Image copy on a Mac II with System 6 and no 32-Bit QuickDraw crashes ("unimplemented trap" at 256 colours): 8-bit QuickDraw is accepted, then `NewGWorld` is called (`pict.c:23, 125, 280`). | **Done.** Checks for 32-Bit QuickDraw | C | S |
+| CLP-7 | On a Plus, the INIT rewrites the scrap inside `WaitNextEvent`, which disturbs the selection in ResEdit's icon editor. Not seen on a Mac II. The new INIT writes the scrap only for a new host copy, so this is probably fixed. **Retest by hand.** | | S | S |
 
 ### 4.2 CPU and FPU
 
@@ -235,6 +235,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-14 | **The PowerBook 100 never boots.** The ROM loops forever at `$905402`, waiting for ADB start-up to finish (the Mac SE ROM has the same code, see section 8); `pmu.cpp` has no ADB command. Past that, it would have no disk: the `.Sony` patch is skipped for this model (`rom.cpp:441`), and IWM and SCSI are stubs. *Inherited.* | Hide the model. To support it: PMU ADB commands, then a `.Sony` patch for its ROM | R | S to hide, L to support |
 | DEV-15 | **`MacII.ROM` is the IIx ROM.** Its checksum is `97221136`; the reference setup lists that for the IIx, accepts it for the II, and gives `9779D2C4` as the II's first choice. So the ROM needed for [#16](https://github.com/fstark/maxivmac/issues/16) is already here, and no original Mac II ROM is. | Name it correctly; decide which ROM the II should use | R | S |
 | DEV-16 | SE FDHD: the ROM's own disk driver answers status calls 6 (format list) and 10 (MFM status). The replacement returns `statusErr` for both (`sony.cpp:1391`). | Answer both calls | C | S |
+| DEV-17 | Mac II, System 6 without 32-Bit QuickDraw: Monitors offers "Thousands", and choosing it garbles the screen and hangs the Mac. | Find out what a real card offers there; hide the direct modes if it doesn't | C | S |
 
 #### Device completeness
 
@@ -302,6 +303,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | DBG-16 | Trace filters on a structure field, such as `ioFlFndrInfo`, never match: only the names of the innermost fields are compared (`trap_tracer.cpp:455`). `PBCatMove` uses the wrong record, and `errors.def` has only 17 codes. | Fix the filter; complete the `.def` files | C | S |
 | DBG-17 | Mouse moves can be merged across a click, so a fast click-drag may press in the wrong place (`event_queue.cpp:62`). | Merge only with the last event, as `EVENTS.md` says | C | S |
 | DBG-18 | `next` over a Toolbox call can stop inside the routine, just before it returns: Pascal routines remove their arguments, and `next` only watches the stack pointer. | Also wait for the address after the call | R | S |
+| DBG-19 | **`guest launch` hangs the System 7 Finder.** The INIT uses the old `_Launch` parameters, which replace the current application (`init.c`, `PollGuestCmd`). Scripts can open applications by typing their name in the Finder and pressing Cmd-O. | Use the extended block with `launchContinue` when `Gestalt` says so | C | S |
 
 ### 4.6 Tests and CI
 
@@ -431,7 +433,6 @@ moving what still mattered into the remaining pages. Git history has the rest.
 | Document | What is wrong |
 |----------|---------------|
 | `SHAREDRIVE.md`, `APPLEDOUBLE.md`, `WD_DESIGN.md` | Describe behaviour the code doesn't have (see SD-11 and SD-12) |
-| `CLIPBOARD.md` | The architecture part names files that no longer exist. Rewrite with CLP-1 |
 | `DEBUGGER.md` | Examples that don't work (DBG-2) |
 
 **Kept until the shared drive is redesigned:** `SHAREDRIVE_DESIGN.md`,
@@ -467,9 +468,9 @@ order takes priority over the phases below, which still list the items in detail
 1. [x] Make the golden tests trustworthy (TST-2)
 2. [x] Delete dead code
 3. [x] Clean up the documentation
-4. [ ] Small bugs: ~~shared drive guards (SD-1, 2, 4, 8, 9, 12, 15, 21)~~ done;
+4. [x] Small bugs: ~~shared drive guards (SD-1, 2, 4, 8, 9, 12, 15, 21)~~ done;
    ~~Max speed, Control key, clock, disks ejected on restart, debugger PC, headless
-   crash~~ done; ~~CPU-1 to CPU-4~~ done; then the clipboard (CLP-1 to CLP-5)
+   crash~~ done; ~~CPU-1 to CPU-4~~ done; ~~clipboard (CLP-1 to CLP-6)~~ done
 5. [ ] Debugger, scripting and LLM support, so that an agent can use the Mac and
    see what happens without help
 6. [ ] Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1
@@ -501,7 +502,7 @@ it red.
 
 ### Phase 1: Stop the damage
 
-- [ ] Clipboard: restore the lost redesign (CLP-1 to CLP-5)
+- [x] Clipboard (CLP-1 to CLP-6)
 - [ ] Shared drive: SD-1, SD-2, SD-4, SD-5, SD-6, SD-8, SD-9, SD-21, and lock
       files that can't be converted back (SD-3)
 - [ ] CPU: ~~CPU-1 to CPU-4~~, CPU-5 to CPU-8, each with a test in `test/test_cpu.cpp`

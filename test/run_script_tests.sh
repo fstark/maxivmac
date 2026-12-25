@@ -280,6 +280,23 @@ run restart-MacII t_restart MacII restart
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
 
+# ── Host clipboard commands ────────────────────────────────────────────
+
+t_clipboard() {
+	begin clipboard clipboard
+	cp "$SCRIPTS/clip.png" "$T/"
+	emu MacPlus clipboard
+	expect_rc 0
+	expect_out '  empty'
+	expect_out 'text, 4 characters: "Café"'
+	expect_out 'image, 120x80'
+	cmp -s "$T/clip.png" "$T/saved.png" || fail "saved image differs"
+	expect_out 'clipboard: no image'
+	expect_no_file "$T/none.png"
+	end
+}
+run clipboard t_clipboard
+
 # ── Max speed: used to run for ever inside one tick ────────────────────
 
 t_max_speed() {

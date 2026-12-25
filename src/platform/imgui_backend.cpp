@@ -56,6 +56,7 @@ extern "C" void platformRemoveMenuKeyEquivalents();
 #include <vector>
 
 #include "platform/host_pasteboard.h"
+#include "platform/system_clipboard.h"
 #include "launcher/snapshots.h"
 #include "stb_image_write.h"
 
@@ -137,6 +138,7 @@ bool ImGuiBackend::init(EmulatorShell *shell)
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
 	InitKeyCodes();
+	GetHostPasteboard().attach(MakeSystemClipboard());
 	return true;
 }
 
@@ -1011,7 +1013,7 @@ void ImGuiBackend::captureScreenshot()
 		reinterpret_cast<const uint32_t *>(shell_->getFramebuffer()), emuTexW_, emuTexH_);
 	if (!png.empty())
 	{
-		GetHostPasteboard().setImage(png.data(), png.size());
+		GetHostPasteboard().copyFromHost({}, std::move(png));
 		overlay_.flash("Screenshot copied to clipboard", 2000);
 	}
 }

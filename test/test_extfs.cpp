@@ -38,11 +38,6 @@ Debugger *Debugger::instance()
 }
 void Debugger::stop(std::string_view) {}
 
-void guestConsoleAppend(const std::string &) {}
-std::string guestFormatLog(uint32_t, uint32_t *)
-{
-	return {};
-}
 
 namespace
 {

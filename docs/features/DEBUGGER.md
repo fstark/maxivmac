@@ -748,6 +748,7 @@ All guest interaction commands use the `guest` prefix.
 | `guest exittoshell` | Quit current app (ExitToShell via INIT) |
 | `guest shutdown` | Shut down the guest (via INIT) |
 | `guest reset` | Restart at once, like the overlay's Reboot; disks stay in |
+| `guest clipboard` | Show, `set` or `save` the host clipboard as the guest sees it (see SCRIPTING.md) |
 
 ```
 (dbg) guest launch "Shared:Apps:THINK C 5:THINK Project Manager"

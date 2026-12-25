@@ -213,9 +213,9 @@ TEST_CASE("RGBATo32Bit layout")
 	CHECK(xrgb[3] == 0xCC); /* B */
 }
 
-TEST_CASE("RGBATo32Bit alpha discard")
+TEST_CASE("RGBATo32Bit puts transparent pixels on white")
 {
-	/* Input has alpha, output X byte is always 0 */
+	/* The X byte is always 0, not alpha */
 	uint8_t pixel[] = {0xFF, 0x00, 0x00, 0x80}; /* red, 50% alpha */
 
 	int rowBytes = 0;
@@ -223,7 +223,14 @@ TEST_CASE("RGBATo32Bit alpha discard")
 	REQUIRE(xrgb.size() == 4);
 
 	CHECK(xrgb[0] == 0x00); /* X byte is always 0, not alpha */
-	CHECK(xrgb[1] == 0xFF); /* R preserved */
+	CHECK(xrgb[1] == 0xFF);
+	CHECK(xrgb[2] == 0x7F);
+	CHECK(xrgb[3] == 0x7F);
+
+	/* Fully transparent, stored as black: used to turn black (CLP-5) */
+	uint8_t clear[] = {0x00, 0x00, 0x00, 0x00};
+	CHECK(RGBATo32Bit(clear, 1, 1, rowBytes)[1] == 0xFF);
+	CHECK(RGBATo1Bit(clear, 1, 1, rowBytes)[0] == 0x00); /* 0 = white */
 }
 
 /* ── 32-bit compositing ───────────────────────────────── */

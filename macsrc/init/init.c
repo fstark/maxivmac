@@ -352,7 +352,14 @@ static void PollGuestCmd(Globals *g)
 void FilterEntry(void)
 {
 	long oldFilter;
+	EventRecord *event;
+	short gotEvent;
 
+	asm { MOVE.L A1, event }
+	asm
+	{
+		MOVE.W D0, gotEvent
+	}
 	asm { MOVEM.L D0-D2/A0-A2, -(SP) }
 	SetUpA4();
 
@@ -361,7 +368,7 @@ void FilterEntry(void)
 		if (g != NULL)
 		{
 			/* Clipboard sync (internally throttled to 30 ticks) */
-			SyncClipboard(g);
+			SyncClipboard(g, event, gotEvent != 0);
 
 			/* Mount polling + guest commands (every tick) */
 			if (TickCount() != g->lastPollTick)
@@ -556,8 +563,8 @@ void main(void)
 	g->oldFilter = *(long *)kJGNEFilter;
 	g->lastPollTick = 0;
 	g->lastClipTicks = 0;
-	g->lastHostSeq = 0;
-	g->lastScrapCnt = *(short *)kScrapCount;
+	g->frontTicks = 0;
+	g->frontApp = 0;
 	*(long *)kJGNEFilter = (long)FilterEntry;
 	dbg_log(regBase, "maxivmac INIT: jGNEFilter installed");
 

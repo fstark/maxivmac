@@ -140,6 +140,12 @@ std::vector<uint8_t> EncodeRGBAPng(const uint8_t *rgba, int width, int height)
 	return result;
 }
 
+/* A colour channel as it looks on white paper: the Mac formats have no alpha */
+static uint8_t OnWhite(uint8_t channel, uint8_t alpha)
+{
+	return static_cast<uint8_t>((channel * alpha + 255 * (255 - alpha) + 127) / 255);
+}
+
 std::vector<uint8_t> RGBATo1Bit(const uint8_t *rgba, int width, int height, int &outRowBytes)
 {
 	/* Word-aligned row stride (Mac BitMap convention) */
@@ -152,7 +158,10 @@ std::vector<uint8_t> RGBATo1Bit(const uint8_t *rgba, int width, int height, int 
 		{
 			size_t srcIdx = (static_cast<size_t>(y) * width + x) * 4;
 			/* Luminance: 77R + 150G + 29B (integer approximation of BT.601) */
-			int lum = (rgba[srcIdx + 0] * 77 + rgba[srcIdx + 1] * 150 + rgba[srcIdx + 2] * 29) >> 8;
+			const uint8_t a = rgba[srcIdx + 3];
+			int lum = (OnWhite(rgba[srcIdx + 0], a) * 77 + OnWhite(rgba[srcIdx + 1], a) * 150 +
+					   OnWhite(rgba[srcIdx + 2], a) * 29) >>
+					  8;
 
 			if (lum < 128)
 			{
@@ -179,11 +188,11 @@ std::vector<uint8_t> RGBATo32Bit(const uint8_t *rgba, int width, int height, int
 			size_t srcIdx = (static_cast<size_t>(y) * width + x) * 4;
 			size_t dstIdx = static_cast<size_t>(y) * outRowBytes + x * 4;
 
-			xrgb[dstIdx + 0] = 0x00;			 /* X (unused byte) */
-			xrgb[dstIdx + 1] = rgba[srcIdx + 0]; /* R */
-			xrgb[dstIdx + 2] = rgba[srcIdx + 1]; /* G */
-			xrgb[dstIdx + 3] = rgba[srcIdx + 2]; /* B */
-												 /* Alpha is discarded (Mac PixMap has no alpha) */
+			const uint8_t a = rgba[srcIdx + 3];
+			xrgb[dstIdx + 0] = 0x00;						 /* X (unused byte) */
+			xrgb[dstIdx + 1] = OnWhite(rgba[srcIdx + 0], a); /* R */
+			xrgb[dstIdx + 2] = OnWhite(rgba[srcIdx + 1], a); /* G */
+			xrgb[dstIdx + 3] = OnWhite(rgba[srcIdx + 2], a); /* B */
 		}
 	}
 

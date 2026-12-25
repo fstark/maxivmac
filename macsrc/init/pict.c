@@ -21,7 +21,8 @@ static short ScreenDepth(void)
 	GDHandle mainDev;
 
 	if (Gestalt(gestaltQuickdrawVersion, &qdVersion) != noErr) return 1;
-	if (qdVersion < gestalt8BitQD) return 1;
+	/* Older Color QuickDraw has no GWorlds; plain bitmaps work everywhere */
+	if (qdVersion < gestalt32BitQD) return 1;
 
 	mainDev = GetMainDevice();
 	if (mainDev == NULL) return 1;
@@ -70,7 +71,8 @@ void ExportPictToHost(char *regBase)
 		GrafPort offPort;
 		BitMap offBits;
 		GrafPtr savePort;
-		short rowBytes;
+		Pattern black;
+		short rowBytes, i;
 		long bufSize;
 		Ptr bits;
 
@@ -79,7 +81,7 @@ void ExportPictToHost(char *regBase)
 		bits = NewPtr(bufSize);
 		if (bits == NULL)
 		{
-			dbg_log(regBase, "pict: export alloc failed");
+			clip_log(regBase, "pict: export alloc failed");
 			DisposHandle(h);
 			return;
 		}
@@ -103,7 +105,9 @@ void ExportPictToHost(char *regBase)
 		reg_command(regBase, kPictExport);
 
 		/* --- Pass 1: black background --- */
-		FillRect(&picFrame, &qd.black);
+		for (i = 0; i < 8; i++) /* an INIT has no qd.black */
+			((unsigned char *)&black)[i] = 0xFF;
+		FillRect(&picFrame, &black);
 		DrawPicture((PicHandle)h, &picFrame);
 		reg_set(regBase, 0, (unsigned long)&offBits);
 		reg_set(regBase, 1, 1); /* pass = black */
@@ -125,7 +129,7 @@ void ExportPictToHost(char *regBase)
 		err = NewGWorld(&gw, 32, &picFrame, NULL, NULL, 0);
 		if (err != noErr)
 		{
-			dbg_log1(regBase, "pict: NewGWorld err=%d", (int)err);
+			clip_log1(regBase, "pict: NewGWorld err=%d", (int)err);
 			DisposHandle(h);
 			return;
 		}
@@ -182,7 +186,7 @@ void ExportPictToHost(char *regBase)
 	Queries host for image presence + dimensions, allocates
 	an offscreen buffer at screen depth, receives pixels,
 	then uses OpenPicture/CopyBits/ClosePicture to create
-	a valid PICT and puts it on the desk scrap.
+	a valid PICT and adds it to the desk scrap.
 */
 void ImportPictFromHost(char *regBase)
 {
@@ -217,7 +221,7 @@ void ImportPictFromHost(char *regBase)
 		bits = NewPtr(bufSize);
 		if (bits == NULL)
 		{
-			dbg_log(regBase, "pict: import alloc failed");
+			clip_log(regBase, "pict: import alloc failed");
 			return;
 		}
 
@@ -231,7 +235,7 @@ void ImportPictFromHost(char *regBase)
 
 		if (reg_result(regBase) != 0)
 		{
-			dbg_log(regBase, "pict: import host error");
+			clip_log(regBase, "pict: import host error");
 			DisposPtr(bits);
 			return;
 		}
@@ -258,7 +262,6 @@ void ImportPictFromHost(char *regBase)
 
 		if (pic != NULL && GetHandleSize((Handle)pic) > 10)
 		{
-			ZeroScrap();
 			HLock((Handle)pic);
 			PutScrap(GetHandleSize((Handle)pic), 'PICT', *pic);
 			HUnlock((Handle)pic);
@@ -280,7 +283,7 @@ void ImportPictFromHost(char *regBase)
 		err = NewGWorld(&gw, 32, &r, NULL, NULL, 0);
 		if (err != noErr)
 		{
-			dbg_log1(regBase, "pict: import NewGWorld err=%d", (int)err);
+			clip_log1(regBase, "pict: import NewGWorld err=%d", (int)err);
 			return;
 		}
 
@@ -304,7 +307,7 @@ void ImportPictFromHost(char *regBase)
 
 		if (reg_result(regBase) != 0)
 		{
-			dbg_log(regBase, "pict: import host error (32-bit)");
+			clip_log(regBase, "pict: import host error (32-bit)");
 			UnlockPixels(pm);
 			DisposeGWorld(gw);
 			return;
@@ -324,7 +327,6 @@ void ImportPictFromHost(char *regBase)
 
 		if (pic != NULL && GetHandleSize((Handle)pic) > 10)
 		{
-			ZeroScrap();
 			HLock((Handle)pic);
 			PutScrap(GetHandleSize((Handle)pic), 'PICT', *pic);
 			HUnlock((Handle)pic);

@@ -290,6 +290,22 @@ The application must be idle: a gesture made while it is busy (e.g. the
 Finder still drawing its windows after boot) is over before it calls
 `MenuSelect`.  Wait for the screen to settle first (`wait for 5s`).
 
+### guest clipboard
+
+```
+guest clipboard                          # show the contents, and who copied them
+guest clipboard set "text"               # as if copied in a host application
+guest clipboard set "text" "image.png"   # text and image
+guest clipboard set "" "image.png"       # image only
+guest clipboard save "image.png"         # write the image to a file
+```
+
+A headless run doesn't touch the system clipboard: this is the host
+clipboard as the guest sees it.  With a window, `set` also changes the
+system clipboard.  File names are relative to the script.  The guest needs
+the maxivmac INIT, and takes about half a second to import a copy: wait
+before pasting.
+
 ### guest showtext
 
 ```

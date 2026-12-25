@@ -28,6 +28,7 @@ void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args);
 void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args);
 void CmdMouseUp(Debugger &dbg, const std::vector<Token> &args);
 void CmdDialog(Debugger &dbg, const std::vector<Token> &args);
+void CmdClipboard(Debugger &dbg, const std::vector<Token> &args);
 
 /* ── Guest sub-command table ─────────────────────────── */
 
@@ -100,6 +101,13 @@ static CmdEntry s_guestCmds[] = {
 	 "Guest"},
 	{"dialog", "", CmdDialog, "Dump front dialog structure",
 	 "guest dialog\n  Show all items in the front dialog window.\n",
+	 "Guest"},
+	{"clipboard", "", CmdClipboard, "Show or set the host clipboard",
+	 "guest clipboard\n  Show the host clipboard, as the guest sees it.\n"
+	 "guest clipboard set \"text\" [image.png]\n"
+	 "  Copy text, an image or both, as a host application would (\"\" = no text).\n"
+	 "  A headless run has a clipboard of its own and never touches the real one.\n"
+	 "guest clipboard save image.png\n  Save the image to a file.\n",
 	 "Guest"},
 };
 

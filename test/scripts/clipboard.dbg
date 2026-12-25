@@ -1,0 +1,9 @@
+# guest clipboard: set, show and save the host clipboard, without a guest INIT.
+set default-timeout 60s
+wait text "Trash"
+guest clipboard
+guest clipboard set "Café" "clip.png"
+guest clipboard save "saved.png"
+guest clipboard set "text only"
+guest clipboard save "none.png"
+exit 0

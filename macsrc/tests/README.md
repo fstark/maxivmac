@@ -8,3 +8,7 @@ Then, we launch 4 macs in a row, plus and II with 608 and 701.
 
 
 We mount a test shared drive and open a file from within, checking that 
+
+## Clipboard
+
+`clipboard.sh [INIT directory]` checks clipboard sync on System 6.0.8, on a Plus and a Mac II (about 30 seconds). Run it after any change to the INIT. The scripts are `clip-apps.dbg` and `clip-images.dbg`.

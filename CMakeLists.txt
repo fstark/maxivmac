@@ -108,6 +108,7 @@ set(MINIVMAC_SOURCES
     src/debugger/cmd_info.cpp
     src/debugger/cmd_help.cpp
     src/debugger/cmd_drive.cpp
+    src/debugger/cmd_clipboard.cpp
     src/debugger/cmd_guest.cpp
     src/debugger/symbols.cpp
     src/debugger/expr.cpp
@@ -170,6 +171,7 @@ set(MINIVMAC_SOURCES
     src/platform/imgui_overlay.cpp
     src/platform/lomem_globals.cpp
     src/platform/host_pasteboard.cpp
+    src/platform/system_clipboard.cpp
     src/platform/stb_impl.cpp
 
     # Platform — Headless backend
@@ -448,6 +450,10 @@ add_executable(tests
     test/test_guest_dialog.cpp
     test/test_clip_pict.cpp
     src/core/pict_convert.cpp
+    test/test_clipboard.cpp
+    src/core/extn_clip.cpp
+    src/core/extn_clip_pict.cpp
+    src/platform/host_pasteboard.cpp
     test/test_stb_image_impl.cpp
 )
 target_include_directories(tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/libs/stb" "${CMAKE_SOURCE_DIR}/tools/icon_extract")

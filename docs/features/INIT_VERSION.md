@@ -109,7 +109,7 @@ legacy ID from the old SharedDrive-only INIT.  Move to ID 128
 ### Clipboard errors are silent
 
 `SyncClipboard()` returns void and ignores all errors from
-`ExportMacToHost` / `ImportHostToMac`.  If clipboard transfer fails,
+its import and export.  If clipboard transfer fails,
 nothing is logged.  Add `dbg_log` calls on error paths so failures
 are visible in the debug console.
 

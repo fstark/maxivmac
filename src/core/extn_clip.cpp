@@ -11,7 +11,6 @@
 #include <cstdio>
 #include <algorithm>
 #include <unordered_map>
-#include <mutex>
 
 /* Guest RAM access — just need these four functions from m68k */
 extern uint8_t get_vm_byte(uint32_t addr);
@@ -30,33 +29,19 @@ static constexpr uint16_t kPictExport = 0x109;
 static constexpr uint16_t kPictHasImage = 0x10A;
 static constexpr uint16_t kPictImport = 0x10B;
 
-static std::string s_clipCache;
+static constexpr uint16_t kClipCommit = 0x10C;
+static constexpr uint16_t kClipBegin = 0x10D;
+
+/* 4: begin and commit; ClipSeqNo also tells who made the copy */
+static constexpr uint32_t kVersion = 4;
+
 static std::unordered_map<uint32_t, uint32_t> s_kvStore;
-static uint32_t s_clipSeqNo = 0;
-static std::string s_lastClipText;
-static bool s_lastHasImage = false;
-static int s_lastImageW = 0;
-static int s_lastImageH = 0;
 
 void ExtnClipReset()
 {
 	s_kvStore.clear();
-	s_clipSeqNo = 0;
-	s_clipCache.clear();
-	s_lastClipText.clear();
-	s_lastHasImage = false;
-	s_lastImageW = 0;
-	s_lastImageH = 0;
+	GetHostPasteboard().abandonGuestCopy();
 	ExtnPictReset();
-}
-
-void ExtnClipMarkImageExported(int w, int h)
-{
-	s_lastHasImage = true;
-	s_lastImageW = w;
-	s_lastImageH = h;
-	s_lastClipText.clear();
-	s_clipCache.clear();
 }
 
 /* ── Debug console log buffer ──────────────────────── */
@@ -204,68 +189,51 @@ std::string guestFormatLog(uint32_t fmtAddr, uint32_t args[7])
 	return out;
 }
 
-static void refreshCache()
+/* p0 = sequence number, p1 = 1 if the contents were copied in the guest */
+static void returnSeqNo(uint32_t regParam[])
 {
-	s_clipCache = GetHostPasteboard().getTextMacRoman();
+	const HostPasteboard &pb = GetHostPasteboard();
+	regParam[0] = pb.seq();
+	regParam[1] = pb.isFromGuest() ? 1 : 0;
 }
 
 void ExtnClipDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 {
+	HostPasteboard &pb = GetHostPasteboard();
+
 	switch (cmd)
 	{
 		case kClipVersion:
-			regParam[0] = 3;
+			regParam[0] = kVersion;
 			regResult = 0;
 			break;
 
 		case kClipHasData:
-			regParam[0] = GetHostPasteboard().hasText() ? 1 : 0;
+			regParam[0] = pb.hasText() ? 1 : 0;
 			regResult = 0;
 			break;
 
 		case kClipGetLen:
-			refreshCache();
-			regParam[0] = static_cast<uint32_t>(s_clipCache.size());
+			regParam[0] = static_cast<uint32_t>(pb.textMacRoman().size());
 			regResult = 0;
 			break;
 
 		case kClipSeqNo:
-		{
-			auto &pb = GetHostPasteboard();
-			std::string current = pb.getTextMacRoman();
-			int curImgW = 0, curImgH = 0;
-			bool currentHasImage = pb.hasImage(&curImgW, &curImgH);
-			if (current != s_lastClipText || currentHasImage != s_lastHasImage ||
-				curImgW != s_lastImageW || curImgH != s_lastImageH)
-			{
-				DIAG(CLIP, "ClipSeqNo: changed %u->%u text=%zuB hasImg=%d\n", s_clipSeqNo,
-					 s_clipSeqNo + 1, current.size(), currentHasImage);
-				s_lastClipText = current;
-				s_lastHasImage = currentHasImage;
-				s_lastImageW = curImgW;
-				s_lastImageH = curImgH;
-				s_clipCache = current;
-				s_clipSeqNo++;
-			}
-			regParam[0] = s_clipSeqNo;
+			returnSeqNo(regParam);
 			regResult = 0;
-		}
-		break;
+			break;
 
 		case kClipImport:
 		{
-			if (s_clipCache.empty())
-			{
-				refreshCache();
-			}
+			const std::string &text = pb.textMacRoman();
 			uint32_t guestAddr = regParam[0];
 			uint32_t capacity = regParam[1];
 			uint32_t actual =
-				static_cast<uint32_t>(std::min(static_cast<size_t>(capacity), s_clipCache.size()));
+				static_cast<uint32_t>(std::min(static_cast<size_t>(capacity), text.size()));
 			DIAG(CLIP, "ClipImport: %u bytes -> guest $%08X\n", actual, guestAddr);
 			for (uint32_t i = 0; i < actual; i++)
 			{
-				put_vm_byte(guestAddr + i, static_cast<uint8_t>(s_clipCache[i]));
+				put_vm_byte(guestAddr + i, static_cast<uint8_t>(text[i]));
 			}
 			regParam[1] = actual;
 			regResult = 0;
@@ -277,29 +245,26 @@ void ExtnClipDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 			uint32_t guestAddr = regParam[0];
 			uint32_t count = regParam[1];
 			DIAG(CLIP, "ClipExport: %u bytes from guest $%08X\n", count, guestAddr);
-			std::vector<uint8_t> buf(count);
+			std::string text(count, '\0');
 			for (uint32_t i = 0; i < count; i++)
 			{
-				buf[i] = get_vm_byte(guestAddr + i);
+				text[i] = static_cast<char>(get_vm_byte(guestAddr + i));
 			}
-			GetHostPasteboard().setText(buf.data(), count);
-
-			/*
-				Update cache to match what we just exported.
-				This prevents ClipSeqNo from seeing the export
-				as a "new" host change (feedback loop).
-				The cache is Mac Roman with CRs — same encoding
-				as the buffer we just read from guest RAM.
-			*/
-			s_lastClipText.assign(reinterpret_cast<char *>(buf.data()), count);
-			s_clipCache = s_lastClipText;
-			s_lastHasImage = false;
-			s_lastImageW = 0;
-			s_lastImageH = 0;
-
+			pb.setGuestText(text);
 			regResult = 0;
 		}
 		break;
+
+		case kClipBegin:
+			pb.beginGuestCopy();
+			regResult = 0;
+			break;
+
+		case kClipCommit:
+			pb.commitGuestCopy();
+			returnSeqNo(regParam);
+			regResult = 0;
+			break;
 
 		case kClipKVSet:
 			s_kvStore[regParam[0]] = regParam[1];

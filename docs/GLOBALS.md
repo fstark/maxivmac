@@ -195,7 +195,6 @@ class members on their respective Device subclasses as device refactoring contin
 | `Disasm_*` (6 vars) | disasm.cpp | **KEEP** | Disassembler state |
 | `SavedPCs` ring buffer | disasm.cpp | **KEEP** | PC history |
 | `DumpTable` | m68k.cpp | **KEEP** | Instruction profiling (debug builds only) |
-| `s_clipCache` etc. (5 vars) | extn_clip.cpp | **KEEP** | Clipboard bridge cache |
 | `s_consoleLines` | extn_clip.cpp | **KEEP** | Debug console buffer |
 | `dbglog_File` | dbglog_platform.cpp | **KEEP** | Log file handle |
 

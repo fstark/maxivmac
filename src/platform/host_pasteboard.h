@@ -1,57 +1,89 @@
 /*
-	host_pasteboard.h — Unified host clipboard interface.
+	host_pasteboard.h — The host clipboard, as the guest sees it.
 
-	Single class that owns all host ↔ guest clipboard state.
-	Updated by the SDL event handler on the main thread;
-	read by clipboard commands on the emu thread.
+	Holds a copy of the host clipboard: text in MacRoman and an image as PNG.
+	The guest reads and writes this copy only.  A SystemClipboard connects it
+	to the real one; without it (headless runs, unit tests) this copy is the
+	whole clipboard, and scripts stand in for the user (guest clipboard set).
 */
 
 #pragma once
 
 #include <cstdint>
-#include <mutex>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
-#include "platform/platform.h"
+/* The clipboard of the host system */
+class SystemClipboard
+{
+public:
+	virtual ~SystemClipboard() = default;
+	virtual void read(std::string &utf8, std::vector<uint8_t> &png) = 0;
+	/* Replaces everything on the clipboard; either part can be empty */
+	virtual void write(const std::string &utf8, const std::vector<uint8_t> &png) = 0;
+};
 
 class HostPasteboard
 {
 public:
-	/*
-		Called from the SDL event loop on SDL_EVENT_CLIPBOARD_UPDATE.
-		Reads the system clipboard, compares with the snapshot,
-		and increments seq if content changed.
-	*/
+	/* Connect to the real clipboard */
+	void attach(std::unique_ptr<SystemClipboard> system) { system_ = std::move(system); }
+
+	/* ── Host side ─────────────────────────────────── */
+
+	/* The system clipboard may have changed: read it again */
 	void onClipboardUpdate();
 
-	/* ── Text ──────────────────────────────────────── */
+	/* Put something on the clipboard, as a copy in a host application does */
+	void copyFromHost(std::string_view utf8, std::vector<uint8_t> png);
 
-	bool hasText() const;
-	std::string getTextMacRoman() const;
-	void setText(const uint8_t *macRoman, uint32_t len);
+	/* ── Contents ──────────────────────────────────── */
 
-	/* ── Images ────────────────────────────────────── */
-
+	bool hasText() const { return !text_.empty(); }
+	const std::string &textMacRoman() const { return text_; }
 	bool hasImage(int *width, int *height) const;
+	const std::vector<uint8_t> &png() const { return png_; }
 	std::vector<uint8_t> getImageRGBA(int *width, int *height) const;
-	void setImage(const uint8_t *pngData, size_t len);
 
-	/* ── Change tracking ───────────────────────────── */
+	/* Goes up when the host changes the contents, not when the guest does */
+	uint32_t seq() const { return seq_; }
 
-	uint32_t seq() const;
-	/* ── Legacy param-buffer interface (machine.cpp) ── */
+	/* The contents were copied in the guest, which therefore has a better version */
+	bool isFromGuest() const { return fromGuest_; }
 
-	tMacErr legacyExport(PbufIndex i);
-	tMacErr legacyImport(PbufIndex *r);
+	/* ── Guest copies ──────────────────────────────── */
+
+	/*
+		Between beginGuestCopy and commitGuestCopy, text and image are collected and
+		then published together.  Outside, each one replaces the whole clipboard at
+		once: INITs older than clipboard version 4 don't know begin and commit.
+	*/
+	void beginGuestCopy();
+	void setGuestText(std::string_view macRoman);
+	void setGuestImage(std::vector<uint8_t> png);
+	void commitGuestCopy();
+
+	/* Forget a copy that was begun and never committed (the guest restarted) */
+	void abandonGuestCopy();
 
 private:
-	mutable std::mutex mu_;
-	std::string text_;		   // MacRoman-encoded (empty = none)
-	std::vector<uint8_t> png_; // PNG-encoded image data (empty = none)
+	bool replace(std::string text, std::vector<uint8_t> png);
+	void publishGuestCopy(std::string_view macRoman, std::vector<uint8_t> png);
+
+	std::unique_ptr<SystemClipboard> system_;
+
+	std::string text_;
+	std::vector<uint8_t> png_;
 	int imgW_ = 0;
 	int imgH_ = 0;
 	uint32_t seq_ = 0;
+	bool fromGuest_ = false;
+
+	bool collecting_ = false;
+	std::string stagedText_;
+	std::vector<uint8_t> stagedPng_;
 };
 
 HostPasteboard &GetHostPasteboard();
