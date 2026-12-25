@@ -196,6 +196,9 @@ maxivmac --model=MacII --rom=MacII.ROM system7.img
 maxivmac --shared ~/Desktop/shared MacPlus+System6.mac
 ```
 
+Disks for more Systems, from 1.1 to 7.5.3, are in
+[maxivmac-disks](https://github.com/fstark/maxivmac-disks), with the original floppies.
+
 ---
 
 ## CLI Reference
