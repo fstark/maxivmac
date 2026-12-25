@@ -420,6 +420,28 @@ t_unthrottled() {
 }
 run unthrottled t_unthrottled
 
+# ── info time (#41) ────────────────────────────────────────────────────
+
+# time_field FILE FIELD LINE: a value of the LINE-th "info time" of the script
+time_field() { sed -n "s/.*$2=\([0-9]*\).*/\1/p" "$1" | sed -n "$3p"; }
+
+# near VALUE WANTED MARGIN WHAT
+near() {
+	[ -n "$1" ] && [ $(($1 - $2)) -ge -"$3" ] && [ $(($1 - $2)) -le "$3" ] ||
+		fail "$4 is '$1', expected $2 (+/- $3)"
+}
+
+t_info_time() {
+	begin info_time time
+	emu MacPlus time --unthrottled
+	expect_rc 0
+	[ "$(time_field "$T/out.txt" since-last 1)" = 0 ] || fail "the first since-last isn't 0"
+	near "$(time_field "$T/out.txt" since-last 2)" 7833545 200 "one second"
+	near "$(($(time_field "$T/out.txt" ticks 2) - $(time_field "$T/out.txt" ticks 1)))" 60 1 "Ticks"
+	end
+}
+run info_time t_info_time
+
 # ── Watchdog signals (#9) ──────────────────────────────────────────────
 
 t_signals() {

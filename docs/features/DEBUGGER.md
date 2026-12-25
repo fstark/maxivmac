@@ -444,6 +444,7 @@ CInfoPBRec                union    108
 | Command | Description |
 |---------|-------------|
 | `info insn` | Print current instruction count |
+| `info time` | Print the time, to measure how long something takes (see below) |
 | `info script` | Show pending script state, default timeout, active waits |
 | `log [N]` | Show last N guest console log lines (default 20) |
 | `log grep <pattern>` | Show guest log lines matching pattern |
@@ -454,6 +455,31 @@ CInfoPBRec                union    108
 | `exit [code]` | Exit emulator with given exit code (default 0) |
 | `help [cmd]` | Show help (see below) |
 | `quit` | Exit emulator |
+
+**Timing.** `info time` prints one line:
+
+```
+(dbg) info time
+cycle=966741153 ticks=7422 since-last=4905
+```
+
+- `cycle`: CPU cycles since the start, as in the 68000 manuals.  Not the
+  scaled cycles of `wait`, which are 64 times smaller.
+- `ticks`: the guest's `Ticks` global.
+- `since-last`: CPU cycles since the previous `info time` (0 the first time).
+
+So this times the code between two addresses:
+
+```
+wait 0x12340
+info time
+wait 0x12388
+info time
+```
+
+The time includes any interrupt in between: measure several times and keep the
+smallest.  A tick has 130,240 cycles on an 8 MHz Mac and twice that on a Mac II,
+at 1× only (`--speed=0` or `--unthrottled`).
 
 ### Settings
 
