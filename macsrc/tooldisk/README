@@ -5,9 +5,8 @@ Version: %%VERSION%%
 
 Compatibility
 -------------
-- System 6.0.8: works properly (minor issues)
-- System 7.0.1: some stability issues
-- System 7.5.3: some stability issues
+Tested on a Mac Plus and a Mac II with
+System 6.0.8, 7.0.1, 7.1 and 7.5.3
 
 maxivmac INIT
 -------------

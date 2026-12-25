@@ -18,8 +18,7 @@ overlay button.
 The README includes:
 
 - Version number
-- Compatibility: works with System 6.0.8 (minor issues); stability
-  issues with 7.0.1 and 7.5.3
+- Compatibility: tested with System 6.0.8, 7.0.1, 7.1 and 7.5.3
 - INIT installation instructions ("drag into System Folder, restart")
 - Clipboard sync: automatic copy/paste, MacOS Roman ↔ UTF-8
   conversion, text and images (PICT) supported; caveat about apps
