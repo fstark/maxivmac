@@ -20,3 +20,7 @@ We mount a test shared drive and open a file from within, checking that
 ## Using the Mac by name
 
 `screen.sh [INIT directory]` opens TeachText from its icon, types, quits and answers the alert with `guest screen`, `guest menu` and `guest click`, without any position, on a Plus and a Mac II with the System 6 Finder, MultiFinder and System 7 (about 40 seconds). `ONLY=system7` runs only the matching Macs. The script is `screen.dbg`.
+
+## The shared drive
+
+`drive.py [--init DIR] [--mac TEXT] [--only NAMES]` does what people do with a shared drive (open, save, copy, rename, trash, aliases, eject) on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1 and 7.5.3, and checks the files on the host (about 2 minutes). 7.5.3 needs `data/disks/ii-753.hfs`. To add a System, add its disk to `SYSTEMS`.

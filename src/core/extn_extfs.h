@@ -28,6 +28,9 @@ void ExtFSDriveList(void (*printFn)(void *ctx, const char *line), void *ctx);
 // platform display loop (~every 2 seconds), not from guest code.
 void ExtFS_RefreshCatalogs();
 
+// Close the files the guest had open: it no longer knows about them.
+void ExtFS_GuestRestarted();
+
 // After a fork: stop sharing file positions with the other process.
 void ExtFS_ReopenFiles();
 

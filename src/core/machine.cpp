@@ -718,6 +718,7 @@ static ExtnDevice g_extnDevice;
 
 void ExtnReset()
 {
+	ExtFS_GuestRestarted();
 	s_paramAddrHi = (uint16_t)-1;
 }
 

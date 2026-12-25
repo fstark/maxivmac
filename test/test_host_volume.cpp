@@ -308,6 +308,30 @@ TEST_CASE("HostVolume: remove file with sidecar")
 	CHECK_FALSE(fs::exists(td.path / "._withsc"));
 }
 
+// SimpleText tries to delete the document it is saving, and counts on the refusal
+TEST_CASE("HostVolume: an open file can't be removed")
+{
+	TempDir td;
+	writeFile(td.path / "open.bin", "data");
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	const auto *e = vol.findByName(storage::HostVolume::kRootDirID, "open.bin");
+	REQUIRE(e != nullptr);
+
+	for (auto fork : {storage::ForkType::Data, storage::ForkType::Resource})
+	{
+		uint32_t size = 0;
+		storage::OSErr err = storage::kNoErr;
+		const uint32_t handle = vol.openFork(e->cnid, fork, size, err);
+		REQUIRE(err == storage::kNoErr);
+		CHECK(vol.remove(storage::HostVolume::kRootDirID, "open.bin") == storage::kFBsyErr);
+		CHECK(fs::exists(td.path / "open.bin"));
+		vol.closeFork(handle);
+	}
+	CHECK(vol.remove(storage::HostVolume::kRootDirID, "open.bin") == storage::kNoErr);
+	CHECK_FALSE(fs::exists(td.path / "open.bin"));
+}
+
 TEST_CASE("HostVolume: remove non-empty directory")
 {
 	TempDir td;

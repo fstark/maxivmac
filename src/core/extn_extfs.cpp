@@ -1470,6 +1470,11 @@ void ExtFS_RefreshCatalogs()
 	}
 }
 
+void ExtFS_GuestRestarted()
+{
+	s_drives.forEach([](int, storage::HostVolume &vol) { vol.closeAllForks(); });
+}
+
 void ExtFS_ReopenFiles()
 {
 	s_drives.forEach([](int, storage::HostVolume &vol) { vol.reopenFiles(); });

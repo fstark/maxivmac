@@ -881,6 +881,60 @@ static OSErr TrapSetVInfo(char *pb, Globals *g, short isHFS)
 	return kNoErr;
 }
 
+/* System 7: where a file is, or would be.  The error is fnfErr if only its folder
+   exists.  A full path without a volume is passed on. */
+static OSErr TrapMakeFSSpec(char *pb, Globals *g, short isHFS)
+{
+	char ci[108];
+	unsigned char name[256];
+	unsigned char *from = *(unsigned char **)(pb + pb_ioNamePtr);
+	unsigned char *spec = *(unsigned char **)(pb + pb_ioMisc);
+	Ptr v = FindVCB(*(short *)(pb + pb_ioVRefNum), g);
+	short i, start, len = 0;
+	long dirID;
+	OSErr err;
+
+	if (v == NULL) return kPassThrough;
+	if (from != NULL) len = from[0];
+
+	/* The folder: real number, name and parent */
+	mem_zero(ci, 108);
+	name[0] = 0;
+	*(unsigned char **)(ci + pb_ioNamePtr) = name;
+	*(short *)(ci + pb_ioVRefNum) = *(short *)(pb + pb_ioVRefNum);
+	*(short *)(ci + pb_ioFDirIndex) = -1;
+	*(long *)(ci + pb_ioDirID) = *(long *)(pb + pb_ioDirID);
+	err = TrapGetCatInfo(ci, g, 1);
+	if (err != kNoErr) return err == kFnfErr ? -120 : err; /* dirNFErr */
+	dirID = *(long *)(ci + pb_ioDrDirID);
+
+	if (len != 0)
+	{
+		for (i = 0; i <= len; i++)
+			name[i] = from[i];
+		mem_zero(ci, 108);
+		*(unsigned char **)(ci + pb_ioNamePtr) = name;
+		*(short *)(ci + pb_ioVRefNum) = *(short *)(v + 78);
+		*(long *)(ci + pb_ioDirID) = dirID;
+		err = TrapGetCatInfo(ci, g, 1);
+		if (err != kNoErr && err != kFnfErr) return err;
+	}
+	*(short *)spec = *(short *)(v + 78);
+	*(long *)(spec + 2) = err == kNoErr ? *(long *)(ci + pb_ioFlParID) : dirID;
+	if (err == kFnfErr)
+		for (i = 0; i <= len; i++)
+			name[i] = from[i];
+	start = 0;
+	for (i = 1; i < name[0]; i++)
+		if (name[i] == ':') start = i;
+	len = name[0] - start;
+	if (len > 31) len = 31;
+	spec[6] = len;
+	for (i = 1; i <= len; i++)
+		spec[6 + i] = name[start + i];
+	return err;
+}
+
 /* Desktop Manager stubs — System 7's Finder calls these via
    _HFSDispatch selectors $20-$2F.  We don't implement a desktop
    database, but we MUST intercept the calls so they don't fall
@@ -907,7 +961,7 @@ typedef struct
 } TrapEntry;
 
 #define kMaxFlatTraps 23
-#define kMaxHFSTraps 28
+#define kMaxHFSTraps 32
 
 static TrapEntry sFlatTraps[kMaxFlatTraps];
 static TrapEntry sHFSTraps[kMaxHFSTraps];
@@ -961,6 +1015,9 @@ void InitTrapTables(void)
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x0009, TrapGetCatInfo, 0);
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x000A, TrapSetCatInfo, 0);
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x000B, TrapSetVInfo, 0);
+	/* HOpenDF is HOpen, but never a driver.  System 7 copies files with it. */
+	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x001A, TrapOpen, 0);
+	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x001B, TrapMakeFSSpec, 0);
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x0030, TrapGetVolParms, 0);
 
 	/* Desktop Manager selectors ($20-$2F) — stub out so they don't

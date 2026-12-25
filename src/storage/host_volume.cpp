@@ -494,6 +494,8 @@ OSErr HostVolume::remove(uint32_t parentDirID, std::string_view macName)
 	const std::string hostPath = e->hostPath;
 
 	if (isDir && childCount(cnid) > 0) return kFBsyErr;
+	if (std::ranges::any_of(openForks_, [&](const auto &f) { return f.second.cnid == cnid; }))
+		return kFBsyErr;
 	if (!isVirtual && !appledouble::DeleteWithSidecar(hostPath))
 	{
 		/* Already gone is fine.  A folder that won't go still holds files

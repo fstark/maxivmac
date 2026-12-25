@@ -32,6 +32,21 @@ Why the INIT patches traps, and what to read before changing that.
 - **Unused idea:** trace an old RAM disk or network volume to see how it
   presents itself to the Finder.
 
+### Tested on each System
+
+What `macsrc/tests/drive.py` and call traces showed in December 2026, on a Plus and a
+Mac II with 6.0.8, 7.0.1, 7.1 and 7.5.3:
+
+- **Patching traps is enough for everyday use of System 7.**  Two missing calls caused
+  all the failures: `PBHOpenDF` (copying files, and opening them in SimpleText) and
+  `PBMakeFSSpec` (aliases).
+- The Finder, aliases and Find File do without file IDs, `PBExchangeFiles` and
+  `PBCatSearch`: the errors they get make them use other calls.  Applications that
+  insist on them have not been looked for.
+- Applications rely on the errors of HFS.  SimpleText deletes the document it is
+  saving, and expects `fBsyErr`.
+- Still open: what FSM would bring, and more applications.
+
 References:
 
 - BasiliskII (GPLv2): `extfs.cpp`, `extfs_defs.h`,

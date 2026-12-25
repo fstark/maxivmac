@@ -93,18 +93,22 @@ Every mounted drive is assigned a small integer **slot number**
 
 ## Supported systems
 
-- **System 6** (primary target).  No File System Manager required.
-- **System 7** works in part.  Results noted on 10 July 2026, by hand:
+Tested on 25 December 2026 with `macsrc/tests/drive.py`, which opens, saves, copies,
+renames, moves and deletes files, makes aliases and ejects the drive:
 
-  | System | Mac Plus | Mac II |
-  |--------|----------|--------|
-  | 6.0.8 | works, eject works | works, eject works |
-  | 7.0.1 | works, eject fails (-56) | works, eject fails (-56) |
-  | 7.1 | not tested | not tested |
-  | 7.5.3 | **crashes** (bomb) | works, eject fails (-56) |
+| System | Mac Plus | Mac II |
+|--------|----------|--------|
+| 6.0.8 | works | works |
+| 7.0.1 | works | works |
+| 7.1 | works | works |
+| 7.5.3 | works | works |
 
-  A fix for the eject error (`3c36bb5`) was committed at about the same
-  time, so those results need a retest.
+- **System 7 needs an INIT that handles `PBHOpenDF` and `PBMakeFSSpec`.**  With an
+  older one, files can't be copied from the drive (error -35) and aliases can't be
+  made.  On 7.5.3, SimpleText can't open files either.
+- On System 7 the window says "zero K in disk" and the drive has a plain icon.
+- System 7.5.3 on a Plus shows two alerts at start-up, from Foreign File Access and
+  QuickTime.  They have nothing to do with the shared drive.
 - MultiFinder: supported.  The INIT patches OS traps globally.
 
 ## What it looks like

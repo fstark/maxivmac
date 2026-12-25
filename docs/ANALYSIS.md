@@ -184,7 +184,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-19 | Image import clears text imported just before, so a clipboard holding both loses the text (`macsrc/init/pict.c:261`). | **Done** with CLP-2 | C | S |
 | SD-20 | INIT: async calls never run their completion routine, and a full system heap makes the host exit (EX:1144). | Call `ioCompletion`; return an error | C | M |
 | SD-21 | **Flat `SetVol` ignores the folder it is given** and always selects the root (`extn_extfs.cpp:947`). Selecting the folder returned by a Standard File dialog is common on System 6, so this is a likely second cause of "files end up at root" (with SD-14). It also accepts only a bare volume name, not `Shared:Folder:`. | **Done.** Working directories and paths both work | C | S |
-| SD-22 | **System 7 File Manager calls are not handled:** `PBHOpenDF` ($1A), `PBMakeFSSpec` ($1B), file IDs ($14-$16), `PBExchangeFiles` ($17), `PBCatSearch` ($18). They fall through to the system, which finds no HFS volume behind ours. | Part of the System 7 redesign; see `SHAREDRIVE_DESIGN.md`, "Background" | C | M |
+| SD-22 | **System 7 File Manager calls were not handled:** `PBHOpenDF` ($1A), `PBMakeFSSpec` ($1B), file IDs ($14-$16), `PBExchangeFiles` ($17), `PBCatSearch` ($18). They fall through to the system, which finds no HFS volume behind ours. | `PBHOpenDF` and `PBMakeFSSpec` are done in the INIT source: without them System 7 could not copy a file from the drive (error -35), and 7.5.3 could not open one. File IDs, exchange and search still go to the system: the Finder and Find File do without them. See `SHAREDRIVE_DESIGN.md`, "Tested on each System" | C | M |
 | SD-23 | **Host changes never appear in headless runs.** Only the GUI loop calls `ExtFS_RefreshCatalogs` (`imgui_backend.cpp:434`). | Refresh from the guest poll, as first planned | C | S |
 | SD-24 | **Unmounting from the host leaves a ghost volume in the guest.** `drive unmount` frees only the host side. A reused slot shows the new folder under the old name (`drive.c:1080`). | Tell the INIT to eject the slot | C | S-M |
 | SD-25 | Small gaps: Read ignores newline mode (a host log line is enough), VCB file and folder counts stay 0, `ioVNxtCNID` is made up, and `FreeFCB` clears only one field. | Fill in the fields | C | S |
@@ -193,6 +193,8 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-28 | **File dates were converted as UTC**, but a classic Mac works in local time. Harmless while its clock was wrong too; with the right time every file would be off by the time zone, and wrong dates written back to the host. | **Done.** One conversion, with the offset the guest clock uses (`classic/mac_time.h`) | C | S |
 | SD-29 | **The Finder reports that a shared drive "needs minor repairs"**, then that the desktop could not be completely rebuilt (System 6). At the end of a rebuild it looks up the drive by name in directory 1, the root's parent, and we answered "file not found". | **Done.** `GetCatInfo` finds the root by its name | C | S |
 | SD-30 | **Full paths without a volume reference are not recognised on System 7:** `PBGetCatInfo("shared:File")` with `ioVRefNum` 0 goes to the ROM, which answers -58. | Look at the volume name in the path before passing a call on | C | S |
+| SD-31 | **An open file could be deleted.** SimpleText tries to delete the document it is saving and counts on the refusal: Save As lost the document, without a message. | **Done.** `fBsyErr` (-47), as on HFS. Files left open are closed when the Mac restarts | R | S |
+| SD-32 | On System 7 the drive's window says "zero K in disk" and the desktop shows a plain icon instead of ours. | Fill in the volume's fields; see how System 7 asks for the icon | R | S |
 | CLP-1 | **The clipboard redesign was lost by accident.** It was finished on 2026-05-10 (`c98a49c`, `7a70d00`). Three hours later `18f46c8`, a logging change, overwrote `clip.c` with an older copy, and `0f455b5` dropped the host half. Causes CLP-2 to CLP-4. | **Done**, with a different guest side: the lost one let a background application overwrite a host copy under MultiFinder. See `CLIPBOARD.md`; `macsrc/tests/clipboard.sh` guards it | R (git) | M |
 | CLP-2 | Copying text and an image together from the Mac loses the text: each one replaces the whole host clipboard (`host_pasteboard.cpp:90, 141`). The lost version made two calls too. | **Done.** Staged, then written in one go | C | S |
 | CLP-3 | Image changes are missed: only dimensions are compared, in both directions (`extn_clip.cpp:238`, `extn_clip_pict.cpp:127`). | **Done.** Contents are compared | C | S |
@@ -301,7 +303,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | DBG-10 | **Selectors passed on the stack are read from address 0** (`trap_tracer.cpp:131`): SCSIDispatch, TEDispatch, Shutdown, ScriptUtil. Parameters are then off by the selector's size, and selector 0 can't be told from "none". | **Done.** Selector 0 is told apart from "none" too | C | S |
 | DBG-11 | **Event, window and dialog traps decode wrongly.** VAR parameters are pointers pushed by the caller, but `traps.def` lists them as `out` or leaves them out: `GetNextEvent`, `FindWindow`, `DialogSelect`, `GetDItem`, `ModalDialog` and others. | **Done.** `name:&type` in `traps.def` is shown at exit; one-byte values are read from the right half of their word | C | M |
 | DBG-12 | **System 7 traps are missing from `traps.def`:** `WaitNextEvent`, `Gestalt`, `OSDispatch`, `AliasDispatch`, `HighLevelFSDispatch`. HFS selectors $10 and $11 are named as file-ID calls but are `PBLockRange` and `PBUnlockRange`. | **Done.** Selectors taken from the THINK C 5 headers | C | S |
-| DBG-13 | **`wait text` misses some text:** `TextBox` (its length is a long, read as a word), text over 255 bytes, `SetIText`, `TESetText`, window titles and menu items. | **Done.** Text of up to 4096 bytes | C | S-M |
+| DBG-13 | **`wait text` misses some text:** `TextBox` (its length is a long, read as a word), text over 255 bytes, `SetIText`, `TESetText`, window titles and menu items. | **Done.** Text of up to 4096 bytes, when it is drawn: titles and menu items are seen then, not when a program prepares them | C | S-M |
 | DBG-14 | Conditions are ignored on text and screen breakpoints, and ignore counts on screen breakpoints. A reference image of the wrong size never matches, without an error. | **Done.** Every breakpoint fires through the same code; a wrong size is an error | C | S |
 | DBG-15 | `guest type` silently drops characters outside ASCII, such as the π in THINK C project names. | **Done.** Option characters are typed; anything else is an error | C | S |
 | DBG-16 | Trace filters on a structure field, such as `ioFlFndrInfo`, never match: only the names of the innermost fields are compared (`trap_tracer.cpp:455`). `PBCatMove` uses the wrong record, and `errors.def` has only 17 codes. | Fix the filter; complete the `.def` files | C | S |
@@ -310,6 +312,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | DBG-19 | **`guest launch` hangs the System 7 Finder.** The INIT uses the old `_Launch` parameters, which replace the current application (`init.c`, `PollGuestCmd`). Scripts can open applications by typing their name in the Finder and pressing Cmd-O. | **Done.** Also starts applications beside the current one under MultiFinder, and reports failures | C | S |
 | DBG-20 | **Commands to the INIT wait while every application sleeps.** Under MultiFinder an idle application may ask for no event until a key or click, so `guest launch`, `guest exittoshell` and new mounts wait too. | Scripts can send a key first. A VBL task in the INIT could post an event | C | S |
 | DBG-21 | `--debugserver` with `--dbg-script` ended the emulator after the script, although clients were to use it. | **Done.** It stays at its prompt; `wait script` tells a client when | R | S |
+| DBG-22 | **A guest string could cut an answer of the debug server short:** the bytes that end an answer ($04, $15) can be in it, and what followed was lost without a message. | **Done.** They are shown as dots | R | S |
 
 ### 4.6 Tests and CI
 
@@ -482,8 +485,8 @@ order takes priority over the phases below, which still list the items in detail
    System 7 (DBG-8, 9, 19)~~ done; ~~list windows, menus and
    buttons, and use them by name (DBG-10 to 13)~~ done; ~~restart
    quickly from a known state (`checkpoint`, `restore`)~~ done
-6. [ ] Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1
-   and 7.5.3 (a 7.1 disk is still needed)
+6. [x] ~~Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1 and
+   7.5.3 (`macsrc/tests/drive.py`)~~ done
 7. [ ] Discuss the shared drive design using those results, then rework it
 8. [ ] Package the Mac app (PKG-1), with errors shown in the app (UI-3), and make the
    README images, which are all missing (`media/MEDIA_NEEDED.md`)

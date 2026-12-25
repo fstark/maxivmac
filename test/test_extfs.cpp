@@ -45,7 +45,8 @@ namespace
 
 /* Command codes and parameter block offsets, as in macsrc/init/defs.h */
 constexpr uint16_t kRead = 0x205, kWrite = 0x211, kSetEOF = 0x218, kClose = 0x206;
-constexpr uint16_t kGetCatInfo = 0x230, kOpen = 0x232, kCreate = 0x238, kSetVol = 0x246;
+constexpr uint16_t kGetCatInfo = 0x230, kOpen = 0x232, kCreate = 0x238, kDelete = 0x239,
+				   kSetVol = 0x246;
 constexpr uint16_t kOpenWD = 0x242;
 constexpr uint16_t kNotOurs = 0xFFFE;
 constexpr uint32_t kRootDir = 2;
@@ -298,4 +299,18 @@ TEST_CASE("ExtFS: GetCatInfo on a folder that has not been listed yet")
 	CHECK(get16(kPB + 52) == 200);
 	CHECK(get_vm_long(kPB + 48) >= 16);
 	CHECK(get_vm_long(kPB + 100) == kRootDir);
+}
+
+TEST_CASE("ExtFS: a file left open by a restarted Mac can be deleted")
+{
+	Share s("Shared");
+	std::ofstream(s.path / "doc") << "x";
+	setPB("doc", s.vRef(), kRootDir);
+	REQUIRE(call(kOpen, kPB, 1).err() == 0);
+	CHECK(call(kDelete, kPB, 1).err() == -47);
+	CHECK(fs::exists(s.path / "doc"));
+
+	ExtFS_GuestRestarted();
+	CHECK(call(kDelete, kPB, 1).err() == 0);
+	CHECK_FALSE(fs::exists(s.path / "doc"));
 }
