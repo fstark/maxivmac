@@ -34,10 +34,10 @@ Eloise
     She would love to have arguments (and return values) decoded (she thinks there shoud be text file somewhere that describe the arguments location and type).
     The log should be structured, so if a trap calls another trap they are shown nested.
 
-# Low memory ✅
+# Low memory
     Beatrix wants to be able to look at the low-memory globals (and quickdraw?), with a nice display that shows the variable name.
     She wants to be able to "mark" a moment, and all updated values after that would be displayed in red.
-    **Implemented:** `LowMemTool` panel — sortable/filterable table of ~160 globals with Mark/Clear change tracking.
+    **Removed:** the graphical `LowMemTool` panel did this, but the graphical debugger was unusable and was replaced by the command line. `info globals` lists the globals without values or change tracking. A command-line "mark and compare" is a possible later addition (see `ANALYSIS.md`).
 
 # Code Coverage (COVERAGE) ✅
     Dorothee would love to have the emulator simpler and get rid of the old unused minivmac code. She wants to have code coverage calculated, so she can easily see what portion of the code is unused and good candidate for removal.

@@ -17,6 +17,15 @@ into the System Folder and reboot the emulated Mac.
   back).  The desk scrap is updated immediately, but private-scrap
   apps cache their clipboard internally and only refresh on a genuine
   resume + `convertClipboard` event.  This is authentic Mac behavior.
+  Three workarounds were tried and failed: injecting events in the
+  jGNEFilter (MultiFinder doesn't deliver `app4Evt` that way), patching
+  `WaitNextEvent` (THINK C calls `GetNextEvent`), and `PostEvent` (not
+  treated as suspend/resume).  The next step would be to trace how
+  MultiFinder itself sends suspend and resume.
+- **Text and image together:** only the image reaches the host (CLP-2 in
+  [ANALYSIS.md](../ANALYSIS.md)).
+- **Images on 1-bit Macs** are imported with a 50% threshold and no
+  dithering, so photos look poor.
 - **Large clipboard** (> 4 KB) is untested.
 
 ## What it does
@@ -28,8 +37,8 @@ into the System Folder and reboot the emulated Mac.
 - **Encoding:** UTF-8 on the host, Mac OS Roman on the guest.
   Conversion and line-ending translation (LF ↔ CR) happen
   automatically.
-- **Data types:** TEXT and PICT.  If the Mac scrap has both, both are
-  sent — the host clipboard gets `text/plain` + `image/png`.  Host
+- **Data types:** TEXT and PICT.  If the Mac scrap has both, both should
+  be sent (not working yet, see Limitations) — the host clipboard gets `text/plain` + `image/png`.  Host
   apps pick whichever they prefer.
 - **PICT → Host:** The INIT renders the PICT through QuickDraw into
   an offscreen buffer (two passes: white and black background).  The
@@ -43,7 +52,28 @@ into the System Folder and reboot the emulated Mac.
 - **Depth:** Matches main screen — 1-bit BitMap on compact Macs,
   32-bit GWorld on color Macs.
 
+## Testing
+
+Image copy has never been fully tested by hand, and headless runs can't
+test it: they have no host clipboard.  A scriptable one would let scripts
+cover this list.
+
+- Plus, 6.0.8: a MacPaint lasso copy arrives as a PNG with transparent
+  surroundings; also a rectangular copy.
+- A MacWrite copy with a picture arrives as both text and image.
+- Mac II: colours are right; copy a full 640×480 screen.
+- Host to Mac: into a 1-bit app and a colour app; a 1024×768 image; two
+  different images of the same size in a row; five quick copies end on the
+  last one.
+- Mac to host and back gives the same image.
+- With `--diag=CLIP`, a sync is never followed by one the other way.
+
 ## Architecture
+
+> **Out of date below.**  The source names predate `HostPasteboard`
+> (`src/platform/host_pasteboard.*`) and the merged INIT
+> (`macsrc/init/`).  Rewrite this part when the redesign is restored
+> (CLP-1).
 
 ```
 ┌──────────────────────────────────────────────────┐

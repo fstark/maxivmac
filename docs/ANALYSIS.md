@@ -181,6 +181,19 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-18 | Every drive reports slot 0's size and counts (DR:608); totals wrap at 4 GB. | Per-slot, clamped values | C | S |
 | SD-19 | Image import clears text imported just before, so a clipboard holding both loses the text (`macsrc/init/pict.c:261`). | One `ZeroScrap` per import | C | S |
 | SD-20 | INIT: async calls never run their completion routine, and a full system heap makes the host exit (EX:1144). | Call `ioCompletion`; return an error | C | M |
+| SD-21 | **Flat `SetVol` ignores the folder it is given** and always selects the root (`extn_extfs.cpp:947`). Selecting the folder returned by a Standard File dialog is common on System 6, so this is a likely second cause of "files end up at root" (with SD-14). It also accepts only a bare volume name, not `Shared:Folder:`. | Use the decoded working directory, as the HFS branch does | C | S |
+| SD-22 | **System 7 File Manager calls are not handled:** `PBHOpenDF` ($1A), `PBMakeFSSpec` ($1B), file IDs ($14-$16), `PBExchangeFiles` ($17), `PBCatSearch` ($18). They fall through to the system, which finds no HFS volume behind ours. | Part of the System 7 redesign; see `SHAREDRIVE_DESIGN.md`, "Background" | C | M |
+| SD-23 | **Host changes never appear in headless runs.** Only the GUI loop calls `ExtFS_RefreshCatalogs` (`imgui_backend.cpp:434`). | Refresh from the guest poll, as first planned | C | S |
+| SD-24 | **Unmounting from the host leaves a ghost volume in the guest.** `drive unmount` frees only the host side. A reused slot shows the new folder under the old name (`drive.c:1080`). | Tell the INIT to eject the slot | C | S-M |
+| SD-25 | Small gaps: Read ignores newline mode (a host log line is enough), VCB file and folder counts stay 0, `ioVNxtCNID` is made up, and `FreeFCB` clears only one field. | Fill in the fields | C | S |
+| SD-26 | Text conversion depends only on type `TEXT` and can't be turned off for some files, such as C sources. | Per-type or per-folder setting, decided with SD-3 | C | S-M |
+| CLP-1 | **The clipboard redesign was lost by accident.** It was finished on 2026-05-10 (`c98a49c`, `7a70d00`). Three hours later `18f46c8`, a logging change, overwrote `clip.c` with an older copy, and `0f455b5` dropped the host half. Causes CLP-2 to CLP-4. | Restore the protocol in `CLIPBOARD_SYNC_DESIGN.md` | R (git) | M |
+| CLP-2 | Copying text and an image together from the Mac loses the text: each one replaces the whole host clipboard (`host_pasteboard.cpp:90, 141`). The lost version made two calls too. | Publish both in one `SDL_SetClipboardData` | C | S |
+| CLP-3 | Image changes are missed: only dimensions are compared, in both directions (`extn_clip.cpp:238`, `extn_clip_pict.cpp:127`). | Compare content; `HostPasteboard::seq()` does, but nothing calls it | C | S |
+| CLP-4 | An app not seen before re-imports the host clipboard over the Mac's, losing styles and private types, because sync state is kept per app. | Global state, as in the redesign | C | S |
+| CLP-5 | Transparent areas of an imported image turn black: alpha is ignored (`pict_convert.cpp:143-189`). | Composite over white first | C | S |
+| CLP-6 | Image copy on a Mac II with System 6 and no 32-Bit QuickDraw may crash: 8-bit QuickDraw is accepted, then `NewGWorld` is called (`pict.c:23, 125, 280`). | Check for 32-Bit QuickDraw | S | S |
+| CLP-7 | On a Plus, the INIT rewrites the scrap inside `WaitNextEvent`, which disturbs the selection in ResEdit's icon editor. Not seen on a Mac II. Retest after CLP-1. | | S | S |
 
 ### 4.2 CPU and FPU
 
@@ -207,7 +220,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-1 | **Restart is partial.** Only IWM, SCC, SCSI, the VIAs and Sony are reset (`src/core/main.cpp:58`). ASC, ADB, keyboard, video, RTC and mouse keep old state. `Rig::reset()` exists but nothing calls it. | Route both reset paths through `Rig` | C | M |
 | DEV-2 | **The clock always starts on 14 March 1990** (`tick_timer.cpp:176`) and gains about 3.5 minutes a day, counting 60 ticks per second instead of 60.147. | Host time by default; fixed date only for record, verify and scripts | C | S |
 | DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | One PRAM file per machine | C | S-M |
-| DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). | Correct the constants, then listen | C | S |
+| DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). Mini vMac's setup defaults to 8-bit samples, for which these constants are right; this project uses 16-bit (`-sss 4`), so sound can have worked in stock Mini vMac. | Correct the constants, then listen | C | S |
 | DEV-5 | **Restart ejects every disk**, so a reboot from the UI comes back with none (`main.cpp:77`). | Put them back | C | S |
 | DEV-6 | **DiskCopy 4.2 checksums go stale on quit:** shutdown skips the update (`disk_io.cpp:168`). A stale offset can also overwrite 8 bytes in the boot blocks of a raw image that was inserted but never mounted (`sony.cpp:589`). | One eject path; clear offsets on eject | C | S |
 | DEV-7 | **ROMs are patched without identification.** `ROM_IsValid()` always succeeds (`keyboard_map.cpp:134`), so an unexpected revision is silently corrupted. | Identify by checksum; check the original bytes | C | S-M |
@@ -252,13 +265,15 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | UI-5 | **The open overlay swallows system events**, including window close, focus loss, file drop and key release (`imgui_backend.cpp:308`). | Filter only input; release keys on open | C | S |
 | UI-6 | The mouse button sticks if released outside the guest image (`imgui_backend.cpp:637, 743`). | Always forward the release | C | S |
 | UI-7 | `speed =` in a `.mac` file is ignored when started from the launcher: it is applied before the machine is chosen (`emulator_shell.cpp:201`). | Apply it when the machine starts | C | S |
-| UI-8 | `--fullscreen`, `--scale` and the "Slow" background mode do nothing. | Implement or remove | C | S |
+| UI-8 | `--fullscreen`, `--scale` and the "Slow" background mode do nothing. "Slow" once dropped the Mac to 1x when idle, measured in emulated time; it was removed with the wall-clock check but can come back without it. Its counters (`main.cpp:396-410, 453-458`) and `model_defs.h` fields are now unused. | Implement or remove | C | S |
 | UI-9 | **Bad options are accepted.** An unknown `--model` only warns; `--ram=3M`, `--screen=640x480` and `--speed=40` give broken setups; an invalid `--speed` word reads as 0 (`config_loader.cpp`). | Make them errors | C | S |
 | UI-10 | File dialog results are handled in SDL's callback, which may be on another thread (`imgui_backend.cpp:1045`). | Post an event to the main loop | S | S |
 | UI-11 | The audio ring buffer is shared between threads with `volatile` (`sdl_sound.cpp:51`), and holds about 184 ms before playing. | Atomic single-producer queue | C | M |
 | UI-12 | Large machine lists are cut off: a fixed 700×500 launcher window with no scrolling (`imgui_launcher.cpp:187`). It is also mouse-only. | Scroll; add keyboard control | C | S |
 | UI-13 | Nothing is remembered between runs: scaling, CRT effect, speed, window position. | Settings file | C | M |
 | UI-14 | No Forward Delete key, nor the extra `<` `>` key of European keyboards. | Add both mappings | C | S |
+| UI-15 | **`--headless` without a model crashes**, with or without a disk (`EmulatorShell::initMachine`). In the GUI, a disk without a model opens the launcher, and choosing a machine then drops the disk (C). `--help`, `README.md` and `BUILDING.md` still say "default: MacII". | Stop with a clear error and never guess: a disk made for a Mac II can crash a Plus | R | S |
+| UI-16 | The green zoom button and some guest resolutions (those matching the host's) leave the window at a size that isn't Pixel Perfect. The second case needs a retest. | Snap to the largest multiple that fits the display | C | S |
 
 ### 4.5 Debugger and scripting
 
@@ -272,10 +287,18 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | DBG-3 | **Script errors don't fail the script.** An unknown command prints a message and the run can still exit 0. | Commands return a status; scripts stop on error | C | S-M |
 | DBG-4 | Bad breakpoint conditions are accepted and never fire. | Check them when set | C | S |
 | DBG-5 | Watchpoints report an old value of 0, unmasked new values, and longs as two words. | Pass real old and new values | C | M |
-| DBG-6 | Out-of-bounds read for traps that take their selector on the stack, such as SCSIDispatch (`debugger.cpp`, `trapHook`). | Reuse `TrapTracer::readSelector` | C | S |
-| DBG-7 | Examining memory performs real device reads, which can change device state. | Side-effect-free `peek` | C | M |
+| DBG-6 | Out-of-bounds read for traps that take their selector on the stack, such as SCSIDispatch (`debugger.cpp`, `trapHook`). | Reuse `TrapTracer::readSelector`, after fixing it (DBG-10) | C | S |
+| DBG-7 | Examining memory performs real device reads, which can change device state. | Side-effect-free `peek`. `TypeRegistry` already takes its memory reader as a parameter, so `x/t` and trace dumps need one change; `x/b`, `/w`, `/l` and `/s` need their own | C | M |
 | DBG-8 | A client disconnect can end the emulator (no SIGPIPE handling), and a client cannot interrupt a running guest. | Ignore SIGPIPE; poll the socket | C | S-M |
 | DBG-9 | SIGTERM does not stop a headless script that is waiting at the debugger prompt. Seen once; it needed `kill -9`. | Handle it at the prompt | R | S |
+| DBG-10 | **Selectors passed on the stack are read from address 0** (`trap_tracer.cpp:131`): SCSIDispatch, TEDispatch, Shutdown, ScriptUtil. Parameters are then off by the selector's size, and selector 0 can't be told from "none". | Pass the stack pointer; skip the selector | C | S |
+| DBG-11 | **Event, window and dialog traps decode wrongly.** VAR parameters are pointers pushed by the caller, but `traps.def` lists them as `out` or leaves them out: `GetNextEvent`, `FindWindow`, `DialogSelect`, `GetDItem`, `ModalDialog` and others. | Declare them as `in` pointers, read through on exit | C | M |
+| DBG-12 | **System 7 traps are missing from `traps.def`:** `WaitNextEvent`, `Gestalt`, `OSDispatch`, `AliasDispatch`, `HighLevelFSDispatch`. HFS selectors $10 and $11 are named as file-ID calls but are `PBLockRange` and `PBUnlockRange`. | Add and correct the entries | C | S |
+| DBG-13 | **`wait text` misses some text:** `TextBox` (its length is a long, read as a word), text over 255 bytes, `SetIText`, `TESetText`, window titles and menu items. | Fix and extend the text parameters | C | S-M |
+| DBG-14 | Conditions are ignored on text and screen breakpoints, and ignore counts on screen breakpoints. A reference image of the wrong size never matches, without an error. | Evaluate them; report the size | C | S |
+| DBG-15 | `guest type` silently drops characters outside ASCII, such as the π in THINK C project names. | Report an error, or map Option keys | C | S |
+| DBG-16 | Trace filters on a structure field, such as `ioFlFndrInfo`, never match: only the names of the innermost fields are compared (`trap_tracer.cpp:455`). `PBCatMove` uses the wrong record, and `errors.def` has only 17 codes. | Fix the filter; complete the `.def` files | C | S |
+| DBG-17 | Mouse moves can be merged across a click, so a fast click-drag may press in the wrong place (`event_queue.cpp:62`). | Merge only with the last event, as `EVENTS.md` says | C | S |
 
 ### 4.6 Tests and CI
 
@@ -283,7 +306,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 |----|---------|-----|:---:|:----:|
 | TST-1 | **CI is off.** The repository variable `CI_ENABLED` has been `false` since 1 June 2026. The `commit-msg` hook in `.githooks/` also adds `[skip ci]` to every commit when it is installed. Linux and Windows are therefore unverified. | Turn it on, at least for unit and golden tests | R | S |
 | TST-2 | **Golden tests ignore device I/O.** A mismatch prints a warning and still passes (`state_recorder.cpp:483`). The checksum also covers 2 bytes of uninitialised padding in `rec` (`:526`): `-Os` gives 0 warnings, `-O2` and `-O3` give 658 to 801 on the same code. | Zero the padding, record again, then make it fatal | R | S |
-| TST-3 | **No CPU, FPU or disassembler tests.** | Run public 68000 test vectors, plus small ROMs as in the appendix | C | M |
+| TST-3 | **No CPU, FPU or disassembler tests.** | Run public 68000 test vectors (such as github.com/TomHarte/ProcessorTests, JSON), plus small ROMs as in the appendix | C | M |
 | TST-4 | **No device tests:** VIA, SCC, Sony, RTC, ADB, ASC, video, interrupt and timer logic. | Start with RTC, VIA and Sony | C | M-L |
 | TST-5 | Golden files cover 5 of 11 models and compare registers only. | Add RAM and screen hashes, and the other models | C | S |
 | TST-6 | Some tests check a copy of the code: `test_ui.cpp` has its own speed table, different from the real one. | Test the real code | C | S |
@@ -320,9 +343,10 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | SCSI hard disk and CD-ROM | Several volumes, System installers | | L |
 | 68030: IIx, IIcx, SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) | Models named in the personas (`FEATURES.md`) | CPU tests, PMMU, bus errors | L |
 | MCP server for the debugger | Specified in `MCP.md`; nothing exists yet | DBG-3, DBG-7, DBG-8 | M |
+| Low-memory snapshot as debugger commands (later) | "What changed since I clicked?": copy $000-$FFF, then list the globals that differ, with typed values, or break when one changes. The old graphical debugger had a version of this, but that debugger was unusable and was removed. `info globals` shows no values today | | S-M |
 | Audio capture to a file ([#14](https://github.com/fstark/maxivmac/issues/14)) | Makes sound testable | DEV-4 | S-M |
 | Classic II and LC ([#12](https://github.com/fstark/maxivmac/issues/12)) | Sound Manager testing | 68030 | L |
-| LocalTalk between instances | Networked games | New SCC packet layer | L |
+| LocalTalk between instances | Networked games | New SCC packet layer. The old code is in `7618a0d^:src/devices/scc.cpp`, its transports in `origin/reference:src/LTOVRUDP.h` (UDP) and `LTOVRBPF.h` (macOS, needs root) | L |
 | Real floppy emulation | Copy-protected disks | Real IWM | L |
 | Gamepad, multi-monitor choice, accessibility | Comfort | | M |
 
@@ -467,11 +491,12 @@ it red.
 
 ### Phase 1: Stop the damage
 
-- [ ] Shared drive: SD-1, SD-2, SD-4, SD-5, SD-6, SD-8, SD-9, and lock
+- [ ] Clipboard: restore the lost redesign (CLP-1 to CLP-5)
+- [ ] Shared drive: SD-1, SD-2, SD-4, SD-5, SD-6, SD-8, SD-9, SD-21, and lock
       files that can't be converted back (SD-3)
 - [ ] CPU: CPU-1 to CPU-8, each with a test
 - [ ] App: Max speed, Control key, quit confirmation, overlay events, mouse
-      release, launcher speed (UI-1, UI-2, UI-4 to UI-7)
+      release, launcher speed, headless crash (UI-1, UI-2, UI-4 to UI-7, UI-15)
 - [ ] Errors visible in the app (UI-3)
 - [ ] Devices: clock, sound constants, disks kept on restart, checksums, local
       port forwards (DEV-2, DEV-4 to DEV-6, DEV-8, DEV-9)
@@ -498,7 +523,7 @@ platform.
 - [ ] User machines, then the launcher's create, edit and reset (#27, #20, #22, #23)
 - [ ] Return to the launcher
 - [ ] Shared drive: new catalog and fork buffers, several drives, restart,
-      partial paths (SD-7, SD-10 to SD-20)
+      partial paths (SD-7, SD-10 to SD-20, SD-22 to SD-26)
 - [ ] Sound: lower latency, volume, thread-safe queue (UI-11)
 - [ ] Palettes, partitioned images, serial fidelity (DEV-10 to DEV-12, DEV-16)
 - [ ] Configurable overlay key, missing keys, launcher scrolling (UI-12, UI-14)
@@ -513,7 +538,7 @@ week without a text editor or a terminal.
 - [ ] Device state into objects, one device at a time
 - [ ] `Rig` finished, `findDevice` gone, `scc.cpp` cleaned
 - [ ] Host interface extracted; `m68k.cpp` and `machine.cpp` split
-- [ ] Debugger commands rebuilt on one parser, with `peek` (DBG-2, DBG-4 to DBG-8)
+- [ ] Debugger commands rebuilt on one parser, with `peek` (DBG-2, DBG-4 to DBG-8, DBG-10 to DBG-17)
 
 **Done when:** two machines can exist in one process, and every device has a
 unit test.

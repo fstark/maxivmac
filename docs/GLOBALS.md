@@ -149,18 +149,7 @@ Bundle into **`TimingState`** on Shell.
 
 ## 13. LocalTalk Networking
 
-Bundle into **`NetworkState`** struct when networking matures.
-
-| Variable | Type | File | Tag | Notes |
-|----------|------|------|-----|-------|
-| `g_ltNodeHint` | `uint8_t` | osglu_common.cpp | **NEEDS WORK** | |
-| `g_certainlyNotMyPacket` | `bool` | osglu_common.cpp | **NEEDS WORK** | |
-| `g_ltTxBuffer` | `uint8_t*` | osglu_common.cpp | **NEEDS WORK** | |
-| `g_ltTxBuffSz` | `uint16_t` | osglu_common.cpp | **NEEDS WORK** | |
-| `g_ltRxBuffer` | `uint8_t*` | osglu_common.cpp | **NEEDS WORK** | |
-| `g_ltRxBuffSz` | `uint32_t` | osglu_common.cpp | **NEEDS WORK** | |
-| `g_entropyPool[2]` | `uint32_t[]` | osglu_common.cpp | **NEEDS WORK** | Entropy pool for random generation |
-| `g_ltMyStamp` | `uint32_t` | osglu_common.cpp | **NEEDS WORK** | |
+Removed with the LocalTalk code.
 
 ## 14. CPU Internals
 
@@ -189,7 +178,7 @@ class members on their respective Device subclasses as device refactoring contin
 | ADB | ~12 | **KEEP** | Data buffer, command state, mouse/keyboard addresses and deltas |
 | RTC | 2 | **KEEP** | `s_rtc` state, `s_lastRealDate` |
 | SCSI | 1 | **KEEP** | Register array |
-| SCC | ~9 | **KEEP** | Channel state, LocalTalk CTS/node vars |
+| SCC | ~9 | **KEEP** | Channel state |
 | Sony | ~8 | **KEEP** | Mount mask, image metadata, delay counter, callbacks |
 | Sound | ~4 | **KEEP** | Volume lookup tables, subtick tables |
 | Video | 3 | **KEEP** | Driver binary, patch pointer, grayscale flag |
@@ -243,7 +232,6 @@ The ~80 NEEDS WORK globals cluster into natural refactoring targets:
 | **`EventQueue`** class | 1 remaining (`g_masterEvtQLock`) | Shell |
 | **`DiskManager`** | 12 sony/disk/pbuf globals | Shell |
 | **`TimingState`** | 10 speed/timing globals | Shell |
-| **`NetworkState`** | 8 LocalTalk globals | Shell (when networking matures) |
 | **`EmulatorState`** | 5 control/power globals | Shell |
 | **Rig ownership** | `g_cpu`, `g_ict`, `g_wires`, `g_ram`, `g_rom`, `g_vidMem`, `g_vidROM` | Rig class |
 | **`DateConfig`** | lat, long, delta, date | Config → RTC at init |

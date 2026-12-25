@@ -494,3 +494,8 @@ proper fix using multiple sResources with correct flags.
 
 One NuBus video card in slot 9.  Multi-monitor (multiple cards in
 different NuBus slots) is not yet implemented.
+
+### L7 — Host display is read once
+
+The host-derived resolutions are computed when the machine starts.  Moving
+to another display, or changing its size, has no effect until restart.

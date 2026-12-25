@@ -80,6 +80,13 @@ Place test files in `shared/` before launching. Suggested contents:
 
 ---
 
+### 1.12 Shared volume — cases that failed before
+- [ ] Copy an application to the shared volume, restart the Mac: it keeps its resources and still opens
+- [ ] Keep a file open for a few seconds, change something else in its folder from the host, then save: the save works
+- [ ] Open a folder with more than 100 files: all are listed
+
+---
+
 ## Session 2 — Clipboard (same launch)
 
 **Goal:** Test bidirectional clipboard between host and guest.  

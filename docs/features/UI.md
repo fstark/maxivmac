@@ -192,7 +192,7 @@ grabbed by macOS below the app level and cannot be forwarded — platform limita
 
 | ID | Area | Description |
 |----|------|-------------|
-| B3 | Windowed | macOS green zoom button bypasses Pixel Perfect snap. |
-| — | Notifications | User-facing errors (disk insert failure, ROM read error) currently go to stderr only.  No in-app toast.  See [UI_FUTURE.md](UI_FUTURE.md). |
-| — | Activation key | Ctrl as overlay key conflicts with the guest Control key.  Configurable activation key is future work.  See [UI_FUTURE.md](UI_FUTURE.md). |
+| B3 | Windowed | macOS green zoom button bypasses Pixel Perfect snap.  It should snap to the largest multiple that fits the current display, which means catching it before SDL reports it. |
+| — | Notifications | User-facing errors (disk insert failure, ROM read error) currently go to stderr only.  No in-app toast.  Planned: shown for about 5 s, coloured by severity, stacked in a corner, never taking focus.  Other cases to cover: all 6 drives full, unsupported image format, quitting with disks mounted. |
+| — | Activation key | Ctrl as overlay key conflicts with the guest Control key.  Configurable activation key is future work. |
 

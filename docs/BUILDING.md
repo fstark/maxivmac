@@ -158,7 +158,6 @@ cmake --build bld
 | Option | Default | Description |
 |--------|---------|-------------|
 | `MINIVMAC_ABNORMAL_REPORTS` | `0` | Enable abnormal-condition reports |
-| `MINIVMAC_LOCALTALK` | `0` | Enable LocalTalk emulation |
 | `MAXIVMAC_COVERAGE` | `OFF` | Clang source-based coverage instrumentation (use `macos-coverage` preset) |
 | `MAXIVMAC_SANITIZE` | `OFF` | AddressSanitizer + UBSan (use `macos-asan` preset) |
 

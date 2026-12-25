@@ -30,6 +30,15 @@ current application:
 - **MultiFinder awareness** — detect `CurApRefNum` changes, flush stale
   frames, emit context-switch separator. AppId shown on every line.
 
-## Design
+## Why returns are detected by comparing the PC
 
-See [TRACING_DESIGN.md](TRACING_DESIGN.md).
+Two other ways were rejected.  Replacing the return address with a
+trampoline breaks code that reads its own return address.  Hooking `RTS` and
+`RTE` misses routines that end with a `JMP`.
+
+## Limits
+
+- A trap that never returns to its caller stays pending until an outer trap
+  returns, the application changes, or a non-returning trap runs.
+- Traps made during an interrupt appear nested under the interrupted one.
+- `(+N)` counts instructions, although the output says cycles.

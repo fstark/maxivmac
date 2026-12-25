@@ -11,8 +11,6 @@ This is a prerequisite for networking (see `NETWORKING.md`) but is
 independently valuable for vintage Mac development: serial debugging,
 terminal access, file transfer, and direct hardware communication.
 
-Implementation plan: `SERIAL_PLAN.md` (project root).
-
 ## Personas
 
 - **Alice** doesn't care about serial ports — everything should work by
@@ -94,10 +92,6 @@ The SCC device routes data through the backend at three points:
   (bit 5) are asserted in RR0, signalling to the guest that a device
   is connected.  This is required by serial software such as MacTCP
   SLIP.
-
-Fields currently gated behind `#if EmLocalTalk` (receive buffer, receive
-interrupt mode) must be available unconditionally for the serial backend
-to function.
 
 ---
 
@@ -199,7 +193,7 @@ serial implementation but the architecture supports it naturally.
 | `loopback` | Echo TX → RX |
 | `file:tx=PATH[,rx=PATH]` | Log TX to file, optionally read RX from file |
 | `pty` | Host pseudo-terminal |
-| `device:PATH` | Real serial device passthrough |
+| `device:PATH` | Real serial device passthrough. **Not built.** Open with `O_NOCTTY \| O_NONBLOCK` |
 | `slip` | SLIP + libslirp networking (requires `HAVE_SLIRP` build) |
 
 ---
@@ -224,11 +218,8 @@ serial implementation but the architecture supports it naturally.
    path may need to deliver *multiple* bytes per tick based on the
    configured baud rate and the tick interval.
 
-4. **EmLocalTalk coexistence.**  `EmLocalTalk` only uses channel B
-   (printer port).  The serial backend can coexist: if a backend is
-   attached, it takes priority; otherwise the EmLocalTalk path runs.
-   Attaching a backend to channel B while EmLocalTalk is enabled should
-   produce a warning.
+4. **LocalTalk.**  The old LocalTalk code was removed.  If it returns, it
+   would use channel B (printer port), like a backend attached there.
 
 5. **Windows PTY.**  `posix_openpt()` doesn't exist on Windows.  The
    `PtyBackend` is POSIX-only.  A Windows equivalent could use named
@@ -242,4 +233,3 @@ serial implementation but the architecture supports it naturally.
 - maxivmac SCC implementation — `src/devices/scc.cpp`
 - POSIX pseudo-terminal API — `posix_openpt(3)`, `grantpt(3)`, `ptsname(3)`
 - `NETWORKING.md` — builds on top of this serial infrastructure
-- `SERIAL_PLAN.md` — implementation plan
