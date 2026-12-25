@@ -465,7 +465,11 @@ if(UNIX)
     add_test(NAME script_tests
         COMMAND sh "${CMAKE_SOURCE_DIR}/test/run_script_tests.sh" $<TARGET_FILE:maxivmac>
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-    set_tests_properties(debugger_smoke script_tests PROPERTIES TIMEOUT 600)
+    add_test(NAME golden
+        COMMAND ${CMAKE_COMMAND} -E env EMU=$<TARGET_FILE:maxivmac>
+            sh "${CMAKE_SOURCE_DIR}/test/verify.sh"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(debugger_smoke script_tests golden PROPERTIES TIMEOUT 600)
 endif()
 
 # ---------------------------------------------------------------------------

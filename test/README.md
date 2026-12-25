@@ -3,12 +3,12 @@
 | What | How to run | Time |
 |------|------------|------|
 | Unit tests (doctest) | `./bld/macos/tests` | ~1 s |
-| Golden-file non-regression | `./test/verify.sh` | ~4 s |
+| Golden-file non-regression | `./test/verify.sh` | ~2 s |
 | Debugger smoke tests (prompt and debug server) | `bash test/debugger_smoke.sh` | ~5 s |
-| Script integration tests | `sh test/run_script_tests.sh` | ~25 s |
+| Script integration tests | `sh test/run_script_tests.sh` | ~10 s |
 
 `ctest --test-dir bld/macos` runs the unit tests and, on macOS and Linux,
-the smoke and script tests.
+the golden, smoke and script tests.  Add `-j4` to run them side by side.
 
 ## Script integration tests
 
@@ -19,13 +19,14 @@ script, screen matching, choosing a menu item with `guest drag`, finding
 the data directory (and `--datadir`), the watchdog signals, and disk
 image locking.  Each test runs in its own temporary directory, from a
 different current directory, so script-relative paths are checked too.
+The tests run in parallel; `JOBS=1` runs them one at a time.
 `KEEP=1` keeps the work directory (screenshots, logs) for inspection.
 
 # Non-Regression Tests
 
 Binary golden-file tests that verify the emulator produces identical CPU state
-across builds.  Each `.golden` file contains compact snapshots (CPU registers
-every 100K instructions for 20M instructions) recorded against a specific
+and identical device I/O across builds.  Each `.golden` file contains compact snapshots (CPU registers
+and an I/O checksum every 10K instructions for 30M instructions) recorded against a specific
 model, ROM and disk combination.
 
 ## Prerequisites
@@ -44,9 +45,10 @@ model, ROM and disk combination.
 
 `verify.sh` discovers all `test/*.golden` files, copies a fresh `608.hfs`
 for each run, and reports PASS/FAIL per model (exit nonzero on any failure).
+All models run at once.  Pass model names to verify only some of them.
 
 `record.sh` re-records golden files for the models listed in the script
-(currently Plus and II).  Pass model names as arguments to record specific ones.
+(currently Plus, SE, II, Classic and 512Ke).  Pass model names as arguments to record specific ones.
 
 ## Golden File Naming
 
@@ -70,8 +72,8 @@ To add a new model:
 |------|---------|---------|
 | `--record=PATH` | — | Record golden file |
 | `--verify=PATH` | — | Verify against golden file (exit 0=pass) |
-| `--snapshot-interval=N` | 100000 | Instructions between snapshots |
-| `--max-instructions=N` | 20000000 | Total instruction budget (record/verify only) |
+| `--snapshot-interval=N` | 10000 | Instructions between snapshots |
+| `--max-instructions=N` | 30000000 | Total instruction budget (record/verify only) |
 
 ## How It Works
 
@@ -81,7 +83,7 @@ operations at regular intervals.  The golden file header includes MD5
 hashes of the ROM and disk image, so misconfigured runs are caught
 immediately.
 
-On verify, any mismatch prints a field-by-field diff and exits nonzero.
+On verify, any mismatch, in the CPU state or in the I/O checksum, prints a field-by-field diff and exits nonzero.
 Use `--log-start=N --log-count=M` to get a full text trace around the
 divergence point for debugging.
 

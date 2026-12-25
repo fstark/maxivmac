@@ -6,6 +6,7 @@
 #         (or EMU=path/to/maxivmac test/run_script_tests.sh)
 # Exit:   0 if every test passes.  KEEP=1 keeps the work directory.
 #
+# The tests run in parallel, JOBS at a time (default: half the CPUs).
 # Each test copies its script into its own directory under a temporary work
 # directory and runs the emulator from a different current directory, with
 # a fresh copy of extras/disks/608.hfs (System 6.0.8).  Needs the ROMs in
@@ -35,10 +36,26 @@ else
 	trap 'rm -rf "$WORK"' EXIT
 fi
 
-PASS=0
-FAIL=0
+CPUS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
+JOBS="${JOBS:-$(((CPUS + 1) / 2))}"
+NAMES=""  # tests started, in order
+RUNNING=0 # tests started in the current batch
 T=""      # current test directory
 OK=1      # current test still passing
+
+# run NAME FUNCTION [args...]: start a test in the background, in its own
+# subshell.  FUNCTION calls begin and end; its report goes to NAME.log.
+run() {
+	name="$1"
+	shift
+	NAMES="$NAMES $name"
+	("$@" "$name") >"$WORK/$name.log" 2>&1 &
+	RUNNING=$((RUNNING + 1))
+	if [ $RUNNING -ge "$JOBS" ]; then
+		wait
+		RUNNING=0
+	fi
+}
 
 # begin NAME SCRIPT: set up $T with the script and a fresh disk in $T/cwd
 begin() {
@@ -72,11 +89,16 @@ emu_bg() {
 	BG=$!
 }
 
-# wait_for FILE PATTERN: poll up to 60 s for PATTERN in FILE
+# wait_for FILE PATTERN: poll up to 60 s for PATTERN in FILE.  Gives up at
+# once if the emulator started by emu_bg has exited.
 wait_for() {
 	i=0
 	while [ $i -lt 600 ]; do
 		grep -q "$2" "$1" 2>/dev/null && return 0
+		if ! kill -0 $BG 2>/dev/null; then
+			grep -q "$2" "$1" 2>/dev/null
+			return
+		fi
 		sleep 0.1
 		i=$((i + 1))
 	done
@@ -97,9 +119,8 @@ expect_no_file() { [ ! -e "$1" ] || fail "unexpected file: $1"; }
 end() {
 	if [ $OK = 1 ]; then
 		echo "PASS"
-		PASS=$((PASS + 1))
+		: >"$WORK/$(basename "$T").ok"
 	else
-		FAIL=$((FAIL + 1))
 		echo "    --- last lines of $T/out.txt:"
 		tail -5 "$T/out.txt" 2>/dev/null | sed 's/^/    /'
 	fi
@@ -107,145 +128,197 @@ end() {
 
 # ── Boot ───────────────────────────────────────────────────────────────
 
-for model in MacPlus MacII; do
-	begin "boot_wait-$model" boot_wait
-	emu $model boot_wait
+t_boot_wait() {
+	begin "$2" boot_wait
+	emu "$1" boot_wait
 	expect_rc 0
 	expect_out 'text match "Trash"'
 	expect_file "$T/desktop.png"           # next to the script (#8)
 	expect_no_file "$T/cwd/desktop.png"
 	expect_no_file "$T/cwd/dbglog.txt"     # opt-in (#8)
 	end
-done
+}
+run boot_wait-MacPlus t_boot_wait MacPlus
+run boot_wait-MacII t_boot_wait MacII
 
 # ── Timeouts and durations (#3, #4, #8) ────────────────────────────────
 
-begin must_timeout must_timeout
-emu MacPlus must_timeout
-expect_rc 1
-expect_out 'TIMEOUT (line 4).*(~2.00s)'
-expect_file "$T/fail-4.png"
-end
+t_must_timeout() {
+	begin must_timeout must_timeout
+	emu MacPlus must_timeout
+	expect_rc 1
+	expect_out 'TIMEOUT (line 4).*(~2.00s)'
+	expect_file "$T/fail-4.png"
+	end
+}
+run must_timeout t_must_timeout
 
-begin durations durations
-emu MacPlus durations --dbglog="$T/dbglog.txt"
-expect_rc 0
-expect_out 'default-timeout = .*(~5.00s)'
-expect_out 'Waiting .*(~3.00s)'
-expect_file "$T/dbglog.txt"                # --dbglog (#8)
-end
+t_durations() {
+	begin durations durations
+	emu MacPlus durations --dbglog="$T/dbglog.txt"
+	expect_rc 0
+	expect_out 'default-timeout = .*(~5.00s)'
+	expect_out 'Waiting .*(~3.00s)'
+	expect_file "$T/dbglog.txt"                # --dbglog (#8)
+	end
+}
+run durations t_durations
 
 # ── Breakpoint commands in scripts (#5) ────────────────────────────────
 
-begin bp_continue bp_continue
-emu MacPlus bp_continue
-expect_rc 0
-expect_out 'Breakpoint 1: 2 command(s)'
-expect_out 'Breakpoint 2: text match "Trash"'
-expect_file "$T/from-bp.png"
-expect_file "$T/after.png"
-end
+t_bp_continue() {
+	begin bp_continue bp_continue
+	emu MacPlus bp_continue
+	expect_rc 0
+	expect_out 'Breakpoint 1: 2 command(s)'
+	expect_out 'Breakpoint 2: text match "Trash"'
+	expect_file "$T/from-bp.png"
+	expect_file "$T/after.png"
+	end
+}
+run bp_continue t_bp_continue
 
-begin bp_fail bp_fail
-emu MacPlus bp_fail
-expect_rc 1
-expect_out 'FAIL: error text seen'
-expect_file "$T/error.png"
-end
+t_bp_fail() {
+	begin bp_fail bp_fail
+	emu MacPlus bp_fail
+	expect_rc 1
+	expect_out 'FAIL: error text seen'
+	expect_file "$T/error.png"
+	end
+}
+run bp_fail t_bp_fail
 
 # ── Screen match, mouse (#8, #15) ──────────────────────────────────────
 
-begin screen_match screen_match
-emu MacPlus screen_match
-expect_rc 0
-expect_out 'screen match'
-end
+t_screen_match() {
+	begin screen_match screen_match
+	emu MacPlus screen_match
+	expect_rc 0
+	expect_out 'screen match'
+	end
+}
+run screen_match t_screen_match
 
-begin drag_menu drag_menu
-emu MacPlus drag_menu
-expect_rc 0
-expect_out 'text match "Total Memory"'
-expect_file "$T/about.png"
-end
+t_drag_menu() {
+	begin drag_menu drag_menu
+	emu MacPlus drag_menu
+	expect_rc 0
+	expect_out 'text match "Total Memory"'
+	expect_file "$T/about.png"
+	end
+}
+run drag_menu t_drag_menu
 
 # ── Keyboard (#37) ─────────────────────────────────────────────────────
 
-for model in MacPlus MacII; do
-	begin "key_hold-$model" key_hold
-	emu $model key_hold
+t_key_hold() {
+	begin "$2" key_hold
+	emu "$1" key_hold
 	expect_rc 0
 	# Escape ($35) down: KeyMap $174 byte 6 = $20; up: all clear; Shift ($38)
 	expect_out '^\$00000174: 00 00 00 00 00 00 20 00 00 00 00 00 00 00 00 00'
 	expect_out '^\$00000174: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00'
 	expect_out '^\$00000174: 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00'
 	end
+}
+run key_hold-MacPlus t_key_hold MacPlus
+run key_hold-MacII t_key_hold MacII
 
-	begin "type_finder-$model" type_finder
-	emu $model type_finder
+t_type_finder() {
+	begin "$2" type_finder
+	emu "$1" type_finder
 	expect_rc 0
 	expect_out 'text match "Hi There"'
 	expect_file "$T/typed.png"
 	end
-done
+}
+run type_finder-MacPlus t_type_finder MacPlus
+run type_finder-MacII t_type_finder MacII
 
 # ── Data directory (#7) ────────────────────────────────────────────────
 
-begin no_datadir boot_wait
-mkdir -p "$T/bin"
-cp "$EMU" "$T/bin/maxivmac"
-(cd "$T/cwd" && "$T/bin/maxivmac" --headless --silent --model=MacPlus \
-	--romdir="$DIR/data/roms" --dbg-script="$T/boot_wait.dbg" disk.hfs \
-	</dev/null >"$T/out.txt" 2>&1)
-RC=$?
-expect_rc 1
-expect_out 'data directory not found'
-expect_out 'FAIL: text matching unavailable'
-end
+t_no_datadir() {
+	begin no_datadir boot_wait
+	mkdir -p "$T/bin"
+	cp "$EMU" "$T/bin/maxivmac"
+	(cd "$T/cwd" && "$T/bin/maxivmac" --headless --silent --model=MacPlus \
+		--romdir="$DIR/data/roms" --dbg-script="$T/boot_wait.dbg" disk.hfs \
+		</dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 1
+	expect_out 'data directory not found'
+	expect_out 'FAIL: text matching unavailable'
+	end
+}
+run no_datadir t_no_datadir
 
-begin datadir_option boot_wait
-(cd "$T/cwd" && "$T/../no_datadir/bin/maxivmac" --headless --silent --model=MacPlus \
-	--datadir="$DIR/data" --dbg-script="$T/boot_wait.dbg" disk.hfs \
-	</dev/null >"$T/out.txt" 2>&1)
-RC=$?
-expect_rc 0
-expect_out 'text match "Trash"'
-end
+t_datadir_option() {
+	begin datadir_option boot_wait
+	mkdir -p "$T/bin"
+	cp "$EMU" "$T/bin/maxivmac"
+	(cd "$T/cwd" && "$T/bin/maxivmac" --headless --silent --model=MacPlus \
+		--datadir="$DIR/data" --dbg-script="$T/boot_wait.dbg" disk.hfs \
+		</dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	expect_out 'text match "Trash"'
+	end
+}
+run datadir_option t_datadir_option
 
 # ── Watchdog signals (#9) ──────────────────────────────────────────────
 
-begin signals hang
-emu_bg MacPlus hang "$T/out.txt"
-if wait_for "$T/out.txt" 'text match "Trash"'; then
-	kill -USR1 $BG
-	wait_for "$T/out.txt" 'SIGUSR1' || fail "no SIGUSR1 message"
-	kill -TERM $BG
-fi
-wait $BG
-RC=$?
-expect_rc 143
-expect_out 'SIGUSR1 (script waiting at line 3)'
-expect_out 'SIGTERM (script waiting at line 3)'
-expect_file "$T/signal-1.png"
-expect_file "$T/killed.png"
-end
+t_signals() {
+	begin signals hang
+	emu_bg MacPlus hang "$T/out.txt"
+	if wait_for "$T/out.txt" 'text match "Trash"'; then
+		kill -USR1 $BG
+		wait_for "$T/out.txt" 'SIGUSR1' || fail "no SIGUSR1 message"
+		kill -TERM $BG
+	fi
+	wait $BG
+	RC=$?
+	expect_rc 143
+	expect_out 'SIGUSR1 (script waiting at line 3)'
+	expect_out 'SIGTERM (script waiting at line 3)'
+	expect_file "$T/signal-1.png"
+	expect_file "$T/killed.png"
+	end
+}
+run signals t_signals
 
 # ── Disk locking (#13) ─────────────────────────────────────────────────
 
-begin disk_lock hang
-cp "$SCRIPTS/short.dbg" "$T/"
-emu_bg MacPlus hang "$T/first.txt"
-if wait_for "$T/first.txt" 'text match "Trash"'; then
-	emu MacPlus short
-	expect_out "disk image 'disk.hfs' is in use by another program"
-else
-	fail "first emulator did not boot"
-fi
-kill -TERM $BG
-wait $BG
-end
+t_disk_lock() {
+	begin disk_lock hang
+	cp "$SCRIPTS/short.dbg" "$T/"
+	emu_bg MacPlus hang "$T/first.txt"
+	if wait_for "$T/first.txt" 'text match "Trash"'; then
+		emu MacPlus short
+		expect_out "disk image 'disk.hfs' is in use by another program"
+	else
+		fail "first emulator did not boot"
+	fi
+	kill -TERM $BG
+	wait $BG
+	end
+}
+run disk_lock t_disk_lock
 
-# ───────────────────────────────────────────────────────────────────────
+# ── Report ─────────────────────────────────────────────────────────────
+
+wait
+PASS=0
+FAIL=0
+for name in $NAMES; do
+	cat "$WORK/$name.log"
+	if [ -f "$WORK/$name.ok" ]; then
+		PASS=$((PASS + 1))
+	else
+		FAIL=$((FAIL + 1))
+	fi
+done
 
 echo ""
 echo "Script tests: $PASS passed, $FAIL failed"
-[ $FAIL = 0 ]
+[ $FAIL = 0 ] && [ $PASS -gt 0 ]

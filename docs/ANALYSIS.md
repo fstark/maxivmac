@@ -455,7 +455,8 @@ mostly small fixes and give the best return.
 Everything after this depends on being able to change code safely.
 
 - [ ] Turn CI on (TST-1) and fix what Linux and Windows report
-- [ ] Fix the I/O checksum, record again, make mismatches fatal (TST-2)
+- [x] Fix the I/O checksum, make mismatches fatal (TST-2). The existing goldens
+      were still valid, so nothing was recorded again
 - [ ] Make script errors fail the script (DBG-3)
 - [ ] Make the existing tests stricter (TST-5 to TST-7)
 - [ ] Add a sanitizer job (TST-8) and fix the three undefined-behaviour sites
