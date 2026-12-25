@@ -47,7 +47,8 @@ its normal CPU time per tick, so nothing about timing or performance can be
 tested.  With `--headless --unthrottled` it runs at 1×, one tick after the
 other without waiting for real time: the result is the same as with
 `--speed=0`, about 20 times sooner.  What depends on the outside world (`slip`,
-`pty`) may then time out.
+`pty`) may then time out.  `set unthrottled off` goes back to real time from
+there: boot the Mac quickly, then test the network at its normal speed.
 
 **Sound.** `--audio-out=PATH` records everything the Mac plays to a WAV file
 (16-bit, mono, 22255 Hz), even headless or with `--silent`.  It has exactly 370

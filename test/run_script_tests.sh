@@ -523,6 +523,19 @@ t_unthrottled() {
 }
 run unthrottled t_unthrottled
 
+# A script can go back to real time: 20 s sooner, then 3 s as they are
+t_set_unthrottled() {
+	begin set_unthrottled set_unthrottled
+	start="$(date +%s)"
+	emu MacPlus set_unthrottled --unthrottled
+	took=$(($(date +%s) - start))
+	expect_rc 0
+	expect_out 'unthrottled = off'
+	[ $took -ge 3 ] && [ $took -le 7 ] || fail "took $took s instead of 3 to 7 s"
+	end
+}
+run set_unthrottled t_set_unthrottled
+
 # ── info time (#41) ────────────────────────────────────────────────────
 
 # time_field FILE FIELD LINE: a value of the LINE-th "info time" of the script
