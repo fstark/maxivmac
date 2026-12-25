@@ -117,6 +117,21 @@ bool NeedsFixedClock(const LaunchConfig &launch)
 	exit(1);
 }
 
+// A whole number of seconds, up to a day
+static unsigned parseTimeLimit(const std::string &s)
+{
+	static constexpr unsigned long kMax = 24 * 60 * 60;
+	const bool digits = !s.empty() && s.find_first_not_of("0123456789") == std::string::npos;
+	const unsigned long seconds = digits ? strtoul(s.c_str(), nullptr, 10) : 0;
+	if (seconds == 0 || seconds > kMax)
+	{
+		fprintf(stderr, "Error: --time-limit needs a number of seconds (1 to %lu), not '%s'\n", kMax,
+				s.c_str());
+		exit(1);
+	}
+	return static_cast<unsigned>(seconds);
+}
+
 // Parse RAM size string like "1M", "2M", "4M", "8M" or just a number in bytes
 static uint32_t parseRAMSize(const char *s)
 {
@@ -214,6 +229,8 @@ void PrintUsage(const char *progname)
 			"  --diag=LIST      Enable diagnostic traces (comma-separated: %s)\n"
 			"  --debugger       Start with debugger prompt (paused at first instruction)\n"
 			"  --dbg-script=FILE  Execute .dbg script at debugger startup (repeatable)\n"
+			"  --time-limit=SECONDS  Exit with status 124 after this much real time, even if\n"
+			"                   the emulator is stuck\n"
 			"  --debugserver[=PATH] Start debug server on Unix socket\n"
 			"  --overlay-key=KEY  Key that opens the overlay: ctrl (default), right-ctrl,\n"
 			"                   right-option or right-command.  With any but ctrl, the\n"
@@ -305,6 +322,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--dbg-script=", 13) == 0)
 		{
 			lc.dbgScripts.emplace_back(arg + 13);
+			continue;
+		}
+		if (strncmp(arg, "--time-limit=", 13) == 0)
+		{
+			lc.timeLimit = parseTimeLimit(arg + 13);
 			continue;
 		}
 		if (strcmp(arg, "--debugserver") == 0)

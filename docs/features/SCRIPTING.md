@@ -95,6 +95,14 @@ kill -TERM <pid>   # saves <script-dir>/killed.png, flushes, exits 143
 Both print the line the script is waiting at.  A second `SIGTERM`
 terminates at once.
 
+**Time limit.** `--time-limit=60` ends the emulator after 60 s of real time,
+whatever it is doing, so that a test can't leave one running with its disks
+locked.  It prints `TIME LIMIT (60 s)` with the line the script is waiting at,
+saves `<script-dir>/time-limit.png` and exits with status 124, as the `timeout`
+command does.  If the emulator is blocked, for instance at the debugger prompt,
+it ends 2 s later without a screenshot.  Unlike `default-timeout`, it doesn't
+depend on the guest's time, and covers more than `wait`.
+
 Since it's just a `.dbg` file, you can also `source build.dbg` from
 the interactive debugger prompt.
 

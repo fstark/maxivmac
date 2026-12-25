@@ -108,6 +108,7 @@ same time (not on Windows).
 | `--slip-redir=SPEC` | Port forward: `tcp:hostport:guestip:guestport` |
 | `--debugger` | Start with debugger prompt (paused at first instruction) |
 | `--dbg-script=FILE` | Execute `.dbg` script at debugger startup (repeatable) |
+| `--time-limit=SECONDS` | Exit with status 124 after this much real time, even if the emulator is stuck |
 | `--debugserver[=PATH]` | Start debug server on Unix socket |
 | `--trace-traps` | Enable A-line trap tracing to stderr |
 | `--diag=LIST` | Enable diagnostic traces (comma-separated: `extfs`, `guest`, `sd`, …) |

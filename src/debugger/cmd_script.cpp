@@ -9,6 +9,7 @@
 #include "debugger/duration.h"
 
 #include "core/machine.h"
+#include "core/main.h"
 #include "core/ict_scheduler.h"
 #include "core/rig.h"
 #include "cpu/trap_tracer.h"
@@ -17,6 +18,7 @@
 #include "platform/keycodes.h"
 #include "platform/common/event_queue.h"
 #include "util/macroman.h"
+#include "util/time_limit.h"
 
 #include <algorithm>
 #include <cinttypes>
@@ -307,6 +309,22 @@ void CheckScriptSignals()
 		std::fflush(stderr);
 		std::exit(128 + SIGTERM);
 	}
+}
+
+void CheckTimeLimit()
+{
+	if (!TimeLimitReached()) return;
+	std::string detail;
+	auto *dbg = Debugger::instance();
+	if (dbg && !GetLaunchConfig().dbgScripts.empty())
+	{
+		const auto path = std::filesystem::absolute(dbg->scriptRelative("time-limit.png"));
+		detail = WaitingAt(*dbg) +
+				 (SaveScreenshot(path) ? ": screenshot saved: " : ": cannot save screenshot ") +
+				 path.string();
+	}
+	ReportTimeLimit(detail.c_str());
+	std::exit(kTimeLimitStatus);
 }
 
 /* ── Keyboard: type, key, keydown, keyup (#37) ─────── */

@@ -528,6 +528,48 @@ t_signals() {
 }
 run signals t_signals
 
+# ── Time limit (#42) ───────────────────────────────────────────────────
+
+# seconds_of COMMAND...: run it, and set SECS to its time and RC to its status
+seconds_of() {
+	secs_start="$(date +%s)"
+	"$@"
+	SECS=$(($(date +%s) - secs_start))
+}
+
+# A script that waits for ever, then one that ends at the prompt with nobody there
+t_time_limit() {
+	begin time_limit hang
+	seconds_of emu MacPlus hang --unthrottled --time-limit=3
+	expect_rc 124
+	[ $SECS -le 6 ] || fail "took $SECS s instead of 3"
+	expect_out 'TIME LIMIT (3 s) (script waiting at line 3): screenshot saved'
+	expect_file "$T/time-limit.png"
+
+	printf 'wait for 1s\ndebugger\n' >"$T/prompt.dbg"
+	mkfifo "$T/stdin" # opened for reading and writing: open, and never any input
+	at_prompt() {
+		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --time-limit=2 \
+			--dbg-script="$T/prompt.dbg" disk.hfs <>"$T/stdin" >"$T/out.txt" 2>&1)
+		RC=$?
+	}
+	seconds_of at_prompt
+	expect_rc 124
+	[ $SECS -le 6 ] || fail "took $SECS s instead of 4"
+	expect_out 'TIME LIMIT (2 s)'
+
+	# The disk is free again, and a script that ends in time is not affected
+	cp "$SCRIPTS/short.dbg" "$T/"
+	emu MacPlus short --time-limit=60
+	expect_rc 0
+	grep -q 'in use' "$T/out.txt" && fail "the disk is still locked"
+	emu MacPlus short --time-limit=0
+	expect_rc 1
+	expect_out 'needs a number of seconds'
+	end
+}
+run time_limit t_time_limit
+
 # ── Disk locking (#13) ─────────────────────────────────────────────────
 
 t_disk_lock() {

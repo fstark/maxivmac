@@ -885,6 +885,7 @@ when the gesture starts.
 | `guest screenshot "name"` | Save the screen to `<script-dir>/name.png` |
 | `kill -USR1 <pid>` | Save `<script-dir>/signal-<n>.png` and keep running |
 | `kill -TERM <pid>` | (script mode) save `<script-dir>/killed.png`, flush, exit 143 |
+| `--time-limit=SECONDS` | After this much real time, save `<script-dir>/time-limit.png` and exit 124 |
 
 The signal messages say which script line is waiting, which is what a
 watchdog wants to know about a hung script.  Debugger output is flushed

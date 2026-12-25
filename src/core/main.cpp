@@ -30,6 +30,7 @@
 #include "platform/common/tick_timer.h"
 #include "platform/sdl_sound.h"
 #include "platform/version.h"
+#include "util/time_limit.h"
 #include "core/rig.h"
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
@@ -212,6 +213,7 @@ static void SixtiethEndNotify()
 		CheckScriptSignals();
 		if (auto *dbg = Debugger::instance()) dbg->pollClient();
 	}
+	CheckTimeLimit();
 }
 
 static void ExtraTimeBeginNotify()
@@ -619,6 +621,7 @@ void ProgramEarlyInit(int argc, char *argv[])
 	if (!s_launchConfig.dataDir.empty()) SetDataDirOverride(s_launchConfig.dataDir);
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
 	if (s_launchConfig.unthrottled) g_skipThrottle = true;
+	if (s_launchConfig.timeLimit) StartTimeLimit(s_launchConfig.timeLimit);
 
 	/* Apply --diag= early so device init can log */
 	ApplyDiagFlags(s_launchConfig.diagSubsystems);

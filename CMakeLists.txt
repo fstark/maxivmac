@@ -74,6 +74,7 @@ set(MINIVMAC_SOURCES
     src/util/macroman.cpp
     src/util/exe_path.cpp
     src/util/wav_writer.cpp
+    src/util/time_limit.cpp
 
     # Storage
     src/storage/appledouble.cpp
