@@ -563,18 +563,18 @@ namespace
 
 struct FinishColors
 {
-	Rgba body, shade, bezel, slot, badge, line;
+	Rgba body, shade, bezel, slot, badge;
 };
 
 constexpr FinishColors kFinishColors[] = {
 	// Beige
-	{{236, 224, 187}, {217, 203, 159}, {204, 190, 147}, {86, 77, 54}, {120, 109, 80}, {140, 129, 99}},
+	{{236, 224, 187}, {217, 203, 159}, {204, 190, 147}, {86, 77, 54}, {120, 109, 80}},
 	// Platinum
-	{{230, 227, 218}, {207, 203, 192}, {195, 190, 177}, {76, 72, 64}, {107, 103, 94}, {124, 120, 110}},
+	{{230, 227, 218}, {207, 203, 192}, {195, 190, 177}, {76, 72, 64}, {107, 103, 94}},
 	// Charcoal
-	{{98, 101, 106}, {80, 83, 87}, {69, 72, 76}, {28, 29, 31}, {154, 157, 162}, {43, 45, 48}},
+	{{98, 101, 106}, {80, 83, 87}, {69, 72, 76}, {28, 29, 31}, {154, 157, 162}},
 	// ThirdParty: a cooler grey with a darker bezel
-	{{205, 205, 199}, {179, 179, 173}, {143, 144, 140}, {52, 54, 56}, {96, 98, 100}, {110, 112, 112}},
+	{{205, 205, 199}, {179, 179, 173}, {143, 144, 140}, {52, 54, 56}, {96, 98, 100}},
 };
 
 constexpr Rgba kBlack{0, 0, 0};
@@ -604,32 +604,31 @@ Rgba screenColor(Role r)
 	}
 }
 
-Rgba caseColor(Look look, const Prim &p)
+Rgba caseColor(const Prim &p)
 {
 	const FinishColors &c = kFinishColors[static_cast<int>(p.finish)];
-	const bool outline = look == Look::Outline;
 	switch (p.role)
 	{
-		case Role::Shade: return outline ? kWhite : c.shade;
-		case Role::Bezel: return outline ? kWhite : c.bezel;
-		case Role::Slot: return outline ? kBlack : c.slot;
-		case Role::Badge: return outline ? kBlack : c.badge;
-		case Role::Glass: return outline ? kBlack : Rgba{29, 32, 35};
-		case Role::Lcd: return outline ? Rgba{200, 200, 200} : Rgba{123, 135, 128};
+		case Role::Shade: return c.shade;
+		case Role::Bezel: return c.bezel;
+		case Role::Slot: return c.slot;
+		case Role::Badge: return c.badge;
+		case Role::Glass: return {29, 32, 35};
+		case Role::Lcd: return {123, 135, 128};
 		case Role::Led: return {63, 191, 79};
-		default: return outline ? kWhite : c.body;
+		default: return c.body;
 	}
 }
 
 } // namespace
 
-Paint PaintFor(Look look, const Prim &p, int sizePx)
+Paint PaintFor(const Prim &p, int sizePx)
 {
 	const float k = sizePx >= 128 ? 1.2f : 1.0f;
 	Paint paint;
 	if (p.role == Role::Shadow)
 	{
-		paint.fill = {0, 0, 0, static_cast<uint8_t>(look == Look::Outline ? 0 : 36)};
+		paint.fill = {0, 0, 0, 36};
 		return paint;
 	}
 	if (isScreenRole(p.role))
@@ -641,12 +640,10 @@ Paint PaintFor(Look look, const Prim &p, int sizePx)
 		paint.strokePx = p.outlined || isLine(p) ? 1.0f : 0.0f;
 		return paint;
 	}
-	const FinishColors &c = kFinishColors[static_cast<int>(p.finish)];
-	paint.fill = caseColor(look, p);
-	paint.stroke = look == Look::Shaded ? c.line : kBlack;
-	const float px = look == Look::Outline ? 1.4f : look == Look::ShadedOutline ? 1.2f : 1.0f;
-	paint.strokePx = p.outlined || isLine(p) ? px * k : 0.0f;
-	if (p.role == Role::Groove) paint.strokePx = look == Look::Shaded ? 0.8f : 1.0f; // fine engraving
+	paint.fill = caseColor(p);
+	paint.stroke = kBlack;
+	paint.strokePx = p.outlined || isLine(p) ? 1.2f * k : 0.0f;
+	if (p.role == Role::Groove) paint.strokePx = 1.0f; // fine engraving
 	return paint;
 }
 
@@ -710,7 +707,7 @@ constexpr std::string_view kSvgDefs =
 
 } // namespace
 
-std::string MachinePictureToSvg(const MachinePicture &pic, Look look, int sizePx)
+std::string MachinePictureToSvg(const MachinePicture &pic, int sizePx)
 {
 	const float n = static_cast<float>(sizePx);
 	std::string svg = std::format(
@@ -718,7 +715,7 @@ std::string MachinePictureToSvg(const MachinePicture &pic, Look look, int sizePx
 		sizePx);
 	svg += kSvgDefs;
 	for (const Prim &p : pic.prims)
-		svg += svgPrim(p, PaintFor(look, p, sizePx), n);
+		svg += svgPrim(p, PaintFor(p, sizePx), n);
 	svg += "</svg>\n";
 	return svg;
 }

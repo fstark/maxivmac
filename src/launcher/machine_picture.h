@@ -141,13 +141,6 @@ MachinePicture ComposeMachinePicture(const PictureInput &in);
 
 // --- Appearance ---
 
-enum class Look : uint8_t
-{
-	Outline,	   // black and white line art
-	Shaded,		   // coloured, soft strokes
-	ShadedOutline, // coloured, black strokes
-};
-
 struct Rgba
 {
 	uint8_t r = 0, g = 0, b = 0, a = 255;
@@ -162,7 +155,8 @@ struct Paint
 	bool stripes = false;
 };
 
-Paint PaintFor(Look look, const Prim &p, int sizePx);
+// Shaded case colours with black outlines.
+Paint PaintFor(const Prim &p, int sizePx);
 
 // Standalone SVG of the picture, sizePx square.
-std::string MachinePictureToSvg(const MachinePicture &pic, Look look, int sizePx);
+std::string MachinePictureToSvg(const MachinePicture &pic, int sizePx);

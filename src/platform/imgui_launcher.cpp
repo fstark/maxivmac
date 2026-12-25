@@ -111,17 +111,6 @@ MachinePicture pictureFor(const MacFileEntry &e, const LearnedSystems &systems)
 	return ComposeMachinePicture(in);
 }
 
-Look nextLook(Look look)
-{
-	switch (look)
-	{
-		case Look::Outline: return Look::Shaded;
-		case Look::Shaded: return Look::ShadedOutline;
-		case Look::ShadedOutline: return Look::Outline;
-	}
-	return Look::ShadedOutline;
-}
-
 std::string normalizedPageName(const MacFileEntry &entry)
 {
 	if (entry.page.empty()) return std::string(kDefaultLauncherPage);
@@ -175,7 +164,6 @@ void Launcher::loadTextures()
 void Launcher::draw()
 {
 	selectedMac_ = nullptr;
-	if (ImGui::IsKeyPressed(ImGuiKey_L, false)) look_ = nextLook(look_);
 
 	/* Draw the info popup first so its dismiss check runs before
 	   drawInfoButton() can set displayedMac_ on the same frame. */
@@ -441,7 +429,7 @@ void Launcher::drawCardIcon(int index, float cardW, bool /*valid*/)
 	ImGui::SetCursorPosX((cardW - kIconSize) * 0.5f);
 
 	const uint32_t snapshot = index < (int)snapshotTex_.size() ? snapshotTex_[index] : 0;
-	DrawMachinePicture(ImGui::GetWindowDrawList(), pictures_[index], look_,
+	DrawMachinePicture(ImGui::GetWindowDrawList(), pictures_[index],
 					   ImGui::GetCursorScreenPos(), kIconSize, (ImTextureID)(uintptr_t)snapshot);
 	ImGui::Dummy(ImVec2(kIconSize, kIconSize));
 }

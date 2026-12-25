@@ -1,8 +1,8 @@
 /*
 	machine_pictures.cpp
 
-	Writes an SVG contact sheet of every launcher machine picture, in all
-	looks, for reviewing the drawings.
+	Writes an SVG contact sheet of every launcher machine picture, for
+	reviewing the drawings.
 
 	Usage: machine-pictures <out.svg> [size]
 */
@@ -70,15 +70,11 @@ std::vector<Sample> samples()
 	};
 }
 
-constexpr Look kLooks[] = {Look::Outline, Look::Shaded, Look::ShadedOutline};
-
 std::string cell(const Sample &s, int size, int x, int y)
 {
 	const MachinePicture pic = ComposeMachinePicture(s.in);
-	std::string out;
-	for (int i = 0; i < 3; i++)
-		out += std::format(R"svg(<g transform="translate({},{})">{}</g>)svg", x + i * (size + 8), y,
-						   MachinePictureToSvg(pic, kLooks[i], size));
+	std::string out = std::format(R"svg(<g transform="translate({},{})">{}</g>)svg", x, y,
+								  MachinePictureToSvg(pic, size));
 	out += std::format(
 		R"(<text x="{}" y="{}" font-family="Helvetica, Arial, sans-serif" font-size="13">{}</text>)", x,
 		y + size + 16, s.label);
@@ -96,8 +92,8 @@ int main(int argc, char **argv)
 	}
 	const int size = argc > 2 ? std::atoi(argv[2]) : 128;
 	const auto all = samples();
-	constexpr int kCols = 3;
-	const int cellW = 3 * (size + 8) + 24, cellH = size + 32;
+	constexpr int kCols = 6;
+	const int cellW = size + 32, cellH = size + 32;
 	const int rows = (static_cast<int>(all.size()) + kCols - 1) / kCols;
 	// Square, so that Quick Look previews (qlmanage -t) show it whole.
 	const int w = std::max(kCols * cellW + 24, rows * cellH + 24), h = w;

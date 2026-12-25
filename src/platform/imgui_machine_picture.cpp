@@ -113,7 +113,7 @@ void drawGlyph(const Frame &f, const Prim &p)
 
 } // namespace
 
-void DrawMachinePicture(ImDrawList *dl, const MachinePicture &pic, Look look, ImVec2 pos, float size,
+void DrawMachinePicture(ImDrawList *dl, const MachinePicture &pic, ImVec2 pos, float size,
 						ImTextureID snapshot)
 {
 	ensurePatterns();
@@ -121,7 +121,7 @@ void DrawMachinePicture(ImDrawList *dl, const MachinePicture &pic, Look look, Im
 	const int sizePx = static_cast<int>(size);
 	for (const Prim &p : pic.prims)
 	{
-		const Paint paint = PaintFor(look, p, sizePx);
+		const Paint paint = PaintFor(p, sizePx);
 		switch (p.shape)
 		{
 			case Shape::Rect: drawRect(f, p, paint); break;

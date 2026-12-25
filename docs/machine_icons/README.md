@@ -17,7 +17,7 @@ a design canvas private to its owner, has three boards:
 
 - the launcher with generated icons;
 - the screen-to-monitor matching;
-- the icons at sizes from 48 to 160 px, in both looks.
+- the icons at sizes from 48 to 160 px.
 
 It uses rough proportions estimated by eye, not the measurements
 collected here.
@@ -26,10 +26,10 @@ collected here.
 
 ## Decisions so far
 
-- **Front view only**, in three looks:
-  - **outline:** black-and-white line art;
-  - **shaded:** platinum grey, beige or dark grey, with soft strokes;
-  - **shaded with an outline:** the same colours with black strokes.
+- **Front view only, in one look:** shaded case colours (beige, platinum
+  grey or dark grey) with black outlines. An outline-only look and a
+  shaded look with soft strokes were tried and dropped.
+- **96 px icons** on the launcher cards, drawn with ImDrawList every frame.
 - **The ROM model picks the default case.** One ROM can match several
   real cases, so a cosmetic `case =` key in the `.mac` file overrides it:
   a beige or platinum Plus, a 512K drawn for a 512Ke, an SE with two
@@ -56,7 +56,7 @@ collected here.
 
 The code is in [src/launcher/machine_picture.cpp](../../src/launcher/machine_picture.cpp).
 To review every picture at once, `bld/<preset>/machine-pictures sheet.svg [size]`
-writes a contact sheet of all cases and monitors in all looks.
+writes a contact sheet of all cases and monitors.
 
 Every case and monitor is described in real millimetres:
 
@@ -128,12 +128,5 @@ decides.
 
 ## Open questions
 
-- **Icon size.** 96 px is the plan, 128 the alternative. Card height and
-  grid columns change with it (see [specs/LAUNCHER.md](../specs/LAUNCHER.md)).
-- **Default look:** outline, shaded, or shaded with an outline.
-- **The screen-content hint:** a key in the `.mac` file (name and values),
-  learned through the INIT, or both. Where would snapshots be stored?
-- **Outline look:** should it force monochrome screen contents?
-- **Rendering:** draw with ImDrawList every frame, or render once into a
-  texture per entry?
-- **Twiggy prototypes:** draw them as a 128K, or as their own case?
+- **Twiggy prototypes:** drawn as a 128K for now. Do they deserve their
+  own case?

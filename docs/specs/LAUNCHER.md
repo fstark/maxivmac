@@ -24,9 +24,6 @@ the available `.mac` files to boot.
 - Each card shows:
   - A 96×96 px icon: a picture of the machine generated from the `.mac` file (its case,
     its monitor and its screen), see [machine_icons](../machine_icons/README.md).
-    Pressing **L** cycles through the three
-    looks (outline, shaded, shaded with an outline); the default is shaded with an
-    outline.
   - Machine name below the icon.
 
 **Valid card** (ROM and all disk images present and found on disk):

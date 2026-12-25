@@ -47,7 +47,6 @@ private:
 	std::vector<MacFileEntry> entries_;
 	std::vector<MachinePicture> pictures_;		 // generated icon per entry
 	std::vector<uint32_t> snapshotTex_;			 // icon snapshot per entry (0 = none)
-	Look look_ = Look::ShadedOutline;			 // L cycles through the looks
 	std::vector<std::string> visiblePages_;
 	int selectedPageIndex_ = 0;
 	const MacFileEntry *selectedMac_ = nullptr;	 // set on boot click

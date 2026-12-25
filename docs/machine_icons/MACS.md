@@ -107,7 +107,7 @@ The exact position of the logo and slots is *(unverified)*. Check photos.
 
 ## Not emulated yet
 
-All three have a 68030, which maxivmac does not emulate (see
+All four have a 68030, which maxivmac does not emulate (see
 [MACS.md, emulated models](#emulated-models--default-case)). Kept for when
 that changes.
 
