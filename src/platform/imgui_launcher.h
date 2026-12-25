@@ -45,7 +45,6 @@ private:
 	bool shouldShowEntryOnSelectedPage(const MacFileEntry &entry) const;
 	std::vector<int> visibleEntryIndices() const;
 	std::vector<MacFileEntry> entries_;
-	std::vector<uint32_t> textures_;			 // GL texture IDs per entry (0 = none)
 	std::vector<MachinePicture> pictures_;		 // generated icon per entry
 	std::vector<uint32_t> snapshotTex_;			 // icon snapshot per entry (0 = none)
 	Look look_ = Look::ShadedOutline;			 // L cycles through the looks

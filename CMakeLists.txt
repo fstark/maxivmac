@@ -487,7 +487,7 @@ else()
     install(TARGETS maxivmac RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     set(MAXIVMAC_DATA_DEST "${CMAKE_INSTALL_DATADIR}/maxivmac/data")
 endif()
-install(DIRECTORY data/debug data/defaults data/icons data/roms data/system
+install(DIRECTORY data/debug data/defaults data/roms data/system
     DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(DIRECTORY dist/macs DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(FILES extras/disks/608.hfs DESTINATION "${MAXIVMAC_DATA_DEST}/disks")

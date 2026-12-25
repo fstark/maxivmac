@@ -4,4 +4,3 @@ description = Build Machine
 model = II
 disk = macsrc/build.hfs
 shared = macsrc/init
-icon = @icons/more/ib.png

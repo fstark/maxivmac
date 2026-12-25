@@ -76,6 +76,18 @@ TEST_CASE("ParseMacFile: unknown key")
 	CHECK(err.find("bogus") != std::string::npos);
 }
 
+TEST_CASE("ParseMacFile: icon key is gone")
+{
+	// Launcher icons are generated; a PNG can no longer replace them.
+	MacFileEntry e;
+	std::string err;
+	CHECK_FALSE(parse("name = Test\n"
+					  "model = Plus\n"
+					  "icon = some.png\n",
+					  e, err));
+	CHECK(err.find("unknown key 'icon'") != std::string::npos);
+}
+
 TEST_CASE("ParseMacFile: active default and explicit")
 {
 	MacFileEntry e;

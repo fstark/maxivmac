@@ -284,10 +284,6 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 				return false;
 			}
 		}
-		else if (key == "icon")
-		{
-			out.iconPath = std::string(val);
-		}
 		else if (key == "case")
 		{
 			out.caseId = ParseCaseName(val);
@@ -446,8 +442,6 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 		}
 	}
 
-	// Resolve icon path (non-fatal if missing)
-	if (!entry.iconPath.empty()) entry.iconPath = ResolveMacPath(dataDir, entry.iconPath);
 }
 
 /* ── Data directory ─────────────────────────────────── */

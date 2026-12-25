@@ -23,8 +23,8 @@ the available `.mac` files to boot.
 - Cards are 167 px tall (96 px icon + text), 16 px gap between cards, centered in the window.
 - Each card shows:
   - A 96×96 px icon: a picture of the machine generated from the `.mac` file (its case,
-    its monitor and its screen), see [machine_icons](../machine_icons/README.md). An
-    `icon =` PNG in the `.mac` file replaces it.  Pressing **L** cycles through the three
+    its monitor and its screen), see [machine_icons](../machine_icons/README.md).
+    Pressing **L** cycles through the three
     looks (outline, shaded, shaded with an outline); the default is shaded with an
     outline.
   - Machine name below the icon.

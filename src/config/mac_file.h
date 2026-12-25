@@ -35,8 +35,6 @@ struct MacFileEntry
 	// Serial
 	std::string serialA;
 
-	// Icon (optional PNG path, resolved after validation)
-	std::string iconPath;
 
 	// Case drawn in the launcher (cosmetic; default comes from the model)
 	std::optional<CaseId> caseId;

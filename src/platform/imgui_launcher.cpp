@@ -6,7 +6,6 @@
 
 #include "platform/imgui_launcher.h"
 #include "platform/platform_config.h"
-#include "platform/gl_texture.h"
 #include "platform/imgui_machine_picture.h"
 #include "launcher/learned_systems.h"
 #include "launcher/snapshots.h"
@@ -142,8 +141,6 @@ static void drawCenteredText(const char *text, float width)
 
 Launcher::~Launcher()
 {
-	for (auto tex : textures_)
-		if (tex) glDeleteTextures(1, &tex);
 	for (auto tex : snapshotTex_)
 		if (tex) glDeleteTextures(1, &tex);
 	ReleaseMachinePictureTextures();
@@ -160,16 +157,13 @@ void Launcher::init(std::vector<MacFileEntry> entries)
 	rebuildVisiblePages();
 }
 
-/* Load the icon PNGs (`icon =`) and the icon snapshots.
+/* Load the icon snapshots.
    Must be called after the GL context is ready. */
 void Launcher::loadTextures()
 {
-	textures_.resize(entries_.size(), 0);
 	snapshotTex_.resize(entries_.size(), 0);
 	for (size_t i = 0; i < entries_.size(); ++i)
 	{
-		const auto &path = entries_[i].iconPath;
-		if (!path.empty()) textures_[i] = loadPngTexture(path.c_str());
 		const float w = snapshotWidth(pictures_[i]);
 		if (w > 0) // drawn at 2x for Retina displays
 			snapshotTex_[i] = loadSnapshotTexture(SnapshotPathFor(entries_[i].filePath), w * kIconSize * 2);
@@ -441,17 +435,11 @@ void Launcher::drawCardHover(const MacFileEntry &e, bool valid)
 	}
 }
 
-/* Draw the card icon: the .mac file's PNG if it has one, else the
-   generated machine picture. */
+/* Draw the card icon: the generated machine picture. */
 void Launcher::drawCardIcon(int index, float cardW, bool /*valid*/)
 {
 	ImGui::SetCursorPosX((cardW - kIconSize) * 0.5f);
 
-	if (index < (int)textures_.size() && textures_[index])
-	{
-		ImGui::Image((ImTextureID)(uintptr_t)textures_[index], ImVec2(kIconSize, kIconSize));
-		return;
-	}
 	const uint32_t snapshot = index < (int)snapshotTex_.size() ? snapshotTex_[index] : 0;
 	DrawMachinePicture(ImGui::GetWindowDrawList(), pictures_[index], look_,
 					   ImGui::GetCursorScreenPos(), kIconSize, (ImTextureID)(uintptr_t)snapshot);
