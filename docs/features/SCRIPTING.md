@@ -270,6 +270,46 @@ guest clearkeys
 
 Discard all pending key events from the input queue.
 
+### checkpoint, restore
+
+```
+checkpoint "desktop"      # remember the state of the whole Mac
+guest menu "File" "New Folder"
+wait for 16s
+restore "desktop"         # go back: no folder, and the script goes on here
+```
+
+Boot once, then run as many experiments as you like from the same state.  Both
+names are optional: `checkpoint` numbers them, and `restore` goes back to the
+latest.  Restoring one drops the checkpoints taken after it.
+
+- **What goes back:** the Mac, its disks, and the debugger's own state, such as
+  breakpoints and settings.  Only the position in the script doesn't.
+- **Disk images are no longer written** from the first `checkpoint` on.  Changes
+  stay in memory and are lost when the emulator exits.
+- **Shared folders are not part of it.**  Files the guest changes there stay
+  changed.
+- Needs `--headless`.  A checkpoint lasts as long as the emulator runs: it is a
+  process that waits (`src/debugger/checkpoint.h`), not a file.
+
+With a debug server, a startup script can take the checkpoint, and clients use it:
+
+```sh
+maxivmac --headless --model=MacPlus --debugserver --dbg-script=boot.dbg disk.hfs &
+maxivmac debug 'wait script'       # until boot.dbg is over
+maxivmac debug 'restore; guest click icon "Trash" double; wait for 16s; guest screen'
+```
+
+`boot.dbg` brings the Mac to where the experiments start:
+
+```
+wait text "Special" 600s
+wait for 64s
+guest click icon "Macintosh" double    # System 6 needs a window for New Folder
+wait for 16s
+checkpoint "desktop"
+```
+
 ### guest screen, and using the Mac by name
 
 ```
@@ -313,6 +353,8 @@ that isn't there, is there several times, or is disabled is an error.
 - `guest click icon` clicks above a name, where the Finder puts the icon.  It
   doesn't work in the Finder's list views: use `guest click text` there.
 - A menu whose items open a submenu still needs `guest drag`.
+- Some applications enable their items only when the menu is opened, so an item
+  can be listed as enabled and still do nothing.
 - `macsrc/tests/screen.dbg` is a complete example.
 
 ### guest click, guest drag, and the mouse

@@ -307,6 +307,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | DBG-18 | `next` over a Toolbox call can stop inside the routine, just before it returns: Pascal routines remove their arguments, and `next` only watches the stack pointer. | **Done.** Waits for the address after the call too | R | S |
 | DBG-19 | **`guest launch` hangs the System 7 Finder.** The INIT uses the old `_Launch` parameters, which replace the current application (`init.c`, `PollGuestCmd`). Scripts can open applications by typing their name in the Finder and pressing Cmd-O. | **Done.** Also starts applications beside the current one under MultiFinder, and reports failures | C | S |
 | DBG-20 | **Commands to the INIT wait while every application sleeps.** Under MultiFinder an idle application may ask for no event until a key or click, so `guest launch`, `guest exittoshell` and new mounts wait too. | Scripts can send a key first. A VBL task in the INIT could post an event | C | S |
+| DBG-21 | `--debugserver` with `--dbg-script` ended the emulator after the script, although clients were to use it. | **Done.** It stays at its prompt; `wait script` tells a client when | R | S |
 
 ### 4.6 Tests and CI
 
@@ -347,7 +348,7 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | Return to the launcher | Switching machines means restarting the app | Full reset and teardown | M |
 | Saved settings and a configurable overlay key | Daily comfort | | M |
 | Downloadable builds | Today, installing means compiling | PKG-1, PKG-2 | M |
-| **Save states** | High value for players and for debugging | Device state in objects (section 6) | L |
+| **Save states** | High value for players and for debugging. Headless runs have `checkpoint` and `restore`, which fork the process: gone when the emulator exits, and they rule out threads. Saved states could take over behind the same commands | Device state in objects (section 6) | L |
 | SCSI hard disk and CD-ROM | Several volumes, System installers | | L |
 | 68030: IIx, IIcx, SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) | Models named in the personas (`FEATURES.md`) | CPU tests, PMMU, bus errors | L |
 | MCP server for the debugger | Specified in `MCP.md`; nothing exists yet | DBG-3, DBG-7, DBG-8 | M |
@@ -473,11 +474,12 @@ order takes priority over the phases below, which still list the items in detail
 4. [x] Small bugs: ~~shared drive guards (SD-1, 2, 4, 8, 9, 12, 15, 21)~~ done;
    ~~Max speed, Control key, clock, disks ejected on restart, debugger PC, headless
    crash~~ done; ~~CPU-1 to CPU-4~~ done; ~~clipboard (CLP-1 to CLP-6)~~ done
-5. [ ] Debugger, scripting and LLM support, so that an agent can use the Mac and
+5. [x] Debugger, scripting and LLM support, so that an agent can use the Mac and
    see what happens without help: ~~errors stop scripts, documented commands work
    (DBG-2 to 5, 7, 14, 15, 18)~~ done; ~~interrupt a running Mac and `guest launch` on
    System 7 (DBG-8, 9, 19)~~ done; ~~list windows, menus and
-   buttons, and use them by name (DBG-10 to 13)~~ done; restart quickly from a known state
+   buttons, and use them by name (DBG-10 to 13)~~ done; ~~restart
+   quickly from a known state (`checkpoint`, `restore`)~~ done
 6. [ ] Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1
    and 7.5.3 (a 7.1 disk is still needed)
 7. [ ] Discuss the shared drive design using those results, then rework it

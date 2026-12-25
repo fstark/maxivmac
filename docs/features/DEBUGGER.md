@@ -502,7 +502,7 @@ answer, not an error.
 
 ### Script Auto-Exit
 
-When `--dbg-script` is used without `--debugger`, scripts auto-exit
+When `--dbg-script` is used without `--debugger` or `--debugserver`, scripts auto-exit
 with code 0 when all lines are consumed and the CPU is stopped.  This
 means test scripts no longer need a trailing `quit` command.
 
@@ -665,6 +665,10 @@ maxivmac debug "interrupt"                    # stop it, e.g. to step
 ```
 
 - A `wait` started this way leaves the guest running when it is over.
+- `wait script` answers when the script that is running is over, and at once if
+  there is none.
+- `checkpoint` and `restore` go back to an earlier state of the whole Mac: see
+  [SCRIPTING.md](SCRIPTING.md#checkpoint-restore).
 - `step`, `next` and `finish` need a stopped guest.
 - If a breakpoint stops the guest while no client is connected, the next
   client is told why.

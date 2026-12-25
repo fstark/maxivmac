@@ -5,6 +5,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -561,6 +565,42 @@ TEST_CASE("HostVolume: open conflict — exclusive vs existing")
 	CHECK(h1 > 0);
 	vol.closeFork(h1);
 }
+
+#ifndef _WIN32
+TEST_CASE("HostVolume: open files after a fork")
+{
+	TempDir td;
+	storage::HostVolume vol;
+	vol.mount(td.path);
+	storage::OSErr err;
+	const uint32_t cnid = vol.createFile(storage::HostVolume::kRootDirID, "big.bin", err);
+	uint32_t size = 0, done = 0;
+	const uint32_t h = vol.openFork(cnid, storage::ForkType::Data, size, err, 0);
+	std::vector<uint8_t> data(100000);
+	for (size_t i = 0; i < data.size(); ++i)
+		data[i] = static_cast<uint8_t>(i / 256);
+	REQUIRE(vol.writeFork(h, 0, data, done) == storage::kNoErr);
+	std::vector<uint8_t> part(1000);
+	REQUIRE(vol.readFork(h, 0, part, done) == storage::kNoErr);
+
+	/* Another process moves the position they share */
+	const pid_t pid = fork();
+	if (pid == 0)
+	{
+		(void)vol.readFork(h, 90000, part, done);
+		_exit(0);
+	}
+	waitpid(pid, nullptr, 0);
+
+	vol.reopenFiles();
+	part.resize(20000);
+	REQUIRE(vol.readFork(h, 500, part, done) == storage::kNoErr);
+	CHECK(done == part.size());
+	CHECK(std::equal(part.begin(), part.end(), data.begin() + 500));
+	CHECK(vol.writeFork(h, 99999, std::vector<uint8_t>{7}, done) == storage::kNoErr);
+	vol.closeFork(h);
+}
+#endif
 
 TEST_CASE("HostVolume: multiple read-only opens succeed")
 {

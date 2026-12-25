@@ -867,6 +867,19 @@ OSErr HostVolume::readFork(uint32_t handle, uint32_t offset, std::span<uint8_t> 
 	return kNoErr;
 }
 
+void HostVolume::reopenFiles()
+{
+	for (auto &[handle, of] : openForks_)
+	{
+		if (!of.fp) continue;
+		FILE *again = fopen(of.hostPath.c_str(), "r+b");
+		if (!again) again = fopen(of.hostPath.c_str(), "rb");
+		if (!again) continue; /* gone since: the open one still has its contents */
+		fclose(of.fp);
+		of.fp = again;
+	}
+}
+
 OSErr HostVolume::writeFork(uint32_t handle, uint32_t offset, std::span<const uint8_t> data,
 							uint32_t &outWritten)
 {

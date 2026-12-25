@@ -788,7 +788,9 @@ bool ProgramMain()
 	/* Execute startup debug scripts (after registries so trap names resolve) */
 	if (auto *dbg = Debugger::instance())
 	{
-		if (!s_launchConfig.dbgScripts.empty() && !s_launchConfig.explicitDebugger)
+		/* Without a prompt to return to, the emulator ends with its scripts */
+		if (!s_launchConfig.dbgScripts.empty() && !s_launchConfig.explicitDebugger &&
+			s_launchConfig.debugServerPath.empty())
 			dbg->setScriptMode(true);
 		InstallScriptSignalHandlers(dbg->scriptMode());
 		if (!s_launchConfig.dbgScripts.empty()) dbg->runScripts(s_launchConfig.dbgScripts);

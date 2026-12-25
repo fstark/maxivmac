@@ -1,0 +1,21 @@
+# Two experiments from the same checkpoint, then back from a later one.
+set default-timeout 120s
+wait text "Trash"
+wait for 4s
+guest click icon "Macintosh" double
+wait for 4s
+checkpoint "desktop"
+guest menu "File" "New Folder"
+wait text "Empty Folder" 20s
+wait for 4s
+guest click icon "Empty Folder"
+source checkpoint_inner.dbg
+print $13
+guest menu "File" "New Folder"
+wait text "Empty Folder" 20s
+wait for 4s
+checkpoint
+print $14
+restore "desktop"
+print $15
+restore "2"

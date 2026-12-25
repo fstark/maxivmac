@@ -3,6 +3,7 @@
 #include "debugger/dbg_io.h"
 #include "debugger/cmd_util.h"
 #include "debugger/cmd_script.h"
+#include "debugger/checkpoint.h"
 #include "debugger/bp_screen.h"
 #include "debugger/script_keymap.h"
 #include "debugger/settings.h"
@@ -68,6 +69,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 				  "       wait off [timeout]\n"
 				  "       wait <addr|symbol> [timeout]\n"
 				  "       wait trap <name> [timeout]\n"
+				  "       wait script\n"
 				  "Durations: 5s, 500ms (emulated time), or scaled cycles (1M, 100k, 40000000)");
 		return;
 	}
@@ -91,6 +93,14 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	bp.temporary = true;
 	bp.scriptOwned = true;
 
+	if (args[0].isWord("script") && args[1].isEnd())
+	{
+		if (dbg.inScript())
+			dbg.error("wait script is for a client, while a script runs");
+		else
+			dbg.waitForScript();
+		return;
+	}
 	if (args[0].isWord("text"))
 	{
 		if (!hasArg(1))
@@ -282,6 +292,7 @@ static std::string WaitingAt(Debugger &dbg)
 
 void CheckScriptSignals()
 {
+	if (CheckpointKeeperGone()) std::exit(1);
 	if (!s_sigUsr1 && !s_sigTerm) return;
 	auto *dbg = Debugger::instance();
 	if (!dbg) return;

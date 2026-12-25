@@ -59,6 +59,11 @@ public:
 	/* Close the current client connection.  No-op for stdio. */
 	virtual void closeClient() {}
 
+	/* Hand the client over to another process, with what it sent that hasn't been
+	   read yet.  release returns its descriptor (-1: none). */
+	virtual int releaseClient(std::string &) { return -1; }
+	virtual void adoptClient(int /*fd*/, std::string /*unread*/) {}
+
 	/* Log-to-file support.  All write() output is mirrored to this file. */
 	bool setLogFile(const char *path);
 	void closeLogFile();

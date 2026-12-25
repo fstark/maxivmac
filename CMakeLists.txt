@@ -111,6 +111,8 @@ set(MINIVMAC_SOURCES
     src/debugger/cmd_drive.cpp
     src/debugger/cmd_clipboard.cpp
     src/debugger/cmd_screen.cpp
+    src/debugger/checkpoint.cpp
+    src/debugger/cmd_checkpoint.cpp
     src/debugger/cmd_guest.cpp
     src/debugger/symbols.cpp
     src/debugger/expr.cpp

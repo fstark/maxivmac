@@ -280,3 +280,38 @@ TEST_CASE("guest_screen: visible text")
 		put8(screen + y * 8 + 1, 0);
 	CHECK(tracker.text().empty());
 }
+
+TEST_CASE("guest_screen: texts that touch")
+{
+	clearRam();
+	const uint32_t screen = 0xC00, port = 0xA00, a5 = 0xB00, sp = 0xF00, text = 0xB80;
+	put16(0x0106, 8);
+	put32(0x0824, screen);
+	put32(a5, a5 + 4);
+	put32(a5 + 4, port);
+	put32(port + 2, screen);
+	putRect(port + 8, 0, 0, 342, 64);
+
+	guest::ScreenTracker tracker;
+	auto draw = [&](const char *s, int column)
+	{
+		putStr(text, s);
+		put16(port + 48, 16);
+		put16(port + 50, column * 8);
+		put32(sp, text);
+		tracker.onTrap(0xA884, 0, a5, sp);
+		for (uint32_t y = 6; y < 14; ++y)
+			put8(screen + y * 8 + static_cast<uint32_t>(column), 0x24);
+		put16(port + 50, column * 8 + 8);
+		tracker.onTrap(0xA8A2, 0, a5, sp + 4);
+	};
+	draw("Empty Folder", 1);
+	draw("System Folder", 2);
+	draw("a", 4);
+	draw("b", 5);
+	const auto visible = tracker.text();
+	REQUIRE(visible.size() == 3);
+	CHECK(visible[0].text == "Empty Folder");
+	CHECK(visible[1].text == "System Folder");
+	CHECK(visible[2].text == "ab");
+}

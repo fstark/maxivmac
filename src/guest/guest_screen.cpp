@@ -522,14 +522,20 @@ void ScreenTracker::endText()
 	drawn_.push_back(std::move(d));
 }
 
-/* Append b, drawn just after a or over its end, as TextEdit does while typing */
+/* Append b, drawn over the end of a, as TextEdit does while typing, or a letter
+   or two just after it.  Longer texts that touch can be the names of two icons. */
 static bool Join(ScreenText &a, const ScreenText &b)
 {
 	if (a.rect.bottom != b.rect.bottom || a.rect.top != b.rect.top) return false;
 	const int gap = b.rect.left - a.rect.right;
 	if (gap > 3) return false;
+	static constexpr size_t kLetters = 3; /* bytes of UTF-8 */
 	size_t common = 0;
-	if (gap < -1)
+	if (gap >= -1)
+	{
+		if (a.text.size() > kLetters && b.text.size() > kLetters) return false;
+	}
+	else
 	{
 		if (b.rect.right <= a.rect.right) return a.text.find(b.text) != a.text.npos;
 		for (common = std::min(a.text.size(), b.text.size()); common > 0; --common)

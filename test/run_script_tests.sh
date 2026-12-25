@@ -280,6 +280,91 @@ t_by_name() {
 }
 run by_name t_by_name
 
+t_checkpoint() {
+	begin checkpoint checkpoint
+	cp "$SCRIPTS/checkpoint_inner.dbg" "$T/"
+	emu_bg MacPlus checkpoint "$T/out.txt"
+	wait_for "$T/out.txt" '^Checkpoint "desktop"' || fail "no checkpoint"
+	sum="$(cksum <"$T/cwd/disk.hfs")"
+	wait $BG
+	RC=$?
+	# The second checkpoint is gone after going back to the first
+	expect_rc 1
+	expect_out 'FAIL (line 21): restore "2"'
+	expect_out 'no checkpoint "2"; there is "desktop"'
+	got="$(sed -n 's/^\$000000\(..\) (.*/\1/p' "$T/out.txt" | tr '\n' ' ')"
+	[ "$got" = "11 12 13 14 15 " ] || fail "ran '$got' instead of '11 12 13 14 15 '"
+	sed -n '/^Restored/,/^\$00000012/p' "$T/out.txt" >"$T/after.txt"
+	expect_out '"System Folder"' "$T/after.txt"
+	grep -q 'Empty Folder' "$T/after.txt" && fail "the folder is still there"
+	[ "$(grep -c 'text match "Empty Folder"' "$T/out.txt")" = 2 ] || fail "no second folder"
+	[ "$sum" = "$(cksum <"$T/cwd/disk.hfs")" ] || fail "the disk image was written"
+	end
+}
+run checkpoint t_checkpoint
+
+# Clients of a server whose script took a checkpoint
+t_checkpoint_server() {
+	begin checkpoint_server checkpoint_server
+	mkdir "$T/cwd/shared"
+	emu_bg MacPlus checkpoint_server "$T/server.txt" --debugserver="$T/s"
+	client() { "$EMU" debug --socket="$T/s" "$1" >"$T/out.txt" 2>&1 || fail "client: $1"; }
+	i=0
+	while [ ! -S "$T/s" ] && [ $i -lt 50 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	client 'wait script'
+	expect_out 'Checkpoint "desktop"'
+	try='restore; guest menu "File" "New Folder"; wait text "Empty Folder" 60s; wait for 8s; info reg'
+	client "$try"
+	sed -n '/Restored/,$p' "$T/out.txt" >"$T/first.txt"
+	client "$try"
+	sed -n '/Restored/,$p' "$T/out.txt" >"$T/second.txt"
+	expect_out 'text match "Empty Folder"' "$T/second.txt"
+	cmp -s "$T/first.txt" "$T/second.txt" || fail "the second time was different"
+	client 'checkpoint "two"; restore "desktop"; continue &'
+	client 'restore; guest screen'
+	expect_out '"System Folder"'
+	grep -q 'Empty Folder' "$T/out.txt" && fail "the folder is still there"
+	"$EMU" debug --socket="$T/s" 'exit 7' >/dev/null 2>&1
+	wait $BG
+	RC=$?
+	expect_rc 7
+	expect_no_file "$T/s"
+	end
+}
+run checkpoint_server t_checkpoint_server
+
+# Signals reach the emulator that runs, and nothing is left behind
+t_checkpoint_signals() {
+	begin checkpoint_signals checkpoint_server
+	echo 'wait for 100000s' >>"$T/checkpoint_server.dbg"
+	emu_bg MacPlus checkpoint_server "$T/out.txt"
+	wait_for "$T/out.txt" '^Waiting .*(~100000' || fail "not waiting"
+	child="$(pgrep -P $BG)"
+	kill -USR1 $BG
+	wait_for "$T/out.txt" '^SIGUSR1' || fail "SIGUSR1 did not arrive"
+	expect_file "$T/signal-1.png"
+	kill -TERM $BG
+	wait $BG
+	RC=$?
+	expect_rc 143
+	expect_file "$T/killed.png"
+
+	emu_bg MacPlus checkpoint_server "$T/out2.txt"
+	wait_for "$T/out2.txt" '^Waiting .*(~100000' || fail "not waiting"
+	orphan="$(pgrep -P $BG)"
+	kill -KILL $BG
+	wait $BG 2>/dev/null
+	sleep 0.5
+	kill -0 "$child" 2>/dev/null && fail "the emulator is still running after SIGTERM"
+	kill -0 "$orphan" 2>/dev/null && fail "the emulator outlived its keeper"
+	end
+}
+run checkpoint_signals t_checkpoint_signals
+
+run error-restore t_error 2 'no checkpoint yet' 'restore'
 run error-menu t_error 2 'no menu "Fiel"' 'guest menu "Fiel" "Open"'
 run error-item t_error 2 'no menu "File"' 'guest menu "File" "Open"' # none at start-up
 run error-icon t_error 2 'no visible text matching "Trash"' 'guest click icon "Trash"'

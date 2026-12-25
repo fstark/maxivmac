@@ -1470,6 +1470,11 @@ void ExtFS_RefreshCatalogs()
 	}
 }
 
+void ExtFS_ReopenFiles()
+{
+	s_drives.forEach([](int, storage::HostVolume &vol) { vol.reopenFiles(); });
+}
+
 void ExtFSDriveList(void (*printFn)(void *ctx, const char *line), void *ctx)
 {
 	printFn(ctx, " Slot  Volume          Host path                    Forks");

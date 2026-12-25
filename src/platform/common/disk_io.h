@@ -27,6 +27,10 @@ tMacErr vSonyGetName(DriveIndex driveNo, PbufIndex *r);
 void NoteGuestEject(DriveIndex driveNo);
 void PutBackEjectedDisks();
 
+// From now on, keep what the guest writes to disk images in memory, and leave
+// the files alone.  Also makes reads safe for a forked process.
+void KeepDiskChangesInMemory();
+
 bool Sony_Insert0(FILE *refnum, bool locked, char *drivepath);
 bool Sony_Insert1(char *drivepath, bool silentfail);
 void MakeNewDisk(uint32_t L, char *drivename);

@@ -10,6 +10,9 @@
 #include "debugger/expr.h"
 #include "debugger/script_suspend.h"
 #include "debugger/cmd_script.h"
+#include "debugger/checkpoint.h"
+#include "core/extn_extfs.h"
+#include "platform/common/disk_io.h"
 #include "debugger/cmd_util.h"
 #include "debugger/settings.h"
 
@@ -64,6 +67,8 @@ void CmdSource(Debugger &dbg, const std::vector<Token> &args);
 void CmdGuest(Debugger &dbg, const std::vector<Token> &args);
 void CmdWait(Debugger &dbg, const std::vector<Token> &args);
 void CmdFail(Debugger &dbg, const std::vector<Token> &args);
+void CmdCheckpoint(Debugger &dbg, const std::vector<Token> &args);
+void CmdRestore(Debugger &dbg, const std::vector<Token> &args);
 
 static void CmdInterrupt(Debugger &dbg, const std::vector<Token> &args)
 {
@@ -183,6 +188,17 @@ static CmdEntry s_commands[] = {
 	 "help [command]\n  Show command list or detailed help for a command.\n", "Other"},
 	{"source", "so", CmdSource, "Execute commands from a file",
 	 "source <path>\n  Read and execute debugger commands from a file.\n", "Scripting"},
+	{"checkpoint", "", CmdCheckpoint, "Remember the state of the whole Mac",
+	 "checkpoint [\"name\"]\n  Remember the state of the Mac, to come back with `restore`.  From "
+	 "then\n"
+	 "  on, changes to disk images stay in memory and are lost at the end.\n"
+	 "  Shared folders are not part of it.  Needs --headless.\n",
+	 "Scripting"},
+	{"restore", "", CmdRestore, "Go back to a checkpoint",
+	 "restore [\"name\"]\n  Go back to a checkpoint (default: the latest).  The script goes on "
+	 "with\n"
+	 "  its next line.  Checkpoints taken after that one are gone.\n",
+	 "Scripting"},
 	{"quit", "q", CmdQuit, "Quit emulator", "quit\n  Exit the emulator immediately.\n", "Other"},
 	{"exit", "", CmdExit, "Exit with optional code",
 	 "exit [code]\n  Exit the emulator with the given exit code (default 0).\n", "Scripting"},
@@ -199,6 +215,7 @@ static CmdEntry s_commands[] = {
 	 "wait off [timeout]\n  Resume until guest power-off.\n"
 	 "wait <addr|symbol> [timeout]\n  Resume until address is reached.\n"
 	 "wait trap <name> [timeout]\n  Resume until trap fires.\n"
+	 "wait script\n  From a client: until the running script is over.\n"
 	 "  Durations: 5s, 500ms (emulated time), off, or scaled cycles\n"
 	 "  (68K cycles x 64: 1M, 100k, 40000000).\n",
 	 "Scripting"},
@@ -302,7 +319,11 @@ struct Debugger::Impl
 	bool answerDue = false;	 /* the client has sent a command and is waiting */
 	bool liveWait = false;	 /* its command waits, and the guest was running: run on after it */
 	bool background = false; /* the command was `continue &` */
+	bool waitScript = false; /* it was `wait script`: answer when the script is over */
 	bool resumed = false;	 /* the last line made the guest run, or wait */
+
+	std::optional<std::string> restoreTo; /* the last line was `restore` */
+	bool restored = false;				  /* or `checkpoint`, and we are back there */
 };
 
 /* ── Singleton ──────────────────────────────────────── */
@@ -722,7 +743,13 @@ bool Debugger::fire(uint32_t id)
 /* What a script or a client was waiting for has happened */
 bool Debugger::waitOver()
 {
-	if (tryResumeScript()) return true;
+	if (tryResumeScript())
+	{
+		/* It may have left the guest running */
+		if (impl_->waitScript && impl_->answerDue && !hasPendingScript() && !scriptWaitPending())
+			answerRunning();
+		return true;
+	}
 	if (!impl_->liveWait || impl_->promptRequested) return false;
 
 	/* The client asked while the guest was running: leave it running */
@@ -902,7 +929,13 @@ bool Debugger::executeCommands(const std::vector<std::string> &cmds, int firstLi
 			restore();
 			return false;
 		}
-		if (impl_->resumed || impl_->scriptBreak)
+		if (impl_->restored)
+		{
+			/* The script to go on with is the one that asked to come back */
+			restore();
+			return true;
+		}
+		if (impl_->resumed || impl_->scriptBreak || impl_->restoreTo)
 		{
 			// Suspended: keep the remaining lines.  A script that sourced this one
 			// does the same next, and goes before it.
@@ -912,6 +945,7 @@ bool Debugger::executeCommands(const std::vector<std::string> &cmds, int firstLi
 										  static_cast<std::ptrdiff_t>(impl_->suspendBase),
 									  PendingScript{cmds, next, firstLine, impl_->scriptDir});
 			restore();
+			if (impl_->restoreTo && !savedLines) goBack();
 			if (impl_->scriptBreak) impl_->promptRequested = true;
 			if (!savedLines) impl_->scriptBreak = false;
 			return true;
@@ -941,6 +975,7 @@ bool Debugger::tryResumeScript()
 		std::vector<std::string> remaining(ps.lines.begin() + ps.nextLine, ps.lines.end());
 		impl_->scriptDir = ps.scriptDir;
 		if (!executeCommands(remaining, ps.firstLine ? ps.firstLine + ps.nextLine : 0)) break;
+		if (std::exchange(impl_->restored, false)) continue;
 		if (impl_->resumed) return true;
 		// Finished: carry on with the script that sourced it, unless `debugger`
 		// asked for the prompt or another script's `wait` is still to come
@@ -959,6 +994,106 @@ void Debugger::dropScripts()
 	stop("");
 	impl_->failed = true;
 	impl_->aborted = true;
+}
+
+/* ── Checkpoints ─────────────────────────────────────── */
+
+/* What the process that goes back passes on: which scripts to go on with, and
+   its client */
+static void Put(std::string &out, std::string_view s)
+{
+	out += std::to_string(s.size()) + ":";
+	out += s;
+}
+
+static std::string Take(const std::string &in, size_t &pos)
+{
+	const size_t colon = in.find(':', pos);
+	if (colon == std::string::npos) return {};
+	const size_t size = std::stoul(in.substr(pos, colon - pos));
+	pos = colon + 1 + size;
+	return in.substr(colon + 1, size);
+}
+
+void Debugger::checkpoint(const std::string &name)
+{
+	Handover handover;
+	std::string error;
+	KeepDiskChangesInMemory();
+	const auto result =
+		TakeCheckpoint(name, [this]() { impl_->io->closeClient(); }, handover, error);
+	if (result == CheckpointResult::Failed)
+	{
+		this->error("%s", error.c_str());
+		return;
+	}
+	ExtFS_ReopenFiles();
+	if (result == CheckpointResult::Taken)
+	{
+		impl_->io->write("Checkpoint \"%s\"\n", name.c_str());
+		return;
+	}
+
+	size_t pos = 0;
+	auto take = [&]() { return Take(handover.state, pos); };
+	impl_->io->adoptClient(handover.fd, take());
+	impl_->clientConnected = handover.fd >= 0;
+	impl_->answerDue = take() == "1";
+	impl_->pending.clear();
+	for (int n = std::stoi(take()); n > 0; --n)
+	{
+		PendingScript ps;
+		ps.nextLine = std::stoi(take());
+		ps.firstLine = std::stoi(take());
+		ps.scriptDir = take();
+		ps.lines.resize(std::stoul(take()));
+		for (auto &line : ps.lines)
+			line = take();
+		impl_->pending.push_back(std::move(ps));
+	}
+	impl_->scriptBreak = false;
+	impl_->promptRequested = false;
+	impl_->liveWait = false;
+	impl_->restored = true;
+	s_interrupted = 0;
+	impl_->io->write("Restored \"%s\"\n", name.c_str());
+}
+
+void Debugger::restoreCheckpoint(const std::string &name)
+{
+	impl_->restoreTo = name;
+	if (!impl_->runLines)
+	{
+		impl_->pending.clear(); /* the client gave the command, not a script */
+		goBack();
+	}
+}
+
+void Debugger::goBack()
+{
+	Handover handover;
+	std::string unread;
+	handover.fd = impl_->io->releaseClient(unread);
+	auto put = [&](std::string_view s) { Put(handover.state, s); };
+	put(unread);
+	put(impl_->answerDue ? "1" : "0");
+	put(std::to_string(impl_->pending.size()));
+	for (const auto &ps : impl_->pending)
+	{
+		put(std::to_string(ps.nextLine));
+		put(std::to_string(ps.firstLine));
+		put(ps.scriptDir);
+		put(std::to_string(ps.lines.size()));
+		for (const auto &line : ps.lines)
+			put(line);
+	}
+	RestoreCheckpoint(*impl_->restoreTo, handover);
+}
+
+/* After a command from the prompt that may have been `checkpoint` */
+void Debugger::continueRestored()
+{
+	if (std::exchange(impl_->restored, false)) tryResumeScript();
 }
 
 /* ── Source file ─────────────────────────────────────── */
@@ -1125,6 +1260,7 @@ void Debugger::commandLoop()
 		/* A client that is at its prompt sees this with its next answer */
 		if (impl_->answerDue || !out.isSocket()) out.endResponse(!impl_->failed);
 		impl_->answerDue = false;
+		impl_->waitScript = false;
 		out.flush();
 
 		if (!out.readLine(line))
@@ -1156,6 +1292,7 @@ void Debugger::commandLoop()
 			impl_->lastLine = line;
 
 		runLine(line);
+		continueRestored();
 		if (impl_->background)
 		{
 			impl_->background = false;
@@ -1170,6 +1307,13 @@ void Debugger::answerRunning()
 	impl_->io->write("[running]\n(dbg) ");
 	impl_->io->endResponse(!impl_->failed);
 	impl_->answerDue = false;
+	impl_->waitScript = false;
+}
+
+void Debugger::waitForScript()
+{
+	impl_->waitScript =
+		impl_->state != DbgState::Stopped && (hasPendingScript() || scriptWaitPending());
 }
 
 /*
@@ -1211,7 +1355,8 @@ void Debugger::pollClient()
 
 		impl_->answerDue = true;
 		runLine(line);
-		if (impl_->state == DbgState::Stopped) break;
+		continueRestored();
+		if (impl_->state == DbgState::Stopped || impl_->waitScript) break;
 		if (impl_->resumed && !impl_->background)
 			impl_->liveWait = scriptWaitPending();
 		else

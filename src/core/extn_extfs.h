@@ -28,6 +28,9 @@ void ExtFSDriveList(void (*printFn)(void *ctx, const char *line), void *ctx);
 // platform display loop (~every 2 seconds), not from guest code.
 void ExtFS_RefreshCatalogs();
 
+// After a fork: stop sharing file positions with the other process.
+void ExtFS_ReopenFiles();
+
 // Queue a guest command for pickup by the SharedDrive INIT.
 // cmd: 1=launch, 2=exittoshell, 3=shutdown
 void ExtFS_QueueGuestCmd(uint16_t cmd, std::string_view path = {});

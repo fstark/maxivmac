@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #ifndef _WIN32
@@ -86,17 +87,21 @@ public:
 		/* Not through stdin, whose buffer would hide input from poll */
 		for (;;)
 		{
-			while (bufPos_ < bufLen_)
+			if (const size_t end = unread_.find('\n'); end != std::string::npos)
 			{
-				const char c = buf_[bufPos_++];
-				if (c == '\n') return true;
-				line += c;
+				line = unread_.substr(0, end);
+				unread_.erase(0, end + 1);
+				return true;
 			}
 			WaitReadable(STDIN_FILENO, idle);
-			const ssize_t n = ::read(STDIN_FILENO, buf_, sizeof(buf_));
-			if (n <= 0) return !line.empty();
-			bufPos_ = 0;
-			bufLen_ = static_cast<size_t>(n);
+			char buf[4096];
+			const ssize_t n = ::read(STDIN_FILENO, buf, sizeof(buf));
+			if (n <= 0)
+			{
+				line = std::exchange(unread_, {});
+				return !line.empty();
+			}
+			unread_.append(buf, static_cast<size_t>(n));
 		}
 #endif
 	}
@@ -126,10 +131,15 @@ public:
 
 	void flush() override { std::fflush(stdout); }
 
+	int releaseClient(std::string &unread) override
+	{
+		unread = std::exchange(unread_, {});
+		return -1;
+	}
+	void adoptClient(int, std::string unread) override { unread_ = std::move(unread); }
+
 private:
-	char buf_[4096]{};
-	size_t bufPos_ = 0;
-	size_t bufLen_ = 0;
+	std::string unread_;
 };
 
 std::unique_ptr<DbgIO> CreateStdioIO()
@@ -242,6 +252,19 @@ public:
 		}
 		received_.clear();
 		closed_ = false;
+	}
+
+	int releaseClient(std::string &unread) override
+	{
+		unread = std::exchange(received_, {});
+		return std::exchange(clientFd_, -1);
+	}
+
+	void adoptClient(int fd, std::string unread) override
+	{
+		closeClient();
+		clientFd_ = fd;
+		received_ = std::move(unread);
 	}
 
 private:

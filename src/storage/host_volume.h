@@ -348,6 +348,10 @@ public:
 	// Close the fork handle and release resources.
 	void closeFork(uint32_t handle);
 
+	// Open the files of open forks again.  A forked process shares their
+	// position with its parent, which would then read from the wrong place.
+	void reopenFiles();
+
 	/* ── Cache invalidation ───────────────────────── */
 
 	// Evict cached children of dirID from catalog_.  Entries with

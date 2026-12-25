@@ -206,6 +206,14 @@ public:
 	// True while a script `wait` (or `wait for`) is still pending.
 	bool scriptWaitPending() const;
 
+	// `wait script`: the client is answered when the running script is over.
+	void waitForScript();
+
+	// Checkpoints of the whole emulator (cmd_checkpoint.cpp).  Restoring happens
+	// when the scripts that ask for it are suspended: they go on afterwards.
+	void checkpoint(const std::string &name);
+	void restoreCheckpoint(const std::string &name);
+
 	// Carry on with the suspended script, if any.
 	// Returns true if the CPU was resumed (caller should return immediately).
 	bool tryResumeScript();
@@ -231,6 +239,8 @@ private:
 	void writeInstruction(uint32_t pc);
 	bool waitOver();
 	void answerRunning();
+	void goBack();
+	void continueRestored();
 	struct Impl;
 	Impl *impl_;
 };

@@ -1,0 +1,6 @@
+# Ends at the prompt, for clients.
+wait text "Trash" 120s
+wait for 4s
+guest click icon "Macintosh" double
+wait for 4s
+checkpoint "desktop"

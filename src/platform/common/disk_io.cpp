@@ -2,16 +2,20 @@
 #include "util/macroman.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #ifndef _WIN32
 #include <sys/file.h>
+#include <unistd.h>
 #endif
 
 FILE *g_drives[NumDrives];	   /* open disk image files */
@@ -33,6 +37,83 @@ void InitDrives()
 	}
 }
 
+/* ── Changes kept in memory ───────────────────────────── */
+
+static constexpr uint32_t kBlockSize = 512;
+using ChangedBlocks = std::unordered_map<uint32_t, std::array<uint8_t, kBlockSize>>;
+
+static bool s_changesInMemory = false;
+/* By path, so that a disk keeps its changes when it is ejected and comes back */
+static std::map<std::string, ChangedBlocks> s_changes;
+
+static std::string ChangesKey(const char *path)
+{
+	std::error_code ec;
+	const auto full = std::filesystem::weakly_canonical(path != nullptr ? path : "", ec);
+	return ec ? std::string(path) : full.string();
+}
+
+void KeepDiskChangesInMemory()
+{
+	if (s_changesInMemory) return;
+	s_changesInMemory = true;
+	for (DriveIndex i = 0; i < NumDrives; ++i)
+	{
+		if (!vSonyIsInserted(i)) continue;
+		fflush(g_drives[i]);
+		s_changes[ChangesKey(g_driveNames[i])];
+	}
+}
+
+static uint32_t ReadFileAt(FILE *f, uint8_t *buffer, uint32_t start, uint32_t count)
+{
+#ifndef _WIN32
+	/* Not through the file's position, which forked processes share */
+	uint32_t done = 0;
+	while (done < count)
+	{
+		const ssize_t n =
+			pread(fileno(f), buffer + done, count - done, static_cast<off_t>(start) + done);
+		if (n <= 0) break;
+		done += static_cast<uint32_t>(n);
+	}
+	return done;
+#else
+	return fseek(f, start, SEEK_SET) >= 0 ? static_cast<uint32_t>(fread(buffer, 1, count, f)) : 0;
+#endif
+}
+
+/* Returns how much was transferred: images don't grow */
+static uint32_t TransferInMemory(bool isWrite, uint8_t *buffer, DriveIndex driveNo, uint32_t start,
+								 uint32_t count)
+{
+	FILE *file = g_drives[driveNo];
+	auto &changes = s_changes[ChangesKey(g_driveNames[driveNo])];
+	uint32_t done = 0;
+	while (done < count)
+	{
+		const uint32_t block = (start + done) / kBlockSize, offset = (start + done) % kBlockSize;
+		std::array<uint8_t, kBlockSize> data{};
+		const auto changed = changes.find(block);
+		uint32_t size = kBlockSize; /* the last block may be short */
+		if (changed != changes.end())
+			data = changed->second;
+		else
+			size = ReadFileAt(file, data.data(), block * kBlockSize, kBlockSize);
+		if (size <= offset) break;
+		const uint32_t n = std::min(count - done, size - offset);
+		if (isWrite)
+		{
+			std::memcpy(data.data() + offset, buffer + done, n);
+			changes[block] = data;
+		}
+		else
+			std::memcpy(buffer + done, data.data() + offset, n);
+		done += n;
+	}
+	return done;
+}
+
 tMacErr vSonyTransfer(bool isWrite, uint8_t *buffer, DriveIndex driveNo, uint32_t sonyStart,
 					  uint32_t sonyCount, uint32_t *sonyActCount)
 {
@@ -46,7 +127,12 @@ tMacErr vSonyTransfer(bool isWrite, uint8_t *buffer, DriveIndex driveNo, uint32_
 	FILE *refnum = g_drives[driveNo];
 	uint32_t newSonyCount = 0;
 
-	if (fseek(refnum, sonyStart, SEEK_SET) >= 0)
+	if (s_changesInMemory)
+	{
+		newSonyCount = TransferInMemory(isWrite, buffer, driveNo, sonyStart, sonyCount);
+		if (newSonyCount == sonyCount) err = tMacErr::noErr;
+	}
+	else if (fseek(refnum, sonyStart, SEEK_SET) >= 0)
 	{
 		if (isWrite)
 		{
@@ -112,7 +198,7 @@ static tMacErr vSonyEject0(DriveIndex driveNo, bool deleteit)
 
 	DiskEjectedNotify(driveNo);
 
-	if (deleteit && g_driveNames[driveNo] != nullptr)
+	if (deleteit && g_driveNames[driveNo] != nullptr && !s_changesInMemory)
 	{
 		(void)remove(g_driveNames[driveNo]);
 	}
@@ -257,6 +343,7 @@ bool Sony_Insert0(FILE *refnum, bool locked, char *drivepath)
 			g_driveNames[driveNo] = (drivepath != nullptr) ? strdup(drivepath) : nullptr;
 			DiskInsertNotify(driveNo, locked);
 
+			if (s_changesInMemory) s_changes[ChangesKey(drivepath)];
 			IsOk = true;
 		}
 	}
@@ -315,7 +402,9 @@ bool Sony_Insert1(char *drivepath, bool silentfail)
 			fprintf(stderr, "Error: Could not open disk image\n");
 		}
 	}
-	else if (!LockDiskImage(refnum, locked, drivepath))
+	/* A keeper process still has the lock of a disk that was in before */
+	else if (!s_changes.contains(ChangesKey(drivepath)) &&
+			 !LockDiskImage(refnum, locked, drivepath))
 	{
 		fclose(refnum);
 	}
