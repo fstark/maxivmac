@@ -54,6 +54,7 @@ static constexpr uint16_t kExtFSGetVolName = 0x21A;
 static constexpr uint16_t kExtFSUnmount = 0x21B;
 static constexpr uint16_t kExtFSPollUnmount = 0x21C;
 static constexpr uint16_t kExtFSPollChange = 0x21D;
+static constexpr uint16_t kExtFSVolumeInfo = 0x21E;
 static constexpr uint16_t kExtFSGuestCmd = 0x220;
 static constexpr uint16_t kExtFSLaunchFailed = 0x221;
 
@@ -519,7 +520,8 @@ static void pbWriteDirFields(PBRef pb, const storage::CatalogEntry e, storage::H
 static void pbWriteRootDir(PBRef pb, uint32_t nameAddr, storage::HostVolume &vol,
 						   std::string_view volName)
 {
-	uint32_t now = classic::MacFromUnixTime(std::time(nullptr));
+	std::error_code ec;
+	const auto changed = std::filesystem::last_write_time(vol.rootPath(), ec);
 	pb.zero(24, 4); /* ioFRefNum(2) + ioFVersNum(1) + filler1(1) */
 	pb[ioFlAttrib] = kFlAttribDir;
 	pb[ioACUser] = 0;
@@ -528,11 +530,7 @@ static void pbWriteRootDir(PBRef pb, uint32_t nameAddr, storage::HostVolume &vol
 		vol.getDirInfo(storage::HostVolume::kRootDirID, dinfo, dxinfo);
 		/* Set kHasCustomIcon (0x0400) if virtual icon is active */
 		if (vol.hasVirtualIcon())
-		{
-			printf("[VIcon] pbWriteRootDir: setting kHasCustomIcon, dinfo[8]=%02X->%02X\n",
-				   dinfo[8], dinfo[8] | 0x04);
 			dinfo[8] |= 0x04; /* frFlags is at byte 8-9 in DInfo, big-endian */
-		}
 		pb[ioDrUsrWds] = dinfo;
 		pb[ioDrFndrInfo] = dxinfo;
 	}
@@ -540,8 +538,8 @@ static void pbWriteRootDir(PBRef pb, uint32_t nameAddr, storage::HostVolume &vol
 	pb[ioDrDirID] = kRootDirID;
 	pb.zero(54, 18); /* filler3 */
 	pb[ioDrParID] = kRootParentID;
-	pb[ioDrCrDat] = now;
-	pb[ioDrMdDat] = now;
+	pb[ioDrCrDat] = vol.info().crDate;
+	pb[ioDrMdDat] = ec ? vol.info().crDate : appledouble::MacDateFromFileTime(changed);
 	pb[ioDrBkDat] = 0;
 	if (nameAddr) writePascalString(nameAddr, std::string(volName));
 }
@@ -673,9 +671,6 @@ static OSErr PbOpenFork(PBRef pb, uint32_t regParam[], storage::ForkType forkTyp
 		 forkType == storage::ForkType::Resource ? "RF" : "", t.dirID, t.name.c_str());
 
 	auto *e = t.entry();
-	if (e && e->isVirtual)
-		printf("[VIcon] PbOpenFork found virtual entry cnid=%u fork=%s\n", e->cnid,
-			   forkType == storage::ForkType::Resource ? "rsrc" : "data");
 	if (!e) return kFnfErr;
 
 	uint32_t size = 0;
@@ -1077,6 +1072,8 @@ static void RegVersion(uint32_t regParam[], uint16_t &regResult)
 }
 
 /* Return volume statistics for slot 0 (legacy: file count, dir count, total bytes). */
+/* For INITs before RegVolumeInfo.  They have a 1 GB volume in mind, and don't say
+   which drive they ask about. */
 static void RegGetVol(uint32_t regParam[], uint16_t &regResult)
 {
 	auto *vol = s_drives.volume(0);
@@ -1086,13 +1083,25 @@ static void RegGetVol(uint32_t regParam[], uint16_t &regResult)
 		regResult = 0;
 		return;
 	}
-	uint32_t files, dirs, bytes;
-	vol->volumeStats(files, dirs, bytes);
-	regParam[0] = files;
-	regParam[1] = bytes;
-	regParam[2] = dirs;
+	const auto &info = vol->info();
+	regParam[0] = info.files;
+	regParam[1] = static_cast<uint32_t>(std::min<uint64_t>(info.bytes, 512 << 20));
+	regParam[2] = info.dirs;
 	regResult = 0;
-	DIAG(ExtFS, "GetVol → %u files, %u dirs, %u bytes\n", files, dirs, bytes);
+}
+
+/* The size and creation date of one drive, for its VCB */
+static void RegVolumeInfo(uint32_t regParam[], uint16_t &regResult)
+{
+	auto *vol = s_drives.volume(static_cast<int>(regParam[0]));
+	regResult = static_cast<uint16_t>(vol ? storage::kNoErr : storage::kNsvErr);
+	if (!vol) return;
+	const auto &info = vol->info();
+	regParam[0] = info.totalBlocks;
+	regParam[1] = info.freeBlocks;
+	regParam[2] = info.files;
+	regParam[3] = info.dirs;
+	regParam[4] = info.crDate;
 }
 
 /* No guest has this much RAM, so a larger transfer is a mistake. */
@@ -1384,6 +1393,9 @@ void ExtnExtFSDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 			break;
 		case kExtFSPollChange:
 			RegPollChange(regParam, regResult);
+			break;
+		case kExtFSVolumeInfo:
+			RegVolumeInfo(regParam, regResult);
 			break;
 		case kExtFSGetVolName:
 			RegGetVolName(regParam, regResult);

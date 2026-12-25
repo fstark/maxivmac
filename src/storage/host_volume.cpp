@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace storage
@@ -214,6 +215,7 @@ bool HostVolume::mount(const std::filesystem::path &hostDir)
 	// Scan root directory only — subdirectories are scanned lazily
 	// when the guest accesses them.
 	ensureScanned(kRootDirID);
+	measure();
 
 	CACHE_LOG("mount: root=\"%s\" rootChildren=%d cnids=%zu", rootPath_.string().c_str(),
 			  childCount(kRootDirID), cnidTable_.size());
@@ -238,7 +240,6 @@ void HostVolume::setVirtualIcon(std::vector<uint8_t> rsrcFork)
 
 	if (virtualIconFork_.empty())
 	{
-		printf("[VIcon] setVirtualIcon: empty fork, skipping\n");
 		return;
 	}
 
@@ -254,12 +255,6 @@ void HostVolume::setVirtualIcon(std::vector<uint8_t> rsrcFork)
 	ce.rsrcForkSize = static_cast<uint32_t>(virtualIconFork_.size());
 	ce.isVirtual = true;
 	catalog_.push_back(std::move(ce));
-	printf("[VIcon] virtual Icon\\r entry: cnid=%u rsrc=%u bytes, macName=%zu chars: ",
-		   catalog_.back().cnid, static_cast<unsigned>(virtualIconFork_.size()),
-		   catalog_.back().macName.size());
-	for (size_t i = 0; i < catalog_.back().macName.size(); ++i)
-		printf("%02X ", (unsigned char)catalog_.back().macName[i]);
-	printf("\n");
 }
 
 /* ── Slot identity ────────────────────────────────── */
@@ -418,23 +413,57 @@ int HostVolume::childCount(uint32_t parentDirID)
 	return count;
 }
 
-void HostVolume::volumeStats(uint32_t &outFiles, uint32_t &outDirs, uint32_t &outBytes)
+void HostVolume::measure()
 {
-	outFiles = 0;
-	outDirs = 0;
-	outBytes = 0;
-	for (const auto &e : catalog_)
+	constexpr uint32_t kBlock = 32768;
+	constexpr uint32_t kMaxBlocks = 65535, kMaxFree = 32000, kLowFree = 3200;
+	constexpr int kMaxEntries = 5000; // a shared home folder must not stop the Mac
+
+	uint32_t total = info_.totalBlocks; // 0 the first time
+	info_ = {};
+	wroteFile_ = false;
+	std::error_code ec, sizeEc;
+	int entries = 0;
+	fs::recursive_directory_iterator it(rootPath_, fs::directory_options::skip_permission_denied,
+										ec);
+	for (; !ec && it != fs::recursive_directory_iterator() && entries < kMaxEntries;
+		 it.increment(ec), ++entries)
 	{
-		if (e.isDirectory)
+		const std::string name = it->path().filename().string();
+		const bool sidecar = appledouble::IsSidecar(name);
+		if (it->is_directory(sizeEc))
 		{
-			outDirs++;
+			if (name.starts_with('.'))
+				it.disable_recursion_pending();
+			else
+				++info_.dirs;
 		}
-		else
+		else if ((sidecar || !name.starts_with('.')) && it->is_regular_file(sizeEc))
 		{
-			outFiles++;
-			outBytes += e.dataForkSize;
+			const auto size = it->file_size(sizeEc);
+			if (!sizeEc) info_.bytes += size;
+			if (!sidecar) ++info_.files;
 		}
 	}
+
+	const auto space = fs::space(rootPath_, ec);
+	const auto hostFree =
+		ec ? 0 : static_cast<uint32_t>(std::min<uint64_t>(space.available / kBlock, kMaxFree));
+	const auto used = static_cast<uint32_t>(
+		std::min<uint64_t>((info_.bytes + kBlock - 1) / kBlock, kMaxBlocks - hostFree));
+	// Older Finders read the total once.  It only grows when the host adds so
+	// much that the Mac would have no room to save.
+	if (total < used + std::min(hostFree, kLowFree)) total = used + hostFree;
+	info_.totalBlocks = total;
+	info_.freeBlocks = std::min(total - used, hostFree);
+#ifdef __APPLE__ // aliases remember it, so it should stay the same
+	struct stat st;
+	if (stat(rootPath_.c_str(), &st) == 0)
+		info_.crDate = classic::MacFromUnixTime(st.st_birthtimespec.tv_sec);
+#else
+	const auto time = fs::last_write_time(rootPath_, ec);
+	if (!ec) info_.crDate = appledouble::MacDateFromFileTime(time);
+#endif
 }
 
 /* ── File/directory creation ──────────────────────── */
@@ -798,10 +827,6 @@ uint32_t HostVolume::openFork(uint32_t cnid, ForkType fork, uint32_t &outSize, O
 	const bool hasWrite = canWrite && permission != 1;
 	uint32_t handle = nextHandle_++;
 
-	if (e->isVirtual)
-		printf("[VIcon] openFork cnid=%u fork=%s perm=%d\n", cnid,
-			   fork == ForkType::Data ? "data" : "rsrc", permission);
-
 	if (fork == ForkType::Data)
 	{
 		if (e->isVirtual)
@@ -869,7 +894,6 @@ OSErr HostVolume::readFork(uint32_t handle, uint32_t offset, std::span<uint8_t> 
 	{
 		if (isVirtual)
 		{
-			printf("[VIcon] readFork virtual: off=%u req=%zu\n", offset, buf.size());
 			uint32_t available = (offset < virtualIconFork_.size())
 									 ? static_cast<uint32_t>(virtualIconFork_.size() - offset)
 									 : 0;
@@ -1073,6 +1097,7 @@ void HostVolume::closeFork(uint32_t handle)
 	auto it = openForks_.find(handle);
 	if (it == openForks_.end()) return;
 	if (it->second.fp) fclose(it->second.fp);
+	wroteFile_ |= it->second.hasWrite;
 	openForks_.erase(it);
 }
 
@@ -1133,6 +1158,12 @@ bool HostVolume::foldersChanged()
 			state = std::move(now);
 		}
 		++it;
+	}
+	if (changed || wroteFile_)
+	{
+		const uint32_t before = info_.freeBlocks;
+		measure();
+		changed |= info_.freeBlocks != before;
 	}
 	return changed;
 }

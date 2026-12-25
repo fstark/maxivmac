@@ -1058,37 +1058,6 @@ TEST_CASE("HostVolume: TEXT file dataForkSize in catalog")
 	CHECK(e->dataForkSize == 6);
 }
 
-/* ── Phase 8: volumeStats ─────────────────────────── */
-
-TEST_CASE("HostVolume: volumeStats")
-{
-	TempDir td;
-	writeFile(td.path / "a.bin", std::string(30, 'x'));
-	writeFile(td.path / "b.bin", std::string(40, 'y'));
-	writeFile(td.path / "c.bin", std::string(30, 'z'));
-
-	storage::HostVolume vol;
-	vol.mount(td.path);
-
-	uint32_t files = 0, dirs = 0, bytes = 0;
-	vol.volumeStats(files, dirs, bytes);
-	CHECK(files == 3);
-	CHECK(dirs == 0);
-	CHECK(bytes == 100);
-}
-
-TEST_CASE("HostVolume: volumeStats empty")
-{
-	TempDir td;
-	storage::HostVolume vol;
-	vol.mount(td.path);
-
-	uint32_t files = 0, dirs = 0, bytes = 0;
-	vol.volumeStats(files, dirs, bytes);
-	CHECK(files == 0);
-	CHECK(dirs == 0);
-	CHECK(bytes == 0);
-}
 TEST_CASE("HostVolume: validateCatalog passes on clean mount")
 {
 	TempDir td;
@@ -2181,4 +2150,57 @@ TEST_CASE("HostVolume: foldersChanged")
 	fs::remove_all(td.path / "dir");
 	CHECK(vol.foldersChanged());
 	CHECK_FALSE(vol.foldersChanged());
+}
+
+/* ── Size of the volume ───────────────────────────── */
+
+TEST_CASE("HostVolume: info counts everything the Mac can see")
+{
+	TempDir td;
+	fs::create_directories(td.path / "dir/sub");
+	fs::create_directories(td.path / ".git");
+	writeFile(td.path / "a", std::string(40000, 'x'));
+	writeFile(td.path / "dir/sub/deep", std::string(30000, 'x'));
+	writeFile(td.path / "dir/sub/._deep", std::string(500, 'x')); // its resource fork
+	writeFile(td.path / ".git/hidden", std::string(90000, 'x'));
+	Volume vol(td.path);
+
+	CHECK(vol.info().files == 2);
+	CHECK(vol.info().dirs == 2);
+	CHECK(vol.info().bytes == 70500);
+	const uint32_t total = vol.info().totalBlocks;
+	CHECK(total - vol.info().freeBlocks == 3);
+	CHECK(vol.info().freeBlocks <= 32000);
+	CHECK(vol.info().crDate != 0);
+
+	SUBCASE("and what the Mac writes")
+	{
+		uint32_t size = 0;
+		storage::OSErr err;
+		const uint32_t fork = vol.openFork(vol.cnid("a"), storage::ForkType::Data, size, err, 3);
+		REQUIRE(fork != 0);
+		CHECK_FALSE(vol.foldersChanged());
+		CHECK(vol.setEOF(fork, 200000) == storage::kNoErr);
+		vol.closeFork(fork);
+		CHECK(vol.foldersChanged());
+		CHECK(vol.info().totalBlocks == total);
+		CHECK(total - vol.info().freeBlocks == 8);
+		CHECK_FALSE(vol.foldersChanged());
+	}
+	SUBCASE("up to 2 GB")
+	{
+		writeFile(td.path / "huge", "");
+		fs::resize_file(td.path / "huge", uint64_t(5) << 30); // takes no space
+		CHECK(vol.foldersChanged());
+		CHECK(vol.info().totalBlocks == 65535);
+		CHECK(vol.info().freeBlocks > 0);
+	}
+}
+
+TEST_CASE("HostVolume: info of an empty folder")
+{
+	TempDir td;
+	Volume vol(td.path);
+	CHECK(vol.info().files == 0);
+	CHECK(vol.info().totalBlocks == vol.info().freeBlocks);
 }

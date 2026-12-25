@@ -442,3 +442,25 @@ TEST_CASE("ExtFS: host changes show up while the guest polls")
 	CHECK(count() == before + 1);
 	put32(kTicks, 0);
 }
+
+TEST_CASE("ExtFS: each drive has its own size")
+{
+	Share one("SizeOne"), two("SizeTwo");
+	std::ofstream(two.path / "file") << std::string(100000, 'x');
+	ExtFS_RefreshCatalogs();
+	uint32_t regs[8] = {};
+	uint16_t result = 1;
+	auto used = [&](int slot)
+	{
+		regs[0] = static_cast<uint32_t>(slot);
+		ExtnExtFSDispatch(0x21E, regs, result);
+		REQUIRE(result == 0);
+		return regs[0] - regs[1];
+	};
+	CHECK(used(one.slot) == 0);
+	CHECK(used(two.slot) == 4);
+	CHECK(regs[2] == 1);
+	regs[0] = 7;
+	ExtnExtFSDispatch(0x21E, regs, result);
+	CHECK(result != 0);
+}

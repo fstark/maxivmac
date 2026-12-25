@@ -289,8 +289,18 @@ public:
 	// Count immediate children of a directory.
 	int childCount(uint32_t parentDirID);
 
-	// Aggregate file count, directory count, and total data-fork bytes.
-	void volumeStats(uint32_t &outFiles, uint32_t &outDirs, uint32_t &outBytes);
+	// What the Mac is told about the volume's size.  In 32 KB blocks, at most
+	// 65535 together, which is 2 GB: the most a classic Mac can handle.
+	struct VolumeInfo
+	{
+		uint32_t files = 0;
+		uint32_t dirs = 0;
+		uint64_t bytes = 0;		  // both forks
+		uint32_t totalBlocks = 0; // stays the same, as on a real disk, if it can
+		uint32_t freeBlocks = 0;  // at most what the host has, and 1000 MB
+		uint32_t crDate = 0;
+	};
+	const VolumeInfo &info() const { return info_; }
 
 	// Next CNID that will be assigned.
 	uint32_t nextCnid() const;
@@ -389,8 +399,8 @@ public:
 	void invalidateAll();
 
 	// True if files came, went or got another name in a folder the guest has
-	// read, since the last call.  Hidden files don't count: the drive writes
-	// them itself.
+	// read, or if the volume has another size, since the last call.  Hidden
+	// files don't count: the drive writes them itself.  Updates info().
 	bool foldersChanged();
 
 	/* ── Catalog consistency ──────────────────────── */
@@ -432,6 +442,10 @@ private:
 	};
 	std::unordered_map<uint32_t, FolderState> folders_;
 	static FolderState ReadFolderState(const std::filesystem::path &dir);
+
+	VolumeInfo info_;
+	bool wroteFile_ = false; // since info_ was measured
+	void measure();
 
 	// Per-open-fork state.  Data forks hold a FILE*; resource forks
 	// have fp == nullptr (I/O goes through AppleDouble helpers).

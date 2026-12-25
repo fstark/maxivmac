@@ -50,8 +50,6 @@ int DriveManager::mount(const std::filesystem::path &hostDir, int wantedSlot)
 	{
 		std::string iconName = std::string("Icon\r");
 		auto *realIcon = s.vol->findByName(HostVolume::kRootDirID, iconName);
-		printf("[VIcon] slot %d: real Icon\r %s\n", slot,
-			   realIcon ? "found — skipping" : "not found");
 		if (!realIcon)
 		{
 			/* Try .maxivmac/ per-volume icons first, then global defaults */
@@ -63,17 +61,14 @@ int DriveManager::mount(const std::filesystem::path &hostDir, int wantedSlot)
 				bw = DataPath("defaults/floppy-bw.png");
 				col = DataPath("defaults/floppy-color.png");
 			}
-			printf("[VIcon] loading: %s + %s\n", path_str(bw).c_str(), path_str(col).c_str());
 			auto fork = BuildIconResourceFork(bw, col);
-			printf("[VIcon] resource fork: %zu bytes\n", fork.size());
 			if (!fork.empty())
 			{
 				s.vol->setVirtualIcon(std::move(fork));
-				printf("[VIcon] injected virtual Icon\r for slot %d\n", slot);
 			}
 			else
 			{
-				printf("[VIcon] BuildIconResourceFork FAILED\n");
+				DIAG(ExtFS, "no icon for slot %d\n", slot);
 			}
 		}
 	}

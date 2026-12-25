@@ -273,6 +273,7 @@ static void PollMounts(Globals *g)
 			unsigned long now;
 			GetDateTime(&now);
 			*date = now == *date ? now + 1 : now;
+			UpdateVolume(g, (short)slot);
 		}
 	}
 }

@@ -173,6 +173,12 @@ def folders(m):
     m.do('guest click icon "Folder A" double; wait for 60s; guest click icon "Inner" double; wait for 60s')
     m.see('deep.txt')
 
+def size(m):
+    (m.shared / 'big').write_bytes(bytes(3000000))
+    m.do('wait for 100s')
+    need(re.search('"(2,944K|2.8 MB) in disk"', m.screen()),
+         f'shows {re.findall(".*in disk.*", m.screen())}')
+
 def new_folder(m):
     m.do('guest menu "File" "New Folder"; wait for 40s; guest type "Made here"; guest key Return; wait for 40s')
     need((m.shared / 'Made here').is_dir(), 'no folder on the host')
@@ -336,7 +342,7 @@ def save_as(m):
     need((m.shared / 'report').read_bytes() == ACCENTS.encode(), 'the host file is wrong')
 
 
-ALL = [folders, new_folder, duplicate, duplicate_text, rename, move, trash, copy_to_disk, comment, eject, restart,
+ALL = [folders, size, new_folder, duplicate, duplicate_text, rename, move, trash, copy_to_disk, comment, eject, restart,
        restart_ejected, host_unmount, host_changes, rename_folder, alias,
        open_document, open_dialog, save, save_protected, save_dos, long_names, save_as]
 

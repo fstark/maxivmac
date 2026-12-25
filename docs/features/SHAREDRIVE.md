@@ -112,8 +112,7 @@ and changes files and drives on the host:
   made.  On 7.5.3, SimpleText can't open files either.
 - **Unmounting from the host and refreshing open windows need the INIT of the end of
   December 2026.**  With an older one, the volume stays on the desktop, and new files
-  show up when the window is opened again.
-- On System 7 the window says "zero K in disk" and the drive has a plain icon.
+  show up when the window is opened again.  The window also says "zero K in disk".
 - System 7.5.3 on a Plus shows two alerts at start-up, from Foreign File Access and
   QuickTime.  They have nothing to do with the shared drive.
 - MultiFinder: supported.  The INIT patches OS traps globally.
@@ -217,6 +216,8 @@ and changes files and drives on the host:
   you save the file from the Mac, they are saved as `?`. Files whose *name* has
   such characters are not shown.
 - **Files over 2 GB** are not shown.
+- **The size of the drive** is at most 2 GB for the Mac: up to 1000 MB available, if
+  the host has them, and the rest in use.  Only the first 5000 files are counted.
 - **Files the host protects** can be opened, but not changed.
 - **Host changes appear after about 2 seconds of the Mac's time.**  The Finder then
   updates its open windows when it next looks, which can take a minute.  Only
@@ -316,7 +317,7 @@ catalog.
 | `kOurDrvrRefNum` | −64 | Driver reference number |
 | `kRootDirID` | 2 | HFS root directory ID |
 | `kAllocBlkSize` | 32 KB | Virtual allocation block size |
-| `kTotalAllocBlks` | 32000 | ≈ 1 GB virtual capacity |
+| `kTotalAllocBlks` | 32000 | size of the drive until the host gives the real one |
 
 **FCB usage:** the INIT repurposes the standard 94-byte FCB entry.
 `fcbHostHandle` (offset 34, normally `fcbBTCBPtr`) stores the opaque
@@ -333,6 +334,7 @@ The command codes are in `macsrc/init/defs.h`, and `ExtnExtFSDispatch` in
   and drives with new or missing files.  For the last, it gives the volume another
   modification date, which makes the Finder read its open windows again.
 - **`$220`, `$221`:** commands from the host for the guest (`guest launch`).
+- **`$21E`:** size, file counts and creation date of a drive, for its VCB.
 - **`$23x`, `$24x`:** File Manager calls passed on with their parameter block.
 
 ### Host-side catalog

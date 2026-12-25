@@ -537,13 +537,34 @@ static OSErr TrapRename(char *pb, Globals *g, short isHFS)
 	return host_err_passthrough(g->regBase);
 }
 
+static short VCBToSlot(Ptr vcb, Globals *g);
+
+/*
+	Size, counts and creation date of the volume, from the host.  In the VCB, as
+	the Finder reads them there too.
+*/
+void UpdateVolume(Globals *g, short slot)
+{
+	Ptr v = g->vcb[slot];
+
+	if (v == NULL) return;
+	reg_set(g->regBase, 0, (unsigned long)slot);
+	reg_command(g->regBase, kExtFSVolumeInfo);
+	if (reg_result(g->regBase) != 0) return;
+	*(short *)(v + 26) = (short)reg_get(g->regBase, 0); /* vcbNmAlBlks */
+	*(short *)(v + 42) = (short)reg_get(g->regBase, 1); /* vcbFreeBks */
+	*(short *)(v + 20) = (short)reg_get(g->regBase, 2); /* vcbNmFls */
+	*(long *)(v + 114) = reg_get(g->regBase, 2);		/* vcbFilCnt */
+	*(long *)(v + 118) = reg_get(g->regBase, 3);		/* vcbDirCnt */
+	*(long *)(v + 10) = reg_get(g->regBase, 4);		/* vcbCrDate */
+}
+
 static OSErr TrapGetVolInfo(char *pb, Globals *g, short isHFS)
 {
 	unsigned long nameAddr = *(unsigned long *)(pb + pb_ioNamePtr);
 	Ptr v;
-	unsigned long fileCount, dirCount, totalBytes;
 	short vidx = *(short *)(pb + pb_ioVolIndex);
-	short driveNum;
+	short slot;
 
 	/* Indexed VCB walk: only handle if Nth VCB is ours */
 	if (vidx > 0)
@@ -606,13 +627,8 @@ static OSErr TrapGetVolInfo(char *pb, Globals *g, short isHFS)
 		}
 		if (v == NULL) return 1; /* not ours */
 	}
-	driveNum = *(short *)(v + 72);
-
-	/* Query host for fresh counts */
-	reg_command(g->regBase, kCmdGetVol);
-	fileCount = reg_get(g->regBase, 0);
-	totalBytes = reg_get(g->regBase, 1);
-	dirCount = reg_get(g->regBase, 2);
+	slot = VCBToSlot(v, g);
+	if (slot >= 0) UpdateVolume(g, slot);
 
 	/* Copy volume name from VCB */
 	if (nameAddr != 0)
@@ -635,32 +651,27 @@ static OSErr TrapGetVolInfo(char *pb, Globals *g, short isHFS)
 	*(long *)(pb + 30) = *(long *)(v + 10); /* ioVCrDate */
 	*(long *)(pb + 34) = *(long *)(v + 14); /* ioVLsMod */
 	*(short *)(pb + 38) = 0;				/* ioVAtrb */
-	*(short *)(pb + 40) = (short)fileCount; /* ioVNmFls */
+	*(short *)(pb + 40) = *(short *)(v + 20); /* ioVNmFls */
 	*(short *)(pb + 42) = 0;				/* ioVBitMap */
 	*(short *)(pb + 44) = 0;				/* ioVAllocPtr */
-	*(short *)(pb + pb_ioVNmAlBlks) = kTotalAllocBlks;
+	*(short *)(pb + pb_ioVNmAlBlks) = *(short *)(v + 26);
 	*(long *)(pb + pb_ioVAlBlkSiz) = kAllocBlkSize;
 	*(long *)(pb + pb_ioVClpSiz) = kAllocBlkSize;
 	*(short *)(pb + 56) = 0;			 /* ioAlBlSt */
-	*(long *)(pb + 58) = fileCount + 16; /* ioVNxtCNID */
-	{
-		long usedBlks = (long)((totalBytes + kAllocBlkSize - 1) / kAllocBlkSize);
-		long freeBlks = kTotalAllocBlks - usedBlks;
-		if (freeBlks < 0) freeBlks = 0;
-		*(short *)(pb + pb_ioVFrBlk) = (short)freeBlks;
-	}
+	*(long *)(pb + 58) = *(long *)(v + 114) + 16; /* ioVNxtCNID */
+	*(short *)(pb + pb_ioVFrBlk) = *(short *)(v + 42);
 
 	if (isHFS)
 	{
 		*(short *)(pb + 64) = 0x4244;		  /* ioVSigWord */
-		*(short *)(pb + 66) = driveNum;		  /* ioVDrvInfo */
+		*(short *)(pb + 66) = *(short *)(v + 72); /* ioVDrvInfo */
 		*(short *)(pb + 68) = kOurDrvrRefNum; /* ioVDRefNum */
 		*(short *)(pb + 70) = 0x5344;		  /* ioVFSID = 'SD' */
 		*(long *)(pb + 72) = 0;				  /* ioVBkUp */
 		*(short *)(pb + 76) = 0;			  /* ioVSeqNum */
 		*(long *)(pb + 78) = 0;				  /* ioVWrCnt */
-		*(long *)(pb + 82) = fileCount;		  /* ioVFilCnt */
-		*(long *)(pb + 86) = dirCount;		  /* ioVDirCnt */
+		*(long *)(pb + 82) = *(long *)(v + 114);  /* ioVFilCnt */
+		*(long *)(pb + 86) = *(long *)(v + 118);  /* ioVDirCnt */
 		mem_zero(pb + 90, 32);				  /* ioVFndrInfo */
 	}
 	return kNoErr;
@@ -1106,6 +1117,7 @@ void MountNewDrive(Globals *g, short slot, short vRefNum, short driveNum)
 	*(short *)(v + 74) = kOurDrvrRefNum;
 	*(short *)(v + 76) = 0x5344; /* vcbFSID = 'SD' */
 	*(short *)(v + 78) = vRefNum;
+	UpdateVolume(g, slot);
 
 	Enqueue((QElemPtr)v, (QHdrPtr)kVCBQHdr);
 

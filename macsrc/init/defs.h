@@ -248,6 +248,7 @@
 #define kCmdUnmount 0x021B
 #define kExtFSPollUnmount 0x021C
 #define kExtFSPollChange 0x021D
+#define kExtFSVolumeInfo 0x021E
 #define kExtFSGuestCmd 0x0220
 #define kExtFSLaunchFailed 0x0221
 
@@ -410,6 +411,7 @@ short DispatchHFS(char *pb, short selector);
 void InitTrapTables(void);
 void MountNewDrive(Globals *g, short slot, short vRefNum, short driveNum);
 void RemoveDrive(Globals *g, short slot);
+void UpdateVolume(Globals *g, short slot);
 
 /* ---- Function prototypes — init.c ---- */
 
