@@ -43,6 +43,7 @@ typedef struct {
     Str63   initFileName;
     long    oldFilter;         /* previous jGNEFilter to chain */
     long    lastPollTick;
+    long    lastCmdTick;
 } Globals;
 ```
 
@@ -67,10 +68,12 @@ typedef struct {
 1. Save registers, `SetUpA4()`, retrieve `Globals *g`
 2. `SyncClipboard(g, event, gotEvent)` — clipboard sync, every 30 ticks and before each event
 3. `PollMounts(g)` — check for new host-shared volumes, post `diskEvt` if found
-4. `PollGuestCmd(g)` — check for host commands: `_Launch` (cmd 1), `ExitToShell` (cmd 2), `ShutDwnPower` (cmd 3)
+4. `PollGuestCmd(g)` — in the front application, check for host commands: launch (cmd 1, `LaunchApp`), `ExitToShell` (cmd 2), `ShutDwnPower` (cmd 3)
 5. `RestoreA4()`, restore registers, chain to `g->oldFilter`
 
 Mount polling and guest commands run at most once per tick.
+
+`LaunchApp` starts an application next to the current one when `Gestalt` says the system can: with an `FSSpec` on System 7, by name (Tech Note 126) under MultiFinder. Otherwise it uses the old `_Launch`, which replaces the current application. Failures go to the host with command $0221. Run `macsrc/tests/launch.sh` after any change.
 
 ## Clipboard Sync
 

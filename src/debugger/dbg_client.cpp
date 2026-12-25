@@ -7,6 +7,7 @@
 
 #include "debugger/dbg_io.h"
 
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -42,17 +43,28 @@ static std::string FindSocket()
 		std::fprintf(stderr, "No debug server found.\n");
 		return {};
 	}
-	if (g.gl_pathc == 1)
+	/* An emulator that was killed leaves its socket behind */
+	std::vector<std::string> alive;
+	for (size_t i = 0; i < g.gl_pathc; ++i)
 	{
-		std::string result = g.gl_pathv[0];
-		globfree(&g);
-		return result;
+		int pid = 0;
+		if (std::sscanf(g.gl_pathv[i], "/tmp/maxivmac-dbg-%d.sock", &pid) == 1 &&
+			kill(pid, 0) != 0 && errno == ESRCH)
+			unlink(g.gl_pathv[i]);
+		else
+			alive.push_back(g.gl_pathv[i]);
+	}
+	globfree(&g);
+	if (alive.size() == 1) return alive[0];
+	if (alive.empty())
+	{
+		std::fprintf(stderr, "No debug server found.\n");
+		return {};
 	}
 	std::fprintf(stderr, "Multiple debug servers found:\n");
-	for (size_t i = 0; i < g.gl_pathc; ++i)
-		std::fprintf(stderr, "  %s\n", g.gl_pathv[i]);
+	for (auto &path : alive)
+		std::fprintf(stderr, "  %s\n", path.c_str());
 	std::fprintf(stderr, "Use --socket=PATH to select one.\n");
-	globfree(&g);
 	return {};
 }
 
@@ -89,13 +101,39 @@ enum class Response
 	Closed, // the emulator has gone
 };
 
+static volatile std::sig_atomic_t s_ctrlC = 0;
+
+static void OnCtrlC(int)
+{
+	s_ctrlC = 1;
+}
+
+/* Ctrl-C while waiting for an answer stops the guest; a second one, the client */
 static Response RecvResponse(int fd)
 {
+	struct sigaction sa = {}, saved = {};
+	sa.sa_handler = OnCtrlC;
+	sa.sa_flags = static_cast<int>(SA_RESETHAND); /* and no SA_RESTART: recv returns */
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGINT, &sa, &saved);
+	struct Restore
+	{
+		struct sigaction &old;
+		~Restore() { sigaction(SIGINT, &old, nullptr); }
+	} restore{saved};
+
 	char buf[4096];
 	bool failed = false;
 	for (;;)
 	{
 		const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+		if (s_ctrlC)
+		{
+			s_ctrlC = 0;
+			static constexpr char kInterrupt[] = "interrupt\n";
+			(void)send(fd, kInterrupt, sizeof(kInterrupt) - 1, 0);
+		}
+		if (n < 0 && errno == EINTR) continue;
 		if (n <= 0) return Response::Closed;
 		for (ssize_t i = 0; i < n; ++i)
 		{
@@ -205,9 +243,8 @@ int DebugClientMain(int argc, char *argv[])
 		else
 			lines = SplitCommands(command);
 
-		Response r = Response::Failed;
-		if (RecvResponse(fd) != Response::Closed) /* the prompt; an old failure is not ours */
-			r = Response::Ok;
+		Response r = RecvResponse(fd); /* the prompt, or a refusal */
+		if (r == Response::Closed) r = Response::Failed;
 		for (size_t i = 0; r == Response::Ok && i < lines.size(); ++i)
 			r = RunCommand(fd, lines[i]);
 		std::fflush(stdout);

@@ -19,6 +19,9 @@ The emulator has a built-in debugger with a client-server model:
 - **Modes**: one-shot (`debug "cmd"`), interactive (`debug`),
   script (`debug --script=file.dbg`).
 
+- **Running guest**: `debug "continue &"` leaves it running.  Later clients can
+  inspect it, click, type and take screenshots; `debug "interrupt"` stops it.
+
 ## Typical Workflow
 
 ### 1. Launch emulator with debug server

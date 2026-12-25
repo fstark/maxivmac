@@ -19,8 +19,11 @@
 #include "platform/platform.h"
 #include "storage/host_volume.h"
 #include "storage/drive_manager.h"
+#include "util/macroman.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdlib>
@@ -50,6 +53,7 @@ static constexpr uint16_t kExtFSPollMount = 0x219;
 static constexpr uint16_t kExtFSGetVolName = 0x21A;
 static constexpr uint16_t kExtFSUnmount = 0x21B;
 static constexpr uint16_t kExtFSGuestCmd = 0x220;
+static constexpr uint16_t kExtFSLaunchFailed = 0x221;
 
 /* ── Guest command channel ─────────────────────────── */
 
@@ -504,6 +508,18 @@ static void pbWriteRootDir(PBRef pb, uint32_t nameAddr, storage::HostVolume &vol
 	if (nameAddr) writePascalString(nameAddr, std::string(volName));
 }
 
+/* Is this the drive itself: its name in the root's parent, or "Name:"? */
+static bool namesRoot(uint32_t dirID, std::string_view name, std::string_view volumeName)
+{
+	if (name.ends_with(':'))
+		name.remove_suffix(1);
+	else if (dirID != kRootParentID)
+		return false;
+	return std::equal(name.begin(), name.end(), volumeName.begin(), volumeName.end(),
+					  [](unsigned char a, unsigned char b)
+					  { return std::tolower(a) == std::tolower(b); });
+}
+
 /*
 	PBGetCatInfo (IM IV-155).  Three modes:
 	  ioFDirIndex > 0  — indexed enumeration of directory contents
@@ -545,6 +561,11 @@ static OSErr PbGetCatInfo(PBRef pb, bool isHFS)
 	{
 		/* By-name lookup */
 		std::string name = readPascalString(nameAddr);
+		if (namesRoot(dirID, name, s_drives.volumeName(slot)))
+		{
+			pbWriteRootDir(pb, nameAddr, *vol, s_drives.volumeName(slot));
+			return 0;
+		}
 		if (!name.empty())
 		{
 			e = vol->findByPath(dirID, name);
@@ -1158,6 +1179,18 @@ static void RegFatal(uint32_t regParam[], uint16_t &regResult)
 	std::exit(EXIT_FAILURE);
 }
 
+/* The application of a `guest launch` could not be started. */
+static void RegLaunchFailed(uint32_t regParam[], uint16_t &regResult)
+{
+	const int err = static_cast<int16_t>(regParam[0]);
+	const std::string raw = readPascalString(regParam[1]);
+	const auto path = UTF8FromMacRoman({reinterpret_cast<const uint8_t *>(raw.data()), raw.size()});
+	const std::string msg = "cannot launch \"" + path + "\": error " + std::to_string(err);
+	DIAG(INIT, "%s\n", msg.c_str());
+	if (auto *dbg = Debugger::instance()) dbg->guestError(msg);
+	regResult = 0;
+}
+
 /* Write bytes from guest RAM into an open fork. */
 static void RegWrite(uint32_t regParam[], uint16_t &regResult)
 {
@@ -1318,6 +1351,10 @@ void ExtnExtFSDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 			s_guestCmdPath.clear();
 			break;
 		}
+
+		case kExtFSLaunchFailed:
+			RegLaunchFailed(regParam, regResult);
+			break;
 
 		/* PB-based commands */
 		case kPB_GetCatInfo:

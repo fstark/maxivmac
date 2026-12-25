@@ -12,3 +12,7 @@ We mount a test shared drive and open a file from within, checking that
 ## Clipboard
 
 `clipboard.sh [INIT directory]` checks clipboard sync on System 6.0.8, on a Plus and a Mac II (about 30 seconds). Run it after any change to the INIT. The scripts are `clip-apps.dbg` and `clip-images.dbg`.
+
+## Launching
+
+`launch.sh [INIT directory]` checks `guest launch` and `guest exittoshell` on a Plus and a Mac II, with the System 6 Finder, MultiFinder and System 7, from a disk and from a shared drive (about 30 seconds). The script is `launch.dbg`.

@@ -23,7 +23,8 @@ static std::function<void(const InitInfo &)> s_initIdentListener;
 
 bool InitInfo::isStale() const
 {
-	return loaded_ && version_ != kMaxivmacVersion;
+	const std::string_view shipped = kShippedInitVersion;
+	return loaded_ && !shipped.empty() && version_ != shipped;
 }
 
 void InitInfo::populate(int apiVer, std::string_view version, int16_t vRefNum, int32_t dirID,

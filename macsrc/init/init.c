@@ -6,6 +6,8 @@
 
 #include "defs.h"
 #include "version.h"
+#include <GestaltEqu.h>
+#include <Processes.h>
 
 /* ================================================================ */
 /*            Dynamic 68k stub generation                           */
@@ -253,95 +255,157 @@ static void PollMounts(Globals *g)
 	}
 }
 
+/*
+	Find an application by its path, on any volume.  Not with FSMakeFSSpec,
+	which doesn't know the shared drives.
+*/
+static OSErr FindApp(Str255 path, short *vRefNum, long *dirID, short *fileFlags)
+{
+	HParamBlockRec vpb;
+	CInfoPBRec cpb;
+	Str255 name;
+	OSErr err;
+
+	/* PBHGetVInfo writes the volume's name over the path */
+	pstr_copy((char *)name, (char *)path);
+	mem_zero((char *)&vpb, sizeof(vpb));
+	vpb.volumeParam.ioNamePtr = name;
+	vpb.volumeParam.ioVolIndex = -1;
+	err = PBHGetVInfo(&vpb, false);
+	if (err != noErr) return err;
+	*vRefNum = vpb.volumeParam.ioVRefNum;
+
+	pstr_copy((char *)name, (char *)path);
+	mem_zero((char *)&cpb, sizeof(cpb));
+	cpb.hFileInfo.ioNamePtr = name;
+	cpb.hFileInfo.ioVRefNum = *vRefNum; /* or a shared drive isn't recognised */
+	err = PBGetCatInfo(&cpb, false);
+	if (err != noErr) return err;
+	if (cpb.hFileInfo.ioFlAttrib & 0x10) return fnfErr; /* a folder */
+	*dirID = cpb.hFileInfo.ioFlParID;
+	*fileFlags = cpb.hFileInfo.ioFlFndrInfo.fdFlags;
+	return noErr;
+}
+
+/*
+	Launch an application by its full path, e.g. "Macintosh:Think C:THINK C 5.0".
+
+	System 7 and MultiFinder start it next to the current application.  The old
+	Finder replaces the current application, so this returns only if it fails.
+*/
+static OSErr LaunchApp(Str255 path)
+{
+	Str255 name;
+	short vRefNum;
+	short fileFlags;
+	long dirID;
+	long attr;
+	short lastColon = 0;
+	short i;
+	OSErr err;
+
+	/* The old _Launch doesn't return when it can't find the application */
+	err = FindApp(path, &vRefNum, &dirID, &fileFlags);
+	if (err != noErr) return err;
+
+	for (i = 1; i <= path[0]; i++)
+		if (path[i] == ':') lastColon = i;
+	name[0] = path[0] - lastColon;
+	for (i = 1; i <= name[0]; i++)
+		name[i] = path[lastColon + i];
+
+	if (Gestalt(gestaltOSAttr, &attr) != noErr) attr = 0;
+	if (attr & (1L << gestaltLaunchFullFileSpec))
+	{
+		FSSpec spec;
+		LaunchParamBlockRec pb;
+
+		spec.vRefNum = vRefNum;
+		spec.parID = dirID;
+		pstr_copy_max((char *)spec.name, (char *)name, 63);
+		mem_zero((char *)&pb, sizeof(pb));
+		pb.launchBlockID = extendedBlock;
+		pb.launchEPBLength = extendedBlockLen;
+		pb.launchControlFlags = launchContinue + launchNoFileFlags;
+		pb.launchAppSpec = &spec;
+		return LaunchApplication(&pb);
+	}
+	else
+	{
+		WDPBRec wpb;
+		struct
+		{
+			Ptr namePtr;	/* pointer to Pascal string filename */
+			short config;	/* sound/screen buffer config (0=normal) */
+			short blockID;	/* extendedBlock if the rest is used: Tech Note 126 */
+			long blockLen;	/* length of the rest */
+			short fileFlags;
+			long flags;
+		} launchPB;
+
+		/* The application starts in its own folder */
+		mem_zero((char *)&wpb, sizeof(wpb));
+		wpb.ioVRefNum = vRefNum;
+		wpb.ioWDDirID = dirID;
+		err = PBHSetVol(&wpb, false);
+		if (err != noErr) return err;
+
+		launchPB.namePtr = (Ptr)name;
+		launchPB.config = 0;
+		launchPB.blockID = 0;
+		if (attr & (1L << gestaltLaunchCanReturn))
+		{
+			launchPB.blockID = extendedBlock;
+			launchPB.blockLen = 6;
+			launchPB.fileFlags = fileFlags;
+			launchPB.flags = 0xC0000000L; /* come back here */
+		}
+		asm {
+			LEA     launchPB, A0
+			DC.W    0xA9F2  ; _Launch
+			MOVE.W  D0, err
+		}
+		return err < 0 ? err : noErr; /* MultiFinder returns a process number */
+	}
+}
+
 static void PollGuestCmd(Globals *g)
 {
-	Str255 pathBuf;
-	struct
-	{
-		Ptr namePtr;  /* pointer to Pascal string filename */
-		short config; /* sound/screen buffer config (0=normal) */
-	} launchPB;
+	Str255 path;
 
-	pathBuf[0] = 0;
-	reg_set(g->regBase, 0, (unsigned long)pathBuf);
+	/*
+		Once per tick.  Background applications come here too, and must not use
+		up the front one's turn.  When every application sleeps until its next
+		event, the command waits for one.
+	*/
+	if (*(short *)kCurApRefNum != g->frontApp || TickCount() == g->lastCmdTick) return;
+	g->lastCmdTick = TickCount();
+
+	path[0] = 0;
+	reg_set(g->regBase, 0, (unsigned long)path);
 	reg_command(g->regBase, kExtFSGuestCmd);
+	switch (reg_result(g->regBase))
 	{
-		unsigned short cmd = reg_result(g->regBase);
-		if (cmd == 1)
+		case 1:
 		{
-			/* Split path at last ':' — SetVol to parent dir,
-			   then _Launch with just the filename.
-			   e.g. "Macintosh:Think C:THINK C 5.0"
-			   -> SetVol("Macintosh:Think C")
-			   -> _Launch("THINK C 5.0") */
-			short lastColon = 0;
-			short i;
-			for (i = 1; i <= pathBuf[0]; i++)
-				if (pathBuf[i] == ':') lastColon = i;
-
-			if (lastColon > 0)
+			OSErr err = LaunchApp(path);
+			if (err != noErr)
 			{
-				Str255 dirPath;
-				Str255 appName;
-				/* dirPath = everything up to and including the last colon
-				   (trailing colon tells HFS to treat a bare volume name
-				   as a volume, not a filename in the current directory) */
-				dirPath[0] = lastColon;
-				for (i = 1; i <= lastColon; i++)
-					dirPath[i] = pathBuf[i];
-				/* appName = everything after the last colon */
-				appName[0] = pathBuf[0] - lastColon;
-				for (i = 1; i <= appName[0]; i++)
-					appName[i] = pathBuf[lastColon + i];
-
-				/* Set working directory to app's parent folder */
-				{
-					HParamBlockRec vpb;
-					OSErr err;
-					mem_zero((char *)&vpb, sizeof(vpb));
-					vpb.volumeParam.ioNamePtr = (StringPtr)dirPath;
-					vpb.volumeParam.ioVRefNum = 0;
-					err = PBHSetVol(&vpb, false);
-					if (err != noErr)
-						dbg_log2(g->regBase, "launch: PBHSetVol(\"%S\") err=%ld",
-								 (unsigned long)dirPath, (long)err);
-				}
-
-				/* Launch with just the filename */
-				launchPB.namePtr = (Ptr)appName;
-				launchPB.config = 0;
-				asm {
-					LEA     launchPB, A0
-					DC.W    0xA9F2  ; _Launch
-				}
-				/* _Launch does not return on success */
-				dbg_log1(g->regBase, "launch: _Launch(\"%S\") returned unexpectedly",
-						 (unsigned long)appName);
+				reg_set(g->regBase, 0, (long)err);
+				reg_set(g->regBase, 1, (unsigned long)path);
+				reg_command(g->regBase, kExtFSLaunchFailed);
 			}
-			else
-			{
-				/* No colon — bare filename, use current WD */
-				launchPB.namePtr = (Ptr)pathBuf;
-				launchPB.config = 0;
-				asm {
-					LEA     launchPB, A0
-					DC.W    0xA9F2  ; _Launch
-				}
-				dbg_log1(g->regBase, "launch: _Launch(\"%S\") returned unexpectedly",
-						 (unsigned long)pathBuf);
-			}
+			break;
 		}
-		else if (cmd == 2)
-		{
+		case 2:
 			/* Terminate current application, return to Finder. */
 			ExitToShell();
-		}
-		else if (cmd == 3)
-		{
+			break;
+		case 3:
 			/* Clean shutdown — on Plus/SE shows "safe to turn off",
 			   on Mac II powers off via ADB power manager. */
 			ShutDwnPower();
-		}
+			break;
 	}
 }
 
@@ -370,13 +434,13 @@ void FilterEntry(void)
 			/* Clipboard sync (internally throttled to 30 ticks) */
 			SyncClipboard(g, event, gotEvent != 0);
 
-			/* Mount polling + guest commands (every tick) */
+			/* Mount polling (every tick) */
 			if (TickCount() != g->lastPollTick)
 			{
 				g->lastPollTick = TickCount();
 				PollMounts(g);
-				PollGuestCmd(g);
 			}
+			PollGuestCmd(g);
 		}
 		oldFilter = (g != NULL) ? g->oldFilter : 0;
 	}

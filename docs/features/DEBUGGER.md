@@ -76,7 +76,8 @@ All commands use the shortest unambiguous prefix (e.g. `b` for `break`,
 
 | Command | Short | Description |
 |---------|-------|-------------|
-| `run` / `continue` | `r` / `c` | Resume execution until next breakpoint or Ctrl-C |
+| `run` / `continue` | `r` / `c` | Resume execution until next breakpoint or Ctrl-C. `continue &` gives a debug client its prompt back at once |
+| `interrupt` | | Stop a guest that runs in the background |
 | `next [N]` | `n` | Execute N instructions (default 1), stepping *over* calls |
 | `step [N]` | `s` | Execute N instructions (default 1), stepping *into* calls |
 | `finish` | `fin` | Run until current function or trap handler returns |
@@ -639,9 +640,32 @@ client then exits with status 1.  It also does when a `wait` times out, or when
 the emulator goes away without being told to `quit` or `exit`.
 
 **Socket auto-discovery:** when `--socket` is not provided, the client
-looks for a single `/tmp/maxivmac-dbg-*.sock` file.  If exactly one
-exists, it connects.  If multiple exist, it lists them and exits with
+looks for a single `/tmp/maxivmac-dbg-*.sock` file, after deleting those of
+emulators that are gone.  If exactly one exists, it connects.  If multiple exist, it lists them and exits with
 an error asking the user to specify `--socket=`.
+
+### Working with a running guest
+
+`continue &` answers at once and leaves the guest running.  Clients can then
+come and go:
+
+```sh
+maxivmac debug "continue &"
+maxivmac debug "info reg"                     # paused only while this runs
+maxivmac debug 'guest click 100 60; wait for 2s; guest screenshot "menu"'
+maxivmac debug "interrupt"                    # stop it, e.g. to step
+```
+
+- A `wait` started this way leaves the guest running when it is over.
+- `step`, `next` and `finish` need a stopped guest.
+- If a breakpoint stops the guest while no client is connected, the next
+  client is told why.
+- Ctrl-C in a client that waits for an answer stops the guest; a second one
+  ends the client.
+- A client that leaves, even in the middle of a `continue`, doesn't affect
+  the guest.
+
+`SIGTERM` ends the server, running or stopped.
 
 ### Protocol
 
@@ -657,8 +681,9 @@ Server → Client:  $00400E2A: 4E75  RTS\n
 ```
 
 The server accepts one client connection at a time (serialized).
-A second connection blocks until the first disconnects.  The emulator
-is single-threaded, so concurrent commands are not meaningful.
+A second one is refused with an error.  The emulator is single-threaded:
+it looks for commands once per tick while the guest runs.  While a client
+waits for an answer, the server accepts only `interrupt` from it.
 
 **One-shot mode:** connect → send → read until EOT → print → close.
 
@@ -771,8 +796,9 @@ All guest interaction commands use the `guest` prefix.
 (dbg) guest shutdown
 ```
 
-`launch` queues a command for the SharedDrive INIT which sets the
-working directory and calls `_Launch`.  The path uses Mac `:` separators.
+`launch` queues a command for the INIT, which starts the application
+the next time the front application asks for an event.  The path uses Mac
+`:` separators.  See [SCRIPTING.md](SCRIPTING.md#guest-launch).
 
 ### Dialog Introspection & Clicking
 

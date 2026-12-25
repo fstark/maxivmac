@@ -1,0 +1,27 @@
+# Start an application, quit it, start it again.
+set default-timeout 300s
+wait text "Special"
+wait for 64s
+%%MULTIFINDER%%
+guest launch "%%APP%%"
+wait text "Untitled"
+wait for 64s
+guest exittoshell
+wait for 64s
+guest launch "%%APP%%"
+wait text "Untitled"
+wait for 32s
+# Is it alive?
+guest type "hello"
+wait for 24s
+guest key cmd-A
+wait for 16s
+guest key cmd-C
+wait for 48s
+guest clipboard
+# TeachText may be asleep: under MultiFinder, a command waits for an event
+guest key Right
+# Ends the script with "FAIL: cannot launch ... error -43"
+guest launch "Macintosh:Not there"
+wait for 100s
+exit 0

@@ -160,10 +160,8 @@ Mac Plus • System 6.0.7 • INIT dev-0054e84 (outdated)
 Mac Plus • System 6.0.7 • No INIT installed
 ```
 
-Comparison is string equality between the INIT's reported version and
-the host binary's compiled-in version.  This is best-effort — the
-binary may have changed without a new commit (same version string,
-different content).
+The INIT is up to date when it reports the version of the INIT we ship,
+which is compiled into the app (see [INIT_VERSION.md](INIT_VERSION.md)).
 
 ## Future Work
 

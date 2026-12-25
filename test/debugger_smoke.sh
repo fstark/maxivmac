@@ -402,6 +402,68 @@ status "semicolon in quotes" 0 'type "a;b"' 'guest type "a;b"'
 status "a wait that times out" 1 "TIMEOUT" 'wait text "never" 50ms'
 status "still there after a timeout" 0 "00000003" "print 3"
 
+# Tests: a running guest.  Clients come and go while it runs.
+status "continue in the background" 0 "[running]" "continue &"
+status "commands while it runs" 0 "00000004" "print 4; info reg"
+status "no step while it runs" 1 "interrupt' it first" "step"
+status "a wait while it runs" 0 "00000005" "wait for 200ms; print 5"
+status "still running after the wait" 1 "interrupt' it first" "next"
+status "interrupt" 0 "[interrupted]" "interrupt"
+status "interrupt when stopped" 0 "already stopped" "interrupt"
+
+# Test: a second client is refused; Ctrl-C in the first stops the guest.
+# Background jobs of a script ignore SIGINT, hence the -m.
+set -m
+$MAXIVMAC debug --socket="$SOCK" "continue; print 6" >"$SERVER_DIR/ctrlc.txt" 2>/dev/null &
+CLIENT=$!
+set +m
+sleep 0.5
+status "a second client is refused" 1 "another client is connected" "print 7"
+kill -INT $CLIENT
+RC=0
+wait $CLIENT || RC=$?
+if [ $RC -eq 0 ] && grep -qF "[interrupted]" "$SERVER_DIR/ctrlc.txt" && grep -qF 00000006 "$SERVER_DIR/ctrlc.txt"; then
+    echo "  PASS: Ctrl-C in the client"
+    SPASS=$((SPASS + 1))
+else
+    echo "  FAIL: Ctrl-C in the client (exit $RC)"
+    SFAIL=$((SFAIL + 1))
+fi
+
+# Test: a client killed while it waits leaves the guest running
+$MAXIVMAC debug --socket="$SOCK" "continue" >/dev/null 2>&1 &
+CLIENT=$!
+sleep 0.3
+kill -9 $CLIENT
+wait $CLIENT 2>/dev/null || true
+sleep 0.2
+status "still running without its client" 1 "interrupt' it first" "step"
+status "interrupt it later" 0 "[interrupted]" "interrupt"
+
+# Test: SIGTERM ends a server that waits for a command.  Not this one: quit is
+# tested below.
+$MAXIVMAC --debugserver="$SERVER_DIR/term.sock" --headless --model="$MODEL" >/dev/null 2>&1 &
+TERM_PID=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ -S "$SERVER_DIR/term.sock" ] && break
+    sleep 0.1
+done
+sleep 0.3
+kill -TERM $TERM_PID
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    kill -0 $TERM_PID 2>/dev/null || break
+    sleep 0.1
+done
+if kill -0 $TERM_PID 2>/dev/null; then
+    echo "  FAIL: SIGTERM at the prompt"
+    SFAIL=$((SFAIL + 1))
+    kill -9 $TERM_PID
+else
+    echo "  PASS: SIGTERM at the prompt"
+    SPASS=$((SPASS + 1))
+fi
+wait $TERM_PID 2>/dev/null || true
+
 # Test: quit (terminates server)
 status "quit" 0 "Quitting" "quit; print 222"
 wait $SERVER_PID 2>/dev/null || true

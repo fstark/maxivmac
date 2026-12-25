@@ -26,6 +26,7 @@
 #include "core/diag.h"
 #include "core/config_loader.h"
 #include "config/mac_file.h"
+#include "platform/common/keyboard_map.h"
 #include "platform/common/tick_timer.h"
 #include "platform/version.h"
 #include "core/rig.h"
@@ -207,6 +208,7 @@ static void SixtiethEndNotify()
 		CheckScreenBreakpoints();
 		CheckScriptTimeouts();
 		CheckScriptSignals();
+		if (auto *dbg = Debugger::instance()) dbg->pollClient();
 	}
 }
 
@@ -657,6 +659,7 @@ void ProgramEarlyInit(int argc, char *argv[])
 		if (listenFd < 0) std::exit(1);
 		std::fprintf(stderr, "debugserver: listening on %s\n", path.c_str());
 		Debugger::create(CreateSocketIO(listenFd).release());
+		g_runInBackground = true; /* the client's window is in front, not ours */
 		g_debuggerActive = true;
 #else
 		std::fprintf(stderr, "Debug server is not supported on Windows.\n");

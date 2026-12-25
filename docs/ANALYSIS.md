@@ -189,6 +189,8 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-26 | Text conversion depends only on type `TEXT` and can't be turned off for some files, such as C sources. | Per-type or per-folder setting, decided with SD-3 | C | S-M |
 | SD-27 | Host files of 4 GB or more show a wrapped size, so a copy made in the guest is silently cut short. | Hide them, or show them as locked | C | S |
 | SD-28 | **File dates were converted as UTC**, but a classic Mac works in local time. Harmless while its clock was wrong too; with the right time every file would be off by the time zone, and wrong dates written back to the host. | **Done.** One conversion, with the offset the guest clock uses (`classic/mac_time.h`) | C | S |
+| SD-29 | **The Finder reports that a shared drive "needs minor repairs"**, then that the desktop could not be completely rebuilt (System 6). At the end of a rebuild it looks up the drive by name in directory 1, the root's parent, and we answered "file not found". | **Done.** `GetCatInfo` finds the root by its name | C | S |
+| SD-30 | **Full paths without a volume reference are not recognised on System 7:** `PBGetCatInfo("shared:File")` with `ioVRefNum` 0 goes to the ROM, which answers -58. | Look at the volume name in the path before passing a call on | C | S |
 | CLP-1 | **The clipboard redesign was lost by accident.** It was finished on 2026-05-10 (`c98a49c`, `7a70d00`). Three hours later `18f46c8`, a logging change, overwrote `clip.c` with an older copy, and `0f455b5` dropped the host half. Causes CLP-2 to CLP-4. | **Done**, with a different guest side: the lost one let a background application overwrite a host copy under MultiFinder. See `CLIPBOARD.md`; `macsrc/tests/clipboard.sh` guards it | R (git) | M |
 | CLP-2 | Copying text and an image together from the Mac loses the text: each one replaces the whole host clipboard (`host_pasteboard.cpp:90, 141`). The lost version made two calls too. | **Done.** Staged, then written in one go | C | S |
 | CLP-3 | Image changes are missed: only dimensions are compared, in both directions (`extn_clip.cpp:238`, `extn_clip_pict.cpp:127`). | **Done.** Contents are compared | C | S |
@@ -292,8 +294,8 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | DBG-5 | Watchpoints report an old value of 0, unmasked new values, and longs as two words. | **Done.** Whole old and new values, and the address of the instruction | C | M |
 | DBG-6 | Out-of-bounds read for traps that take their selector on the stack, such as SCSIDispatch (`debugger.cpp`, `trapHook`). | **Done.** No more bad read. Breakpoints on those selectors still never fire (DBG-10) | C | S |
 | DBG-7 | Examining memory performs real device reads, which can change device state. | **Done.** `PeekMem()`: devices show as `--`, or give an error. Trace dumps still use device reads | C | M |
-| DBG-8 | A client disconnect can end the emulator (no SIGPIPE handling), and a client cannot interrupt a running guest. | SIGPIPE **done**. Still to do: poll the socket | C | S-M |
-| DBG-9 | SIGTERM does not stop a headless script that is waiting at the debugger prompt. Seen once; it needed `kill -9`. | Handle it at the prompt | R | S |
+| DBG-8 | A client disconnect can end the emulator (no SIGPIPE handling), and a client cannot interrupt a running guest. | **Done.** Clients may connect, give commands, `interrupt` and leave while the guest runs | C | S-M |
+| DBG-9 | SIGTERM does not stop a headless script that is waiting at the debugger prompt. Seen once; it needed `kill -9`. | **Done.** Signals are handled at the prompt | R | S |
 | DBG-10 | **Selectors passed on the stack are read from address 0** (`trap_tracer.cpp:131`): SCSIDispatch, TEDispatch, Shutdown, ScriptUtil. Parameters are then off by the selector's size, and selector 0 can't be told from "none". | Pass the stack pointer; skip the selector | C | S |
 | DBG-11 | **Event, window and dialog traps decode wrongly.** VAR parameters are pointers pushed by the caller, but `traps.def` lists them as `out` or leaves them out: `GetNextEvent`, `FindWindow`, `DialogSelect`, `GetDItem`, `ModalDialog` and others. | Declare them as `in` pointers, read through on exit | C | M |
 | DBG-12 | **System 7 traps are missing from `traps.def`:** `WaitNextEvent`, `Gestalt`, `OSDispatch`, `AliasDispatch`, `HighLevelFSDispatch`. HFS selectors $10 and $11 are named as file-ID calls but are `PBLockRange` and `PBUnlockRange`. | Add and correct the entries | C | S |
@@ -303,7 +305,8 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | DBG-16 | Trace filters on a structure field, such as `ioFlFndrInfo`, never match: only the names of the innermost fields are compared (`trap_tracer.cpp:455`). `PBCatMove` uses the wrong record, and `errors.def` has only 17 codes. | Fix the filter; complete the `.def` files | C | S |
 | DBG-17 | Mouse moves can be merged across a click, so a fast click-drag may press in the wrong place (`event_queue.cpp:62`). | Merge only with the last event, as `EVENTS.md` says | C | S |
 | DBG-18 | `next` over a Toolbox call can stop inside the routine, just before it returns: Pascal routines remove their arguments, and `next` only watches the stack pointer. | **Done.** Waits for the address after the call too | R | S |
-| DBG-19 | **`guest launch` hangs the System 7 Finder.** The INIT uses the old `_Launch` parameters, which replace the current application (`init.c`, `PollGuestCmd`). Scripts can open applications by typing their name in the Finder and pressing Cmd-O. | Use the extended block with `launchContinue` when `Gestalt` says so | C | S |
+| DBG-19 | **`guest launch` hangs the System 7 Finder.** The INIT uses the old `_Launch` parameters, which replace the current application (`init.c`, `PollGuestCmd`). Scripts can open applications by typing their name in the Finder and pressing Cmd-O. | **Done.** Also starts applications beside the current one under MultiFinder, and reports failures | C | S |
+| DBG-20 | **Commands to the INIT wait while every application sleeps.** Under MultiFinder an idle application may ask for no event until a key or click, so `guest launch`, `guest exittoshell` and new mounts wait too. | Scripts can send a key first. A VBL task in the INIT could post an event | C | S |
 
 ### 4.6 Tests and CI
 
@@ -472,8 +475,8 @@ order takes priority over the phases below, which still list the items in detail
    crash~~ done; ~~CPU-1 to CPU-4~~ done; ~~clipboard (CLP-1 to CLP-6)~~ done
 5. [ ] Debugger, scripting and LLM support, so that an agent can use the Mac and
    see what happens without help: ~~errors stop scripts, documented commands work
-   (DBG-2 to 5, 7, 14, 15, 18)~~ done; interrupt a running Mac and `guest launch` on
-   System 7 (DBG-8, 9, 19); list windows, menus and buttons (DBG-10 to 13); restart
+   (DBG-2 to 5, 7, 14, 15, 18)~~ done; ~~interrupt a running Mac and `guest launch` on
+   System 7 (DBG-8, 9, 19)~~ done; list windows, menus and buttons (DBG-10 to 13); restart
    quickly from a known state
 6. [ ] Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1
    and 7.5.3 (a 7.1 disk is still needed)

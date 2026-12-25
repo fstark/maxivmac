@@ -333,14 +333,17 @@ Useful for discovering what strings to match with `wait text` or
 guest launch "Shared Drive:My App"
 ```
 
-Launch an application by its Mac path.  The INIT handles this via
-the host→guest command channel — the emulator tells the INIT to
-call `_Launch` with the given path.
+Launch an application by its full Mac path, from a disk or a shared drive.
+This needs the maxivmac INIT.  System 7 and MultiFinder start the
+application next to the current one; the System 6 Finder is replaced by it,
+as when you open an application yourself.
 
-The INIT's jGNE filter runs in the context of the current app, so
-`_Launch` is valid — it terminates the current app and starts the
-new one.  Under MultiFinder, `_Launch` should spawn a new process
-instead of replacing the current one, but this needs testing.
+If the application can't be started, the script fails, e.g. with `cannot
+launch "Macintosh:Nope": error -43` (file not found).
+
+The command waits until the front application asks for an event.  Under
+MultiFinder an idle application may sleep until you type or click, so send a
+harmless key first if it has been idle: `guest key Right`.
 
 ### guest screenshot
 

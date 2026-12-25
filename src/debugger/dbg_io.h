@@ -10,6 +10,7 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -19,8 +20,11 @@ public:
 	virtual ~DbgIO();
 
 	/* Read one line of input (blocking), without its line end.
-	   Returns false on EOF/error. */
+	   Returns false on EOF/error.  Calls idle() while waiting. */
 	virtual bool readLine(std::string &line) = 0;
+
+	/* Called several times a second while waiting for input: handles signals. */
+	std::function<void()> idle;
 
 	/* Formatted write — printf semantics. */
 	virtual void write(const char *fmt, ...) = 0;
@@ -38,9 +42,19 @@ public:
 	/* True for socket-based transports (affects disconnect handling). */
 	virtual bool isSocket() const { return false; }
 
-	/* Accept a client connection (blocking).  No-op for stdio.
+	/* Accept a client connection (blocking, calls idle()).  No-op for stdio.
 	   Returns false if the listen socket was closed. */
 	virtual bool acceptClient() { return true; }
+
+	/* The same without blocking, for a server whose guest is running. */
+	enum class Poll
+	{
+		Nothing,
+		Ready, /* a client has connected; a line has arrived */
+		Closed /* the client has gone */
+	};
+	virtual Poll pollClient() { return Poll::Nothing; }
+	virtual Poll pollLine(std::string &) { return Poll::Nothing; }
 
 	/* Close the current client connection.  No-op for stdio. */
 	virtual void closeClient() {}

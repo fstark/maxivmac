@@ -245,6 +245,7 @@
 #define kExtFSGetVolName 0x021A
 #define kCmdUnmount 0x021B
 #define kExtFSGuestCmd 0x0220
+#define kExtFSLaunchFailed 0x0221
 
 /* Host returns this when the volume is not ours — guest passes through to ROM */
 #define kNotOurs 0xFFFE
@@ -328,6 +329,7 @@ typedef struct
 	/* filter */
 	long oldFilter;	   /* previous jGNEFilter */
 	long lastPollTick; /* TickCount at last poll */
+	long lastCmdTick;  /* the same for commands */
 } Globals;
 
 /* ---- Register access macros ---- */

@@ -55,6 +55,7 @@ public:
 	bool isRunning() const;
 	bool isStopped() const;
 	void stop(std::string_view reason);
+	void guestError(const std::string &msg); // a command to the guest failed
 	void guestFatal(const std::string &msg); // the guest gave up: stop, or fail the script
 	void requestScriptBreak();
 
@@ -64,6 +65,10 @@ public:
 	void setFinishing(uint32_t savedSP);
 	void next(uint32_t count); // step, over calls
 	void setUntil(uint32_t addr);
+	void runInBackground(); // answer at once; the client may go on giving commands
+
+	// Called once per tick: commands from a client while the guest runs.
+	void pollClient();
 
 	// Instruction-count breakpoint
 	uint32_t setInsnBreak(InstructionCount insnNumber, bool scriptOwned = false);
@@ -224,6 +229,8 @@ private:
 	bool checkInstruction(uint32_t pc);
 	bool checkWatchpoints();
 	void writeInstruction(uint32_t pc);
+	bool waitOver();
+	void answerRunning();
 	struct Impl;
 	Impl *impl_;
 };

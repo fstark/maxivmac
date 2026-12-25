@@ -36,6 +36,7 @@ Debugger *Debugger::instance()
 {
 	return nullptr;
 }
+void Debugger::guestError(const std::string &) {}
 void Debugger::guestFatal(const std::string &) {}
 
 
@@ -256,6 +257,31 @@ TEST_CASE("ExtFS: failed transfers report zero bytes")
 	CHECK(call(kSetEOF, handle, 0xFFFFFFF0).err() != 0);
 	call(kClose, handle);
 	CHECK(slurp(s.path / "file") == "hello");
+}
+
+TEST_CASE("ExtFS: GetCatInfo finds the root folder by its name")
+{
+	Share s("Shared");
+	std::ofstream(s.path / "file") << "x";
+
+	/* The Finder does this at the end of a Desktop rebuild: the drive's name in
+	   directory 1, the parent of the root */
+	for (const char *name : {"Shared", "sHARED", "Shared:"})
+	{
+		INFO(std::string(name));
+		setPB(name, s.vRef(), 1);
+		REQUIRE(call(kGetCatInfo, kPB, 1).err() == 0);
+		CHECK((get_vm_byte(kPB + 30) & 0x10) != 0);
+		CHECK(get_vm_long(kPB + 48) == kRootDir);
+		CHECK(get_vm_long(kPB + 100) == 1);
+	}
+	setPB("Shared:", s.vRef(), kRootDir);
+	CHECK(call(kGetCatInfo, kPB, 1).err() == 0);
+
+	setPB("Other", s.vRef(), 1);
+	CHECK(call(kGetCatInfo, kPB, 1).err() == -43);
+	setPB("Shared", s.vRef(), kRootDir);
+	CHECK(call(kGetCatInfo, kPB, 1).err() == -43);
 }
 
 TEST_CASE("ExtFS: GetCatInfo on a folder that has not been listed yet")

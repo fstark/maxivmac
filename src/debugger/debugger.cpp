@@ -64,6 +64,15 @@ void CmdGuest(Debugger &dbg, const std::vector<Token> &args);
 void CmdWait(Debugger &dbg, const std::vector<Token> &args);
 void CmdFail(Debugger &dbg, const std::vector<Token> &args);
 
+static void CmdInterrupt(Debugger &dbg, const std::vector<Token> &args)
+{
+	if (!ExpectEnd(dbg, args, 0)) return;
+	if (dbg.isStopped())
+		dbg.io().write("The guest is already stopped.\n");
+	else
+		dbg.stop("interrupted");
+}
+
 static void CmdDebugger(Debugger &dbg, const std::vector<Token> &)
 {
 	dbg.io().write("[script break — type 'continue' to resume]\n");
@@ -75,10 +84,15 @@ static void CmdDebugger(Debugger &dbg, const std::vector<Token> &)
 
 static CmdEntry s_commands[] = {
 	{"run", "r", CmdRun, "Resume execution (alias: continue, c)",
-	 "run | continue\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n",
+	 "run | continue [&]\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n"
+	 "  With &, a debug client gets the prompt back at once.\n",
 	 "Execution"},
 	{"continue", "c", CmdContinue, "Resume execution (alias: run, r)",
-	 "continue | run\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n",
+	 "continue | run [&]\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n"
+	 "  With &, a debug client gets the prompt back at once.\n",
+	 "Execution"},
+	{"interrupt", "", CmdInterrupt, "Stop a guest running in the background",
+	 "interrupt\n  Stop the guest, after 'continue &' or when a client left it running.\n",
 	 "Execution"},
 	{"next", "n", CmdNext, "Execute N instructions, stepping over calls",
 	 "next [N]\n  Execute N instructions (default 1), stepping over JSR/BSR/A-line traps.\n",
@@ -284,6 +298,10 @@ struct Debugger::Impl
 	/* I/O transport */
 	std::unique_ptr<DbgIO> io;
 	bool clientConnected = false;
+	bool answerDue = false;	 /* the client has sent a command and is waiting */
+	bool liveWait = false;	 /* its command waits, and the guest was running: run on after it */
+	bool background = false; /* the command was `continue &` */
+	bool resumed = false;	 /* the last line made the guest run, or wait */
 };
 
 /* ── Singleton ──────────────────────────────────────── */
@@ -334,6 +352,7 @@ void Debugger::create(DbgIO *io)
 	std::signal(SIGINT, SignalHandler);
 
 	auto &out = *s_instance->impl_->io;
+	out.idle = CheckScriptSignals;
 	out.write("maxivmac debugger — type 'help' for commands\n");
 }
 
@@ -392,6 +411,13 @@ void Debugger::stop(std::string_view reason)
 		impl_->io->write("[%.*s]\n", static_cast<int>(reason.size()), reason.data());
 }
 
+void Debugger::guestError(const std::string &msg)
+{
+	if (impl_->scriptMode) AbortScript(*this, "FAIL", 0, msg);
+	stop("Error: " + msg);
+	setFailed();
+}
+
 void Debugger::guestFatal(const std::string &msg)
 {
 	if (impl_->scriptMode) AbortScript(*this, "GUEST FATAL", 0, msg);
@@ -429,25 +455,33 @@ int Debugger::pendingScriptLinesRemaining() const
 void Debugger::setRunning()
 {
 	impl_->state = DbgState::Running;
+	impl_->resumed = true;
+}
+
+void Debugger::runInBackground()
+{
+	impl_->background = true;
+	setRunning();
 }
 
 void Debugger::setStepping(uint32_t n)
 {
 	impl_->stepsRemaining = n;
 	impl_->state = DbgState::Stepping;
+	impl_->resumed = true;
 }
 
 void Debugger::setFinishing(uint32_t savedSP)
 {
 	impl_->finishing = true;
 	impl_->finishSP = savedSP;
-	impl_->state = DbgState::Running;
+	setRunning();
 }
 
 void Debugger::setUntil(uint32_t addr)
 {
 	impl_->untilAddr = addr;
-	impl_->state = DbgState::Running;
+	setRunning();
 }
 
 uint32_t Debugger::setInsnBreak(InstructionCount insnNumber, bool scriptOwned)
@@ -683,7 +717,20 @@ bool Debugger::fire(uint32_t id)
 
 	/* The commands decide whether to resume */
 	if (!cmds.empty() && runBreakpointCommands(cmds)) return true;
-	return scriptOwned && tryResumeScript();
+	return scriptOwned && waitOver();
+}
+
+/* What a script or a client was waiting for has happened */
+bool Debugger::waitOver()
+{
+	if (tryResumeScript()) return true;
+	if (!impl_->liveWait || impl_->promptRequested) return false;
+
+	/* The client asked while the guest was running: leave it running */
+	impl_->liveWait = false;
+	impl_->state = DbgState::Running;
+	if (impl_->answerDue) answerRunning();
+	return true;
 }
 
 /* ── Trace flags ────────────────────────────────────── */
@@ -805,6 +852,7 @@ bool Debugger::runLine(std::string_view line)
 {
 	impl_->failed = false;
 	impl_->aborted = false;
+	impl_->resumed = false;
 
 	if (!HasCommand(line)) return true;
 
@@ -855,7 +903,7 @@ bool Debugger::executeCommands(const std::vector<std::string> &cmds, int firstLi
 			restore();
 			return false;
 		}
-		if (impl_->state != DbgState::Stopped || impl_->scriptBreak)
+		if (impl_->resumed || impl_->scriptBreak)
 		{
 			// Suspended: keep the remaining lines.  A script that sourced this one
 			// does the same next, and goes before it.
@@ -885,6 +933,7 @@ bool Debugger::executeCommands(const std::vector<std::string> &cmds, int firstLi
 bool Debugger::tryResumeScript()
 {
 	impl_->promptRequested = false;
+	impl_->resumed = false;
 	while (!impl_->pending.empty())
 	{
 		// Remaining lines only: they are copied, as running them may suspend again
@@ -893,7 +942,7 @@ bool Debugger::tryResumeScript()
 		std::vector<std::string> remaining(ps.lines.begin() + ps.nextLine, ps.lines.end());
 		impl_->scriptDir = ps.scriptDir;
 		if (!executeCommands(remaining, ps.firstLine ? ps.firstLine + ps.nextLine : 0)) break;
-		if (impl_->state != DbgState::Stopped) return true;
+		if (impl_->resumed) return true;
 		// Finished: carry on with the script that sourced it, unless `debugger`
 		// asked for the prompt or another script's `wait` is still to come
 		if (impl_->promptRequested || scriptWaitPending()) break;
@@ -907,6 +956,7 @@ void Debugger::dropScripts()
 	std::erase_if(impl_->breakpoints, [](const Breakpoint &bp) { return bp.scriptOwned; });
 	if (impl_->cycleBreakScriptOwned) deleteById(impl_->cycleBreakId);
 	if (impl_->insnBreakScriptOwned) deleteById(impl_->insnBreakId);
+	impl_->liveWait = false;
 	stop("");
 	impl_->failed = true;
 	impl_->aborted = true;
@@ -1053,11 +1103,16 @@ void Debugger::commandLoop()
 	}
 
 	/* For socket mode: ensure a client is connected */
-	if (out.isSocket() && !impl_->clientConnected)
+	auto accept = [&]()
 	{
-		if (!out.acceptClient()) return;
+		if (!out.acceptClient()) return false;
 		impl_->clientConnected = true;
-	}
+		impl_->answerDue = true;
+		impl_->failed = false; /* not this client's */
+		return true;
+	};
+	if (out.isSocket() && !impl_->clientConnected && !accept()) return;
+	impl_->liveWait = false;
 
 	while (impl_->state == DbgState::Stopped)
 	{
@@ -1068,7 +1123,9 @@ void Debugger::commandLoop()
 		}
 
 		out.write("(dbg) ");
-		out.endResponse(!impl_->failed);
+		/* A client that is at its prompt sees this with its next answer */
+		if (impl_->answerDue || !out.isSocket()) out.endResponse(!impl_->failed);
+		impl_->answerDue = false;
 		out.flush();
 
 		if (!out.readLine(line))
@@ -1078,8 +1135,7 @@ void Debugger::commandLoop()
 				/* Client disconnected — wait for new client */
 				out.closeClient();
 				impl_->clientConnected = false;
-				if (!out.acceptClient()) return;
-				impl_->clientConnected = true;
+				if (!accept()) return;
 				continue;
 			}
 			out.write("\n");
@@ -1091,6 +1147,9 @@ void Debugger::commandLoop()
 			std::exit(0);
 		}
 
+		impl_->answerDue = true;
+		s_interrupted = 0; /* Ctrl-C at the prompt */
+
 		/* Empty line repeats last command */
 		if (line.empty())
 			line = impl_->lastLine;
@@ -1098,7 +1157,69 @@ void Debugger::commandLoop()
 			impl_->lastLine = line;
 
 		runLine(line);
+		if (impl_->background)
+		{
+			impl_->background = false;
+			answerRunning();
+		}
 	}
+}
+
+/* Answer a client while the guest runs */
+void Debugger::answerRunning()
+{
+	impl_->io->write("[running]\n(dbg) ");
+	impl_->io->endResponse(!impl_->failed);
+	impl_->answerDue = false;
+}
+
+/*
+	The guest stays paused while a command runs, and goes on afterwards.  A
+	command that waits is answered when the wait is over.  Once the guest has
+	stopped, commandLoop takes over, at the next instruction.
+*/
+void Debugger::pollClient()
+{
+	auto &io = *impl_->io;
+	if (!io.isSocket() || impl_->state == DbgState::Stopped) return;
+
+	impl_->ownAccess = true;
+	if (!impl_->clientConnected && io.pollClient() == DbgIO::Poll::Ready)
+	{
+		impl_->clientConnected = true;
+		impl_->failed = false;
+		answerRunning();
+	}
+
+	std::string line;
+	while (impl_->clientConnected && impl_->state != DbgState::Stopped)
+	{
+		const auto got = io.pollLine(line);
+		if (got == DbgIO::Poll::Nothing) break;
+		if (got == DbgIO::Poll::Closed)
+		{
+			io.closeClient();
+			impl_->clientConnected = false;
+			impl_->answerDue = false;
+			break;
+		}
+		if (impl_->answerDue)
+		{
+			/* It is waiting for the guest: all it can do is to give up */
+			if (line == "interrupt") stop("interrupted");
+			continue;
+		}
+
+		impl_->answerDue = true;
+		runLine(line);
+		if (impl_->state == DbgState::Stopped) break;
+		if (impl_->resumed && !impl_->background)
+			impl_->liveWait = scriptWaitPending();
+		else
+			answerRunning();
+		impl_->background = false;
+	}
+	impl_->ownAccess = false;
 }
 
 /* ── CPU hooks ──────────────────────────────────────── */
@@ -1239,7 +1360,7 @@ bool Debugger::checkInstruction(uint32_t pc)
 						 impl_->insnBreakCount);
 		deleteById(impl_->insnBreakId); /* one-shot */
 		stop("");
-		if (wasScriptOwned) tryResumeScript();
+		if (wasScriptOwned) waitOver();
 		return prompt();
 	}
 
@@ -1251,7 +1372,7 @@ bool Debugger::checkInstruction(uint32_t pc)
 						 impl_->cycleBreakCount);
 		deleteById(impl_->cycleBreakId); /* one-shot */
 		stop("");
-		if (wasScriptOwned) tryResumeScript();
+		if (wasScriptOwned) waitOver();
 		return prompt();
 	}
 

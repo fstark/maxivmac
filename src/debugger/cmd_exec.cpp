@@ -11,7 +11,14 @@
 
 void CmdRun(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (!ExpectEnd(dbg, args, 0)) return;
+	const bool background = !args.empty() && args[0].isOperator("&");
+	if (!ExpectEnd(dbg, args, background ? 1 : 0)) return;
+	if (background && !dbg.io().isSocket())
+	{
+		dbg.error("'&' needs --debugserver: here, press Ctrl-C to stop the guest");
+		return;
+	}
+	if (background) dbg.runInBackground();
 	// Resume a suspended script, unless this is a breakpoint's command list,
 	// or the script is waiting on its own condition (the wait resumes it).
 	if (!dbg.inBreakpointCommands() && !dbg.inScript() && !dbg.scriptWaitPending() &&
@@ -20,6 +27,7 @@ void CmdRun(Debugger &dbg, const std::vector<Token> &args)
 		dbg.tryResumeScript();
 		return;
 	}
+	if (background) return;
 	dbg.io().write("[running]\n");
 	dbg.setRunning();
 }
@@ -29,21 +37,29 @@ void CmdContinue(Debugger &dbg, const std::vector<Token> &args)
 	CmdRun(dbg, args);
 }
 
+/* Stepping starts from the current instruction */
+static bool RequireStopped(Debugger &dbg)
+{
+	if (dbg.isStopped()) return true;
+	dbg.error("the guest is running: 'interrupt' it first");
+	return false;
+}
+
 void CmdStep(Debugger &dbg, const std::vector<Token> &args)
 {
 	uint32_t n;
-	if (ParseCount(dbg, args, n)) dbg.setStepping(n);
+	if (ParseCount(dbg, args, n) && RequireStopped(dbg)) dbg.setStepping(n);
 }
 
 void CmdNext(Debugger &dbg, const std::vector<Token> &args)
 {
 	uint32_t n;
-	if (ParseCount(dbg, args, n)) dbg.next(n);
+	if (ParseCount(dbg, args, n) && RequireStopped(dbg)) dbg.next(n);
 }
 
 void CmdFinish(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (!ExpectEnd(dbg, args, 0)) return;
+	if (!ExpectEnd(dbg, args, 0) || !RequireStopped(dbg)) return;
 	uint32_t d[8], a[8];
 	m68k_getRegs(d, a);
 	dbg.io().write("[finishing, SP=$%08X]\n", a[7]);
