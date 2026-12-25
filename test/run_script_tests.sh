@@ -673,6 +673,41 @@ t_time_limit() {
 }
 run time_limit t_time_limit
 
+# After going back, --time-limit still counts from the start, and ends the emulator
+# that runs, not only the process that keeps the checkpoint
+t_checkpoint_time_limit() {
+	begin checkpoint_time_limit hang
+	printf 'checkpoint\nrestore\nwait text "Nowhere"\n' >"$T/hang.dbg"
+	seconds_of emu MacPlus hang --unthrottled --time-limit=3
+	expect_rc 124
+	[ $SECS -le 6 ] || fail "took $SECS s instead of 3"
+	expect_out '^Restored'
+	expect_out 'TIME LIMIT (3 s) (script waiting at line 3): screenshot saved'
+	expect_file "$T/time-limit.png"
+
+	# Blocked at a prompt
+	printf 'checkpoint\ndebugger\n' >"$T/prompt.dbg"
+	mkfifo "$T/stdin"
+	(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --time-limit=2 \
+		--dbg-script="$T/prompt.dbg" disk.hfs <>"$T/stdin" >"$T/out.txt" 2>&1) &
+	BG=$!
+	wait_for "$T/out.txt" '^Checkpoint' || fail "no checkpoint"
+	child="$(pgrep -P $BG)"
+	wait $BG
+	RC=$?
+	expect_rc 124
+	[ "$(grep -c 'TIME LIMIT (2 s)' "$T/out.txt")" = 1 ] || fail "not one message"
+	sleep 0.2
+	kill -0 "$child" 2>/dev/null && { fail "the emulator is still running"; kill "$child"; }
+
+	printf 'checkpoint\n' >"$T/sound.dbg"
+	emu MacPlus sound --audio-out="$T/a.wav"
+	expect_rc 1
+	expect_out "checkpoints don't work with --audio-out"
+	end
+}
+run checkpoint_time_limit t_checkpoint_time_limit
+
 # ── Disk locking (#13) ─────────────────────────────────────────────────
 
 t_disk_lock() {

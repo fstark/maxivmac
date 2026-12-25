@@ -350,7 +350,7 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | Return to the launcher | Switching machines means restarting the app | Full reset and teardown | M |
 | Saved settings and a configurable overlay key | Daily comfort | | M |
 | Downloadable builds | Today, installing means compiling | PKG-1, PKG-2 | M |
-| **Save states** | High value for players and for debugging. Headless runs have `checkpoint` and `restore`, which fork the process: gone when the emulator exits, and they rule out threads. Saved states could take over behind the same commands | Device state in objects (section 6) | L |
+| **Save states** | High value for players and for debugging. Headless runs have `checkpoint` and `restore`, which fork the process: gone when the emulator exits, and they rule out threads (only `--time-limit` has one, started again after each fork). Saved states could take over behind the same commands | Device state in objects (section 6) | L |
 | SCSI hard disk and CD-ROM | Several volumes, System installers | | L |
 | 68030: IIx, IIcx, SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) | Models named in the personas (`FEATURES.md`) | CPU tests, PMMU, bus errors | L |
 | MCP server for the debugger | Specified in `MCP.md`; nothing exists yet | DBG-3, DBG-7, DBG-8 | M |

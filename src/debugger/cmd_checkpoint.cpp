@@ -18,6 +18,8 @@ void CmdCheckpoint(Debugger &dbg, const std::vector<Token> &args)
 		dbg.error("checkpoints need --headless");
 	else if (g_recorder.active())
 		dbg.error("checkpoints don't work with --record, --verify or a trace file");
+	else if (!GetLaunchConfig().audioOutPath.empty())
+		dbg.error("checkpoints don't work with --audio-out");
 	else if (dbg.inBreakpointCommands())
 		dbg.error("checkpoint can't be used in a breakpoint's commands");
 	else

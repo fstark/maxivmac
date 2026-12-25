@@ -10,9 +10,15 @@
 #include <cstdlib>
 #include <thread>
 
+#ifndef _WIN32
+#include <csignal>
+#endif
+
 using namespace std::chrono_literals;
 
 static std::atomic<unsigned> s_seconds = 0;
+static std::chrono::steady_clock::time_point s_end;
+static std::atomic<bool> s_watching = false;
 static std::atomic<bool> s_reached = false;
 static std::atomic<bool> s_reported = false;
 
@@ -23,9 +29,10 @@ static void EndAfter(std::chrono::seconds delay)
 	std::_Exit(kTimeLimitStatus);
 }
 
-static void Watch(unsigned seconds)
+static void Watch()
 {
-	std::this_thread::sleep_for(std::chrono::seconds(seconds));
+	std::this_thread::sleep_until(s_end);
+	if (!s_watching) return;
 	s_reached = true;
 	std::this_thread::sleep_for(2s);
 	// Even if the message can't be printed, because nobody reads our output
@@ -34,10 +41,36 @@ static void Watch(unsigned seconds)
 	EndAfter(0s);
 }
 
+// Signals are for the main thread: they must interrupt what it waits for
+static void StartWatching()
+{
+	s_watching = true;
+#ifndef _WIN32
+	sigset_t all, before;
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &before);
+#endif
+	std::thread(Watch).detach();
+#ifndef _WIN32
+	pthread_sigmask(SIG_SETMASK, &before, nullptr);
+#endif
+}
+
 void StartTimeLimit(unsigned seconds)
 {
 	s_seconds = seconds;
-	std::thread(Watch, seconds).detach();
+	s_end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+	StartWatching();
+}
+
+void PauseTimeLimit()
+{
+	s_watching = false;
+}
+
+void ResumeTimeLimit()
+{
+	if (s_seconds != 0) StartWatching();
 }
 
 bool TimeLimitReached()

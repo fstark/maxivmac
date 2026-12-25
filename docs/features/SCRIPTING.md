@@ -327,6 +327,8 @@ latest.  Restoring one drops the checkpoints taken after it.
   changed.
 - Needs `--headless`.  A checkpoint lasts as long as the emulator runs: it is a
   process that waits (`src/debugger/checkpoint.h`), not a file.
+- `--time-limit` counts from the start of the emulator, whatever is restored.
+  `--audio-out` can't be combined with checkpoints.
 
 With a debug server, a startup script can take the checkpoint, and clients use it:
 

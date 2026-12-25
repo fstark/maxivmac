@@ -22,6 +22,7 @@
 #include "cpu/trap_counter.h"
 #include "cpu/trap_tracer.h"
 #include "cpu/disasm.h"
+#include "util/time_limit.h"
 
 #include <algorithm>
 #include <bitset>
@@ -1021,13 +1022,18 @@ void Debugger::checkpoint(const std::string &name)
 	Handover handover;
 	std::string error;
 	KeepDiskChangesInMemory();
-	const auto result =
-		TakeCheckpoint(name, [this]() { impl_->io->closeClient(); }, handover, error);
+	auto inKeeper = [this]()
+	{
+		impl_->io->closeClient();
+		PauseTimeLimit();
+	};
+	const auto result = TakeCheckpoint(name, inKeeper, handover, error);
 	if (result == CheckpointResult::Failed)
 	{
 		this->error("%s", error.c_str());
 		return;
 	}
+	ResumeTimeLimit();
 	ExtFS_ReopenFiles();
 	if (result == CheckpointResult::Taken)
 	{

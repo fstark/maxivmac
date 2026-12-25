@@ -4,7 +4,7 @@
 	A checkpoint is a process.  Taking one forks: the parent keeps the state as it
 	was, and the child runs on.  To go back, the child ends and the parent forks
 	another one.  So nothing has to know how to save itself, but there must be no
-	other threads: headless only.
+	other threads: headless only.  The one of --time-limit is started again.
 
 	The parent (the keeper) has the process id that was started.  It passes signals
 	on to its child, and exits as the child does.  A checkpoint taken by the child

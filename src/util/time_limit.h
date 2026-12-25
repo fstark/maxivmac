@@ -11,6 +11,12 @@ static constexpr int kTimeLimitStatus = 124;
 // blocked, for instance at a prompt: the program then ends at once.
 void StartTimeLimit(unsigned seconds);
 
+// Around a fork, which copies only the calling thread: the process that waits stops
+// watching, and the one that runs on goes on with the time that is left.
+// Nothing happens without a time limit.
+void PauseTimeLimit();
+void ResumeTimeLimit();
+
 bool TimeLimitReached();
 
 // Print "TIME LIMIT (30 s)<detail>".  Only the first call prints.
