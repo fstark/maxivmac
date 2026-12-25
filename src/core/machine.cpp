@@ -567,6 +567,7 @@ static uint32_t s_regParam[12]; /* p0–p11 */
 #include "core/extn_clip.h"
 #include "core/extn_extfs.h"
 #include "core/extn_system.h"
+#include "devices/ethernet.h"
 
 static void regDispatch(uint16_t cmd)
 {
@@ -590,6 +591,7 @@ static void regDispatch(uint16_t cmd)
 
 static uint32_t regBlockAccess(uint32_t data, bool writeMem, uint32_t regOff)
 {
+	if (regOff >= kEthernetRegs) return EthernetAccess(data, writeMem, regOff - kEthernetRegs);
 	if (regOff == 0)
 	{
 		/* command register — write triggers dispatch, read returns 0 */
@@ -720,6 +722,7 @@ void ExtnReset()
 {
 	ExtFS_GuestRestarted();
 	s_paramAddrHi = (uint16_t)-1;
+	EthernetReset();
 }
 
 /* implementation of read/write for everything but RAM and ROM */
@@ -1889,6 +1892,8 @@ void VIAorSCCinterruptChngNtfy()
 		uint8_t VIAandNotSCC = VIA1_InterruptRequest & ~SCCInterruptRequest;
 		NewIPL = VIAandNotSCC | (SCCInterruptRequest << 1) | (g_interruptButton << 2);
 	}
+	/* Level 3 is free on all models: the driver in the guest sets its vector */
+	if (NewIPL < 3 && EthernetInterrupt()) NewIPL = 3;
 	if (NewIPL != s_curIPL)
 	{
 		s_curIPL = NewIPL;

@@ -15,6 +15,7 @@ static const std::vector<SettingDef> s_defs = {
 	{"default-timeout", SettingType::UInt64, "Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)"},
 	{"confirm", SettingType::Bool, "Require y/n confirmation for destructive commands"},
 	{"disk-cost", SettingType::String, "Time of each disk read or write: 5ms,250 (5 ms, then 250 KB/s) or off"},
+	{"unthrottled", SettingType::Bool, "Don't wait for real time (headless only)"},
 };
 
 /* ── Setting storage ────────────────────────────────── */
@@ -28,6 +29,7 @@ void SettingsInit()
 	s_values["default-timeout"] = uint64_t{0};
 	s_values["confirm"] = false;
 	s_values["disk-cost"] = std::string("off");
+	s_values["unthrottled"] = false;
 }
 
 /* ── Getters / setters ──────────────────────────────── */

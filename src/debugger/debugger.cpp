@@ -16,6 +16,7 @@
 #include "debugger/cmd_util.h"
 #include "debugger/settings.h"
 
+#include "core/main.h"
 #include "core/machine.h"
 #include "core/ict_scheduler.h"
 #include "cpu/m68k.h"
@@ -372,6 +373,7 @@ void Debugger::create(DbgIO *io)
 
 	SymbolsInit();
 	SettingsInit();
+	SettingSetBool("unthrottled", GetLaunchConfig().unthrottled);
 
 	std::signal(SIGINT, SignalHandler);
 

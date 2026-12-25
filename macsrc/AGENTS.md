@@ -22,6 +22,11 @@ drive management via a single jGNEFilter.
 
 See `init/INIT.md` for design details.
 
+### ethernet/
+**maxivmac Ethernet** — Extension.  Gives MacTCP an Ethernet driver (`.ENET0`)
+connected to the host.  Assembly, built on the host with `build.py`, not with
+THINK C.  See `ethernet/ETHERNET.md`.
+
 ### importfl/
 **ImportFl** — Application.  Imports a file from the host into the
 emulated Mac filesystem.  Uses the disk and pbuf extensions.

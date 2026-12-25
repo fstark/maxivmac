@@ -16,6 +16,8 @@
 #include "cpu/disasm.h"
 #include "devices/sony.h"
 #include "lang/type_registry.h"
+#include "platform/common/tick_timer.h"
+#include "platform/platform.h"
 #include "util/macroman.h"
 
 #include <cstdio>
@@ -298,6 +300,20 @@ static void SetDiskCost(Debugger &dbg, const std::string &text)
 	}
 }
 
+// "set unthrottled on/off": stop or start following real time
+static bool SetUnthrottled(Debugger &dbg, bool on)
+{
+	if (!GetLaunchConfig().headless)
+	{
+		dbg.error("'set unthrottled' needs --headless");
+		return false;
+	}
+	g_skipThrottle = on;
+	/* Forget the ticks run ahead of real time, or a tick would always be due */
+	if (!on) g_trueEmulatedTime = g_onTrueTime;
+	return true;
+}
+
 void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
@@ -365,6 +381,7 @@ void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 							  d.name.data());
 					return;
 				}
+				if (name == "unthrottled" && !SetUnthrottled(dbg, v)) return;
 				SettingSetBool(name, v);
 				dbg.io().write("%.*s = %s\n",
 							   static_cast<int>(d.name.size()), d.name.data(),

@@ -154,6 +154,7 @@ set(MINIVMAC_SOURCES
     src/devices/rom.cpp
     src/devices/scsi.cpp
     src/devices/sony.cpp
+    src/devices/ethernet.cpp
     src/devices/disk_cost.cpp
     src/devices/screen.cpp
     src/devices/video.cpp
@@ -336,7 +337,7 @@ if(PkgConfig_FOUND)
     pkg_check_modules(SLIRP IMPORTED_TARGET slirp)
 endif()
 if(SLIRP_FOUND)
-    target_sources(maxivmac PRIVATE src/devices/serial_slirp.cpp)
+    target_sources(maxivmac PRIVATE src/devices/serial_slirp.cpp src/devices/slirp_net.cpp)
     target_link_libraries(maxivmac PRIVATE PkgConfig::SLIRP)
     target_compile_definitions(maxivmac PRIVATE "HAVE_SLIRP=1")
     message(STATUS "Networking: enabled (libslirp ${SLIRP_VERSION})")

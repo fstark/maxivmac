@@ -27,6 +27,7 @@
 #include "devices/scc.h"
 #include "devices/serial_factory.h"
 #include "platform/sdl_sound.h"
+#include "devices/ethernet.h"
 #if HAVE_SLIRP
 #include "devices/serial_slirp.h"
 #endif
@@ -36,45 +37,12 @@
 #include <cstring>
 #include <string>
 
-/* Apply --slip-redir= specs to a backend (only if it's a SlirpBackend).
-   Spec format: "tcp:hostport:guestip:guestport" or "udp:..." */
+/* Apply --slip-redir= specs to a backend (only if it's a SlirpBackend) */
 static void ApplySlipRedirs(SerialBackend *backend, const std::vector<std::string> &redirs)
 {
 #if HAVE_SLIRP
-	if (redirs.empty()) return;
-	auto *slirp = dynamic_cast<SlirpBackend *>(backend);
-	if (!slirp) return;
-
-	for (const auto &spec : redirs)
-	{
-		/* Parse "tcp:hostport:guestip:guestport" */
-		bool isUDP = false;
-		const char *s = spec.c_str();
-		if (strncmp(s, "tcp:", 4) == 0)
-			s += 4;
-		else if (strncmp(s, "udp:", 4) == 0)
-		{
-			isUDP = true;
-			s += 4;
-		}
-		else
-		{
-			fprintf(stderr, "[NET] bad --slip-redir spec: %s\n", spec.c_str());
-			continue;
-		}
-
-		/* hostport:guestip:guestport */
-		unsigned hostPort = 0, guestPort = 0;
-		char guestIP[64] = {};
-		if (sscanf(s, "%u:%63[^:]:%u", &hostPort, guestIP, &guestPort) != 3)
-		{
-			fprintf(stderr, "[NET] bad --slip-redir spec: %s\n", spec.c_str());
-			continue;
-		}
-
-		slirp->addHostFwd(isUDP, static_cast<uint16_t>(hostPort), guestIP,
-						  static_cast<uint16_t>(guestPort));
-	}
+	if (auto *slirp = dynamic_cast<SlirpBackend *>(backend))
+		for (const auto &spec : redirs) slirp->addHostFwd(spec);
 #else
 	(void)backend;
 	(void)redirs;
@@ -310,6 +278,9 @@ bool EmulatorShell::initMachine()
 	BuildPalette();
 
 	machineInited_ = true;
+
+	if (GetLaunchConfig().ethernet && !EthernetStart(GetLaunchConfig().slipRedirs))
+		fprintf(stderr, "[NET] --ethernet: this build has no network (libslirp)\n");
 
 	/* Attach serial backends from command-line options. */
 	{

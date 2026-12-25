@@ -1,0 +1,5 @@
+# Runs 20 s of guest time as fast as possible, then 3 s in real time.
+wait for 20s
+set unthrottled off
+wait for 3s
+exit 0
