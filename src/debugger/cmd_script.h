@@ -1,6 +1,8 @@
 // Script commands — public declarations for wait/timeout/fail.
 #pragma once
 
+#include "guest/guest_types.h"
+
 #include <cstdint>
 #include <string>
 
@@ -23,6 +25,12 @@ void CheckScriptSignals();
 ScaledCycleCount ScriptDefaultTimeout();
 
 class Debugger;
+
+// Queue mouse events.  The script waits until the guest has seen them, except
+// for a single click.
+void DragMouse(Debugger &dbg, guest::Point from, guest::Point to, int steps, int holdTicks,
+			   const std::string &what);
+void ClickMouse(Debugger &dbg, guest::Point at, bool twice);
 
 // A script can't go on.  Prints "<kind> (line N): <message>" (line 0: unknown) and
 // saves fail-<line>.png next to the script.  In script mode exits with status 1.

@@ -30,6 +30,7 @@ struct DialogItem
 	bool enabled;
 	Rect bounds;	  // local coordinates (relative to dialog window)
 	std::string text; // title for buttons, content for staticText/editText
+	int value = 0;	  // checkboxes and radio buttons: 1 if on
 };
 
 struct DialogInfo
@@ -40,6 +41,12 @@ struct DialogInfo
 	int16_t defaultItem; // aDefItem (1-based, 0 = none)
 	std::vector<DialogItem> items;
 };
+
+/// Global position of a window's local origin.
+Point windowOrigin(GuestAddr window);
+
+/// Read a dialog's item list.  Returns nullopt if the window is not a dialog.
+std::optional<DialogInfo> readDialog(GuestAddr window);
 
 /// Read the front window's dialog item list.
 /// Returns nullopt if front window is not a dialog (windowKind != 2).

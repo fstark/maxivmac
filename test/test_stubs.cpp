@@ -16,6 +16,12 @@
 /* trap_tracer.cpp reads from guest memory via get_vm_byte/word/long.
    In the test binary these just read from g_ram[] (big-endian). */
 uint8_t g_ram[4096] = {};
+bool m68k_peekByte(uint32_t addr, uint8_t &out)
+{
+	if (addr >= sizeof(g_ram)) return false;
+	out = g_ram[addr];
+	return true;
+}
 
 uint8_t get_vm_byte(uint32_t addr)
 {

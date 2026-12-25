@@ -205,7 +205,8 @@ Inject text as keystrokes.  UTF-8 in the script, converted to MacRoman
 key events in the guest.  Each character produces a key-down/key-up
 pair (with Shift or Option around it when needed, as on a US keyboard: `π` is
 Option-P).  Accented letters, which take two key presses, are an error.  Does not resume the guest —
-just enqueues input.
+just enqueues input.  The keys take about 0.2 s of guest time each to arrive, so
+give them time (`wait for`, `wait text`) before looking at the result.
 
 ### guest key
 
@@ -269,11 +270,57 @@ guest clearkeys
 
 Discard all pending key events from the input queue.
 
+### guest screen, and using the Mac by name
+
+```
+guest screen                         # what is on screen, with positions
+guest menu                           # every menu with its items
+guest menu "File"                    # one menu
+guest menu "File" "Quit"             # choose an item
+guest click icon "TeachText" double  # open it from the Finder
+guest click button "Don"             # Don't Save
+guest click text "Chicago"           # anything drawn as text
+```
+
+`guest screen` lists the applications (the front one first), the menu titles, the
+windows with their buttons, fields and controls, and the other text that is
+visible:
+
+```
+Application: "TeachText"  also open: "Finder"
+Menus: "Apple" (22,10) "File" (52,10) "Edit" (90,10) "Help" (587,10) "Application" (611,10)
+Windows, front first:
+  "" active (103,86)-(473,219)
+    button   (425,191) "Save" default
+    button   (352,191) "Cancel"
+    button   (223,191) "Don’t Save"
+    static   (319,137) "Save changes to the TeachText document “Untitled” before quitting?"
+  "Untitled" (3,22)-(573,478) close (17,31) zoom (558,31)
+    control  (564,251)
+Other text:
+  (44,48) "hello world"
+  (600,118) "Trash"
+```
+
+Positions are `(x,y)`, ready for `guest click`; windows are
+`(left,top)-(right,bottom)`.  Names match in any case.  `guest menu` takes the
+same name or the start of one; `guest click` also takes a part of one.  A name
+that isn't there, is there several times, or is disabled is an error.
+
+- Menus, windows and buttons are read from the guest's memory.  Text is noted as
+  the guest draws it, and listed while its pixels are still on the screen: text
+  half covered by a window may be missing.
+- `guest click icon` clicks above a name, where the Finder puts the icon.  It
+  doesn't work in the Finder's list views: use `guest click text` there.
+- A menu whose items open a submenu still needs `guest drag`.
+- `macsrc/tests/screen.dbg` is a complete example.
+
 ### guest click, guest drag, and the mouse
 
 ```
-guest click button "OK"          # a dialog button, by title
+guest click button "OK"          # a button, by title
 guest click 100 50               # press and release at once
+guest click 100 50 double        # double-click
 guest drag 20 10 40 28           # press, move with the button held, release
 guest drag 20 10 40 28 16        #   ... in 16 steps (default 8)
 guest mousedown 20 10            # lower level: press (moving first if x y given)
@@ -284,7 +331,7 @@ guest mouseup                    #   release (moving first if x y given)
 `guest click` releases the button right after pressing it: fine for
 buttons, but it can't choose a menu item.  To choose one, press on the
 menu title and release on the item: `guest drag 20 10 40 28` chooses
-the first item of the Apple menu.  The guest receives mouse events at
+the first item of the Apple menu.  `guest menu` does that by name.  The guest receives mouse events at
 most once per tick, so these commands space their events in guest
 ticks and suspend the script until the last one has been delivered.
 

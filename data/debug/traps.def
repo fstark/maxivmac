@@ -10,6 +10,9 @@
 # Convention: toolbox | os
 # Types: byte sbyte word sword long slong Ptr Handle OSType Str255 OSErr Boolean Rect Point
 #        ^StructName — pointer to a type registry struct (e.g. ^IOParam)
+#        &type — VAR parameter: a pointer to a result of that type, shown at exit
+#        Text — a Str255 that wait text sees; TextBuf with TextCount (a word),
+#        TextCountLong and TextStart — a text that isn't a Str255
 # Register suffix (.D0-.D7, .A0-.A7) for OS traps; omit for toolbox (stack).
 
 # ── Memory Manager ────────────────────────────────────
@@ -294,6 +297,10 @@ A215 HSetVol os
   show-in  pb ioNamePtr ioVRefNum ioWDDirID
   show-out pb ioResult
 
+A1AD Gestalt os
+  in  selector:OSType.D0
+  out response:long.A0  err:OSErr.D0
+
 A260 HFSDispatch os dispatch=word.D0
   in  selector:word.D0 pb:Ptr.A0
   out err:OSErr.D0
@@ -342,11 +349,52 @@ A260 HFSDispatch os dispatch=word.D0
     out err:OSErr.D0
     show-in  pb ioNamePtr ioVRefNum
     show-out pb ioResult
-  subtrap 0x10 PBCreateFileIDRef
+  subtrap 0x10 PBLockRange
+    in  pb:^IOParam.A0
+    out err:OSErr.D0
+    show-in  pb ioRefNum ioReqCount ioPosMode ioPosOffset
+    show-out pb ioResult
+  subtrap 0x11 PBUnlockRange
+    in  pb:^IOParam.A0
+    out err:OSErr.D0
+    show-in  pb ioRefNum ioReqCount ioPosMode ioPosOffset
+    show-out pb ioResult
+  subtrap 0x14 PBCreateFileIDRef
     in  pb:^HFileInfo.A0
     out err:OSErr.D0
+    show-in  pb ioNamePtr ioVRefNum
     show-out pb ioResult
-  subtrap 0x11 PBDeleteFileIDRef
+  subtrap 0x15 PBDeleteFileIDRef
+    in  pb:^HFileInfo.A0
+    out err:OSErr.D0
+    show-in  pb ioNamePtr ioVRefNum
+    show-out pb ioResult
+  subtrap 0x16 PBResolveFileIDRef
+    in  pb:^HFileInfo.A0
+    out err:OSErr.D0
+    show-in  pb ioNamePtr ioVRefNum
+    show-out pb ioResult
+  subtrap 0x17 PBExchangeFiles
+    in  pb:^HFileInfo.A0
+    out err:OSErr.D0
+    show-in  pb ioNamePtr ioVRefNum
+    show-out pb ioResult
+  subtrap 0x18 PBCatSearch
+    in  pb:^HFileInfo.A0
+    out err:OSErr.D0
+    show-in  pb ioNamePtr ioVRefNum
+    show-out pb ioResult
+  subtrap 0x1A PBHOpenDF
+    in  pb:^HFileInfo.A0
+    out err:OSErr.D0
+    show-in  pb ioNamePtr ioVRefNum ioDirID
+    show-out pb ioResult
+  subtrap 0x1B PBMakeFSSpec
+    in  pb:^HFileInfo.A0
+    out err:OSErr.D0
+    show-in  pb ioNamePtr ioVRefNum ioDirID
+    show-out pb ioResult
+  subtrap 0x20 PBDTGetPath
     in  pb:^HFileInfo.A0
     out err:OSErr.D0
     show-out pb ioResult
@@ -438,11 +486,15 @@ A260 HFSDispatch os dispatch=word.D0
 # ── Event Manager ─────────────────────────────────────
 
 A970 GetNextEvent toolbox
-  in  eventMask:word
+  in  eventMask:word  theEvent:&EventRecord
+  out gotEvent:Boolean
+
+A860 WaitNextEvent toolbox
+  in  eventMask:word  theEvent:&EventRecord  sleep:long  mouseRgn:Handle
   out gotEvent:Boolean
 
 A971 EventAvail toolbox
-  in  eventMask:word
+  in  eventMask:word  theEvent:&EventRecord
   out gotEvent:Boolean
 
 # ── Window Manager (see Toolbox section for complete definitions) ────
@@ -966,7 +1018,7 @@ A821 MaxSizeRsrc toolbox
     out size:long
 
 A826 InsMenuItem toolbox
-  in  menu:Handle  data:Str255  afterItem:sword
+  in  menu:Handle  data:Text  afterItem:sword
 
 A827 HideDItem toolbox
   in  dialog:Ptr  item:sword
@@ -1718,8 +1770,8 @@ A912 InitWindows toolbox
   void
 
 A913 NewWindow toolbox
-  in  storage:Ptr  boundsRect:Rect  title:Str255  visible:Boolean  procID:sword  behind:Ptr  goAway:Boolean  refCon:slong
-    out window:Ptr
+  in  storage:Ptr  boundsRect:Rect  title:Text  visible:Boolean  procID:sword  behind:Ptr  goAway:Boolean  refCon:slong
+  out window:Ptr
 
 A914 DisposWindow toolbox
   in  window:Ptr
@@ -1738,10 +1790,10 @@ A918 SetWRefCon toolbox
   in  window:Ptr  refCon:slong
 
 A919 GetWTitle toolbox
-  in  window:Ptr  title:Str255
+  in  window:Ptr  title:&Str255
 
 A91A SetWTitle toolbox
-  in  window:Ptr  title:Str255
+  in  window:Ptr  title:Text
 
 A91B MoveWindow toolbox
   in  window:Ptr  h:sword  v:sword  front:Boolean
@@ -1798,8 +1850,8 @@ A92B GrowWindow toolbox
     out newSize:long
 
 A92C FindWindow toolbox
-  in  pt:Point
-    out partCode:sword  window:Ptr
+  in  pt:Point  window:&Ptr
+  out partCode:sword
 
 A92D CloseWindow toolbox
   in  window:Ptr
@@ -1815,14 +1867,14 @@ A930 InitMenus toolbox
   void
 
 A931 NewMenu toolbox
-  in  menuID:sword  title:Str255
-    out menu:Handle
+  in  menuID:sword  title:Text
+  out menu:Handle
 
 A932 DisposMenu toolbox
   in  menu:Handle
 
 A933 AppendMenu toolbox
-  in  menu:Handle  data:Str255
+  in  menu:Handle  data:Text
 
 A934 ClearMenuBar toolbox
   void
@@ -1884,10 +1936,10 @@ A945 CheckItem toolbox
   in  menu:Handle  item:sword  checked:Boolean
 
 A946 GetItem toolbox
-  in  menu:Handle  item:sword  name:Str255
+  in  menu:Handle  item:sword  name:&Str255
 
 A947 SetItem toolbox
-  in  menu:Handle  item:sword  name:Str255
+  in  menu:Handle  item:sword  name:Text
 
 A948 CalcMenuSize toolbox
   in  menu:Handle
@@ -2007,8 +2059,8 @@ A96B SetCtlAction toolbox
   in  ctrl:Ptr  proc:ProcPtr
 
 A96C FindControl toolbox
-  in  pt:Point  window:Ptr
-    out partCode:sword  ctrl:Ptr
+  in  pt:Point  window:Ptr  ctrl:&Ptr
+  out partCode:sword
 
 A96D Draw1Control toolbox
   in  ctrl:Ptr
@@ -2021,7 +2073,7 @@ A96F Enqueue toolbox
   in  elem:Ptr  queue:Ptr
 
 A972 GetMouse toolbox
-  in  pt:Point
+  in  pt:&Point
 
 A973 StillDown toolbox
   out down:Boolean
@@ -2062,12 +2114,12 @@ A97E SelIText toolbox
   in  dialog:Ptr  item:sword  selStart:sword  selEnd:sword
 
 A97F IsDialogEvent toolbox
-  in  event:Ptr
-    out result:Boolean
+  in  event:^EventRecord
+  out result:Boolean
 
 A980 DialogSelect toolbox
-  in  event:Ptr
-    out dialog:Ptr  itemHit:sword  result:Boolean
+  in  event:^EventRecord  dialog:&Ptr  itemHit:&sword
+  out result:Boolean
 
 A981 DrawDialog toolbox
   in  dialog:Ptr
@@ -2111,21 +2163,19 @@ A98C ErrorSound toolbox
   in  proc:ProcPtr
 
 A98D GetDItem toolbox
-  in  dialog:Ptr  item:sword
-    out itemType:sword  itemHandle:Handle  itemBox:Rect
+  in  dialog:Ptr  item:sword  itemType:&sword  itemHandle:&Handle  itemBox:&Rect
 
 A98E SetDItem toolbox
   in  dialog:Ptr  item:sword  itemType:sword  itemHandle:Handle  itemBox:Rect
 
 A98F SetIText toolbox
-  in  item:Handle  text:Str255
+  in  item:Handle  text:Text
 
 A990 GetIText toolbox
-  in  item:Handle  text:Str255
+  in  item:Handle  text:&Str255
 
 A991 ModalDialog toolbox
-  in  filterProc:ProcPtr
-    out itemHit:sword
+  in  filterProc:ProcPtr  itemHit:&sword
 
 A993 SetResPurge toolbox
   in  install:Boolean
@@ -2253,10 +2303,10 @@ A9CD TEDispose toolbox
   in  te:Handle
 
 A9CE TextBox toolbox
-  in  text:TextBuf  length:TextCount  box:Rect  just:sword
+  in  text:TextBuf  length:TextCountLong  box:Rect  just:sword
 
 A9CF TESetText toolbox
-  in  text:Ptr  length:long  te:Handle
+  in  text:TextBuf  length:TextCountLong  te:Handle
 
 A9D0 TECalText toolbox
   in  te:Handle
@@ -2714,3 +2764,118 @@ AA9F CTab2Palette toolbox
 AAA0 Palette2CTab toolbox
   in  palette:Handle  ctab:Handle
 
+# ── System 7 (selectors from the THINK C 5 headers) ──
+
+A823 AliasDispatch toolbox dispatch=word.D0
+  void
+  subtrap 0x00 FindFolder
+    in  vRefNum:sword  folderType:OSType  createFolder:Boolean  foundVRefNum:&sword  foundDirID:&slong
+    out err:OSErr
+  subtrap 0x02 NewAlias
+    in  fromFile:^FSSpec  target:^FSSpec  alias:&Handle
+    out err:OSErr
+  subtrap 0x03 ResolveAlias
+    in  fromFile:^FSSpec  alias:Handle  target:&FSSpec  wasChanged:&Boolean
+    out err:OSErr
+  subtrap 0x05 MatchAlias
+    in  fromFile:^FSSpec  rulesMask:long  alias:Handle  aliasCount:&sword  aliasList:Ptr  needsUpdate:&Boolean  aliasFilter:ProcPtr  yourDataPtr:Ptr
+    out err:OSErr
+  subtrap 0x06 UpdateAlias
+    in  fromFile:^FSSpec  target:^FSSpec  alias:Handle  wasChanged:&Boolean
+    out err:OSErr
+  subtrap 0x07 GetAliasInfo
+    in  alias:Handle  index:sword  theString:&Str63
+    out err:OSErr
+  subtrap 0x08 NewAliasMinimal
+    in  target:^FSSpec  alias:&Handle
+    out err:OSErr
+  subtrap 0x09 NewAliasMinimalFromFullPath
+    in  fullPathLength:sword  fullPath:Ptr  zoneName:Str31  serverName:Str31  alias:&Handle
+    out err:OSErr
+  subtrap 0x0C ResolveAliasFile
+    in  theSpec:&FSSpec  resolveAliasChains:Boolean  targetIsFolder:&Boolean  wasAliased:&Boolean
+    out err:OSErr
+
+A88F OSDispatch toolbox dispatch=word
+  void
+  subtrap 0x33 AcceptHighLevelEvent
+    in  sender:Ptr  msgRefcon:&long  msgBuff:Ptr  msgLen:&long
+    out err:OSErr
+  subtrap 0x34 PostHighLevelEvent
+    in  theEvent:^EventRecord  receiverID:long  msgRefcon:long  msgBuff:Ptr  msgLen:long  postingOptions:long
+    out err:OSErr
+  subtrap 0x35 GetProcessSerialNumberFromPortName
+    in  portName:Ptr  psn:&ProcessSerialNumber
+    out err:OSErr
+  subtrap 0x36 LaunchDeskAccessory
+    in  spec:^FSSpec  daName:Str255
+    out err:OSErr
+  subtrap 0x37 GetCurrentProcess
+    in  psn:&ProcessSerialNumber
+    out err:OSErr
+  subtrap 0x38 GetNextProcess
+    in  psn:&ProcessSerialNumber
+    out err:OSErr
+  subtrap 0x39 GetFrontProcess
+    in  psn:&ProcessSerialNumber  minusOne:long
+    out err:OSErr
+  subtrap 0x3A GetProcessInformation
+    in  psn:^ProcessSerialNumber  info:Ptr
+    out err:OSErr
+  subtrap 0x3B SetFrontProcess
+    in  psn:^ProcessSerialNumber
+    out err:OSErr
+  subtrap 0x3C WakeUpProcess
+    in  psn:^ProcessSerialNumber
+    out err:OSErr
+  subtrap 0x3D SameProcess
+    in  psn1:^ProcessSerialNumber  psn2:^ProcessSerialNumber  result:&Boolean
+    out err:OSErr
+  subtrap 0x45 GetSpecificHighLevelEvent
+    in  filter:ProcPtr  yourDataPtr:Ptr  err:&OSErr
+    out found:Boolean
+  subtrap 0x46 GetPortNameFromProcessSerialNumber
+    in  portName:Ptr  psn:^ProcessSerialNumber
+    out err:OSErr
+
+AA52 HighLevelFSDispatch toolbox dispatch=word.D0
+  void
+  subtrap 0x01 FSMakeFSSpec
+    in  vRefNum:sword  dirID:slong  fileName:Str255  spec:&FSSpec
+    out err:OSErr
+  subtrap 0x02 FSpOpenDF
+    in  spec:^FSSpec  permission:byte  refNum:&sword
+    out err:OSErr
+  subtrap 0x03 FSpOpenRF
+    in  spec:^FSSpec  permission:byte  refNum:&sword
+    out err:OSErr
+  subtrap 0x04 FSpCreate
+    in  spec:^FSSpec  creator:OSType  fileType:OSType  scriptTag:sword
+    out err:OSErr
+  subtrap 0x05 FSpDirCreate
+    in  spec:^FSSpec  scriptTag:sword  createdDirID:&slong
+    out err:OSErr
+  subtrap 0x06 FSpDelete
+    in  spec:^FSSpec
+    out err:OSErr
+  subtrap 0x07 FSpGetFInfo
+    in  spec:^FSSpec  fndrInfo:&FInfo
+    out err:OSErr
+  subtrap 0x08 FSpSetFInfo
+    in  spec:^FSSpec  fndrInfo:^FInfo
+    out err:OSErr
+  subtrap 0x09 FSpSetFLock
+    in  spec:^FSSpec
+    out err:OSErr
+  subtrap 0x0A FSpRstFLock
+    in  spec:^FSSpec
+    out err:OSErr
+  subtrap 0x0B FSpRename
+    in  spec:^FSSpec  newName:Str255
+    out err:OSErr
+  subtrap 0x0C FSpCatMove
+    in  source:^FSSpec  dest:^FSSpec
+    out err:OSErr
+  subtrap 0x0F FSpExchangeFiles
+    in  source:^FSSpec  dest:^FSSpec
+    out err:OSErr

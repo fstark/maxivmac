@@ -1,0 +1,22 @@
+# Use a Mac by name only: no position is written here.  Run by screen.sh.
+set default-timeout 600s
+wait text "Special"
+wait for 200s
+%%MULTIFINDER%%
+guest screen
+guest click icon "Macintosh" double
+wait for 100s
+guest click icon "TeachText" double
+wait for 200s
+guest screen
+guest type "hello world"
+wait for 64s
+guest screen
+guest menu "File"
+guest menu "File" "Quit"
+wait for 100s
+guest screen
+guest click button "%%NO%%"
+wait for 100s
+guest screen
+exit 0

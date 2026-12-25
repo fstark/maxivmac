@@ -142,8 +142,19 @@ static bool ParseParam(const std::string &token, ParamDef &out)
 		typeStr = rest;
 	}
 
+	/* &type or &StructName: VAR parameter, the address of a result */
+	if (typeStr.starts_with('&'))
+	{
+		out.isVar = true;
+		out.typeName = typeStr.substr(1);
+		if (!g_typeRegistry().has(out.typeName))
+		{
+			fprintf(stderr, "trap_defs: unknown type '%s'\n", out.typeName.c_str());
+			return false;
+		}
+	}
 	/* Check for ^StructName (pointer-to-struct) */
-	if (!typeStr.empty() && typeStr[0] == '^')
+	else if (!typeStr.empty() && typeStr[0] == '^')
 	{
 		out.isStructPtr = true;
 		out.typeName = typeStr.substr(1);
@@ -171,6 +182,11 @@ static bool ParseParam(const std::string &token, ParamDef &out)
 		else if (typeStr == "TextCount")
 		{
 			out.typeName = "sword";
+			out.isTextCount = true;
+		}
+		else if (typeStr == "TextCountLong")
+		{
+			out.typeName = "slong";
 			out.isTextCount = true;
 		}
 		else

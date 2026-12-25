@@ -296,10 +296,10 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | DBG-7 | Examining memory performs real device reads, which can change device state. | **Done.** `PeekMem()`: devices show as `--`, or give an error. Trace dumps still use device reads | C | M |
 | DBG-8 | A client disconnect can end the emulator (no SIGPIPE handling), and a client cannot interrupt a running guest. | **Done.** Clients may connect, give commands, `interrupt` and leave while the guest runs | C | S-M |
 | DBG-9 | SIGTERM does not stop a headless script that is waiting at the debugger prompt. Seen once; it needed `kill -9`. | **Done.** Signals are handled at the prompt | R | S |
-| DBG-10 | **Selectors passed on the stack are read from address 0** (`trap_tracer.cpp:131`): SCSIDispatch, TEDispatch, Shutdown, ScriptUtil. Parameters are then off by the selector's size, and selector 0 can't be told from "none". | Pass the stack pointer; skip the selector | C | S |
-| DBG-11 | **Event, window and dialog traps decode wrongly.** VAR parameters are pointers pushed by the caller, but `traps.def` lists them as `out` or leaves them out: `GetNextEvent`, `FindWindow`, `DialogSelect`, `GetDItem`, `ModalDialog` and others. | Declare them as `in` pointers, read through on exit | C | M |
-| DBG-12 | **System 7 traps are missing from `traps.def`:** `WaitNextEvent`, `Gestalt`, `OSDispatch`, `AliasDispatch`, `HighLevelFSDispatch`. HFS selectors $10 and $11 are named as file-ID calls but are `PBLockRange` and `PBUnlockRange`. | Add and correct the entries | C | S |
-| DBG-13 | **`wait text` misses some text:** `TextBox` (its length is a long, read as a word), text over 255 bytes, `SetIText`, `TESetText`, window titles and menu items. | Fix and extend the text parameters | C | S-M |
+| DBG-10 | **Selectors passed on the stack are read from address 0** (`trap_tracer.cpp:131`): SCSIDispatch, TEDispatch, Shutdown, ScriptUtil. Parameters are then off by the selector's size, and selector 0 can't be told from "none". | **Done.** Selector 0 is told apart from "none" too | C | S |
+| DBG-11 | **Event, window and dialog traps decode wrongly.** VAR parameters are pointers pushed by the caller, but `traps.def` lists them as `out` or leaves them out: `GetNextEvent`, `FindWindow`, `DialogSelect`, `GetDItem`, `ModalDialog` and others. | **Done.** `name:&type` in `traps.def` is shown at exit; one-byte values are read from the right half of their word | C | M |
+| DBG-12 | **System 7 traps are missing from `traps.def`:** `WaitNextEvent`, `Gestalt`, `OSDispatch`, `AliasDispatch`, `HighLevelFSDispatch`. HFS selectors $10 and $11 are named as file-ID calls but are `PBLockRange` and `PBUnlockRange`. | **Done.** Selectors taken from the THINK C 5 headers | C | S |
+| DBG-13 | **`wait text` misses some text:** `TextBox` (its length is a long, read as a word), text over 255 bytes, `SetIText`, `TESetText`, window titles and menu items. | **Done.** Text of up to 4096 bytes | C | S-M |
 | DBG-14 | Conditions are ignored on text and screen breakpoints, and ignore counts on screen breakpoints. A reference image of the wrong size never matches, without an error. | **Done.** Every breakpoint fires through the same code; a wrong size is an error | C | S |
 | DBG-15 | `guest type` silently drops characters outside ASCII, such as the π in THINK C project names. | **Done.** Option characters are typed; anything else is an error | C | S |
 | DBG-16 | Trace filters on a structure field, such as `ioFlFndrInfo`, never match: only the names of the innermost fields are compared (`trap_tracer.cpp:455`). `PBCatMove` uses the wrong record, and `errors.def` has only 17 codes. | Fix the filter; complete the `.def` files | C | S |
@@ -476,8 +476,8 @@ order takes priority over the phases below, which still list the items in detail
 5. [ ] Debugger, scripting and LLM support, so that an agent can use the Mac and
    see what happens without help: ~~errors stop scripts, documented commands work
    (DBG-2 to 5, 7, 14, 15, 18)~~ done; ~~interrupt a running Mac and `guest launch` on
-   System 7 (DBG-8, 9, 19)~~ done; list windows, menus and buttons (DBG-10 to 13); restart
-   quickly from a known state
+   System 7 (DBG-8, 9, 19)~~ done; ~~list windows, menus and
+   buttons, and use them by name (DBG-10 to 13)~~ done; restart quickly from a known state
 6. [ ] Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1
    and 7.5.3 (a 7.1 disk is still needed)
 7. [ ] Discuss the shared drive design using those results, then rework it
@@ -554,7 +554,7 @@ week without a text editor or a terminal.
 - [ ] Device state into objects, one device at a time
 - [ ] `Rig` finished, `findDevice` gone, `scc.cpp` cleaned
 - [ ] Host interface extracted; `m68k.cpp` and `machine.cpp` split
-- [ ] Debugger commands rebuilt on one parser, with `peek`: done except DBG-8, 10 to 13, 16 and 17
+- [ ] Debugger commands rebuilt on one parser, with `peek`: done except DBG-16 and 17
 
 **Done when:** two machines can exist in one process, and every device has a
 unit test.

@@ -34,7 +34,7 @@ uint32_t trap_counter_get_subtrap(uint16_t parentTrapWord, uint16_t selector);
 struct TrapInfo
 {
 	uint16_t trapWord;
-	uint16_t subtrapSelector = 0;
+	int subtrapSelector = -1; // -1: not a routine of a dispatch trap
 	const char *name;
 };
 

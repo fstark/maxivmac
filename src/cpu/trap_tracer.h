@@ -23,7 +23,7 @@ struct TrapFrame
 	uint32_t sp;				  /* SP at entry (for toolbox param read) */
 	uint16_t appId;				  /* CurApRefNum at entry time */
 	int depth;					  /* nesting depth when pushed */
-	uint16_t subtrapSelector = 0; /* non-zero for dispatch traps */
+	int subtrapSelector = -1;	  /* routine of a dispatch trap */
 
 	/* Saved StructPtr addresses for show-out (indexed by in-param order) */
 	static constexpr int kMaxStructAddrs = 4;
@@ -34,6 +34,11 @@ struct TrapFrame
 	};
 	StructAddr structAddrs[kMaxStructAddrs]{};
 	int nStructAddrs = 0;
+
+	/* Addresses given for VAR parameters, in order */
+	static constexpr int kMaxVars = 8;
+	uint32_t varAddrs[kMaxVars]{};
+	int nVars = 0;
 };
 
 class TrapTracer
@@ -44,6 +49,8 @@ public:
 	void enter(uint16_t trapWord);
 	void checkReturn(uint32_t pc);
 	void captureTextParams(uint16_t trapWord);
+	/* Selector of a dispatch trap that is being called; -1 for other traps */
+	int selectorOf(uint16_t trapWord);
 	bool active() const { return depth_ > 0; }
 
 	void enable(bool on);
@@ -79,7 +86,7 @@ private:
 	void emitExit(const TrapFrame &frame, const TrapDef &def);
 	void emitExit(const TrapFrame &frame);
 	uint32_t readParamRaw(const ParamDef &p, uint32_t sp, int &stackOffset);
-	uint16_t readSelector(const DispatchInfo &info);
+	std::string formatVar(const ParamDef &p, uint32_t addr);
 	uint16_t readAppId() const;
 	std::string readAppName() const;
 

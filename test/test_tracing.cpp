@@ -1205,3 +1205,83 @@ TEST_CASE("TrapDefs actual traps.def has DrawText with TextBuf")
 	CHECK(tb->paramsIn[0].isText == true);
 	CHECK(tb->paramsIn[1].isTextCount == true);
 }
+
+/* ── Selectors on the stack, VAR parameters ─────────── */
+
+static TrapDefs &actualDefs()
+{
+	ensureTypeRegistryInit();
+	static TrapDefs defs;
+	if (defs.size() == 0) defs.load("data/debug/traps.def");
+	return defs;
+}
+
+static void setStack(uint32_t sp)
+{
+	uint32_t dregs[8] = {}, aregs[8] = {};
+	aregs[7] = sp;
+	test_set_regs(dregs, aregs);
+	test_set_pc(0x1000);
+}
+
+TEST_CASE("Tracer reads a selector on the stack, and the parameters above it")
+{
+	memset(g_ram, 0, 4096);
+	TrapTracer tracer(actualDefs());
+	CaptureIO io;
+	tracer.setIO(&io);
+	tracer.enable(true);
+	tracer.addAllTraps();
+	setStack(0x100);
+
+	put_be16(0x100, 2); /* SCSISelect */
+	put_be16(0x102, 5); /* targetID */
+	put_be16(0x104, 0);
+	CHECK(tracer.selectorOf(0xA815) == 2);
+	tracer.enter(0xA815);
+	CHECK(io.captured.find("SCSISelect(targetID:5)") != std::string::npos);
+	io.captured.clear();
+	tracer.checkReturn(0x1002);
+	CHECK(io.captured.find("SCSISelect -> err:0") != std::string::npos);
+
+	put_be16(0x100, 0); /* selector 0 is a routine too */
+	tracer.enter(0xA815);
+	CHECK(io.captured.find("SCSIReset") != std::string::npos);
+
+	CHECK(tracer.selectorOf(0xA970) == -1);
+}
+
+TEST_CASE("Tracer shows VAR parameters at exit")
+{
+	memset(g_ram, 0, 4096);
+	TrapTracer tracer(actualDefs());
+	CaptureIO io;
+	tracer.setIO(&io);
+	tracer.enable(true);
+	tracer.addAllTraps();
+	setStack(0x100);
+
+	/* FUNCTION FindWindow(pt: Point; VAR window: WindowPtr): INTEGER */
+	put_be32(0x100, 0x200);
+	put_be16(0x104, 30);
+	put_be16(0x106, 40);
+	tracer.enter(0xA92C);
+	CHECK(io.captured.find("window:$00000200") != std::string::npos);
+	io.captured.clear();
+	put_be32(0x100, 0); /* the trap reuses its arguments */
+	put_be16(0x108, 4);
+	put_be32(0x200, 0x00ABCDEE);
+	tracer.checkReturn(0x1002);
+	CHECK(io.captured.find("partCode:4") != std::string::npos);
+	CHECK(io.captured.find("window:$00ABCDEE") != std::string::npos);
+
+	/* FUNCTION WaitNextEvent(mask; VAR theEvent; sleep; mouseRgn): BOOLEAN */
+	put_be32(0x108, 0x200);
+	tracer.enter(0xA860);
+	put_be16(0x200, 3);
+	put_be16(0x10E, 0x0100); /* TRUE is in the high byte */
+	io.captured.clear();
+	tracer.checkReturn(0x1002);
+	CHECK(io.captured.find("what:3") != std::string::npos);
+	CHECK(io.captured.find("gotEvent:true") != std::string::npos);
+}

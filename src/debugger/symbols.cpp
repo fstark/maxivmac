@@ -60,14 +60,14 @@ int SymbolsGlobalCount()
 
 bool SymbolsResolve(std::string_view name, uint32_t &outAddr, uint16_t &outTrapWord)
 {
-	uint16_t subSel = 0;
+	int subSel;
 	return SymbolsResolve(name, outAddr, outTrapWord, subSel);
 }
 
 bool SymbolsResolve(std::string_view name, uint32_t &outAddr, uint16_t &outTrapWord,
-					uint16_t &outSubtrapSelector)
+					int &outSubtrapSelector)
 {
-	outSubtrapSelector = 0;
+	outSubtrapSelector = -1;
 
 	/* Try trap dictionary first (exact, case-insensitive) */
 	std::vector<TrapInfo> results;

@@ -5,13 +5,9 @@
 	using the standard DialogRecord / DITL layout (IM I-400..I-421).
 */
 #include "guest/guest_dialog.h"
-#include "util/macroman.h"
+#include "guest/guest_mem.h"
 #include <algorithm>
 #include <cctype>
-
-extern uint8_t get_vm_byte(uint32_t addr);
-extern uint16_t get_vm_word(uint32_t addr);
-extern uint32_t get_vm_long(uint32_t addr);
 
 namespace guest
 {
@@ -23,8 +19,9 @@ static constexpr GuestAddr kWindowList = 0x09D6; // Ptr to front window
 /* ── WindowRecord offsets ─────────────────────────────── */
 
 static constexpr int kPortRect = 16;	   // Rect (8 bytes) within GrafPort
-static constexpr int kPortBoundsTop = 8;   // BitMap.bounds.top
-static constexpr int kPortBoundsLeft = 10; // BitMap.bounds.left
+static constexpr int kPortBounds = 8;	   // BitMap.bounds
+static constexpr int kPortVersion = 6;	   // high bits set: a CGrafPort...
+static constexpr int kPortPixMap = 2;	   // ...with this handle instead of a BitMap
 static constexpr int kWindowKind = 108;
 
 /* ── DialogRecord offsets (relative to start of WindowRecord) ─── */
@@ -36,24 +33,49 @@ static constexpr int kDlgADefItem = 168; // INTEGER — default button item numb
 
 static constexpr int16_t kDialogKind = 2;
 
-/* ── Helpers ──────────────────────────────────────────── */
+/* ── Item contents ────────────────────────────────────── */
 
-static Rect readRect(GuestAddr addr)
+/* Replace ^0 to ^3 by the strings given to ParamText */
+static std::string withParamText(const std::string &text)
 {
-	Rect r;
-	r.top = static_cast<int16_t>(get_vm_word(addr));
-	r.left = static_cast<int16_t>(get_vm_word(addr + 2));
-	r.bottom = static_cast<int16_t>(get_vm_word(addr + 4));
-	r.right = static_cast<int16_t>(get_vm_word(addr + 6));
-	return r;
+	static constexpr GuestAddr kDAStrings = 0x0AA0; // four handles
+	std::string out;
+	for (size_t i = 0; i < text.size(); ++i)
+	{
+		if (text[i] == '^' && i + 1 < text.size() && text[i + 1] >= '0' && text[i + 1] <= '3')
+		{
+			const auto n = static_cast<GuestAddr>(text[++i] - '0');
+			out += peekPString(deref(peek32(kDAStrings + 4 * n)));
+		}
+		else
+			out += text[i];
+	}
+	return out;
 }
 
-static std::string readBytes(GuestAddr addr, int len)
+/* What the item shows now: the program may have changed it since the template */
+static void readLiveItem(GuestAddr handle, DialogItem &item)
 {
-	std::string s(len, '\0');
-	for (int i = 0; i < len; i++)
-		s[i] = static_cast<char>(get_vm_byte(addr + i));
-	return s;
+	static constexpr int kCtlHilite = 17, kCtlValue = 18, kCtlTitle = 40;
+	const GuestAddr p = deref(handle);
+	if (p == 0) return;
+	switch (item.type)
+	{
+		case DialogItemType::Button:
+		case DialogItemType::CheckBox:
+		case DialogItemType::RadioButton:
+		case DialogItemType::ResControl:
+			item.text = peekPString(p + kCtlTitle);
+			item.value = peekS16(p + kCtlValue);
+			if (peek8(p + kCtlHilite) >= 254) item.enabled = false;
+			break;
+		case DialogItemType::StaticText:
+		case DialogItemType::EditText:
+			item.text = peekText(p, handleSize(handle));
+			break;
+		default:
+			break;
+	}
 }
 
 /* ── DITL walk ────────────────────────────────────────── */
@@ -74,7 +96,7 @@ static std::vector<DialogItem> walkDITL(GuestAddr itemsPtr)
 {
 	std::vector<DialogItem> items;
 
-	int16_t count = static_cast<int16_t>(get_vm_word(itemsPtr)) + 1;
+	int16_t count = peekS16(itemsPtr) + 1;
 	GuestAddr p = itemsPtr + 2;
 
 	for (int i = 0; i < count; i++)
@@ -82,11 +104,12 @@ static std::vector<DialogItem> walkDITL(GuestAddr itemsPtr)
 		DialogItem item;
 		item.index = i + 1;
 
-		p += 4; // skip reserved handle
-		item.bounds = readRect(p);
+		const GuestAddr handle = peek32(p);
+		p += 4;
+		item.bounds = peekRect(p);
 		p += 8;
 
-		uint8_t typeByte = get_vm_byte(p);
+		uint8_t typeByte = peek8(p);
 		p += 1;
 
 		item.enabled = (typeByte & 0x80) == 0;
@@ -124,16 +147,16 @@ static std::vector<DialogItem> walkDITL(GuestAddr itemsPtr)
 				break;
 		}
 
-		uint8_t dataLen = get_vm_byte(p);
+		uint8_t dataLen = peek8(p);
 		p += 1;
 
 		// For buttons, static text, and edit text: data is text content
 		if (rawType == 4 || rawType == 5 || rawType == 6 || rawType == 8 || rawType == 16)
 		{
-			std::string raw = readBytes(p, dataLen);
-			std::vector<uint8_t> bytes(raw.begin(), raw.end());
-			item.text = UTF8FromMacRoman(bytes);
+			item.text = peekText(p, dataLen);
 		}
+		readLiveItem(handle, item);
+		if (item.type == DialogItemType::StaticText) item.text = withParamText(item.text);
 
 		p += dataLen;
 		// Pad to even boundary
@@ -147,32 +170,32 @@ static std::vector<DialogItem> walkDITL(GuestAddr itemsPtr)
 
 /* ── Public API ───────────────────────────────────────── */
 
-std::optional<DialogInfo> readFrontDialog()
+Point windowOrigin(GuestAddr window)
 {
-	GuestAddr frontWin = get_vm_long(kWindowList);
-	if (frontWin == 0) return std::nullopt;
+	const bool color = (peek16(window + kPortVersion) & 0xC000) == 0xC000;
+	const GuestAddr bounds = color ? deref(peek32(window + kPortPixMap)) + 6 : window + kPortBounds;
+	return {static_cast<int16_t>(-peekS16(bounds + 2)), static_cast<int16_t>(-peekS16(bounds))};
+}
 
-	int16_t kind = static_cast<int16_t>(get_vm_word(frontWin + kWindowKind));
-	if (kind != kDialogKind) return std::nullopt;
+std::optional<DialogInfo> readDialog(GuestAddr window)
+{
+	if (window == 0 || peekS16(window + kWindowKind) != kDialogKind) return std::nullopt;
 
 	DialogInfo info;
-	info.windowPtr = frontWin;
-	info.portRect = readRect(frontWin + kPortRect);
+	info.windowPtr = window;
+	info.portRect = peekRect(window + kPortRect);
+	info.origin = windowOrigin(window);
+	info.defaultItem = peekS16(window + kDlgADefItem);
 
-	// Global origin = -portBounds.topLeft (the window's global position)
-	info.origin.h = -static_cast<int16_t>(get_vm_word(frontWin + kPortBoundsLeft));
-	info.origin.v = -static_cast<int16_t>(get_vm_word(frontWin + kPortBoundsTop));
-
-	info.defaultItem = static_cast<int16_t>(get_vm_word(frontWin + kDlgADefItem));
-
-	// Dereference items handle
-	GuestAddr itemsHandle = get_vm_long(frontWin + kDlgItems);
-	if (itemsHandle == 0) return std::nullopt;
-	GuestAddr itemsPtr = get_vm_long(itemsHandle);
-	if (itemsPtr == 0) return std::nullopt;
-
-	info.items = walkDITL(itemsPtr);
+	const GuestAddr items = deref(peek32(window + kDlgItems));
+	if (items == 0) return std::nullopt;
+	info.items = walkDITL(items);
 	return info;
+}
+
+std::optional<DialogInfo> readFrontDialog()
+{
+	return readDialog(peek32(kWindowList));
 }
 
 const DialogItem *findButton(const DialogInfo &dlg, std::string_view title)

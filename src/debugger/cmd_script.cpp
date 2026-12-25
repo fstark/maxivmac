@@ -12,7 +12,6 @@
 #include "core/ict_scheduler.h"
 #include "core/rig.h"
 #include "cpu/trap_tracer.h"
-#include "guest/guest_dialog.h"
 #include "platform/platform.h"
 #include "platform/keycodes.h"
 #include "platform/common/event_queue.h"
@@ -558,61 +557,6 @@ void CmdReset(Debugger &, const std::vector<Token> &)
 	g_wantMacReset = true;
 }
 
-void CmdClick(Debugger &dbg, const std::vector<Token> &args)
-{
-	if (args.empty() || args[0].isEnd())
-	{
-		dbg.usage("guest click button \"title\"\n       guest click <x> <y>");
-		return;
-	}
-
-	int16_t clickH, clickV;
-
-	if (args[0].isWord("button"))
-	{
-		if (args.size() < 2 || args[1].isEnd())
-		{
-			dbg.usage("guest click button \"title\"");
-			return;
-		}
-		if (!ExpectEnd(dbg, args, 2)) return;
-		auto dlg = guest::readFrontDialog();
-		if (!dlg)
-		{
-			dbg.error("front window is not a dialog");
-			return;
-		}
-		auto *btn = guest::findButton(*dlg, args[1].text);
-		if (!btn)
-		{
-			dbg.error("no button matching \"%s\"", args[1].text.c_str());
-			return;
-		}
-		auto pt = guest::itemCenter(*dlg, *btn);
-		clickH = pt.h;
-		clickV = pt.v;
-		dbg.io().write("click button \"%s\" at (%d,%d)\n", btn->text.c_str(), clickH, clickV);
-	}
-	else if (args[0].isNumber() && args.size() >= 2 && args[1].isNumber())
-	{
-		if (!ExpectEnd(dbg, args, 2)) return;
-		clickH = static_cast<int16_t>(args[0].numValue);
-		clickV = static_cast<int16_t>(args[1].numValue);
-		dbg.io().write("click at (%d,%d)\n", clickH, clickV);
-	}
-	else
-	{
-		dbg.usage("guest click button \"title\"\n       guest click <x> <y>");
-		return;
-	}
-
-	// Inject mouse position + button down/up
-	ScaledCycleCount t = g_ict.getCurrent();
-	EventQ_Push({t, EvtQElKind::MousePos, {.pos = {clickH, clickV}}});
-	EventQ_Push({t + 40000, EvtQElKind::MouseButton, {.press = {0, true}}});
-	EventQ_Push({t + 120000, EvtQElKind::MouseButton, {.press = {0, false}}});
-}
-
 /* ── Mouse: press, move, release, drag (#15) ───────── */
 
 static void PushMousePos(ScaledCycleCount t, int h, int v)
@@ -720,73 +664,45 @@ void CmdDrag(Debugger &dbg, const std::vector<Token> &args)
 	if (hasSteps) steps = std::max(1, static_cast<int>(args[4].numValue));
 	if (!ExpectEnd(dbg, args, hasSteps ? 5 : 4)) return;
 
-	// Press at the start, hold so the guest can react (a menu draws), move in
-	// steps two ticks apart, hold, then release at the end.
+	char what[96];
+	std::snprintf(what, sizeof(what), "drag (%d,%d) -> (%d,%d)", h1, v1, h2, v2);
+	DragMouse(dbg, {static_cast<int16_t>(h1), static_cast<int16_t>(v1)},
+			  {static_cast<int16_t>(h2), static_cast<int16_t>(v2)}, steps, 2, what);
+}
+
+/*
+	Press at the start, hold so the guest can react (a menu draws), move in
+	steps two ticks apart, hold, then release at the end.
+*/
+void DragMouse(Debugger &dbg, guest::Point from, guest::Point to, int steps, int holdTicks,
+			   const std::string &what)
+{
 	const ScaledCycleCount tick = CyclesPerGuestTick();
 	ScaledCycleCount t = g_ict.getCurrent();
-	PushMousePos(t, h1, v1);
+	PushMousePos(t, from.h, from.v);
 	t += tick;
 	PushMouseButton(t, true);
 	t += 6 * tick; // the press locks the queue for 4 ticks
 	for (int i = 1; i <= steps; ++i)
 	{
-		PushMousePos(t, h1 + (h2 - h1) * i / steps, v1 + (v2 - v1) * i / steps);
+		PushMousePos(t, from.h + (to.h - from.h) * i / steps, from.v + (to.v - from.v) * i / steps);
 		t += 2 * tick;
 	}
-	t += 2 * tick;
+	t += static_cast<ScaledCycleCount>(holdTicks) * tick;
 	PushMouseButton(t, false);
-
-	char what[96];
-	std::snprintf(what, sizeof(what), "drag (%d,%d) -> (%d,%d)", h1, v1, h2, v2);
-	SettleUntil(dbg, t + 5 * tick, what);
+	SettleUntil(dbg, t + 5 * tick, what.c_str());
 }
 
-static const char *itemTypeName(guest::DialogItemType t)
+void ClickMouse(Debugger &dbg, guest::Point at, bool twice)
 {
-	switch (t)
-	{
-		case guest::DialogItemType::Button:
-			return "button";
-		case guest::DialogItemType::CheckBox:
-			return "checkbox";
-		case guest::DialogItemType::RadioButton:
-			return "radio";
-		case guest::DialogItemType::ResControl:
-			return "control";
-		case guest::DialogItemType::StaticText:
-			return "static";
-		case guest::DialogItemType::EditText:
-			return "edit";
-		case guest::DialogItemType::Icon:
-			return "icon";
-		case guest::DialogItemType::Picture:
-			return "picture";
-		case guest::DialogItemType::UserItem:
-			return "user";
-	}
-	return "?";
-}
+	ScaledCycleCount t = g_ict.getCurrent();
+	PushMousePos(t, at.h, at.v);
+	PushMouseButton(t + 40000, true);
+	PushMouseButton(t + 120000, false);
+	if (!twice) return;
 
-void CmdDialog(Debugger &dbg, const std::vector<Token> &)
-{
-	auto dlg = guest::readFrontDialog();
-	if (!dlg)
-	{
-		dbg.io().write("Front window is not a dialog (or no windows open)\n");
-		return;
-	}
-
-	dbg.io().write("Dialog @ $%08X  origin=(%d,%d)  portRect=(%d,%d,%d,%d)  default=%d\n",
-				   dlg->windowPtr, dlg->origin.h, dlg->origin.v, dlg->portRect.top,
-				   dlg->portRect.left, dlg->portRect.bottom, dlg->portRect.right, dlg->defaultItem);
-	dbg.io().write("  %zu items:\n", dlg->items.size());
-
-	for (const auto &item : dlg->items)
-	{
-		dbg.io().write("  #%d  %-8s  %s  (%d,%d,%d,%d)", item.index, itemTypeName(item.type),
-					   item.enabled ? "en" : "DIS", item.bounds.top, item.bounds.left,
-					   item.bounds.bottom, item.bounds.right);
-		if (!item.text.empty()) dbg.io().write("  \"%s\"", item.text.c_str());
-		dbg.io().write("\n");
-	}
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	PushMouseButton(t + 10 * tick, true); // each change locks the queue for 4 ticks
+	PushMouseButton(t + 15 * tick, false);
+	SettleUntil(dbg, t + 20 * tick, "double-click");
 }

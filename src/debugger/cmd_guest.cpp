@@ -22,6 +22,8 @@ void CmdLaunch(Debugger &dbg, const std::vector<Token> &args);
 void CmdExitToShell(Debugger &dbg, const std::vector<Token> &args);
 void CmdShutdown(Debugger &dbg, const std::vector<Token> &args);
 void CmdReset(Debugger &dbg, const std::vector<Token> &args);
+void CmdScreen(Debugger &dbg, const std::vector<Token> &args);
+void CmdMenu(Debugger &dbg, const std::vector<Token> &args);
 void CmdClick(Debugger &dbg, const std::vector<Token> &args);
 void CmdDrag(Debugger &dbg, const std::vector<Token> &args);
 void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args);
@@ -42,8 +44,7 @@ static CmdEntry s_guestCmds[] = {
 	 "guest showtext [on|off]\n  Show/hide text captured from guest DrawString/ParamText calls.\n",
 	 "Guest"},
 	{"screenshot", "", CmdScreenshot, "Save framebuffer to PNG",
-	 "guest screenshot <filename>\n  Save the current framebuffer to a PNG file.\n",
-	 "Guest"},
+	 "guest screenshot <filename>\n  Save the current framebuffer to a PNG file.\n", "Guest"},
 	{"type", "", CmdType, "Inject text as keystrokes",
 	 "guest type \"text\" [hold <duration>] [gap <duration>]\n"
 	 "  Convert text to Mac key events and inject into event queue.  Each key is\n"
@@ -65,24 +66,32 @@ static CmdEntry s_guestCmds[] = {
 	 "  until the guest has seen the release.\n",
 	 "Guest"},
 	{"clearkeys", "", CmdClearKeys, "Clear pending key events",
-	 "guest clearkeys\n  Remove all pending future key events from the queue.\n",
-	 "Guest"},
+	 "guest clearkeys\n  Remove all pending future key events from the queue.\n", "Guest"},
 	{"launch", "", CmdLaunch, "Launch app via INIT",
-	 "guest launch \"path\"\n  Queue a launch command for the SharedDrive INIT.\n",
-	 "Guest"},
+	 "guest launch \"path\"\n  Queue a launch command for the SharedDrive INIT.\n", "Guest"},
 	{"exittoshell", "", CmdExitToShell, "Quit current app via INIT",
-	 "guest exittoshell\n  Queue an ExitToShell command for the SharedDrive INIT.\n",
-	 "Guest"},
+	 "guest exittoshell\n  Queue an ExitToShell command for the SharedDrive INIT.\n", "Guest"},
 	{"shutdown", "", CmdShutdown, "Shut down guest via INIT",
-	 "guest shutdown\n  Queue a shutdown command for the SharedDrive INIT.\n",
-	 "Guest"},
+	 "guest shutdown\n  Queue a shutdown command for the SharedDrive INIT.\n", "Guest"},
 	{"reset", "", CmdReset, "Restart the emulated Mac",
 	 "guest reset\n  Restart at once, like the overlay's Reboot.  Disks stay in, but the guest\n"
 	 "  can't save anything first: shut down in the guest to keep its disks clean.\n",
 	 "Guest"},
-	{"click", "", CmdClick, "Click at coords or dialog button",
-	 "guest click button \"title\"\n  Click a dialog button by title.\n"
-	 "guest click <x> <y>\n  Click at screen coordinates.\n",
+	{"screen", "", CmdScreen, "List what is on the screen",
+	 "guest screen\n  List the applications, menus, windows, buttons and text on the screen, with\n"
+	 "  the position to click for each.\n",
+	 "Guest"},
+	{"menu", "", CmdMenu, "List menus, or choose an item",
+	 "guest menu [\"title\"]\n  List the items of all menus, or of one.\n"
+	 "guest menu \"title\" \"item\"\n  Choose an item, e.g. guest menu \"File\" \"Open\".\n",
+	 "Guest"},
+	{"click", "", CmdClick, "Click a position, a button or a text",
+	 "guest click button \"title\" [double]\n"
+	 "  Click a button, checkbox or radio button of the front window.\n"
+	 "guest click icon \"name\" [double]\n"
+	 "  Click a Finder icon, which is above its name.\n"
+	 "guest click text \"text\" [double]\n  Click a text on the screen.\n"
+	 "guest click <x> <y> [double]\n  Click at screen coordinates.\n",
 	 "Guest"},
 	{"drag", "", CmdDrag, "Press, move and release the mouse (menus, dragging)",
 	 "guest drag <x1> <y1> <x2> <y2> [steps]\n"
@@ -91,17 +100,13 @@ static CmdEntry s_guestCmds[] = {
 	 "  The script waits until the release has reached the guest.\n",
 	 "Guest"},
 	{"mousedown", "", CmdMouseDown, "Press the mouse button",
-	 "guest mousedown [<x> <y>]\n  Move to (x,y) if given, then press the button.\n",
-	 "Guest"},
+	 "guest mousedown [<x> <y>]\n  Move to (x,y) if given, then press the button.\n", "Guest"},
 	{"mousemove", "", CmdMouseMove, "Move the mouse",
-	 "guest mousemove <x> <y>\n  Move the mouse (the button keeps its state).\n",
-	 "Guest"},
+	 "guest mousemove <x> <y>\n  Move the mouse (the button keeps its state).\n", "Guest"},
 	{"mouseup", "", CmdMouseUp, "Release the mouse button",
-	 "guest mouseup [<x> <y>]\n  Move to (x,y) if given, then release the button.\n",
-	 "Guest"},
+	 "guest mouseup [<x> <y>]\n  Move to (x,y) if given, then release the button.\n", "Guest"},
 	{"dialog", "", CmdDialog, "Dump front dialog structure",
-	 "guest dialog\n  Show all items in the front dialog window.\n",
-	 "Guest"},
+	 "guest dialog\n  Show all items in the front dialog window.\n", "Guest"},
 	{"clipboard", "", CmdClipboard, "Show or set the host clipboard",
 	 "guest clipboard\n  Show the host clipboard, as the guest sees it.\n"
 	 "guest clipboard set \"text\" [image.png]\n"

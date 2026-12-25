@@ -1,0 +1,9 @@
+# Use the Finder by name: no positions.
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest screen
+guest menu "Apple"
+guest menu "Apple" "About"
+wait text "Total Memory" 20s
+exit 0

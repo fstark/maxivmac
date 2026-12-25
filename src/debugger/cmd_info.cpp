@@ -89,7 +89,7 @@ static void InfoBreak(Debugger &dbg)
 			break;
 		}
 		case Kind::Trap:
-			if (bp.subtrapSelector != 0)
+			if (bp.subtrapSelector >= 0)
 				io.write("%-4u breakpoint  %s    $%04X       trap %s (sel $%02X)\n",
 						 bp.id, enb, bp.trapWord,
 						 SymbolsTrapName(bp.trapWord), bp.subtrapSelector);

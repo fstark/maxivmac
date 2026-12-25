@@ -267,6 +267,24 @@ t_drag_menu() {
 }
 run drag_menu t_drag_menu
 
+t_by_name() {
+	begin by_name by_name
+	emu MacPlus by_name
+	expect_rc 0
+	expect_out 'Application: "Finder"'
+	expect_out '^Menus: "Apple" (22,10) "File"'
+	expect_out '^  ([0-9]*,[0-9]*) "Trash"'
+	expect_out '^  "About the Finder…"'
+	expect_out 'text match "Total Memory"'
+	end
+}
+run by_name t_by_name
+
+run error-menu t_error 2 'no menu "Fiel"' 'guest menu "Fiel" "Open"'
+run error-item t_error 2 'no menu "File"' 'guest menu "File" "Open"' # none at start-up
+run error-icon t_error 2 'no visible text matching "Trash"' 'guest click icon "Trash"'
+run error-button t_error 2 'no button matching "OK"' 'guest click button "OK"'
+
 # ── Keyboard (#37) ─────────────────────────────────────────────────────
 
 t_key_hold() {

@@ -16,3 +16,7 @@ We mount a test shared drive and open a file from within, checking that
 ## Launching
 
 `launch.sh [INIT directory]` checks `guest launch` and `guest exittoshell` on a Plus and a Mac II, with the System 6 Finder, MultiFinder and System 7, from a disk and from a shared drive (about 30 seconds). The script is `launch.dbg`.
+
+## Using the Mac by name
+
+`screen.sh [INIT directory]` opens TeachText from its icon, types, quits and answers the alert with `guest screen`, `guest menu` and `guest click`, without any position, on a Plus and a Mac II with the System 6 Finder, MultiFinder and System 7 (about 40 seconds). `ONLY=system7` runs only the matching Macs. The script is `screen.dbg`.

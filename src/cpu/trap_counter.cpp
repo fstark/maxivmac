@@ -87,12 +87,11 @@ static const std::vector<TrapInfo> &CachedDict()
 			if (key > 0xFFFF)
 			{
 				info.trapWord = static_cast<uint16_t>(key >> 16);
-				info.subtrapSelector = static_cast<uint16_t>(key & 0xFFFF);
+				info.subtrapSelector = static_cast<int>(key & 0xFFFF);
 			}
 			else
 			{
 				info.trapWord = static_cast<uint16_t>(key);
-				info.subtrapSelector = 0;
 			}
 			info.name = sv.data();
 			cache.push_back(info);
@@ -129,12 +128,11 @@ void trap_dict_search(const char *prefix, std::vector<TrapInfo> &results, int ma
 		if (key > 0xFFFF)
 		{
 			info.trapWord = static_cast<uint16_t>(key >> 16);
-			info.subtrapSelector = static_cast<uint16_t>(key & 0xFFFF);
+			info.subtrapSelector = static_cast<int>(key & 0xFFFF);
 		}
 		else
 		{
 			info.trapWord = static_cast<uint16_t>(key);
-			info.subtrapSelector = 0;
 		}
 		info.name = name.data();
 		results.push_back(info);

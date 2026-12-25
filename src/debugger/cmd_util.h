@@ -28,7 +28,7 @@ struct Location
 {
 	uint32_t addr = 0;
 	uint16_t trapWord = 0; // 0: use addr
-	uint16_t subtrapSelector = 0;
+	int subtrapSelector = -1; // of a dispatch trap
 };
 bool ParseLocation(Debugger &dbg, const std::string &text, Location &out);
 

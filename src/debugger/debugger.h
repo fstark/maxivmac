@@ -101,7 +101,7 @@ public:
 
 		uint32_t address = 0;		  // PC address (Kind::Address)
 		uint16_t trapWord = 0;		  // trap word (Kind::Trap)
-		uint16_t subtrapSelector = 0; // subtrap selector (Kind::Trap)
+		int subtrapSelector = -1;	  // routine of a dispatch trap (Kind::Trap)
 
 		std::string textPattern;	 // UTF-8 substring (Kind::Text)
 		ScreenMatcher screenMatcher; // reference image (Kind::Screen)
@@ -135,7 +135,7 @@ public:
 	};
 
 	uint32_t addBreakpoint(uint32_t addr, uint16_t trapWord, const std::string &condition);
-	uint32_t addBreakpoint(uint32_t addr, uint16_t trapWord, uint16_t subtrapSelector,
+	uint32_t addBreakpoint(uint32_t addr, uint16_t trapWord, int subtrapSelector,
 						   const std::string &condition);
 	uint32_t addBreakpoint(Breakpoint bp); // direct insert (scripting)
 	uint32_t addWatchpoint(Watchpoint wp);

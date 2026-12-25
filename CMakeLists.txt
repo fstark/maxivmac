@@ -110,6 +110,7 @@ set(MINIVMAC_SOURCES
     src/debugger/cmd_help.cpp
     src/debugger/cmd_drive.cpp
     src/debugger/cmd_clipboard.cpp
+    src/debugger/cmd_screen.cpp
     src/debugger/cmd_guest.cpp
     src/debugger/symbols.cpp
     src/debugger/expr.cpp
@@ -123,6 +124,8 @@ set(MINIVMAC_SOURCES
 
     # Guest memory introspection
     src/guest/guest_dialog.cpp
+    src/guest/guest_mem.cpp
+    src/guest/guest_screen.cpp
 
     # Devices
     src/devices/device.cpp
@@ -448,7 +451,10 @@ add_executable(tests
     src/config/mac_file.cpp
     src/util/exe_path.cpp
     src/guest/guest_dialog.cpp
+    src/guest/guest_mem.cpp
+    src/guest/guest_screen.cpp
     test/test_guest_dialog.cpp
+    test/test_guest_screen.cpp
     test/test_clip_pict.cpp
     src/core/pict_convert.cpp
     test/test_clipboard.cpp

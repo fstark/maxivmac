@@ -3,6 +3,7 @@
 */
 
 #include "debugger/debugger.h"
+#include "guest/guest_screen.h"
 #include "debugger/dbg_io.h"
 #include "debugger/cmd_parser.h"
 #include "debugger/symbols.h"
@@ -538,7 +539,7 @@ uint32_t Debugger::addBreakpoint(uint32_t addr, uint16_t trapWord, const std::st
 	return addBreakpoint(addr, trapWord, 0, condition);
 }
 
-uint32_t Debugger::addBreakpoint(uint32_t addr, uint16_t trapWord, uint16_t subtrapSelector,
+uint32_t Debugger::addBreakpoint(uint32_t addr, uint16_t trapWord, int subtrapSelector,
 								 const std::string &condition)
 {
 	Breakpoint bp;
@@ -649,7 +650,7 @@ const Debugger::Breakpoint *Debugger::lookupByTrap(uint16_t trapWord) const
 {
 	for (auto &bp : impl_->breakpoints)
 	{
-		if (bp.enabled && bp.trapWord == trapWord && bp.trapWord != 0 && bp.subtrapSelector == 0)
+		if (bp.enabled && bp.trapWord == trapWord && bp.trapWord != 0 && bp.subtrapSelector < 0)
 			return &bp;
 	}
 	return nullptr;
@@ -659,9 +660,7 @@ const Debugger::Breakpoint *Debugger::lookupBySubtrap(uint16_t trapWord, uint16_
 {
 	for (auto &bp : impl_->breakpoints)
 	{
-		if (bp.enabled && bp.trapWord == trapWord && bp.subtrapSelector == selector &&
-			bp.subtrapSelector != 0)
-			return &bp;
+		if (bp.enabled && bp.trapWord == trapWord && bp.subtrapSelector == selector) return &bp;
 	}
 	return nullptr;
 }
@@ -1408,28 +1407,19 @@ bool Debugger::trapHook(uint16_t trapWord)
 {
 	impl_->ownAccess = true;
 
-	/* The selector of a dispatch trap, if it is in a register */
-	uint16_t selector = 0;
-	if (g_trapDefs.isDispatch(trapWord))
-	{
-		auto *info = g_trapDefs.dispatchInfo(trapWord);
-		const int idx = info ? static_cast<int>(info->selectorParam.loc) - 1 : -1;
-		if (idx >= 0 && idx < 16) /* else it is on the stack: not supported here (DBG-10) */
-		{
-			uint32_t regs[16];
-			m68k_getRegs(regs, regs + 8);
-			selector = static_cast<uint16_t>(regs[idx]);
-		}
-	}
+	uint32_t regs[16];
+	m68k_getRegs(regs, regs + 8);
+
+	const int selector = g_tracer.selectorOf(trapWord);
 
 	bool stopped = false;
 	for (auto &bp : impl_->breakpoints)
 	{
 		if (bp.kind != Breakpoint::Kind::Trap || bp.trapWord != trapWord) continue;
-		if (bp.subtrapSelector != 0 && bp.subtrapSelector != selector) continue;
+		if (bp.subtrapSelector >= 0 && bp.subtrapSelector != selector) continue;
 		if (!shouldFire(bp)) continue;
 
-		if (bp.subtrapSelector != 0)
+		if (bp.subtrapSelector >= 0)
 			impl_->io->write("Breakpoint %u on subtrap %s ($%04X sel $%02X)\n", bp.id,
 							 SymbolsSubtrapName(bp.trapWord, bp.subtrapSelector), trapWord,
 							 bp.subtrapSelector);
@@ -1440,6 +1430,8 @@ bool Debugger::trapHook(uint16_t trapWord)
 		stopped = true;
 		break;
 	}
+
+	guest::g_screenTracker.onTrap(trapWord, regs[8], regs[13], regs[15]);
 
 	/* Text in the trap's parameters: may fire text breakpoints */
 	g_tracer.captureTextParams(trapWord);

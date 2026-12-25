@@ -84,6 +84,19 @@ continue
 | `run` | Start execution (use instead of `continue` if stopped at boot) |
 | `step 50` | Execute 50 instructions with logging |
 
+### Using the Mac
+
+`guest screen` lists what is on screen with positions: look at it instead of
+guessing coordinates from a screenshot. Then act by name:
+
+```
+guest click icon "TeachText" double
+guest menu "File" "Quit"
+guest click button "Cancel"
+```
+
+See `docs/features/SCRIPTING.md`, "guest screen, and using the Mac by name".
+
 ### Useful trap names for breakpoints
 
 | Trap | When to use |

@@ -536,3 +536,16 @@ struct VCB {
     90 sword    vcbDirIndex
     92 sword    vcbDirBlk
 }
+
+# ── System 7 ────────────────────────────
+
+struct FSSpec {
+    0  sword    vRefNum
+    2  slong    parID
+    6  Str63    name
+}
+
+struct ProcessSerialNumber {
+    0  long     high
+    4  long     low
+}

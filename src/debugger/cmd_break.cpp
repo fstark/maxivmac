@@ -187,7 +187,7 @@ void CmdBreak(Debugger &dbg, const std::vector<Token> &args)
 
 	const uint32_t id = dbg.addBreakpoint(loc.addr, loc.trapWord, loc.subtrapSelector, condition);
 
-	if (loc.subtrapSelector != 0)
+	if (loc.subtrapSelector >= 0)
 	{
 		dbg.io().write("Breakpoint %u on subtrap %s ($%04X sel $%02X)\n", id,
 					   SymbolsSubtrapName(loc.trapWord, loc.subtrapSelector), loc.trapWord,

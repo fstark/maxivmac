@@ -351,6 +351,14 @@ entry/exit arrows, nesting, parameter decoding, and cycle counts:
 
 Instruction log output matches the `--log-start` format.
 
+Results that a trap returns through a pointer (VAR parameters) are shown when it
+returns, for example `GetNextEvent -> gotEvent:true theEvent:{what:1 …}`.
+
+Traps are described in `data/debug/traps.def`; its first lines explain the
+format.  Traps that share a number are told apart by their selector, in a
+register or on the stack, and can be traced or broken on by name:
+`trace traps FSMakeFSSpec`.
+
 ### Breakpoint Commands
 
 Any breakpoint or watchpoint can have a list of commands that execute
@@ -652,7 +660,7 @@ come and go:
 ```sh
 maxivmac debug "continue &"
 maxivmac debug "info reg"                     # paused only while this runs
-maxivmac debug 'guest click 100 60; wait for 2s; guest screenshot "menu"'
+maxivmac debug 'guest click icon "TeachText" double; wait for 2s; guest screen'
 maxivmac debug "interrupt"                    # stop it, e.g. to step
 ```
 
@@ -800,37 +808,25 @@ All guest interaction commands use the `guest` prefix.
 the next time the front application asks for an event.  The path uses Mac
 `:` separators.  See [SCRIPTING.md](SCRIPTING.md#guest-launch).
 
-### Dialog Introspection & Clicking
+### What is on screen, and clicking it by name
 
 | Command | Description |
 |---------|-------------|
-| `guest dialog` | Dump the front dialog's item list |
-| `guest click button "title"` | Click a dialog button by title |
-| `guest click <x> <y>` | Click at absolute screen coordinates |
+| `guest screen` | List applications, menus, windows, buttons and text, with positions |
+| `guest menu ["title"]` | List all menus, or one, with their items |
+| `guest menu "title" "item"` | Choose a menu item |
+| `guest click button "title"` | Click a button, checkbox or radio button of the front window |
+| `guest click icon "name" [double]` | Click an icon in the Finder |
+| `guest click text "text" [double]` | Click visible text |
+| `guest click <x> <y> [double]` | Click at a position |
+| `guest dialog` | Dump the front dialog's item list, with its raw rectangles |
 
-```
-(dbg) guest dialog
-Dialog @ $00123400  origin=(40,80)  portRect=(0,0,100,200)  default=1
-  3 items:
-  #1  button    en  (60,120,80,180)  "OK"
-  #2  button    en  (60,40,80,100)   "Cancel"
-  #3  static    en  (10,10,50,190)   "Save changes?"
+See [SCRIPTING.md](SCRIPTING.md#guest-screen-and-using-the-mac-by-name) for the
+listing and how names match.
 
-(dbg) guest click button "OK"
-click button "OK" at (190,110)
-
-(dbg) guest click 100 50
-click at (100,50)
-```
-
-`dialog` reads the front window's DialogRecord from guest memory,
-walks the DITL (Dialog Item List), and prints each item's type,
-enabled state, bounds, and text content.  Requires the front window
-to have `windowKind == 2` (dialog).
-
-`click button` performs a case-insensitive substring match on button
-titles, computes the button's center in global coordinates, and
-injects mouse-move + mouse-down + mouse-up events in quick succession.
+Under MultiFinder and System 7 each application has its own window and menu
+lists, which are in low memory only while it runs.  The emulator notes them each
+time an application asks for an event, so the listing covers all of them.
 
 ### Mouse
 
@@ -843,7 +839,7 @@ injects mouse-move + mouse-down + mouse-up events in quick succession.
 
 `guest click` releases at once, so it can't choose a menu item: use
 `guest drag` from the menu title to the item, e.g. `guest drag 20 10 40 28`
-for the first item of the Apple menu.  Events are spaced in guest ticks
+for the first item of the Apple menu, or `guest menu`.  Events are spaced in guest ticks
 (the guest takes at most one mouse event per tick), and the script
 waits until the last one is delivered.  The application must be idle
 when the gesture starts.

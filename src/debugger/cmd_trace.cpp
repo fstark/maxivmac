@@ -15,14 +15,14 @@ static void TraceTrapNames(Debugger &dbg, const std::vector<Token> &args)
 		bool adding;
 		std::string name;
 		uint16_t trapWord;
-		uint16_t selector;
+		int selector; // -1: the whole trap
 	};
 	std::vector<Change> changes;
 	bool incremental = false; /* any +/- prefix: add to or remove from the filter */
 
 	for (size_t i = 1; i < args.size() && !args[i].isEnd(); ++i)
 	{
-		Change c{true, {}, 0, 0};
+		Change c{true, {}, 0, -1};
 		if (args[i].isOperator("+") || args[i].isOperator("-"))
 		{
 			incremental = true;
@@ -44,10 +44,10 @@ static void TraceTrapNames(Debugger &dbg, const std::vector<Token> &args)
 	for (auto &c : changes)
 	{
 		const char sign = c.adding ? '+' : '-';
-		if (c.selector != 0)
+		if (c.selector >= 0)
 		{
-			c.adding ? dbg.addSubtrap(c.trapWord, c.selector)
-					 : dbg.removeSubtrap(c.trapWord, c.selector);
+			c.adding ? dbg.addSubtrap(c.trapWord, static_cast<uint16_t>(c.selector))
+					 : dbg.removeSubtrap(c.trapWord, static_cast<uint16_t>(c.selector));
 			dbg.io().write("  %c filter: %s ($%04X sel $%02X)\n", sign, c.name.c_str(), c.trapWord,
 						   c.selector);
 		}

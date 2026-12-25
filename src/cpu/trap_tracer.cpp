@@ -27,7 +27,7 @@ TrapTracer g_tracer(g_trapDefs);
 
 static int paramSize(const ParamDef &pd)
 {
-	if (pd.isStructPtr) return 4;
+	if (pd.isStructPtr || pd.isVar) return 4;
 	return g_typeRegistry().stackSize(pd.typeName);
 }
 
@@ -125,11 +125,23 @@ bool TrapTracer::hasSubtrapFilter() const
 	return !subtrapAllowed_.empty();
 }
 
-uint16_t TrapTracer::readSelector(const DispatchInfo &info)
+/* Bytes taken by a selector on the stack, above the parameters */
+static int selectorSize(const TrapDef &def)
 {
+	return def.dispatch && def.dispatch->selectorParam.loc == ParamLoc::Stack
+			   ? paramSize(def.dispatch->selectorParam)
+			   : 0;
+}
+
+int TrapTracer::selectorOf(uint16_t trapWord)
+{
+	const TrapDef *def = defs_.find(trapWord);
+	if (!def || !def->dispatch) return -1;
+	uint32_t dregs[8], aregs[8];
+	m68k_getRegs(dregs, aregs);
 	int stackOff = 0;
-	uint32_t raw = readParamRaw(info.selectorParam, 0, stackOff);
-	return static_cast<uint16_t>(raw);
+	const uint32_t raw = readParamRaw(def->dispatch->selectorParam, aregs[7], stackOff);
+	return static_cast<int>(raw & 0xFFFF); /* the Script Manager's high word is a size */
 }
 
 /* -- captureTextParams --------------------------------- */
@@ -143,6 +155,13 @@ void TrapTracer::captureTextParams(uint16_t trapWord)
 {
 	const TrapDef *def = defs_.find(trapWord);
 	if (!def) return;
+	int selSize = 0;
+	if (def->dispatch)
+	{
+		selSize = selectorSize(*def);
+		if (auto *sub = defs_.findSubtrap(trapWord, static_cast<uint16_t>(selectorOf(trapWord))))
+			def = &sub->def;
+	}
 
 	// Check if any in-param is marked isText
 	bool hasText = false;
@@ -159,7 +178,7 @@ void TrapTracer::captureTextParams(uint16_t trapWord)
 	// Read SP and compute stack offset
 	uint32_t dregs[8], aregs[8];
 	m68k_getRegs(dregs, aregs);
-	uint32_t sp = aregs[7];
+	uint32_t sp = aregs[7] + static_cast<uint32_t>(selSize);
 
 	int totalStack = 0;
 	for (const auto &pd : def->paramsIn)
@@ -177,7 +196,7 @@ void TrapTracer::captureTextParams(uint16_t trapWord)
 		if (pd.typeName == "Ptr")
 		{
 			int16_t start = 0;
-			int16_t count = 0;
+			int32_t count = 0;
 			bool foundCount = false;
 			int sibOff = totalStack;
 			for (const auto &sib : def->paramsIn)
@@ -187,11 +206,15 @@ void TrapTracer::captureTextParams(uint16_t trapWord)
 					start = static_cast<int16_t>(readParamRaw(sib, sp, sibOff));
 				else if (sib.isTextCount)
 				{
-					count = static_cast<int16_t>(readParamRaw(sib, sp, sibOff));
+					count = paramSize(sib) == 4
+								? static_cast<int32_t>(readParamRaw(sib, sp, sibOff))
+								: static_cast<int16_t>(readParamRaw(sib, sp, sibOff));
 					foundCount = true;
 				}
 			}
-			if (!foundCount || count <= 0 || count > 255) continue;
+			static constexpr int32_t kMaxText = 4096;
+			if (!foundCount || count <= 0) continue;
+			count = std::min(count, kMaxText);
 			std::vector<uint8_t> buf(count);
 			for (int i = 0; i < count; i++)
 				buf[i] = get_vm_byte(raw + start + i);
@@ -264,18 +287,22 @@ void TrapTracer::enter(uint16_t trapWord)
 
 	/* Dispatch trap resolution: read selector and resolve subtrap */
 	const TrapDef *effectiveDef = def;
-	uint16_t subtrapSel = 0;
+	int subtrapSel = -1;
 	if (def && def->dispatch)
 	{
-		subtrapSel = readSelector(*def->dispatch);
-		auto *sub = defs_.findSubtrap(trapWord, subtrapSel);
-		if (sub) effectiveDef = &sub->def;
+		subtrapSel = selectorOf(trapWord);
+		auto *sub = defs_.findSubtrap(trapWord, static_cast<uint16_t>(subtrapSel));
+		if (sub)
+		{
+			effectiveDef = &sub->def;
+			frame.sp += static_cast<uint32_t>(selectorSize(*def));
+		}
 
 		/* Check subtrap filter */
 		if (!subtrapAllowed_.empty())
 		{
-			uint32_t synKey =
-				(static_cast<uint32_t>(TrapDefs::maskTrapWord(trapWord)) << 16) | subtrapSel;
+			uint32_t synKey = (static_cast<uint32_t>(TrapDefs::maskTrapWord(trapWord)) << 16) |
+							  static_cast<uint32_t>(subtrapSel);
 			if (subtrapAllowed_.find(synKey) == subtrapAllowed_.end()) return;
 		}
 	}
@@ -304,6 +331,19 @@ void TrapTracer::enter(uint16_t trapWord)
 	/* Emit entry and push frame */
 	if (effectiveDef)
 	{
+		/* Save the addresses of VAR parameters: the trap removes its arguments */
+		{
+			int stackOff = 0;
+			for (const auto &pd : effectiveDef->paramsIn)
+				if (pd.loc == ParamLoc::Stack) stackOff += paramSize(pd);
+			for (const auto &pd : effectiveDef->paramsIn)
+			{
+				if (pd.loc == ParamLoc::Stack) stackOff -= paramSize(pd);
+				if (pd.isVar && frame.nVars < TrapFrame::kMaxVars)
+					frame.varAddrs[frame.nVars++] = readParamRaw(pd, frame.sp, stackOff);
+			}
+		}
+
 		/* Save StructPtr addresses for show-out at exit */
 		if (!effectiveDef->showOut.empty())
 		{
@@ -385,9 +425,9 @@ void TrapTracer::checkReturn(uint32_t pc)
 	const TrapDef *def = defs_.find(frame.trapWord);
 	/* Resolve subtrap for exit formatting */
 	const TrapDef *exitDef = def;
-	if (frame.subtrapSelector != 0)
+	if (frame.subtrapSelector >= 0)
 	{
-		auto *sub = defs_.findSubtrap(frame.trapWord, frame.subtrapSelector);
+		auto *sub = defs_.findSubtrap(frame.trapWord, static_cast<uint16_t>(frame.subtrapSelector));
 		if (sub) exitDef = &sub->def;
 	}
 	if (exitDef)
@@ -676,6 +716,14 @@ void TrapTracer::emitExit(const TrapFrame &frame, const TrapDef &def)
 		}
 	}
 
+	int var = 0;
+	for (const auto &pd : def.paramsIn)
+	{
+		if (!pd.isVar || var >= frame.nVars) continue;
+		if (!outParams.empty()) outParams += " ";
+		outParams += pd.name + ":" + formatVar(pd, frame.varAddrs[var++]);
+	}
+
 	uint32_t delta = g_instructionCount - frame.entryCycle;
 
 	/* Build the exit header to measure its width for alignment */
@@ -782,6 +830,8 @@ uint32_t TrapTracer::readParamRaw(const ParamDef &p, uint32_t sp, int &stackOffs
 	switch (sz)
 	{
 		case 2:
+			/* A byte is pushed as the high half of a word */
+			if (g_typeRegistry().sizeOf(p.typeName) == 1) return get_vm_byte(addr);
 			return get_vm_word(addr);
 		case 4:
 			return get_vm_long(addr);
@@ -792,9 +842,28 @@ uint32_t TrapTracer::readParamRaw(const ParamDef &p, uint32_t sp, int &stackOffs
 	}
 }
 
+/* The value of a VAR parameter */
+std::string TrapTracer::formatVar(const ParamDef &p, uint32_t addr)
+{
+	if (addr == 0) return "NIL";
+	const auto fields = g_typeRegistry().read(p.typeName, addr);
+	if (!fields.empty() && p.typeName != "Point" && p.typeName != "Rect")
+	{
+		std::string out = "{";
+		for (const auto &f : fields)
+			out += (out.size() > 1 ? " " : "") + f.name + ":" + f.display;
+		return out + "}";
+	}
+	ParamDef value = p;
+	value.isVar = false;
+	if (p.typeName.starts_with("Str") || p.typeName == "Rect") return formatParam(value, addr);
+	return formatParam(value, paramSize(value) == 2 ? get_vm_word(addr) : get_vm_long(addr));
+}
+
 std::string TrapTracer::formatParam(const ParamDef &p, uint32_t rawValue)
 {
 	if (p.isStructPtr) return formatStructPtr(p, rawValue, nullptr);
+	if (p.isVar) return std::format("${:08X}", rawValue);
 
 	/* Str255/Str63/Str31 in params are pointers — format as PStr */
 	auto &tr = g_typeRegistry();
