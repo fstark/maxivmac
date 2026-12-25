@@ -45,7 +45,7 @@ See [../GLOSSARY.md](../GLOSSARY.md) for terminology.
 
 - English (US) only.
 - Bundled boot disks ship with the INIT pre-installed.
-- ROM validated by MD5 at startup. User must supply ROMs.
+- ROM validated by MD5 at startup. ROMs ship with the app.
 
 ### INIT
 

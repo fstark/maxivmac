@@ -1,0 +1,649 @@
+# Project Analysis and Roadmap
+
+A full review of maxivmac: what is broken, what is missing, what needs
+restructuring, and in which order to fix it.
+
+- **Date:** 2026-12-25
+- **Reviewed at:** `a530384`, plus the uncommitted launcher and `.mac` changes
+  in the working tree
+- **Scope:** `src/`, `test/`, `macsrc/init/`, `data/`, build, CI, packaging, docs
+
+**Contents:** [1. Summary](#1-summary) ·
+[2. How to read the findings](#2-how-to-read-the-findings) ·
+[3. Measurements](#3-measurements) ·
+[4. Findings](#4-findings) ·
+[5. Missing features](#5-missing-features) ·
+[6. Refactoring](#6-refactoring) ·
+[7. Performance](#7-performance) ·
+[8. Documentation](#8-documentation) ·
+[9. Roadmap](#9-roadmap) ·
+[10. What to keep](#10-what-to-keep) ·
+[Appendix: reproductions](#appendix-reproductions)
+
+---
+
+## 1. Summary
+
+The project is in much better shape than its origins suggest. It builds without
+warnings under `-Wall -Wextra -Werror`, all tests pass, and the new layers
+(storage, type system, scripting, launcher) are readable, typed and tested.
+
+The weak points are elsewhere:
+
+- **The shared drive can destroy host files.** This is the most urgent problem.
+- **The safety net has holes.** CI is switched off, golden tests ignore I/O
+  differences, and there is no CPU instruction test. Four CPU bugs turned up
+  with two hand-made ROMs of a few instructions each.
+- **The inherited core still runs on global state.** That makes reset
+  incomplete and most devices untestable.
+- **Raw speed is not a problem.** The usual compiler and hot-loop tweaks gain
+  3 to 7% each.
+
+### The twelve most glaring issues
+
+| # | Issue | Evidence | Size | ID |
+|--:|-------|:--------:|:----:|----|
+| 1 | The shared drive truncates or overwrites host files in ordinary use | R | S-M | [SD-1](#41-shared-drive-and-host-integration), SD-2, SD-3 |
+| 2 | A bad write offset from the guest crashes the host process | R | S | SD-4 |
+| 3 | CI has been off since June 2026 | R | S | [TST-1](#46-tests-and-ci) |
+| 4 | Golden tests report PASS when device I/O diverges, and the I/O checksum itself includes uninitialised bytes | R | S | TST-2 |
+| 5 | "Max" speed freezes the app, one click or key away ([#28](https://github.com/fstark/maxivmac/issues/28)) | C | S | [UI-1](#44-application-and-ui) |
+| 6 | Wrong CPU results: X flag after shifts, `BFFFO`, `CMP2`/`CHK2`, `STOP` | R | S-M | [CPU-1](#42-cpu-and-fpu) to CPU-4 |
+| 7 | The guest Control key is unreachable, and a right-click types "a" | C | S | UI-2 |
+| 8 | Restart resets only some devices | C | M | [DEV-1](#43-devices-and-machine) |
+| 9 | The clock always starts on 14 March 1990, and PRAM is never saved | C | S-M | DEV-2, DEV-3 |
+| 10 | Mac II sound uses 8-bit constants in a 16-bit stream | C | S | DEV-4 |
+| 11 | The debugger shows a PC 2 bytes too high at every stop | R | S | [DBG-1](#45-debugger-and-scripting) |
+| 12 | Startup and disk errors go only to stderr, so a Finder launch just exits | C | M | UI-3 |
+
+Most of these are small. Phases 0 and 1 of the [roadmap](#9-roadmap) cover
+eleven of the twelve; saving PRAM (part of 9) is in phase 3.
+
+---
+
+## 2. How to read the findings
+
+**Evidence**
+
+| Tag | Meaning |
+|:---:|---------|
+| **R** | Reproduced or measured during this review. See the [appendix](#appendix-reproductions). |
+| **C** | Traced in the source, but not executed. |
+| **S** | Suspected. The code looks wrong, but the effect is not established. |
+
+Every C item in the top twelve was read twice. Other C items were traced once,
+so confirm them with a failing test before fixing.
+
+**Size:** S is up to a day, M is a few days, L is a week or more, for one
+developer who knows the code. These are rough guesses.
+
+**Origin:** *inherited* means the same bug exists in the original Mini vMac code
+(branch `origin/reference`).
+
+---
+
+## 3. Measurements
+
+Taken on an 18-core arm64 Mac.
+
+### Health
+
+| Check | Result |
+|-------|--------|
+| Unit tests | 461 cases, 3,835 assertions, all pass; also clean under ASan and UBSan |
+| Golden tests | 5 of 5 pass, about 5 s in total |
+| Smoke and script tests | Pass, about 40 s |
+| Golden tests under ASan and UBSan | Pass, no memory error. Three undefined-behaviour sites in `m68k.cpp`: `:5599` (signed overflow), `:4278` and `:8748` (offset applied to a null pointer) |
+
+### Emulation speed
+
+Time to verify 30 million instructions, best of 5 runs, including startup:
+
+| Build | Mac Plus | Mac II | Gain over `-Os` |
+|-------|---------:|-------:|----:|
+| `-Os` (current) | 935 ms | 821 ms | |
+| `-O2` | 900 ms | 800 ms | 3-4% |
+| `-O2` + LTO | 870 ms | 793 ms | 3-7% |
+| `-O2`, no PC history store | 882 ms | 775 ms | 6% |
+
+That is more than 30 million guest instructions per second.
+
+A headless run without `--verify` spends most of its time polling the clock,
+because `HeadlessBackend::runLoop` never sleeps (`headless_backend.cpp:32`).
+
+### Line coverage
+
+Unit, golden and script tests together cover **45%** of the lines in `src/`. The
+smoke tests were not included, so the debugger figure is slightly low.
+
+| Folder | Covered | Folder | Covered |
+|--------|--------:|--------|--------:|
+| `lang` | 88% | `cpu` | 45% |
+| `util` | 88% | `devices` | 44% |
+| `storage` | 82% | `core` | 43% |
+| `guest` | 79% | `debugger` | 37% |
+| `config` | 78% | `platform` | 21% |
+| `launcher` | 74% | | |
+
+Files with almost no coverage: `fpu_math.h`, `fpu_emdev.h`, `disasm.cpp`,
+`extn_extfs.cpp`, `extn_clip.cpp`, `serial_slirp.cpp`, `pmu.cpp`,
+`imgui_backend.cpp`, `imgui_launcher.cpp`, `imgui_overlay.cpp`.
+
+### Remaining legacy
+
+| Item in `src/` | Count |
+|------|------:|
+| References to `g_rig` / `g_wires` / `g_ict` | 224 / 132 / 65 |
+| `extern` variable declarations | 84 |
+| `#if` lines testing `SCC_dolog`, `SCC_TrackMore`, `EmLocalTalk` | 98 / 102 / 44 |
+| `#if` lines testing `ASC_dolog` | 30 |
+| `findDevice<T>()` uses (linear `dynamic_cast` scan) | 86 |
+| `fprintf(stderr, …)` | 137 |
+
+---
+
+## 4. Findings
+
+### 4.1 Shared drive and host integration
+
+This is the newest code and the best structured. It is also the only part that
+writes to the user's real files, so its bugs cost the most.
+
+Files: HV = `src/storage/host_volume.cpp`, AD = `src/storage/appledouble.cpp`,
+EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
+
+#### Data loss and crashes
+
+| ID | Problem | Fix | Ev. | Size |
+|----|---------|-----|:---:|:----:|
+| SD-1 | **SetEOF cuts text files short.** The guest's MacRoman length is applied to the UTF-8 file (HV:955). Saving `café café END` leaves `café café E`. | Convert, resize, re-encode | R | S |
+| SD-2 | **Create and move silently overwrite.** `createFile` checks only the cached catalog, then opens with `"wb"` (HV:397). `move` never checks the destination (HV:507). `rename` checks only the catalog. Files the host added since the last scan are lost; so are dotfiles and names that don't map to MacRoman (C). | Exclusive create, no-replace rename, return `dupFNErr` | R | S |
+| SD-3 | **Writing one byte rewrites the whole text file, with losses.** Emoji and CJK become `?`, and CRLF becomes LF, even in untouched parts (HV:902). A type change while a file is open also flips the conversion mode (HV:662, C). | Fix the mode at open; show files that don't round-trip as locked; keep CRLF | R | M |
+| SD-4 | **Guest-triggered host crash.** `offset + size` wraps in 32 bits, then `memcpy` writes out of bounds (AD:430). The offset comes from guest registers. | 64-bit checks and a request size cap | R | S |
+| SD-5 | **Failed writes report success.** Sidecar and text writers return `void`, so a full disk gives `noErr`. On error, the INIT also reads the file handle as the byte count (DR:203, DR:270). | Return status everywhere | C | S-M |
+| SD-6 | **Files are rewritten in place.** A crash or a full disk loses the whole file or resource fork (AD:222, AD:379). | Temporary file, then rename | C | S |
+| SD-7 | **Sidecar rewrites drop data.** Only 16 bytes of Finder info and the resource fork survive (AD:163). An unreadable sidecar is overwritten. | Keep unknown entries | C | M |
+| SD-8 | **Filesystem exceptions are not caught.** `file_size`, `last_write_time` and directory iteration can throw (AD:294, AD:527, HV:1128). A file vanishing during a scan can end the emulator. | `error_code` overloads | C | S |
+| SD-9 | **Dangling pointer when listing folders.** `childCount` can grow the catalog vector while `pbWriteDirFields` holds a pointer into it (EX:464). | Copy the entry first | C | S |
+
+#### Wrong behaviour
+
+| ID | Problem | Fix | Ev. | Size |
+|----|---------|-----|:---:|:----:|
+| SD-10 | **Renaming a folder empties its subfolders.** Paths are updated only for cached entries, and the cache is dropped about every 2 s (HV:553, HV:625). | Derive paths from the parent chain | R | S-M |
+| SD-11 | **Names sharing 31 characters collide.** One file is hidden, and edits can hit the wrong one (HV:1141). `APPLEDOUBLE.md` describes a `~N` scheme that was never built. | Build the `~N` scheme | R | M |
+| SD-12 | **Two shared folders get mixed up.** Working directory 1 and drive slot 1 both encode to -32001 (`drive_constants.h`). `WD_DESIGN.md` says this cannot happen. Each `HSetVol` also uses up a new number (EX:932). | Separate ranges, reuse entries | C | M |
+| SD-13 | **Shared drives vanish after a guest restart.** Mounts are queued once and never again (`drive_manager.cpp:90, 217`). | On INIT start, close forks and queue mounts again | C | S |
+| SD-14 | **Partial paths fail** in Create, Delete, Rename, DirCreate and CatMove (EX:656-750). This probably explains "files end up at root" in `TODO_FILE_SHARING.md`. | One shared path resolver | C | S-M |
+| SD-15 | **Folder layout is lost** when a folder is renamed or moved: its sidecar stays behind (HV:520, HV:592). | Move the sidecar too | C | S |
+| SD-16 | Read-only opens can still write. | Check permission in `writeFork` | C | S |
+| SD-17 | Symlinks inside a shared folder give the guest access outside it. | Containment check, or document it | C | S |
+| SD-18 | Every drive reports slot 0's size and counts (DR:608); totals wrap at 4 GB. | Per-slot, clamped values | C | S |
+| SD-19 | Image import clears text imported just before, so a clipboard holding both loses the text (`macsrc/init/pict.c:261`). | One `ZeroScrap` per import | C | S |
+| SD-20 | INIT: async calls never run their completion routine, and a full system heap makes the host exit (EX:1144). | Call `ioCompletion`; return an error | C | M |
+
+### 4.2 CPU and FPU
+
+`src/cpu/m68k.cpp` unless noted.
+
+| ID | Problem | Effect | Ev. | Size |
+|----|---------|--------|:---:|:----:|
+| CPU-1 | **X flag is wrong after ASL/ASR** if another flag-setting instruction runs first. The lazy X code reads the wrong operand copies (`:3423-3451`). *Inherited.* | Multi-word shifts and arithmetic give wrong results | R | S |
+| CPU-2 | **`BFFFO` returns the wrong bit number** for memory operands at offset 8 or more (`:7805`). *Inherited.* | Mac II bitmap searches | R | S |
+| CPU-3 | **`CMP2`/`CHK2` report in-range values as out of range** when the unsigned range crosses the sign bit (`:7045`). *Inherited.* | False bounds exceptions | R | S |
+| CPU-4 | **`STOP` raises an illegal-instruction exception** (`:6874`). | Software using it fails; an easy way to idle is lost. The 128K to SE FDHD ROMs never use it | R | M |
+| CPU-5 | **`DIVS.W` of 0x80000000 by -1** is undefined behaviour (`:6183`). arm64 survives it. | Likely host crash on x86 (S) | C | S |
+| CPU-6 | `CAS2` long form writes only words, and loads the update registers on failure (`:7185-7215`). *Inherited.* | Wrong results | C | S |
+| CPU-7 | 68020 `MOVEM` with predecrement stores the wrong value for its own address register (`:4574`, `:6376`). | Wrong value in memory | C | S |
+| CPU-8 | `MOVEC` with an unknown register, and format-2 frames, stack a wrong address (`:7602`, `:4494`). | CPU detection code can fail | C | S |
+| CPU-9 | **No address or bus errors.** Odd accesses succeed on the 68000; unmapped reads return 0. | Buggy guest software appears to work, which matters for a development tool | C | L |
+| CPU-10 | **FPU gaps** (`fpu_emdev.h`): packed decimal uses an uninitialised value, `FSAVE`/`FRESTORE` accept two addressing modes each, FPSR exception bits are never set, 68040 opcodes are accepted. | Wrong results or F-line exceptions | C | M |
+| CPU-11 | Cycle errors: `LEA`/`PEA` costs truncate to 8 bits (`m68k_tables.cpp:459`), `MULU` overcounts for large sources, and the Mac II uses 68000 timings. Fixing them means recording new goldens. | Timing | C | S |
+
+### 4.3 Devices and machine
+
+| ID | Problem | Fix | Ev. | Size |
+|----|---------|-----|:---:|:----:|
+| DEV-1 | **Restart is partial.** Only IWM, SCC, SCSI, the VIAs and Sony are reset (`src/core/main.cpp:58`). ASC, ADB, keyboard, video, RTC and mouse keep old state. `Rig::reset()` exists but nothing calls it. | Route both reset paths through `Rig` | C | M |
+| DEV-2 | **The clock always starts on 14 March 1990** (`tick_timer.cpp:176`) and gains about 3.5 minutes a day, counting 60 ticks per second instead of 60.147. | Host time by default; fixed date only for record, verify and scripts | C | S |
+| DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | One PRAM file per machine | C | S-M |
+| DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). | Correct the constants, then listen | C | S |
+| DEV-5 | **Restart ejects every disk**, so a reboot from the UI comes back with none (`main.cpp:77`). | Put them back | C | S |
+| DEV-6 | **DiskCopy 4.2 checksums go stale on quit:** shutdown skips the update (`disk_io.cpp:168`). A stale offset can also overwrite 8 bytes in the boot blocks of a raw image that was inserted but never mounted (`sony.cpp:589`). | One eject path; clear offsets on eject | C | S |
+| DEV-7 | **ROMs are patched without identification.** `ROM_IsValid()` always succeeds (`keyboard_map.cpp:134`), so an unexpected revision is silently corrupted. | Identify by checksum; check the original bytes | C | S-M |
+| DEV-8 | **`--slip-redir` listens on every network interface** (`serial_slirp.cpp:384`), exposing the guest to the local network. | Default to 127.0.0.1 | C | S |
+| DEV-9 | **The alternate sound buffer is lost** on the 128K to Plus: `#ifdef SoundBuffer` is never defined (`sound.cpp:89`). This is a regression from the reference. | Read `Wire_VIA1_iA3` at run time | C | S |
+| DEV-10 | Serial: the PTY is not in raw mode, there is no baud pacing, the network is polled at 60 Hz, and buffers are unbounded. | See section 6 | C | M |
+| DEV-11 | Video: palette changes ignore the first and last entries, `SetGamma` does nothing, and host-derived widths can give invalid row sizes (`video.cpp:246, 856, 922`). | Complete the calls; round widths to 32 | C | S-M |
+| DEV-12 | Partitioned images: only the first HFS partition is mounted, and sizes overflow from 2 GB (`sony.cpp:391`). | Unsigned maths; check against the file size | C | M |
+| DEV-13 | Disk writes are not flushed or synced, and `fclose` errors are ignored (`disk_io.cpp:49, 116`). | Flush periodically; report errors | C | S |
+| DEV-14 | **The PowerBook 100 never boots.** The ROM loops forever at `$905402`, waiting for ADB start-up to finish (the Mac SE ROM has the same code, see section 8); `pmu.cpp` has no ADB command. Past that, it would have no disk: the `.Sony` patch is skipped for this model (`rom.cpp:441`), and IWM and SCSI are stubs. *Inherited.* | Hide the model. To support it: PMU ADB commands, then a `.Sony` patch for its ROM | R | S to hide, L to support |
+| DEV-15 | **`MacII.ROM` is the IIx ROM.** Its checksum is `97221136`; the reference setup lists that for the IIx, accepts it for the II, and gives `9779D2C4` as the II's first choice. So the ROM needed for [#16](https://github.com/fstark/maxivmac/issues/16) is already here, and no original Mac II ROM is. | Name it correctly; decide which ROM the II should use | R | S |
+| DEV-16 | SE FDHD: the ROM's own disk driver answers status calls 6 (format list) and 10 (MFM status). The replacement returns `statusErr` for both (`sony.cpp:1391`). | Answer both calls | C | S |
+
+#### Device completeness
+
+| Device | State | Missing |
+|---|---|---|
+| Sony (patched driver) | Good | Format, NDIF/MOOF images, several partitions, locking on Windows |
+| Classic sound | Good | Alternate buffer (DEV-9) |
+| VIA 1 and 2 | Good | Pulse counting, some shift modes |
+| Video | Fair | Gamma, full palettes, second card |
+| SCC | Fair | Baud rate, modem lines, status interrupts, LocalTalk |
+| ADB | Fair | Keyboard LEDs, extended keyboard |
+| ASC | Partial | Scaling, reset, stereo |
+| RTC and PRAM | Partial | Persistence, real time |
+| FPU | Partial | See CPU-10 |
+| PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
+| SCSI | Stub | Hard disks, CD-ROM |
+| IWM | Stub | Real floppy I/O, copy-protected disks |
+| PMMU / 68030 | Absent | Needed for the IIx, IIcx and SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) |
+
+### 4.4 Application and UI
+
+`src/platform/` unless noted.
+
+| ID | Problem | Fix | Ev. | Size |
+|----|---------|-----|:---:|:----:|
+| UI-1 | **"Max" speed freezes the app.** It queues 4 billion sub-ticks and runs them all before handling events (`src/core/main.cpp:408-466`). The overlay button, key 9 and `speed = max` all reach it. | Stop on a host-time budget, for Max only | C | S |
+| UI-2 | **Control is mapped to a Mini vMac pseudo-key**, `0x80`, which is masked to `0x00`, the A key (`platform_config.h:9`, `osglu_common.cpp:542`). Right-click sends it too. The documented workaround, Right Option, maps to Option. | Use `MKC_Control`; make the overlay key configurable | C | S |
+| UI-3 | **Errors go only to stderr:** missing data folder, invalid `.mac`, failed start, failed disk or shared-folder mount (`app_main.cpp:76-130`). | One `notify()` call feeding toasts and dialogs | C | M |
+| UI-4 | **One key can end the session.** After a tap on Ctrl, Q powers off and R restarts without asking, even with disks mounted (`imgui_backend.cpp:70`). | Confirm when disks are mounted | C | S |
+| UI-5 | **The open overlay swallows system events**, including window close, focus loss, file drop and key release (`imgui_backend.cpp:308`). | Filter only input; release keys on open | C | S |
+| UI-6 | The mouse button sticks if released outside the guest image (`imgui_backend.cpp:637, 743`). | Always forward the release | C | S |
+| UI-7 | `speed =` in a `.mac` file is ignored when started from the launcher: it is applied before the machine is chosen (`emulator_shell.cpp:201`). | Apply it when the machine starts | C | S |
+| UI-8 | `--fullscreen`, `--scale` and the "Slow" background mode do nothing. | Implement or remove | C | S |
+| UI-9 | **Bad options are accepted.** An unknown `--model` only warns; `--ram=3M`, `--screen=640x480` and `--speed=40` give broken setups; an invalid `--speed` word reads as 0 (`config_loader.cpp`). | Make them errors | C | S |
+| UI-10 | File dialog results are handled in SDL's callback, which may be on another thread (`imgui_backend.cpp:1045`). | Post an event to the main loop | S | S |
+| UI-11 | The audio ring buffer is shared between threads with `volatile` (`sdl_sound.cpp:51`), and holds about 184 ms before playing. | Atomic single-producer queue | C | M |
+| UI-12 | Large machine lists are cut off: a fixed 700×500 launcher window with no scrolling (`imgui_launcher.cpp:187`). It is also mouse-only. | Scroll; add keyboard control | C | S |
+| UI-13 | Nothing is remembered between runs: scaling, CRT effect, speed, window position. | Settings file | C | M |
+| UI-14 | No Forward Delete key, nor the extra `<` `>` key of European keyboards. | Add both mappings | C | S |
+
+### 4.5 Debugger and scripting
+
+Scripting (`wait`, `guest`, timeouts) is solid. The classic debugger commands
+are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
+
+| ID | Problem | Fix | Ev. | Size |
+|----|---------|-----|:---:|:----:|
+| DBG-1 | **The PC is 2 bytes too high at every instruction stop** (`m68k.cpp:8896`). A breakpoint at `$400` shows `$402` and disassembles the wrong bytes. `info reg` and `x/i pc` use the same value, and `next` steps into calls because it reads the wrong opcode. | Store the PC given to the hook and use it everywhere | R | S |
+| DBG-2 | **Documented memory commands don't work.** `set *(a0 + 4).l = v` writes to the wrong address; `find` rejects its own examples; `(a0).w` conditions never fire (`cmd_memory.cpp`, `cmd_break.cpp`). | One expression parser, given the raw text | C | M |
+| DBG-3 | **Script errors don't fail the script.** An unknown command prints a message and the run can still exit 0. | Commands return a status; scripts stop on error | C | S-M |
+| DBG-4 | Bad breakpoint conditions are accepted and never fire. | Check them when set | C | S |
+| DBG-5 | Watchpoints report an old value of 0, unmasked new values, and longs as two words. | Pass real old and new values | C | M |
+| DBG-6 | Out-of-bounds read for traps that take their selector on the stack, such as SCSIDispatch (`debugger.cpp`, `trapHook`). | Reuse `TrapTracer::readSelector` | C | S |
+| DBG-7 | Examining memory performs real device reads, which can change device state. | Side-effect-free `peek` | C | M |
+| DBG-8 | A client disconnect can end the emulator (no SIGPIPE handling), and a client cannot interrupt a running guest. | Ignore SIGPIPE; poll the socket | C | S-M |
+| DBG-9 | SIGTERM does not stop a headless script that is waiting at the debugger prompt. Seen once; it needed `kill -9`. | Handle it at the prompt | R | S |
+
+### 4.6 Tests and CI
+
+| ID | Problem | Fix | Ev. | Size |
+|----|---------|-----|:---:|:----:|
+| TST-1 | **CI is off.** The repository variable `CI_ENABLED` has been `false` since 1 June 2026. The `commit-msg` hook in `.githooks/` also adds `[skip ci]` to every commit when it is installed. Linux and Windows are therefore unverified. | Turn it on, at least for unit and golden tests | R | S |
+| TST-2 | **Golden tests ignore device I/O.** A mismatch prints a warning and still passes (`state_recorder.cpp:483`). The checksum also covers 2 bytes of uninitialised padding in `rec` (`:526`): `-Os` gives 0 warnings, `-O2` and `-O3` give 658 to 801 on the same code. | Zero the padding, record again, then make it fatal | R | S |
+| TST-3 | **No CPU, FPU or disassembler tests.** | Run public 68000 test vectors, plus small ROMs as in the appendix | C | M |
+| TST-4 | **No device tests:** VIA, SCC, Sony, RTC, ADB, ASC, video, interrupt and timer logic. | Start with RTC, VIA and Sony | C | M-L |
+| TST-5 | Golden files cover 5 of 11 models and compare registers only. | Add RAM and screen hashes, and the other models | C | S |
+| TST-6 | Some tests check a copy of the code: `test_ui.cpp` has its own speed table, different from the real one. | Test the real code | C | S |
+| TST-7 | Smoke tests use `\|\| true`, and count missing ROMs or disks as a pass. | Fail or report a skip | C | S |
+| TST-8 | Sanitizers are not in CI, and the CMake option doesn't cover `tests`. Nothing is fuzzed. | Sanitizer job; fuzz AppleDouble, PICT, `.mac` and SLIP | C | S-M |
+
+### 4.7 Build, packaging and repository
+
+| ID | Problem | Fix | Ev. | Size |
+|----|---------|-----|:---:|:----:|
+| PKG-1 | **The installed macOS app is not redistributable.** It links this machine's Homebrew paths for SDL3, libslirp, glib and gettext, is arm64 only, and requires macOS 27.2 while `Info.plist` claims 11.0. | Set a deployment target; bundle the libraries; sign | R | M |
+| PKG-2 | No release workflow, although `CICD.md` describes one. No Windows DLL copy, and no Linux desktop file. | Add a tag-triggered release job | C | M |
+| PKG-3 | `BUILDING.md` lists MSVC, but the compiler flags are GCC-style with no condition. | Drop the claim or support it | C | S |
+| PKG-4 | **The ROM policy contradicts itself.** ROMs are committed (twice: `data/roms/`, `extras/roms/`) and installed; `ROADMAP.md` says users supply them. | **Decided: ship them.** Update `ROADMAP.md` (done) and drop the duplicate set | R | S |
+| PKG-5 | `extras/disks/608.hfs` is exactly 100 MiB, GitHub's limit for one file. | Shrink it, or keep it outside git | R | S |
+| PKG-6 | Leftovers: `foo/`, eight `debug_*.dbg` at the root, `src/resources/`, unbuilt sources (`imgui_main.cpp`, `headless_main.cpp`, `null_keyboard.cpp`), and scripts that need the absent `reference/` folder. | Delete or move | R | S |
+
+---
+
+## 5. Missing features
+
+Ordered by value to users, given the personas in `FEATURES.md`.
+
+| Feature | Why it matters | Depends on | Size |
+|---------|----------------|------------|:----:|
+| In-app error messages (toasts) | Users can't see why something failed | | M |
+| Host clock and saved PRAM | Correct dates; settings that survive | | S-M |
+| Working Mac II sound, volume and mute | Listed as missing in `ROADMAP.md` | DEV-4 | S-M |
+| Create, edit and reset machines from the launcher ([#20](https://github.com/fstark/maxivmac/issues/20), [#22](https://github.com/fstark/maxivmac/issues/22), [#23](https://github.com/fstark/maxivmac/issues/23)) | The app can't be configured without a text editor | User machine folder ([#27](https://github.com/fstark/maxivmac/issues/27)) | M-L |
+| Return to the launcher | Switching machines means restarting the app | Full reset and teardown | M |
+| Saved settings and a configurable overlay key | Daily comfort | | M |
+| Downloadable builds | Today, installing means compiling | PKG-1, PKG-2 | M |
+| **Save states** | High value for players and for debugging | Device state in objects (section 6) | L |
+| SCSI hard disk and CD-ROM | Several volumes, System installers | | L |
+| 68030: IIx, IIcx, SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) | Models named in the personas (`FEATURES.md`) | CPU tests, PMMU, bus errors | L |
+| MCP server for the debugger | Specified in `MCP.md`; nothing exists yet | DBG-3, DBG-7, DBG-8 | M |
+| Audio capture to a file ([#14](https://github.com/fstark/maxivmac/issues/14)) | Makes sound testable | DEV-4 | S-M |
+| Classic II and LC ([#12](https://github.com/fstark/maxivmac/issues/12)) | Sound Manager testing | 68030 | L |
+| LocalTalk between instances | Networked games | New SCC packet layer | L |
+| Real floppy emulation | Copy-protected disks | Real IWM | L |
+| Gamepad, multi-monitor choice, accessibility | Comfort | | M |
+
+**Models:** the original 512K (64 KB ROM) is missing, because RAM sizes are whole
+megabytes.
+
+---
+
+## 6. Refactoring
+
+In dependency order. Each step should be useful by itself.
+
+**1. Device state into objects (L).** RTC, SCC, ASC, IWM, SCSI, Sony, ADB and
+video keep their state in file statics. VIA, PMU, keyboard and classic sound
+already use members and show the target. This is what makes a full reset, unit
+tests and save states possible. Do one device at a time, starting with the RTC.
+
+**2. Finish or remove `Rig` (M).** `Rig` holds unused copies of RAM, VRAM, wires
+and scheduler, while the live ones are globals. Move the live state in, pass
+typed device pointers instead of calling `findDevice<T>()`, and delete the rest.
+
+**3. Clean `scc.cpp` (M).** About 60% of its 2,703 lines never compile. Delete
+the `SCC_dolog`, `SCC_TrackMore` and `EmLocalTalk` branches. Turning on
+`EmLocalTalk` would not link anyway: its transport functions are declared but
+no longer exist. Rebuild LocalTalk later as a separate module. Do the same for
+`ASC_dolog`.
+
+**4. Break the circular layering (M-L).** `src/core/common.h` includes
+`platform/platform.h`, and core, devices, storage and debugger all depend on it.
+Extract a small host interface (time, audio, input, notifications) that the
+platform implements.
+
+**5. Split the large files (M each).**
+
+| File | Lines | Suggested split |
+|------|------:|-----------------|
+| `cpu/m68k.cpp` | 8,921 | Memory access, integer, 68020, exceptions, main loop. **Only after TST-3.** |
+| `core/machine.cpp` | 2,032 | Address map, device dispatch, extensions, logging |
+| `platform/imgui_backend.cpp` | 1,533 | Events, overlay state, rendering (`runLoop` is 245 lines) |
+| `core/extn_extfs.cpp` | 1,441 | Path resolution, catalog calls, fork calls |
+
+**6. Rework the shared-drive catalog and fork buffers (M).** Index by ID and
+parent, derive paths from the parent chain, and buffer each open fork until it is
+closed or flushed. This fixes SD-10 and SD-11, and the performance items below.
+
+**7. One error channel.** Replace the 137 `fprintf(stderr)` calls with
+`notify()` for users and `DIAG` for developers. Turn `WantAbnormalReports`, now
+compiled out, into a run-time diagnostic so unsupported operations become
+visible.
+
+---
+
+## 7. Performance
+
+CPU emulation is already fast enough, and its profile is flat. The gains are in
+idle use and host integration.
+
+| Item | Current state | Expected gain | Size |
+|------|---------------|---------------|:----:|
+| Headless loop | Never sleeps; uses a full core | Large for CI and scripts. Add a sleep, or an unthrottled mode for scripts | S |
+| Shared-drive rescans | Whole cache dropped every 120 frames; every text file converted again to get its size | Large with big folders. Cache by date and size, then use file-system events | M |
+| Text and resource fork I/O | Every read converts the whole file; every write rewrites it, so copying is quadratic | Large on big files. Buffer per open fork | M |
+| Idle guest | No idle detection: the auto-slow code is gone, and `STOP` is not implemented | Lower power use | M |
+| File Manager trap logging | Formats every call before checking whether logging is on | Small; trivial fix | S |
+| `-O2` with LTO | `-Os` is inherited from the original project | 3-7% measured. Fix TST-2 first | S |
+| Per-instruction bookkeeping | Log window, recorder, tracer, PC history and debugger checks on each instruction | About 3% measured for the PC history alone. Use one "attention" flag | M |
+| Main loop | Emulation, UI and vsync share one thread. At 60 Hz the Mac's 60.147 Hz can't be met, which probably starves audio (S) | Smoother sound and UI. Pace from audio, then use a separate thread | L |
+
+Not recommended now: a JIT, or specialised opcode handlers. The cost is high, and
+speed isn't what users are missing.
+
+---
+
+## 8. Documentation
+
+`docs/` holds about 43,000 lines, more than half the size of the C++ code, and
+30 of its files are plans. Much of it describes work already finished, or code
+that has changed since.
+
+**Stale documents**
+
+| Document | What is wrong |
+|----------|---------------|
+| `ISSUES.md` | #8 (`endian.h`) is fixed, #10 (no tests) is wrong, and the counts in #4 and #6 are old. #1, #2, #5 (partly), #7 and #9 still hold. |
+| `CYCLES.md` | Both flags it describes are gone from the code |
+| `CODE_QUALITY.md` | Says there is no CI; the workflow exists but is off |
+| `PLATFORM_ARCH.md` | Describes the removed `sdl.cpp` |
+| `TODO.md` | Most "SharedDrive INIT" items are done: `eofErr`, `posErr`, `rfNumErr`, `opWrErr`, negative counts, file location |
+| `TODO_NETWORKING.md` | SLIP is written; the "bytes are discarded" text is old |
+| `SHAREDRIVE.md`, `APPLEDOUBLE.md`, `WD_DESIGN.md` | Describe behaviour the code doesn't have (see SD-11 and SD-12) |
+| `UI.md`, `UI_VALIDATE.md`, `README.md` | Old shortcuts, and the wrong Control key workaround |
+| `DEBUGGER.md` | Examples that don't work (DBG-2) |
+| `DEAD_CODE*.md` | Says LocalTalk can be enabled with a flag |
+| `test/README.md` | Says 20 million instructions and that any mismatch fails; it is 30 million, and I/O mismatches pass |
+
+**External reference: [mac_rom](https://github.com/jonathanschilling/mac_rom)**
+
+Reverse-engineered, commented source that rebuilds seven ROMs bit for bit. Five of
+our files match by MD5: `Mac128K` (its 512K version), `Mac512Ke`, `MacPlus`, `MacSE`
+and `SEFDHD`. The first half of `MacPlusKanji` is its Plus v2. It does not cover
+the Twiggies, Classic, PowerBook 100 or Mac II.
+
+- **ROM symbols for the debugger:** `maps/*.lst.txt` lists every label and offset.
+- **What the ROM expects** from the VIA, SCC, IWM, SCSI, RTC and ADB, as a basis for
+  device tests (TST-4).
+- **Names for our patch offsets** in `rom.cpp` and `screen_hack.h`. The `rom.cpp`
+  offsets checked for the 128K, Plus, SE and SE FDHD all fall in the expected
+  routines.
+
+The instructions are exact, but the comments are interpretation and some are wrong.
+It is derived from Apple's code, so consult it, but don't copy it into this repository.
+
+**Suggestion**
+
+1. Move finished `*_PLAN.md` and `*_DESIGN.md` files to `docs/done/`.
+2. Keep one user-facing page per feature.
+3. Move open items from `TODO*.md`, `ISSUES.md`, `LATER.md` and `BUGS.md` to
+   GitHub issues, and delete those files.
+4. Close or update #32, #33, #35 and #36: commits for them are already on master.
+
+---
+
+## 9. Roadmap
+
+Each phase ends with a check, so it is clear when it is done. Phases 0 and 1 are
+mostly small fixes and give the best return.
+
+### Phase 0: Trust the tests
+
+Everything after this depends on being able to change code safely.
+
+- [ ] Turn CI on (TST-1) and fix what Linux and Windows report
+- [ ] Fix the I/O checksum, record again, make mismatches fatal (TST-2)
+- [ ] Make script errors fail the script (DBG-3)
+- [ ] Make the existing tests stricter (TST-5 to TST-7)
+- [ ] Add a sanitizer job (TST-8) and fix the three undefined-behaviour sites
+- [ ] Turn the appendix into permanent tests, starting with SD-1 to SD-4
+
+**Done when:** CI is green on three platforms, and a deliberate device bug turns
+it red.
+
+### Phase 1: Stop the damage
+
+- [ ] Shared drive: SD-1, SD-2, SD-4, SD-5, SD-6, SD-8, SD-9, and lock
+      files that can't be converted back (SD-3)
+- [ ] CPU: CPU-1 to CPU-8, each with a test
+- [ ] App: Max speed, Control key, quit confirmation, overlay events, mouse
+      release, launcher speed (UI-1, UI-2, UI-4 to UI-7)
+- [ ] Errors visible in the app (UI-3)
+- [ ] Devices: clock, sound constants, disks kept on restart, checksums, local
+      port forwards (DEV-2, DEV-4 to DEV-6, DEV-8, DEV-9)
+- [ ] Full restart through `Rig` (DEV-1)
+- [ ] Disk writes flushed and checked (DEV-13), file dialogs on the main loop (UI-10)
+- [ ] Debugger PC and SIGTERM (DBG-1, DBG-9)
+
+**Done when:** no known bug can lose host data, crash or freeze the app.
+
+### Phase 2: A release people can install
+
+- [ ] Self-contained macOS app, Windows ZIP, Linux package (PKG-1, PKG-2)
+- [ ] One set of ROMs in the repository, shipped with the app (PKG-4),
+      correctly named (DEV-15) and identified at load (DEV-7)
+- [ ] Bad options rejected (UI-8, UI-9), PowerBook 100 hidden (DEV-14)
+- [ ] Repository and documentation cleanup (PKG-3, PKG-5, PKG-6, section 8)
+
+**Done when:** a tag produces downloads that start on a clean machine of each
+platform.
+
+### Phase 3: A complete everyday Mac
+
+- [ ] Saved PRAM and settings (DEV-3, UI-13)
+- [ ] User machines, then the launcher's create, edit and reset (#27, #20, #22, #23)
+- [ ] Return to the launcher
+- [ ] Shared drive: new catalog and fork buffers, several drives, restart,
+      partial paths (SD-7, SD-10 to SD-20)
+- [ ] Sound: lower latency, volume, thread-safe queue (UI-11)
+- [ ] Palettes, partitioned images, serial fidelity (DEV-10 to DEV-12, DEV-16)
+- [ ] Configurable overlay key, missing keys, launcher scrolling (UI-12, UI-14)
+
+**Done when:** a new user can create a machine, share a folder and work for a
+week without a text editor or a terminal.
+
+### Phase 4: Clean foundations
+
+- [ ] CPU test vectors (TST-3), then device tests (TST-4)
+- [ ] FPU gaps and cycle counts (CPU-10, CPU-11)
+- [ ] Device state into objects, one device at a time
+- [ ] `Rig` finished, `findDevice` gone, `scc.cpp` cleaned
+- [ ] Host interface extracted; `m68k.cpp` and `machine.cpp` split
+- [ ] Debugger commands rebuilt on one parser, with `peek` (DBG-2, DBG-4 to DBG-8)
+
+**Done when:** two machines can exist in one process, and every device has a
+unit test.
+
+### Phase 5: Beyond Mini vMac
+
+Pick by interest; each item is independent once phase 4 is done.
+
+- [ ] Save states
+- [ ] Address and bus errors (CPU-9), then the 68030 with the IIx, IIcx and SE/30
+- [ ] SCSI disks and CD-ROM
+- [ ] MCP server on the debug server
+- [ ] Emulation on its own thread
+- [ ] LocalTalk, real floppies, Classic II and LC
+
+### Suggested first ten changes
+
+1. Zero the padding in `StateRecorder::ioSlow` and make I/O mismatches fatal
+2. Turn CI on
+3. No overwrite on create, move or rename (SD-2)
+4. Correct SetEOF for text files (SD-1)
+5. Bounds check in `WriteResourceFork` (SD-4)
+6. Time limit for Max speed (UI-1)
+7. `MKC_formac_Control = MKC_Control` (UI-2)
+8. X flag, `BFFFO`, `CMP2` (CPU-1 to CPU-3)
+9. Debugger PC (DBG-1)
+10. ASC constants, then listen to a Mac II (DEV-4)
+
+### Decisions
+
+**Made (2026-12-25)**
+
+- **ROMs:** the app ships them.
+- **Mini vMac parity:** no longer a goal. Inherited CPU bugs and cycle counts can
+  be fixed freely; record new goldens when they change.
+- **Text conversion (SD-3):** a text file containing characters MacRoman doesn't
+  have (emoji, CJK, invalid UTF-8) appears locked to the guest. It can be read,
+  and saved under another name. CRLF files stay writable, with their line endings
+  kept. Possible later additions: a per-folder "allow lossy edits" option, or
+  merging the guest's changes into the original text.
+
+**Open**
+
+- **PowerBook 100 (DEV-14):** hide it until it boots?
+
+---
+
+## 10. What to keep
+
+These parts work well and are good models for the rest:
+
+- **One binary, one table.** `kModelDefs` with compile-time checks, and
+  `VIABase` with per-model configuration.
+- **Deterministic emulation** with record and verify. It finds regressions in
+  seconds.
+- **The CPU's basic design:** predecoded opcode table, lazy flags, direct PC
+  pointer.
+- **Storage layering:** thin guest INIT, extension, `DriveManager`,
+  `HostVolume`, AppleDouble library.
+- **`.def` files** for traps, types and globals, with the tracer built on them.
+- **The script test runner:** isolated folders, polling instead of sleeps,
+  screenshots on failure.
+- **`PlatformBackend` and `EmulatorShell`**, which let GUI and headless share one
+  binary.
+- **Disk image locking** and per-user copies of shipped disks.
+- **`slip.h`, `SlotROMWriter`, `ui_math`, `machine_picture`:** small, pure and
+  easy to test.
+
+---
+
+## Appendix: reproductions
+
+### CPU (CPU-1 to CPU-4)
+
+A ROM image filled with `NOP`: initial SP `$2000` and PC `$400` at address 0, all
+exception vectors pointing to a `BRA *` at `$600`, and test code at `$400`. Run
+with:
+
+```sh
+maxivmac --model=MacPlus --rom=test.ROM --headless --silent \
+         --log-start=0 --log-count=20
+```
+
+The log prints all registers before each instruction.
+
+| Code | Model | Expected | Actual |
+|------|-------|----------|--------|
+| `MOVE.L #$80000000,D0; ASL.L #1,D0; MOVE.L D2,D3; ROXL.L #1,D1` (D1, D2 = 0) | Plus | D1 = 1 | D1 = 0 |
+| `BFFFO (A0){16:8},D1` on bytes `00 00 01` | II | D1 = 23 | D1 = 7 |
+| `CMP2.W (A0),D2; SCS D6`, bounds `$1000`-`$9000`, D2 = `$5000` | II | D6 = 0 | D6 = `$FF` |
+| `STOP #$2700` in supervisor mode | Plus | stops | jumps to the exception handler |
+
+### Shared drive (SD-1 to SD-4, SD-10, SD-11)
+
+A small program linked with the real `src/storage/` sources, calling
+`HostVolume` directly:
+
+| Steps | Expected | Actual |
+|-------|----------|--------|
+| Write `café café END` (13 MacRoman bytes) to a text file, then `setEOF(13)` | unchanged | `café café E` |
+| List a folder, add `report` on the host, then `createFile("report")` | `dupFNErr` | success, host file now 0 bytes |
+| `move("a", sub)` where `sub/a` exists | `dupFNErr` | success, `sub/a` replaced |
+| Write 1 byte into a UTF-8 file with an emoji, a kanji and CRLF | other bytes unchanged | `? ?`, LF |
+| Rename `p` when `p/q/f` is no longer cached, then list `q` | 1 child | 0 children |
+| Two files whose names share the first 31 characters | 2 entries | 1 entry |
+| Write 32 bytes to a resource fork at offset `$FFFFFFF0` | error | host process crashes |
+
+### Golden I/O checksum (TST-2)
+
+Same sources and golden files, different optimisation level:
+
+| Build | Plus warnings | II warnings | Result |
+|-------|--------------:|------------:|--------|
+| `-Os`, or `-O1` with ASan | 0 | 0 | PASS |
+| `-O2` | 801 | 658 | PASS |
+| `-O3` | 801 | 658 | PASS |
+
+### PowerBook 100 (DEV-14)
+
+`--model=PB100 --headless --speed=5` with the 6.0.8 disk stays on the grey startup
+screen. After 300 and after 400 emulated seconds, the PC and all registers are
+identical. The loop is `BTST #5,$15D(A3); BNE`. In the same setup, a Mac SE reaches
+the Finder within 20 emulated seconds.
+
+### Debugger PC (DBG-1)
+
+With the Plus test ROM and a script containing `break $400` and `continue`:
+
+```
+Breakpoint 1 at $00000400
+$00000402: 2700  MOVE.L D0, -(A3)
+```
+
+The instruction at `$400` is `46FC 2700`, `MOVE #$2700,SR`.
