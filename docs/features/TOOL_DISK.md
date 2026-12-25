@@ -49,7 +49,6 @@ macsrc/tooldisk/
 ├── ._ExportFl          (AppleDouble resource fork)
 ├── ImportFl            (pre-built binary, checked in)
 ├── ._ImportFl          (AppleDouble resource fork)
-├── build.mac           (emulator config for Desktop file creation)
 └── build-tooldisk.dbg  (debug script: wait for Finder, quit)
 ```
 
@@ -68,7 +67,8 @@ will be additional inputs.
 - `hfsutils` installed (`brew install hfsutils`)
 - `ad2bin` built (`bld/macos/ad2bin`)
 - `build-init.sh` has been run (INIT compiled)
-- `macsrc/build.hfs` (bootable System 6 disk for Desktop file creation)
+- `macsrc/tests/608.hfs` (System 6.0.8; a temporary copy, with the INIT, is
+  booted to create the Desktop file)
 - `bld/macos/maxivmac` built (for the headless Finder step)
 
 ### Flow
@@ -93,8 +93,8 @@ hcopy -m "macsrc/tooldisk/ExportFl.bin" ":ExportFl"
 humount
 
 # 4. Boot emulator to let Finder create Desktop file
-maxivmac --headless --dbg-script=macsrc/tooldisk/build-tooldisk.dbg \
-    macsrc/tooldisk/build.mac
+maxivmac --headless --model=MacII --dbg-script=macsrc/tooldisk/build-tooldisk.dbg \
+    /tmp/boot.hfs data/system/tools.hfs
 
 # 5. Make read-only
 chmod 444 data/system/tools.hfs
