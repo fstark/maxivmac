@@ -620,6 +620,11 @@ void CmdShutdown(Debugger &, const std::vector<Token> &)
 	ExtFS_QueueGuestCmd(3);
 }
 
+void CmdReset(Debugger &, const std::vector<Token> &)
+{
+	g_wantMacReset = true;
+}
+
 void CmdClick(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())

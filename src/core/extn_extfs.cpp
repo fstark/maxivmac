@@ -477,7 +477,7 @@ static void pbWriteDirFields(PBRef pb, const storage::CatalogEntry e, storage::H
 static void pbWriteRootDir(PBRef pb, uint32_t nameAddr, storage::HostVolume &vol,
 						   std::string_view volName)
 {
-	uint32_t now = static_cast<uint32_t>(std::time(nullptr)) + classic::kMacEpochOffset;
+	uint32_t now = classic::MacFromUnixTime(std::time(nullptr));
 	pb.zero(24, 4); /* ioFRefNum(2) + ioFVersNum(1) + filler1(1) */
 	pb[ioFlAttrib] = kFlAttribDir;
 	pb[ioACUser] = 0;

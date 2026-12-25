@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "core/emulator_config.h"
 #include "core/machine_config.h"
 #include "launcher/machine_picture.h"
 #include <optional>
@@ -45,6 +46,7 @@ struct MacFileEntry
 	uint16_t screenH = 0;
 	uint8_t screenDepth = 0;
 	int speed = -1; // -1 = use default
+	std::optional<OverlayKey> overlayKey;
 
 	// Raw file content (for display in launcher)
 	std::string rawContent;

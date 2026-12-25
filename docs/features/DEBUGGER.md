@@ -747,6 +747,7 @@ All guest interaction commands use the `guest` prefix.
 | `guest launch "path"` | Launch application via SharedDrive INIT |
 | `guest exittoshell` | Quit current app (ExitToShell via INIT) |
 | `guest shutdown` | Shut down the guest (via INIT) |
+| `guest reset` | Restart at once, like the overlay's Reboot; disks stay in |
 
 ```
 (dbg) guest launch "Shared:Apps:THINK C 5:THINK Project Manager"

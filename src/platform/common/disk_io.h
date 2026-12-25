@@ -22,6 +22,11 @@ tMacErr vSonyEject(DriveIndex driveNo);
 tMacErr vSonyEjectDelete(DriveIndex driveNo);
 tMacErr vSonyGetName(DriveIndex driveNo, PbufIndex *r);
 
+// Remember a disk the guest is ejecting; the reset that follows a guest
+// restart puts it back.
+void NoteGuestEject(DriveIndex driveNo);
+void PutBackEjectedDisks();
+
 bool Sony_Insert0(FILE *refnum, bool locked, char *drivepath);
 bool Sony_Insert1(char *drivepath, bool silentfail);
 void MakeNewDisk(uint32_t L, char *drivename);

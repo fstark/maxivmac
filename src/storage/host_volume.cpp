@@ -139,7 +139,7 @@ uint32_t HostVolume::currentMacDate()
 {
 	auto now = std::chrono::system_clock::now();
 	auto secs = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-	return static_cast<uint32_t>(secs + classic::kMacEpochOffset);
+	return classic::MacFromUnixTime(secs);
 }
 
 /* ── Mount ────────────────────────────────────────── */

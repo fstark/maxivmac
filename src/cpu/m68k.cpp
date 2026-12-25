@@ -299,6 +299,12 @@ static inline void BackupPC()
 	}
 }
 
+/*
+	Bytes of the current instruction already fetched but not yet executed: 2
+	while the debugger looks at it, 0 otherwise.
+*/
+static uint32_t s_fetchedBytes = 0;
+
 static inline uint32_t m68k_getpc()
 {
 	return V_regs.pc + (V_pc_p - V_regs.pc_pLo);
@@ -789,7 +795,9 @@ static void m68k_go_MaxCycles()
 			/* Debugger per-instruction hook */
 			if (g_debuggerActive)
 			{
+				s_fetchedBytes = 2;
 				Debugger::instance()->instructionHook(pc);
+				s_fetchedBytes = 0;
 			}
 		}
 
@@ -8895,7 +8903,7 @@ void m68k_getRegs(uint32_t *d, uint32_t *a)
 
 uint32_t m68k_getPC_public()
 {
-	return V_regs.pc + (V_pc_p - V_regs.pc_pLo);
+	return m68k_getpc() - s_fetchedBytes;
 }
 
 uint16_t m68k_getSR_public()

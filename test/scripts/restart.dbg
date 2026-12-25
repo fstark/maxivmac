@@ -1,0 +1,8 @@
+# Finder > Special > Restart ejects every disk; they are back for the boot.
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest drag 185 10 190 107
+wait text "Welcome to Macintosh"
+wait text "Trash"
+exit 0

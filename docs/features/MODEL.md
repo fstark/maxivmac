@@ -89,6 +89,8 @@ ram = 8M
 | `serial-a`    | no       | no  | Serial port A configuration (e.g. `slip`). |
 | `ram`          | no       | no  | RAM size override (e.g. `4M`).  Whole megabytes only, so a 2.5 MB Plus is not possible yet.  Replaces the Model default. |
 | `screen`       | no       | no  | Screen geometry override (e.g. `640x480x8`).  Replaces the Model default.  Depth is respected for Mac II (clamped to the video card's maximum CLUT depth). |
+| `speed`       | no       | no  | `1x`, `2x`, `4x`, `8x`, `16x`, `32x` or `max`.  Default: `16x`. |
+| `overlay-key` | no       | no  | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option` or `right-command`.  See [UI.md](UI.md#overlay-key). |
 
 Unrecognized keys cause a parse error (fail fast).
 

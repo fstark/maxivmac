@@ -16,7 +16,8 @@ the golden, smoke and script tests.  Add `-j4` to run them side by side.
 headless and drives it with the `.dbg` scripts in `test/scripts/`: boot
 on a Plus and a Mac II, timeouts and durations, breakpoint commands in a
 script, screen matching, choosing a menu item with `guest drag`, finding
-the data directory (and `--datadir`), the watchdog signals, and disk
+the data directory (and `--datadir`), restarting from the Finder and with
+`guest reset`, Max speed, the host clock, the watchdog signals, and disk
 image locking.  Each test runs in its own temporary directory, from a
 different current directory, so script-relative paths are checked too.
 The tests run in parallel; `JOBS=1` runs them one at a time.

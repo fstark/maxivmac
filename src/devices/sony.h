@@ -19,6 +19,6 @@ public:
 	void extnDiskAccess(uint32_t p);
 	void extnSonyAccess(uint32_t p);
 	void setQuitOnEject();
-	void ejectAllDisks();
+	void unmountAllDisks();
 	void update();
 };

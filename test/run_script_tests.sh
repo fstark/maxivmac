@@ -266,6 +266,59 @@ t_datadir_option() {
 }
 run datadir_option t_datadir_option
 
+# ── Restart: the disks must still be there ─────────────────────────────
+
+t_restart() {
+	begin "$3" "$2"
+	emu "$1" "$2"
+	expect_rc 0
+	expect_out 'text match "Welcome to Macintosh"'
+	end
+}
+run restart-MacPlus t_restart MacPlus restart
+run restart-MacII t_restart MacII restart
+run reset-MacPlus t_restart MacPlus reset
+run reset-MacII t_restart MacII reset
+
+# ── Max speed: used to run for ever inside one tick ────────────────────
+
+t_max_speed() {
+	begin max_speed boot_wait
+	printf 'name = Max\nmodel = Plus\nspeed = max\ndisk = %s\n' "$T/cwd/disk.hfs" >"$T/max.mac"
+	(cd "$T/cwd" && exec "$EMU" --headless --silent --datadir="$DIR/data" \
+		--dbg-script="$T/boot_wait.dbg" "$T/max.mac" </dev/null >"$T/out.txt" 2>&1) &
+	BG=$!
+	wait_for "$T/out.txt" 'text match "Trash"' || fail "did not boot"
+	kill -KILL $BG 2>/dev/null
+	wait $BG 2>/dev/null
+	end
+}
+run max_speed t_max_speed
+
+# ── Clock: the host's time, except in scripts ──────────────────────────
+
+# mac_time TIME: a Unix time as the guest shows it: local, from 1904
+mac_time() {
+	tz="$(date +%z)" # +hhmm
+	mins=$((1${tz#[+-]} - 10000))
+	mins=$((mins / 100 * 60 + mins % 100))
+	case "$tz" in -*) mins=-$mins ;; esac
+	echo $(($1 + mins * 60 + 2082844800))
+}
+
+t_clock() {
+	begin clock boot_wait
+	(cd "$T/cwd" && printf 'wait text "Trash" 120s\nwait for 5s\nx/1l 0x20C\nquit\n' |
+		"$EMU" --debugger --headless --silent --model=MacPlus disk.hfs >"$T/out.txt" 2>&1)
+	guest="$(sed -n 's/.*\$0000020C: *\([0-9A-F]*\).*/\1/p' "$T/out.txt" | tail -1)"
+	guest=$((0x${guest:-0}))
+	host="$(mac_time "$(date +%s)")"
+	off=$((host - guest))
+	[ $off -ge -5 ] && [ $off -le 5 ] || fail "guest clock is $off s behind the host"
+	end
+}
+run clock t_clock
+
 # ── Watchdog signals (#9) ──────────────────────────────────────────────
 
 t_signals() {

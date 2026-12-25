@@ -19,6 +19,7 @@
 #include "devices/sony.h"
 #include "core/rig.h"
 #include "core/abnormal_ids.h"
+#include "platform/common/disk_io.h"
 
 
 /*
@@ -552,6 +553,7 @@ static tMacErr Drive_Eject(DriveIndex driveNo)
 	{
 		s_sonyMountedMask &= ~((uint32_t)1 << driveNo);
 		Drive_UpdateChecksums(driveNo);
+		NoteGuestEject(driveNo);
 		result = vSonyEject(driveNo);
 		if (s_quitOnEject != 0)
 		{
@@ -586,19 +588,14 @@ static tMacErr Drive_EjectDelete(DriveIndex driveNo)
 	return result;
 }
 
-void SonyDevice::ejectAllDisks()
+/* The disks stay in their drives: the guest mounts them again as it boots. */
+void SonyDevice::unmountAllDisks()
 {
-	DriveIndex i;
-
-	s_sonyMountedMask = 0;
-	for (i = 0; i < NumDrives; ++i)
+	for (DriveIndex i = 0; i < NumDrives; ++i)
 	{
-		if (vSonyIsInserted(i))
-		{
-			Drive_UpdateChecksums(i);
-			(void)vSonyEject(i);
-		}
+		if (vSonyIsMounted(i)) Drive_UpdateChecksums(i);
 	}
+	s_sonyMountedMask = 0;
 }
 
 void SonyDevice::reset()
@@ -606,6 +603,7 @@ void SonyDevice::reset()
 	s_delayUntilNextInsert = 0;
 	s_quitOnEject = false;
 	s_mountCallBack = 0;
+	PutBackEjectedDisks();
 }
 
 /*

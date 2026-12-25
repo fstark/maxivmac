@@ -74,6 +74,48 @@ bool ParseModelName(const std::string &name, MacModel &out)
 	return false;
 }
 
+static constexpr struct
+{
+	std::string_view name;
+	const char *label;
+	OverlayKey key;
+} kOverlayKeys[] = {
+	{"ctrl", "Ctrl", OverlayKey::Ctrl},
+	{"right-ctrl", "Right Ctrl", OverlayKey::RightCtrl},
+	{"right-option", "Right Option", OverlayKey::RightOption},
+	{"right-command", "Right Command", OverlayKey::RightCommand},
+};
+
+std::optional<OverlayKey> ParseOverlayKey(std::string_view name)
+{
+	for (const auto &k : kOverlayKeys)
+		if (k.name == name) return k.key;
+	return std::nullopt;
+}
+
+const char *OverlayKeyLabel(OverlayKey key)
+{
+	for (const auto &k : kOverlayKeys)
+		if (k.key == key) return k.label;
+	return "";
+}
+
+bool NeedsFixedClock(const LaunchConfig &launch)
+{
+	return !launch.dbgScripts.empty() || !launch.recordPath.empty() || !launch.verifyPath.empty() ||
+		   !launch.tracePath.empty() || !launch.traceCpuPath.empty() || launch.logCount > 0;
+}
+
+/* A wrong model can damage what it runs, so never fall back to another one. */
+[[noreturn]] static void exitUnknownModel(const char *name)
+{
+	fprintf(stderr, "Error: unknown model '%s'.  Known models:", name);
+	for (const auto &def : kModelDefs)
+		fprintf(stderr, " %.*s", static_cast<int>(def.name.size()), def.name.data());
+	fprintf(stderr, "\n");
+	exit(1);
+}
+
 // Parse RAM size string like "1M", "2M", "4M", "8M" or just a number in bytes
 static uint32_t parseRAMSize(const char *s)
 {
@@ -148,7 +190,8 @@ void PrintUsage(const char *progname)
 			"Options:\n"
 			"  --model=MODEL    Mac model (= ROM base name): MacPlus, MacSE, MacII,\n"
 			"                   Classic, PB100, SEFDHD, Mac128K, Mac512Ke, MacPlusKanji,\n"
-			"                   Twig43, Twiggy  (default: MacII)\n"
+			"                   Twig43, Twiggy.  Without it, or a .mac file, the launcher\n"
+			"                   opens to choose a machine\n"
 			"  --rom=PATH       Path to ROM file (auto-detected from model if omitted)\n"
 			"  --romdir=DIR     Directory to search for ROM files\n"
 			"  --datadir=DIR    maxivmac data directory (default: found next to the\n"
@@ -165,6 +208,9 @@ void PrintUsage(const char *progname)
 			"  --debugger       Start with debugger prompt (paused at first instruction)\n"
 			"  --dbg-script=FILE  Execute .dbg script at debugger startup (repeatable)\n"
 			"  --debugserver[=PATH] Start debug server on Unix socket\n"
+			"  --overlay-key=KEY  Key that opens the overlay: ctrl (default), right-ctrl,\n"
+			"                   right-option or right-command.  With any but ctrl, the\n"
+			"                   guest gets the left Control key\n"
 			"  --title=TEXT     Window title\n"
 			"  --dbglog=PATH    Write the emulator's internal debug log to PATH\n"
 			"  --record=PATH    Record golden file for non-regression testing\n"
@@ -182,7 +228,8 @@ void PrintUsage(const char *progname)
 			"  --version        Show the version\n"
 			"  -h, --help       Show this help\n"
 			"\n"
-			"ROM auto-detection searches: ./<MODEL>.ROM, <romdir>/<MODEL>.ROM, <datadir>/roms/<MODEL>.ROM, roms/<MODEL>.ROM\n"
+			"ROM auto-detection searches: ./<MODEL>.ROM, <romdir>/<MODEL>.ROM, "
+			"<datadir>/roms/<MODEL>.ROM, roms/<MODEL>.ROM\n"
 			"\n"
 			"Examples:\n"
 			"  %s --model=MacII system7.img\n"
@@ -270,7 +317,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			}
 			else
 			{
-				fprintf(stderr, "Warning: unknown model '%s', using default (MacII)\n", arg + 8);
+				exitUnknownModel(arg + 8);
 			}
 			continue;
 		}
@@ -354,6 +401,16 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			lc.maxInstructions = (uint64_t)strtoull(arg + 19, nullptr, 10);
 			continue;
 		}
+		if (strncmp(arg, "--overlay-key=", 14) == 0)
+		{
+			lc.overlayKey = ParseOverlayKey(arg + 14);
+			if (!lc.overlayKey)
+			{
+				fprintf(stderr, "Error: unknown overlay key '%s'\n", arg + 14);
+				exit(1);
+			}
+			continue;
+		}
 		if (strncmp(arg, "--title=", 8) == 0)
 		{
 			lc.title = arg + 8;
@@ -406,7 +463,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			}
 			else
 			{
-				fprintf(stderr, "Warning: unknown model '%s', using default (MacII)\n", argv[i]);
+				exitUnknownModel(argv[i]);
 			}
 			continue;
 		}
@@ -603,6 +660,7 @@ EmulatorConfig BuildEmulatorConfig(const LaunchConfig &launch)
 	if (launch.silent) ec.soundEnabled = false;
 	if (launch.speed >= 0) ec.speed = launch.speed;
 	if (launch.scale > 0) ec.windowScale = launch.scale;
+	if (launch.overlayKey) ec.overlayKey = *launch.overlayKey;
 	return ec;
 }
 
@@ -677,6 +735,7 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.macFilePath = entry.filePath;
 
 	if (entry.speed >= 0) lc.speed = entry.speed;
+	lc.overlayKey = entry.overlayKey;
 
 	// Shipped disks of an installed app are used from the user's copies
 	for (const auto &d : entry.disks)

@@ -170,6 +170,40 @@ quit" "scrap"
 check "help mentions console" "help info
 quit" "console"
 
+# Tests 29-30: PC is the address of the instruction about to run (DBG-1)
+START=$(xxd -s 4 -l 4 -p -u "$ROM")     # reset vector
+OPCODE=$(xxd -s $((0x$START & 0xFFFF)) -l 2 -p -u "$ROM")
+check "PC at the first instruction" "quit" "\$$START: $OPCODE"
+check "info reg PC" "info reg
+quit" "PC=$START"
+
+# Test 31: a breakpoint shows its own address
+NEXT=$(printf 'step\nquit\n' | $MAXIVMAC --debugger --headless --model="$MODEL" --rom "$ROM" 2>/dev/null |
+    sed -n 's/^\$\([0-9A-F]*\):.*/\1/p' | tail -1)
+check "PC at a breakpoint" "break \$$NEXT
+run
+print pc
+quit" "\$$NEXT ("
+
+# refuse DESCRIPTION PATTERN ARGS...: must fail cleanly (exit 1) with PATTERN
+refuse() {
+    local desc="$1" pattern="$2" rc=0
+    shift 2
+    output=$($MAXIVMAC "$@" 2>&1 </dev/null) || rc=$?
+    if [ $rc -eq 1 ] && echo "$output" | grep -qF -- "$pattern"; then
+        echo "  PASS: $desc"
+        PASS=$((PASS + 1))
+    else
+        echo "  FAIL: $desc (exit $rc, expected 1 and '$pattern')"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
+# Tests 32-34: no machine, or an unknown one (UI-15)
+refuse "headless without a machine" "--headless needs a machine" --headless
+refuse "headless with only a disk" "--headless needs a machine" --headless extras/disks/608.hfs
+refuse "unknown model" "unknown model 'MacIIx'" --headless --model=MacIIx
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 

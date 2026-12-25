@@ -91,7 +91,7 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 			if (ImGui::Button("Reboot (R)", ImVec2(btn3W, btnH)))
 				backend->executeAction(UIAction::Reboot);
 			if (!hoverHelp_ && ImGui::IsItemHovered())
-				hoverHelp_ = "Restart the emulated Mac, like pressing the programmer's reset button. Mounted disk images are ejected; the Mac reboots from scratch.";
+				hoverHelp_ = "Restart the emulated Mac, like pressing the programmer's reset button. Disk images stay in their drives; the Mac reboots from scratch.";
 			ImGui::SameLine(0, sp);
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.5f, 0.15f, 0.15f, 1.0f));
 			if (ImGui::Button("Power Off (Q)", ImVec2(btn3W, btnH)))
@@ -201,7 +201,7 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 		if (ImGui::SmallButton("Pause")) g_speedStopped = !g_speedStopped;
 		if (paused) ImGui::PopStyleColor();
 		if (!hoverHelp_ && ImGui::IsItemHovered())
-			hoverHelp_ = "Freeze the emulated Mac completely: no CPU cycles run, no sound plays, and the clock stops. Click Pause again to resume exactly where you left off.";
+			hoverHelp_ = "Freeze the emulated Mac completely: no CPU cycles run, and no sound plays. Click Pause again to resume exactly where you left off; the Mac's clock then catches up with the real time.";
 	}
 	static constexpr uint8_t kPresets[] = {0, 1, 2, 3, 4, 5, (uint8_t)-1};
 	static constexpr const char *kLabels[] = {"1x", "2x", "4x", "8x", "16x", "32x", "Max"};

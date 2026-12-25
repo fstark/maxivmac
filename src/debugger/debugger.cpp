@@ -1201,10 +1201,10 @@ bool Debugger::trapHook(uint16_t trapWord)
 	if (!bp && g_trapDefs.isDispatch(trapWord))
 	{
 		auto *info = g_trapDefs.dispatchInfo(trapWord);
-		if (info)
+		const int idx = info ? static_cast<int>(info->selectorParam.loc) - 1 : -1;
+		if (idx >= 0 && idx < 16) /* else it is on the stack: not supported here (DBG-10) */
 		{
 			/* Read selector from current CPU state */
-			int idx = static_cast<int>(info->selectorParam.loc) - 1;
 			uint32_t dregs[8], aregs[8];
 			m68k_getRegs(dregs, aregs);
 			uint16_t selector = 0;

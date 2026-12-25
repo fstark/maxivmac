@@ -35,11 +35,12 @@ The binary is at `bld/macos/maxivmac`. To clean, remove the `bld/` directory.
 
 ## Running
 
-The emulator requires a ROM file and at least one disk image:
+Without a machine, the launcher opens.  To start one directly, give a model (its ROM is
+found automatically) and a disk image, or a `.mac` file:
 
 ```bash
-# Mac II (default)
-./bld/macos/maxivmac --rom=MacII.ROM disk.hfs
+# Mac II
+./bld/macos/maxivmac --model=MacII disk.hfs
 
 # Mac Plus
 ./bld/macos/maxivmac --model=MacPlus disk.img
@@ -87,7 +88,7 @@ same time (not on Windows).
 
 | Flag | Description |
 |------|-------------|
-| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512Ke`, `MacPlusKanji`, `Twig43`, `Twiggy` (default: `MacII`) |
+| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512Ke`, `MacPlusKanji`, `Twig43`, `Twiggy`.  Without it, or a `.mac` file, the launcher opens (an error with `--headless`) |
 | `--rom=PATH` | Path to ROM file (auto-detected from model if omitted) |
 | `--romdir=DIR` | Directory to search for ROM files |
 | `--ram=SIZE` | RAM size: `1M`, `2M`, `4M`, `8M` (default: model-specific) |
@@ -97,6 +98,7 @@ same time (not on Windows).
 | `--fullscreen` | Start in fullscreen mode |
 | `--headless` | Run without GUI (for testing/automation) |
 | `--silent` | Disable audio output |
+| `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command` |
 | `--shared=PATH` | Mount host directory as shared drive (repeatable) |
 | `--serial-a=MODE` | Modem port backend: `loopback`, `file:tx=PATH[,rx=PATH]`, `pty`, `slip` |
 | `--serial-b=MODE` | Printer port backend (same modes as `--serial-a`) |

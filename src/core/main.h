@@ -23,7 +23,6 @@ extern void ProgramCleanup();
 // Core emulation functions — called by EmulatorShell.
 extern bool InitEmulation();
 extern void RunEmulatedTicksToTrueTime();
-extern void DoEmulateExtraTime();
 
 // Access the parsed launch config (available after ProgramEarlyInit).
 extern const LaunchConfig &GetLaunchConfig();

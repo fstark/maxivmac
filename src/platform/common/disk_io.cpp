@@ -1,10 +1,14 @@
 #include "platform/common/disk_io.h"
 #include "util/macroman.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
 
 #ifndef _WIN32
 #include <sys/file.h>
@@ -163,6 +167,57 @@ tMacErr vSonyGetName(DriveIndex driveNo, PbufIndex *r)
 	std::memcpy(g_pbufDat[t], mr.data(), mr.size());
 	*r = t;
 	return tMacErr::noErr;
+}
+
+/*
+	A guest that restarts first ejects every disk, hard disks included,
+	because they all look like floppies to it.  A real Mac only gives the
+	floppies back, so remember what the guest ejects, to put the hard disks
+	back when the machine resets.
+*/
+struct EjectedDisk
+{
+	DriveIndex driveNo;
+	std::string path;
+	bool isFloppy;
+	uint32_t tick;
+};
+
+static std::vector<EjectedDisk> s_ejectedDisks; /* the latest run of ejects */
+
+/* Ejects further apart than this are not part of the same shutdown. */
+static constexpr uint32_t kEjectRunTicks = 5 * 60;
+static constexpr uint32_t kMaxFloppySize = 1500 * 1024; /* 1.44 MB, plus header and tags */
+
+void NoteGuestEject(DriveIndex driveNo)
+{
+	if (g_driveNames[driveNo] == nullptr) return;
+
+	if (!s_ejectedDisks.empty() && g_onTrueTime - s_ejectedDisks.back().tick > kEjectRunTicks)
+		s_ejectedDisks.clear();
+
+	uint32_t size = 0;
+	(void)vSonyGetSize(driveNo, &size);
+	s_ejectedDisks.push_back(
+		{driveNo, g_driveNames[driveNo], size <= kMaxFloppySize, g_onTrueTime});
+}
+
+/*
+	Called when the machine resets.  Does nothing if there is a disk to start
+	from.  With floppies only, they go back in too: there is nobody to do it.
+*/
+void PutBackEjectedDisks()
+{
+	auto disks = std::exchange(s_ejectedDisks, {});
+	if (AnyDiskInserted()) return;
+
+	/* Same order as before: the guest starts from the first drive */
+	std::ranges::sort(disks, {}, &EjectedDisk::driveNo);
+	const bool floppiesOnly = std::ranges::all_of(disks, &EjectedDisk::isFloppy);
+	for (auto &disk : disks)
+	{
+		if (floppiesOnly || !disk.isFloppy) (void)Sony_Insert1(disk.path.data(), false);
+	}
 }
 
 void UnInitDrives()

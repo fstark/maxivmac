@@ -303,6 +303,16 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 				return false;
 			}
 		}
+		else if (key == "overlay-key")
+		{
+			out.overlayKey = ParseOverlayKey(val);
+			if (!out.overlayKey)
+			{
+				errorOut = std::string(path) + ":" + std::to_string(lineNum) +
+						   ": unknown overlay key '" + std::string(val) + "'";
+				return false;
+			}
+		}
 		else
 		{
 			errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": unknown key '" +

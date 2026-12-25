@@ -6,7 +6,7 @@
 
 #include "platform/keycodes.h"
 
-inline constexpr uint8_t MKC_formac_Control = MKC_CM;
+inline constexpr uint8_t MKC_formac_Control = MKC_Control;
 inline constexpr uint8_t MKC_formac_Command = MKC_Command;
 inline constexpr uint8_t MKC_formac_Option = MKC_Option;
 inline constexpr uint8_t MKC_formac_Shift = MKC_Shift;
@@ -27,7 +27,7 @@ inline constexpr uint8_t MKC_formac_F2 = MKC_Command;
 inline constexpr uint8_t MKC_formac_F3 = MKC_F3;
 inline constexpr uint8_t MKC_formac_F4 = MKC_F4;
 inline constexpr uint8_t MKC_formac_F5 = MKC_F5;
-inline constexpr uint8_t MKC_formac_RControl = MKC_CM;
+inline constexpr uint8_t MKC_formac_RControl = MKC_Control;
 inline constexpr uint8_t MKC_formac_RCommand = MKC_Command;
 inline constexpr uint8_t MKC_formac_ROption = MKC_Option;
 inline constexpr uint8_t MKC_formac_RShift = MKC_Shift;

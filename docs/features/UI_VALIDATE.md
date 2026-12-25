@@ -37,9 +37,9 @@ Launch without arguments unless stated otherwise.
 
 | #   | Test | Expected |
 |-----|------|----------|
-| C1  | Toggle to Stretched (Ctrl+M or overlay button). | Button label flips. Window can now be freely resized. |
+| C1  | Toggle to Stretched (Ctrl+P or overlay button). | Button label flips. Window can now be freely resized. |
 | C2  | Drag window freely. | Viewport scales with aspect ratio preserved; black bars appear as needed. |
-| C3  | Switch back to Pixel Perfect (Ctrl+M). | Window snaps to nearest integer size. |
+| C3  | Switch back to Pixel Perfect (Ctrl+P). | Window snaps to nearest integer size. |
 
 ---
 
@@ -118,17 +118,19 @@ All shortcuts work while the overlay is visible (any mode).  In sticky mode, bar
 | #   | Shortcut | Expected |
 |-----|----------|---------|
 | I1  | Ctrl+F | Toggle fullscreen. |
-| I2  | Ctrl+M | Toggle scaling mode. |
+| I2  | Ctrl+P | Toggle scaling mode. |
 | I3  | Ctrl+Z | Zoom. |
 | I4  | Ctrl+S | Screenshot. |
 | I5  | Ctrl+→ | Speed up one step. |
 | I6  | Ctrl+← | Speed down one step. |
-| I7  | Ctrl+0 | Speed reset to 1×. |
-| I8  | Ctrl+P | Toggle paused. |
+| I7  | Ctrl+1 … Ctrl+6, Ctrl+9 | Speed 1× … 32×, Max.  At Max the window still responds. |
+| I8  | Ctrl+0 | Toggle paused. |
 | I9  | Ctrl+I | Insert Disk dialog. |
-| I10 | Ctrl+R | Reboot. |
+| I10 | Ctrl+R | Reboot; the disks come back. |
 | I11 | Shortcut key does not make overlay sticky. | Overlay dismisses on Ctrl release (hold mode). |
 | I12 | Sticky overlay + bare "F" (no Ctrl). | Toggles fullscreen. |
+| I13 | Right-click a text field in the guest. | No "a" is typed. |
+| I14 | Start with `--overlay-key=right-command`. | Right Command opens the overlay; Ctrl reaches the guest. |
 
 ---
 

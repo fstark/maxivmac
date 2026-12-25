@@ -513,12 +513,12 @@ uint32_t MacDateFromFileTime(std::filesystem::file_time_type ft)
 	auto sys = std::chrono::file_clock::to_sys(ft);
 	auto epoch = sys.time_since_epoch();
 	auto secs = std::chrono::duration_cast<std::chrono::seconds>(epoch).count();
-	return static_cast<uint32_t>(secs + classic::kMacEpochOffset);
+	return classic::MacFromUnixTime(secs);
 }
 
 void SetModDate(const std::filesystem::path &hostPath, uint32_t macDate)
 {
-	auto secs = static_cast<int64_t>(macDate) - static_cast<int64_t>(classic::kMacEpochOffset);
+	auto secs = classic::UnixFromMacTime(macDate);
 	auto sys = std::chrono::system_clock::time_point(std::chrono::seconds(secs));
 	auto ft = std::chrono::file_clock::from_sys(sys);
 	std::error_code ec;

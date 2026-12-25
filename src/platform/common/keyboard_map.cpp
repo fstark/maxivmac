@@ -126,7 +126,7 @@ void Keyboard_updateKeyMap2(uint8_t key, bool down)
 
 void DisconnectKeyCodes2()
 {
-	DisconnectKeyCodes(kKeepMaskControl | kKeepMaskCapsLock);
+	DisconnectKeyCodes(kKeepMaskCapsLock);
 }
 
 /* --- ROM_IsValid --- */

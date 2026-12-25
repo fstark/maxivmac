@@ -21,6 +21,7 @@ void CmdClearKeys(Debugger &dbg, const std::vector<Token> &args);
 void CmdLaunch(Debugger &dbg, const std::vector<Token> &args);
 void CmdExitToShell(Debugger &dbg, const std::vector<Token> &args);
 void CmdShutdown(Debugger &dbg, const std::vector<Token> &args);
+void CmdReset(Debugger &dbg, const std::vector<Token> &args);
 void CmdClick(Debugger &dbg, const std::vector<Token> &args);
 void CmdDrag(Debugger &dbg, const std::vector<Token> &args);
 void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args);
@@ -73,6 +74,10 @@ static CmdEntry s_guestCmds[] = {
 	 "Guest"},
 	{"shutdown", "", CmdShutdown, "Shut down guest via INIT",
 	 "guest shutdown\n  Queue a shutdown command for the SharedDrive INIT.\n",
+	 "Guest"},
+	{"reset", "", CmdReset, "Restart the emulated Mac",
+	 "guest reset\n  Restart at once, like the overlay's Reboot.  Disks stay in, but the guest\n"
+	 "  can't save anything first: shut down in the guest to keep its disks clean.\n",
 	 "Guest"},
 	{"click", "", CmdClick, "Click at coords or dialog button",
 	 "guest click button \"title\"\n  Click a dialog button by title.\n"

@@ -193,7 +193,7 @@ maxivmac MacPlus+System6.mac
 maxivmac --model=MacII --rom=MacII.ROM system7.img
 
 # Share a host directory
-maxivmac --model=MacPlus --shared ~/Desktop/shared MacPlus.mac
+maxivmac --shared ~/Desktop/shared MacPlus+System6.mac
 ```
 
 ---
@@ -202,7 +202,7 @@ maxivmac --model=MacPlus --shared ~/Desktop/shared MacPlus.mac
 
 | Flag | Description |
 |------|-------------|
-| `--model=MODEL` | `MacPlus` `MacSE` `MacII` `Classic` `PB100` `Mac128K` `Mac512Ke` … (default: `MacII`) |
+| `--model=MODEL` | `MacPlus` `MacSE` `MacII` `Classic` `PB100` `Mac128K` `Mac512Ke` …  Without it, or a `.mac` file, the launcher opens |
 | `--rom=PATH` | ROM file (auto-detected from model name if omitted) |
 | `--romdir=DIR` | Additional directory to search for ROMs |
 | `--datadir=DIR` | maxivmac `data/` directory (default: found next to the executable) |
@@ -210,6 +210,7 @@ maxivmac --model=MacPlus --shared ~/Desktop/shared MacPlus.mac
 | `--screen=WxHxD` | e.g. `512x342x1`, `640x480x8` |
 | `--speed=N` | `0`=1× `1`=2× `2`=4× `3`=8× `4`=16× `5`=32× |
 | `--fullscreen` | Start in fullscreen mode |
+| `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command`.  Any but `ctrl` leaves the left Control key to the guest |
 | `--shared=PATH` | Mount host directory as HFS volume (repeatable) |
 | `--serial-a=MODE` | Modem port: `loopback` `slip` `pty` `file:tx=…` |
 | `--slip-redir=SPEC` | Port forward: `tcp:hostport:guestip:guestport` |
@@ -228,7 +229,7 @@ maxivmac --model=MacPlus --shared ~/Desktop/shared MacPlus.mac
 | **Ctrl** (tap) | Open control overlay (sticky — click buttons freely) |
 | **Ctrl** (hold) | Peek at overlay (dismisses on release) |
 | **Ctrl+F** | Toggle fullscreen |
-| **Ctrl+M** | Toggle scaling mode (Pixel Perfect ↔ Stretched) |
+| **Ctrl+P** | Toggle scaling mode (Pixel Perfect ↔ Stretched) |
 | **Ctrl+Z** | Zoom to largest integer scale that fits the screen |
 | **Ctrl+S** | Save screenshot to clipboard |
 | **Escape** | Dismiss overlay |

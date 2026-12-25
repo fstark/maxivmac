@@ -15,6 +15,7 @@
 
 #include "tick_timer.h"
 
+#include "classic/mac_time.h"
 #include "platform/common/osglu_ui.h"
 #include "platform/platform.h"
 
@@ -74,7 +75,15 @@ static void InitNextTime()
 	IncrNextTime();
 }
 
-uint32_t g_newMacDateInSeconds;
+bool g_clockFollowsHost = false;
+
+/* 14 March 1990 12:00:00, in Macintosh seconds */
+static constexpr uint32_t kFixedMacDate = 0xA223E2C0;
+
+uint32_t HostMacSeconds()
+{
+	return classic::MacFromUnixTime(std::time(nullptr));
+}
 
 /*
 	Advance the tick counter if the host has advanced far enough.
@@ -132,14 +141,11 @@ bool UpdateTrueEmulatedTime()
 
 /*
 	Detect when the Mac second has changed.  Called periodically to
-	notify sound code of second boundaries.  Uses the tick counter
-	(not wall clock) as the time source.
+	notify sound code of second boundaries.
 */
 bool CheckDateTime()
 {
-	/* CurMacDateInSeconds is driven by tick counter in
-	   SixtiethSecondNotify (60 ticks = 1 second), not wall clock.
-	   Just detect transitions for sound notifications. */
+	/* g_curMacDateInSeconds is advanced by SixtiethSecondNotify */
 	static uint32_t lastSeenDate = 0;
 	if (g_curMacDateInSeconds != lastSeenDate)
 	{
@@ -160,11 +166,9 @@ void StartUpTimeAdjust()
 }
 
 /*
-	Initialize location data.  Sets up the fixed Macintosh epoch date
-	(14 March 1990 12:00:00 UTC) so the emulated RTC starts from a
-	deterministic value independent of host clock.
+	Initialize the guest clock and the tick deadline.
 */
-bool InitLocationDat()
+bool InitLocationDat(bool fixedClock)
 {
 #if DBGLOG_OSG_INIT
 	dbglog_writeln("enter InitLocationDat");
@@ -173,10 +177,8 @@ bool InitLocationDat()
 	s_lastTime = GetTicksMs();
 	InitNextTime();
 
-	/* Fixed date: 14 March 1990 12:00:00 UTC (Mac epoch seconds).
-	   Deterministic so emulated RTC doesn't depend on host clock. */
-	g_newMacDateInSeconds = UINT32_C(0xA223E2C0);
-	g_curMacDateInSeconds = g_newMacDateInSeconds;
+	g_clockFollowsHost = !fixedClock;
+	g_curMacDateInSeconds = fixedClock ? kFixedMacDate : HostMacSeconds();
 
 	return true;
 }

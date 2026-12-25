@@ -571,7 +571,7 @@ address translation table in `machine.cpp`.
 `SonyDevice` manages the high-level floppy disk emulation:
 - `update()` — called each tick for motor control
 - `extnDiskAccess()` / `extnSonyAccess()` — extension trap handlers
-- `ejectAllDisks()` — ejects all mounted floppies
+- `unmountAllDisks()` — forgets what is mounted; the disks stay in for the next boot
 - The custom Sony driver patched into ROM (see §11) traps to `extnBlockBase`
   to communicate with `SonyDevice`.
 
