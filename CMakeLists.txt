@@ -463,6 +463,29 @@ set_source_files_properties(test/test_stb_image_impl.cpp PROPERTIES
 )
 add_test(NAME tests COMMAND tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
+# The CPU core on its own, separate because "tests" replaces it with stubs
+add_executable(cpu_tests
+    test/test_main.cpp
+    test/test_cpu.cpp
+    src/cpu/m68k.cpp
+    src/cpu/m68k_tables.cpp
+    src/cpu/trap_counter.cpp
+    src/cpu/trap_defs.cpp
+    src/cpu/trap_tracer.cpp
+    src/core/state_recorder.cpp
+    src/lang/type_registry.cpp
+    src/util/macroman.cpp
+)
+target_include_directories(cpu_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs")
+target_compile_options(cpu_tests PRIVATE -UNDEBUG -Wno-write-strings)
+if(MAXIVMAC_SANITIZE)
+    target_compile_options(cpu_tests PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(cpu_tests PRIVATE
+        -fsanitize=address,undefined)
+endif()
+add_test(NAME cpu_tests COMMAND cpu_tests)
+
 # Shell-driven tests that boot the emulator (need data/roms and extras/disks)
 if(UNIX)
     add_test(NAME debugger_smoke

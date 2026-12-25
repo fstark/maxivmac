@@ -3429,8 +3429,8 @@ static void NeedDefaultLazyXFlagNegL()
 
 static void NeedDefaultLazyXFlagAsr()
 {
-	uint32_t cnt = V_regs.LazyFlagArgSrc;
-	uint32_t dst = V_regs.LazyFlagArgDst;
+	uint32_t cnt = V_regs.LazyXFlagArgSrc;
+	uint32_t dst = V_regs.LazyXFlagArgDst;
 
 	XFLG = ((dst >> (cnt - 1)) & 1);
 
@@ -3439,21 +3439,21 @@ static void NeedDefaultLazyXFlagAsr()
 
 static void NeedDefaultLazyXFlagAslB()
 {
-	XFLG = (V_regs.LazyFlagArgDst >> (8 - V_regs.LazyFlagArgSrc)) & 1;
+	XFLG = (V_regs.LazyXFlagArgDst >> (8 - V_regs.LazyXFlagArgSrc)) & 1;
 
 	V_regs.LazyXFlagKind = kLazyFlagsDefault;
 }
 
 static void NeedDefaultLazyXFlagAslW()
 {
-	XFLG = (V_regs.LazyFlagArgDst >> (16 - V_regs.LazyFlagArgSrc)) & 1;
+	XFLG = (V_regs.LazyXFlagArgDst >> (16 - V_regs.LazyXFlagArgSrc)) & 1;
 
 	V_regs.LazyXFlagKind = kLazyFlagsDefault;
 }
 
 static void NeedDefaultLazyXFlagAslL()
 {
-	XFLG = (V_regs.LazyFlagArgDst >> (32 - V_regs.LazyFlagArgSrc)) & 1;
+	XFLG = (V_regs.LazyXFlagArgDst >> (32 - V_regs.LazyXFlagArgSrc)) & 1;
 
 	V_regs.LazyXFlagKind = kLazyFlagsDefault;
 }
@@ -7047,10 +7047,15 @@ static void DoCHK2orCMP2()
 	NeedDefaultLazyAllFlags();
 
 	ZFLG = Bool2Bit((upper == regv) || (lower == regv));
+	/*
+		The bounds can be signed or unsigned. All values are sign-extended here, so an
+		unsigned range that crosses the sign bit has lower > upper, and what is outside
+		it is the gap between the two.
+	*/
 	CFLG =
 		Bool2Bit((((int32_t)lower) <= ((int32_t)upper))
 					 ? (((int32_t)regv) < ((int32_t)lower) || ((int32_t)regv) > ((int32_t)upper))
-					 : (((int32_t)regv) > ((int32_t)upper) || ((int32_t)regv) < ((int32_t)lower)));
+					 : (((int32_t)regv) > ((int32_t)upper) && ((int32_t)regv) < ((int32_t)lower)));
 
 	if ((extra & 0x800) && (CFLG != 0))
 	{
@@ -7785,6 +7790,7 @@ static void DoBitField()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint16_t extra = nextiword();
 	uint32_t offset = ((extra & 0x0800) != 0) ? m68k_dreg((extra >> 6) & 7) : ((extra >> 6) & 0x1f);
+	const uint32_t fullOffset = offset; /* BFFFO's result starts from this, not from offset */
 	uint32_t width = ((extra & 0x0020) != 0) ? m68k_dreg(extra & 7) : extra;
 	uint8_t bfa[5] = {};
 	uint32_t offwid = 0;
@@ -7888,7 +7894,7 @@ static void DoBitField()
 		case 5: /* BFFFO */
 		{
 			uint32_t mask = 1 << ((width == 0) ? 31 : (width - 1));
-			uint32_t i = offset;
+			uint32_t i = fullOffset;
 
 			while ((0 != mask) && (0 == (tmp & mask)))
 			{

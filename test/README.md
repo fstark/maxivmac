@@ -3,11 +3,12 @@
 | What | How to run | Time |
 |------|------------|------|
 | Unit tests (doctest) | `./bld/macos/tests` | ~1 s |
+| CPU core tests, without a ROM or devices (doctest) | `./bld/macos/cpu_tests` | ~1 s |
 | Golden-file non-regression | `./test/verify.sh` | ~2 s |
 | Debugger smoke tests (prompt and debug server) | `bash test/debugger_smoke.sh` | ~5 s |
 | Script integration tests | `sh test/run_script_tests.sh` | ~10 s |
 
-`ctest --test-dir bld/macos` runs the unit tests and, on macOS and Linux,
+`ctest --test-dir bld/macos` runs the unit and CPU tests and, on macOS and Linux,
 the golden, smoke and script tests.  Add `-j4` to run them side by side.
 
 ## Script integration tests
