@@ -440,6 +440,10 @@ sleep 0.2
 status "still running without its client" 1 "interrupt' it first" "step"
 status "interrupt it later" 0 "[interrupted]" "interrupt"
 
+# Test: a guest string may contain the bytes that end an answer ($04, $15)
+status "control characters in a string" 0 'x..y"' \
+    'set *$320.l = $04780415; set *$324.b = $79; set *$312.l = $320; x/t $300 IOParam'
+
 # Test: SIGTERM ends a server that waits for a command.  Not this one: quit is
 # tested below.
 $MAXIVMAC --debugserver="$SERVER_DIR/term.sock" --headless --model="$MODEL" >/dev/null 2>&1 &

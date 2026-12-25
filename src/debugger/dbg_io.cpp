@@ -4,11 +4,13 @@
 
 #include "debugger/dbg_io.h"
 
+#include <algorithm>
 #include <csignal>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -206,7 +208,7 @@ public:
 		if (n < 0) return;
 		if (static_cast<size_t>(n) < sizeof(stackBuf))
 		{
-			sendOrKeep(stackBuf, static_cast<size_t>(n));
+			sendOrKeep({stackBuf, static_cast<size_t>(n)});
 		}
 		else
 		{
@@ -215,7 +217,7 @@ public:
 			va_copy(ap2, ap);
 			std::vsnprintf(heapBuf.data(), heapBuf.size(), fmt, ap2);
 			va_end(ap2);
-			sendOrKeep(heapBuf.data(), static_cast<size_t>(n));
+			sendOrKeep({heapBuf.data(), static_cast<size_t>(n)});
 		}
 	}
 
@@ -338,16 +340,19 @@ private:
 	}
 
 	/* Without a client, keep the latest output for the next one: it says why the
-	   guest stopped. */
-	void sendOrKeep(const char *text, size_t len)
+	   guest stopped.  A guest string may contain the bytes that end an answer: they
+	   become dots. */
+	void sendOrKeep(std::string_view answer)
 	{
+		std::string text(answer);
+		std::ranges::replace_if(text, [](char c) { return c == '\x04' || c == '\x15'; }, '.');
 		static constexpr size_t kMaxBacklog = 16384;
 		if (clientFd_ >= 0)
 		{
-			send(clientFd_, text, len, 0);
+			send(clientFd_, text.data(), text.size(), 0);
 			return;
 		}
-		backlog_.append(text, len);
+		backlog_ += text;
 		if (backlog_.size() <= kMaxBacklog) return;
 		const size_t cut = backlog_.find('\n', backlog_.size() - kMaxBacklog);
 		backlog_.erase(0, cut == std::string::npos ? backlog_.size() - kMaxBacklog : cut + 1);

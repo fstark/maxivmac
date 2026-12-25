@@ -13,6 +13,8 @@
 #        &type — VAR parameter: a pointer to a result of that type, shown at exit
 #        Text — a Str255 that wait text sees; TextBuf with TextCount (a word),
 #        TextCountLong and TextStart — a text that isn't a Str255
+#        Only for calls that draw.  Titles and menus are drawn with DrawString too:
+#        a script that saw NewWindow or NewMenu would go on before they are there.
 # Register suffix (.D0-.D7, .A0-.A7) for OS traps; omit for toolbox (stack).
 
 # ── Memory Manager ────────────────────────────────────
@@ -1018,7 +1020,7 @@ A821 MaxSizeRsrc toolbox
     out size:long
 
 A826 InsMenuItem toolbox
-  in  menu:Handle  data:Text  afterItem:sword
+  in  menu:Handle  data:Str255  afterItem:sword
 
 A827 HideDItem toolbox
   in  dialog:Ptr  item:sword
@@ -1770,7 +1772,7 @@ A912 InitWindows toolbox
   void
 
 A913 NewWindow toolbox
-  in  storage:Ptr  boundsRect:Rect  title:Text  visible:Boolean  procID:sword  behind:Ptr  goAway:Boolean  refCon:slong
+  in  storage:Ptr  boundsRect:Rect  title:Str255  visible:Boolean  procID:sword  behind:Ptr  goAway:Boolean  refCon:slong
   out window:Ptr
 
 A914 DisposWindow toolbox
@@ -1793,7 +1795,7 @@ A919 GetWTitle toolbox
   in  window:Ptr  title:&Str255
 
 A91A SetWTitle toolbox
-  in  window:Ptr  title:Text
+  in  window:Ptr  title:Str255
 
 A91B MoveWindow toolbox
   in  window:Ptr  h:sword  v:sword  front:Boolean
@@ -1867,14 +1869,14 @@ A930 InitMenus toolbox
   void
 
 A931 NewMenu toolbox
-  in  menuID:sword  title:Text
+  in  menuID:sword  title:Str255
   out menu:Handle
 
 A932 DisposMenu toolbox
   in  menu:Handle
 
 A933 AppendMenu toolbox
-  in  menu:Handle  data:Text
+  in  menu:Handle  data:Str255
 
 A934 ClearMenuBar toolbox
   void
@@ -1939,7 +1941,7 @@ A946 GetItem toolbox
   in  menu:Handle  item:sword  name:&Str255
 
 A947 SetItem toolbox
-  in  menu:Handle  item:sword  name:Text
+  in  menu:Handle  item:sword  name:Str255
 
 A948 CalcMenuSize toolbox
   in  menu:Handle
@@ -2169,7 +2171,7 @@ A98E SetDItem toolbox
   in  dialog:Ptr  item:sword  itemType:sword  itemHandle:Handle  itemBox:Rect
 
 A98F SetIText toolbox
-  in  item:Handle  text:Text
+  in  item:Handle  text:Str255
 
 A990 GetIText toolbox
   in  item:Handle  text:&Str255
@@ -2306,7 +2308,7 @@ A9CE TextBox toolbox
   in  text:TextBuf  length:TextCountLong  box:Rect  just:sword
 
 A9CF TESetText toolbox
-  in  text:TextBuf  length:TextCountLong  te:Handle
+  in  text:Ptr  length:long  te:Handle
 
 A9D0 TECalText toolbox
   in  te:Handle
