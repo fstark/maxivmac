@@ -4,6 +4,7 @@
 
 #include "core/common.h"
 
+#include "devices/ethernet.h"
 #include "devices/via.h"
 #include "devices/via2.h"
 #include "devices/iwm.h"
@@ -138,6 +139,7 @@ static uint16_t s_subTickCounter;
 static void SubTickTaskDo()
 {
 	SubTickNotify(s_subTickCounter);
+	EthernetPoll();
 	++s_subTickCounter;
 	if (s_subTickCounter < (kNumSubTicks - 1))
 	{
@@ -160,6 +162,7 @@ static void SubTickTaskStart()
 static void SubTickTaskEnd()
 {
 	SubTickNotify(kNumSubTicks - 1);
+	EthernetPoll();
 }
 
 static int s_ticksSinceSecond = 0;
@@ -557,6 +560,7 @@ void SetLaunchConfig(const LaunchConfig &lc)
 		s_launchConfig.screenDepth = lc.screenDepth;
 	if (!lc.serialA.empty()) s_launchConfig.serialA = lc.serialA;
 	if (!lc.serialB.empty()) s_launchConfig.serialB = lc.serialB;
+	if (lc.ethernet) s_launchConfig.ethernet = true;
 	if (!lc.slipRedirs.empty()) s_launchConfig.slipRedirs = lc.slipRedirs;
 	if (!lc.macFilePath.empty()) s_launchConfig.macFilePath = lc.macFilePath;
 	if (!s_launchConfig.overlayKey) s_launchConfig.overlayKey = lc.overlayKey;

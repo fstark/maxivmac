@@ -105,6 +105,7 @@ same time (not on Windows).
 | `--shared=PATH` | Mount host directory as shared drive (repeatable) |
 | `--serial-a=MODE` | Modem port backend: `loopback`, `file:tx=PATH[,rx=PATH]`, `pty`, `slip` |
 | `--serial-b=MODE` | Printer port backend (same modes as `--serial-a`) |
+| `--ethernet` | Network for the maxivmac Ethernet extension: see [ETHERNET.md](../macsrc/ethernet/ETHERNET.md) |
 | `--slip-redir=SPEC` | Port forward: `tcp:hostport:guestip:guestport` |
 | `--debugger` | Start with debugger prompt (paused at first instruction) |
 | `--dbg-script=FILE` | Execute `.dbg` script at debugger startup (repeatable) |

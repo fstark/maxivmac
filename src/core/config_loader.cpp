@@ -247,6 +247,7 @@ void PrintUsage(const char *progname)
 			"                         (default: 20000000).  No effect on other runs.\n"
 			"  --serial-a=MODE  Modem port backend: loopback, file:tx=PATH[,rx=PATH], pty, slip\n"
 			"  --serial-b=MODE  Printer port backend (same modes as --serial-a)\n"
+			"  --ethernet       Network for the maxivmac Ethernet extension\n"
 			"  --slip-redir=SPEC  Port forward: tcp:hostport:guestip:guestport\n"
 			"  --shared=PATH    Mount host directory as shared drive (repeatable)\n"
 			"  --version        Show the version\n"
@@ -489,6 +490,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--serial-b=", 11) == 0)
 		{
 			lc.serialB = arg + 11;
+			continue;
+		}
+		if (strcmp(arg, "--ethernet") == 0)
+		{
+			lc.ethernet = true;
 			continue;
 		}
 		if (strncmp(arg, "--slip-redir=", 13) == 0)

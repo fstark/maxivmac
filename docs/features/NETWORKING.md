@@ -8,6 +8,13 @@ software development for a **Macintosh SE/30 with an Asante Ethernet card**,
 so the emulator must produce disk images whose networking stack works
 identically on real hardware.
 
+## Two ways
+
+- **Ethernet** (`--ethernet`): fast, for MacTCP, with an extension in the Mac. See
+  [ETHERNET.md](../../macsrc/ethernet/ETHERNET.md).
+- **SLIP** (`--serial-a=slip`): needs nothing from maxivmac in the Mac, but
+  InterSLIP reads about 15 KB/s at best. The rest of this document is about it.
+
 ## Personas
 
 - **Alice** wants to browse the retro web and use FTP/Telnet from her emulated Mac.

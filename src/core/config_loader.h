@@ -57,7 +57,8 @@ struct LaunchConfig
 	std::string serialA; // --serial-a=MODE (modem port, SCC channel A)
 	std::string serialB; // --serial-b=MODE (printer port, SCC channel B)
 
-	// Networking (SLIP)
+	// Networking
+	bool ethernet = false; // --ethernet: network for the guest's Ethernet driver
 	std::vector<std::string> slipRedirs; // --slip-redir=tcp:hostport:guestip:guestport
 
 	// Shared drives
