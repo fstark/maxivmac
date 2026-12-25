@@ -1,0 +1,55 @@
+# Times disk accesses made by code put in free memory, once the Finder is idle.
+wait text "Trash" 120s
+wait for 2s
+wait trap SystemTask 10s
+# The CPU still runs the trap: go one instruction further before setting pc
+wait for 1
+# LEA $300020(PC),A0; Read; NOP, then the parameter block at $300020:
+# drive 1, .Sony, buffer at $310000, 100 KB from the start of the disk
+set *0x300000.l = 0x41FA001E
+set *0x300004.l = 0xA0024E71
+set *0x300020.l = 0x0
+set *0x300024.l = 0x0
+set *0x300028.l = 0x0
+set *0x30002c.l = 0x0
+set *0x300030.l = 0x0
+set *0x300034.l = 0x1
+set *0x300038.l = 0xfffb0000
+set *0x30003c.l = 0x0
+set *0x300040.l = 0x310000
+set *0x300044.l = 0x19000
+set *0x300048.l = 0x0
+set *0x30004c.l = 0x10000
+set *0x300050.l = 0x0
+set disk-cost 5ms,250
+show disk-cost
+set pc = 0x300000
+info time
+wait 0x300006 10s
+info time
+print (0x300030).w
+# Write the same data back
+set *0x300004.l = 0xA0034E71
+set *0x30004c.l = 0x00010000
+set *0x30004e.l = 0
+set pc = 0x300000
+info time
+wait 0x300006 10s
+info time
+print (0x300030).w
+set *0x300004.l = 0xA0024E71
+set *0x30004e.l = 0
+set *0x300044.l = 0x200
+set pc = 0x300000
+info time
+wait 0x300006 10s
+info time
+print (0x300030).w
+set disk-cost off
+set *0x30004e.l = 0
+set pc = 0x300000
+info time
+wait 0x300006 10s
+info time
+print (0x300030).w
+exit 0

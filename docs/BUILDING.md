@@ -99,6 +99,7 @@ same time (not on Windows).
 | `--headless` | Run without GUI (for testing/automation) |
 | `--unthrottled` | With `--headless`: don't wait for real time. Implies `--speed=0`, so the Mac gets the right CPU time per tick, only sooner |
 | `--silent` | Disable audio output |
+| `--disk-cost=LATENCYms,RATE` | Make each disk read or write take time, e.g. `5ms,250`: 5 ms, then 250 KB/s (default: none). `off` lets a script set it later |
 | `--audio-out=PATH` | Write what the Mac plays to a WAV file, even with `--silent` |
 | `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command` |
 | `--shared=PATH` | Mount host directory as shared drive (repeatable) |

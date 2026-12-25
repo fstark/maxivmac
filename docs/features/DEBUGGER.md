@@ -489,6 +489,7 @@ Settings are managed with `set <name> <value>` and `show [<name>]`:
 |---------|------|---------|-------------|
 | `default-timeout` | duration | 0 (infinite) | Default timeout for `wait` (0 = infinite) |
 | `confirm` | bool | off | Require y/n for destructive commands (e.g. `delete` all) |
+| `disk-cost` | text | off | Time of each disk read or write, e.g. `5ms,250`. Needs `--disk-cost` at start (see SCRIPTING.md) |
 
 ```
 (dbg) set default-timeout 10s
@@ -498,6 +499,7 @@ confirm = on
 (dbg) show
 default-timeout      = 5013468970  Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)
 confirm              = on          Require y/n confirmation for destructive commands
+disk-cost            = off         Time of each disk read or write: 5ms,250 (5 ms, then 250 KB/s) or off
 ```
 
 ### Errors

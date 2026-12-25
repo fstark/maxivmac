@@ -14,6 +14,7 @@
 static const std::vector<SettingDef> s_defs = {
 	{"default-timeout", SettingType::UInt64, "Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)"},
 	{"confirm", SettingType::Bool, "Require y/n confirmation for destructive commands"},
+	{"disk-cost", SettingType::String, "Time of each disk read or write: 5ms,250 (5 ms, then 250 KB/s) or off"},
 };
 
 /* ── Setting storage ────────────────────────────────── */
@@ -26,6 +27,7 @@ void SettingsInit()
 {
 	s_values["default-timeout"] = uint64_t{0};
 	s_values["confirm"] = false;
+	s_values["disk-cost"] = std::string("off");
 }
 
 /* ── Getters / setters ──────────────────────────────── */
@@ -83,6 +85,14 @@ bool SettingGetString(std::string_view name, std::string &out)
 	return true;
 }
 
+bool SettingSetString(std::string_view name, std::string value)
+{
+	auto *def = FindDef(name);
+	if (!def || def->type != SettingType::String) return false;
+	s_values[std::string(name)] = std::move(value);
+	return true;
+}
+
 bool SettingFormat(std::string_view name, std::string &out)
 {
 	auto *def = FindDef(name);
@@ -103,7 +113,7 @@ bool SettingFormat(std::string_view name, std::string &out)
 		return true;
 	}
 	case SettingType::String:
-		out = "\"" + std::get<std::string>(it->second) + "\"";
+		out = std::get<std::string>(it->second);
 		return true;
 	}
 	return false;

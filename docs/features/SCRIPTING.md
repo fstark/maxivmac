@@ -56,6 +56,20 @@ tick `n / 370` since power on: `cycle / 130240` of `info time` on an 8 MHz Mac a
 1×.  Above 1× the length is right, but the Mac had too much CPU time and gaps may
 be hidden.
 
+**Disk speed.** A disk access normally costs the Mac almost nothing.  To test a
+program that reads while it works, `--disk-cost=5ms,250` makes each read or write
+take 5 ms, then 250 KB/s:
+
+- the first part is elapsed time: interrupts run meanwhile without making it
+  longer;
+- the second is CPU time, as the CPU of these Macs moves the bytes itself: what
+  interrupts take is added to it.
+
+To start the Mac quickly and measure afterwards, use `--disk-cost=off`, then
+`set disk-cost 5ms,250` in the script.  Measure at 1× (`--unthrottled`).  It is a
+model: the time doesn't depend on the place on the disk, and never varies.  Shared
+folders stay free, and the PowerBook 100 isn't supported.
+
 **Files.** Relative paths in a script (`guest screenshot`, `wait screen`
 reference images) are relative to the script's directory, not to the
 current directory.  Failure screenshots go there too, named after the

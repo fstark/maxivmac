@@ -45,6 +45,7 @@
 #include "debugger/dbg_io.h"
 #include "debugger/bp_screen.h"
 #include "debugger/cmd_script.h"
+#include "debugger/settings.h"
 #include "debugger/symbols.h"
 #include "lang/type_registry.h"
 #include "lang/global_registry.h"
@@ -787,6 +788,12 @@ bool ProgramMain()
 
 	/* Apply --diag= subsystem flags (may re-apply; idempotent) */
 	ApplyDiagFlags(s_launchConfig.diagSubsystems);
+
+	if (s_launchConfig.diskCost)
+	{
+		if (auto *d = g_rig->findDevice<SonyDevice>()) d->setDiskCost(*s_launchConfig.diskCost);
+		SettingSetString("disk-cost", FormatDiskCost(*s_launchConfig.diskCost));
+	}
 
 	if (!s_launchConfig.audioOutPath.empty() && !SoundRecordTo(s_launchConfig.audioOutPath))
 	{

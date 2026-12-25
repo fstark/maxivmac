@@ -471,6 +471,42 @@ t_audio_out() {
 }
 run audio_out t_audio_out
 
+# ── Disk cost (#40) ────────────────────────────────────────────────────
+
+# The script times, on an idle Mac: a read of 100 KB, a write, a read of 512
+# bytes, then a read without any cost
+t_disk_cost() {
+	begin disk_cost disk_cost
+	emu MacPlus disk_cost --unthrottled --disk-cost=off
+	expect_rc 0
+	expect_out '^disk-cost = 5ms,250$'
+	out="$T/out.txt"
+	near "$(time_field "$out" since-last 2)" 3172586 158629 "100 KB read, in cycles (405 ms)"
+	near "$(($(time_field "$out" ticks 2) - $(time_field "$out" ticks 1)))" 24 1 "Ticks in the read"
+	near "$(time_field "$out" since-last 4)" 3172586 158629 "100 KB write, in cycles (405 ms)"
+	free="$(time_field "$out" since-last 8)" # what a read takes anyway
+	near "$free" 3300 1000 "free read, in cycles"
+	near "$(($(time_field "$out" since-last 6) - ${free:-0}))" 54835 2742 \
+		"512 byte read, in cycles (7 ms)"
+	end
+}
+run disk_cost t_disk_cost
+
+t_disk_cost_errors() {
+	begin disk_cost_errors disk_cost
+	emu MacPlus disk_cost --unthrottled
+	expect_rc 1
+	expect_out 'start the emulator with --disk-cost=off'
+	emu MacPlus disk_cost --disk-cost=5,250
+	expect_rc 1
+	expect_out "is LATENCYms,RATE"
+	emu PB100 disk_cost --disk-cost=5ms,250
+	expect_rc 1
+	expect_out "doesn't work on a PowerBook 100"
+	end
+}
+run disk_cost_errors t_disk_cost_errors
+
 # ── Watchdog signals (#9) ──────────────────────────────────────────────
 
 t_signals() {

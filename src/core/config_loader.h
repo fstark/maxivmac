@@ -9,6 +9,7 @@
 
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
+#include "devices/disk_cost.h"
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,6 +42,8 @@ struct LaunchConfig
 	std::string romDir;		  // --romdir: directory to search for ROM files
 	std::string dbglogPath;	  // --dbglog: emulator debug log file (default: none)
 	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
+
+	std::optional<DiskCost> diskCost; // --disk-cost: set, even to "off", if scripts may change it
 
 	// StateRecorder options
 	std::string recordPath;		   // --record=<path>

@@ -10,8 +10,11 @@
 #include "debugger/cmd_script.h"
 
 #include "core/machine.h"
+#include "core/main.h"
+#include "core/rig.h"
 #include "cpu/m68k.h"
 #include "cpu/disasm.h"
+#include "devices/sony.h"
 #include "lang/type_registry.h"
 #include "util/macroman.h"
 
@@ -278,6 +281,23 @@ static void SetRegister(Debugger &dbg, const std::string &name, uint32_t val)
 	dbg.io().write("%s = $%0*X\n", reg.c_str(), reg == "sr" ? 4 : 8, val);
 }
 
+// "set disk-cost", the only setting with a text value
+static void SetDiskCost(Debugger &dbg, const std::string &text)
+{
+	const auto cost = ParseDiskCost(text);
+	auto *sony = g_rig ? g_rig->findDevice<SonyDevice>() : nullptr;
+	if (!cost)
+		dbg.error("expected e.g. 5ms,250 or off, not '%s'", text.c_str());
+	else if (!GetLaunchConfig().diskCost || !sony)
+		dbg.error("start the emulator with --disk-cost=off to be able to change it");
+	else
+	{
+		sony->setDiskCost(*cost);
+		SettingSetString("disk-cost", FormatDiskCost(*cost));
+		dbg.io().write("disk-cost = %s\n", FormatDiskCost(*cost).c_str());
+	}
+}
+
 void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
@@ -372,7 +392,7 @@ void CmdSet(Debugger &dbg, const std::vector<Token> &args)
 			}
 			case SettingType::String:
 			{
-				dbg.error("string settings are not supported yet");
+				SetDiskCost(dbg, JoinTokens(args, static_cast<size_t>(valueIdx)));
 				return;
 			}
 			}
@@ -498,7 +518,7 @@ void CmdShow(Debugger &dbg, const std::vector<Token> &args)
 	if (!args.empty() && args[0].isWord() && !args[0].isEnd())
 	{
 		/* Show a specific setting */
-		auto &name = args[0].text;
+		const std::string name = JoinTokens(args, 0); /* the tokenizer splits on '-' */
 		std::string val;
 		if (SettingFormat(name, val))
 		{

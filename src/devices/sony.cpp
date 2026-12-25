@@ -19,8 +19,10 @@
 #include "devices/sony.h"
 #include "core/rig.h"
 #include "core/abnormal_ids.h"
+#include "core/ict_scheduler.h"
 #include "platform/common/disk_io.h"
 #include "debugger/bp_power.h"
+#include "debugger/cmd_script.h"
 
 
 /*
@@ -605,6 +607,7 @@ void SonyDevice::reset()
 	s_delayUntilNextInsert = 0;
 	s_quitOnEject = false;
 	s_mountCallBack = 0;
+	diskWait_.reset();
 	PutBackEjectedDisks();
 }
 
@@ -1568,6 +1571,20 @@ static constexpr int kCmndSonyOpenB = 6;
 static constexpr int kCmndSonyOpenC = 7;
 static constexpr int kCmndSonyMount = 8;
 
+uint16_t SonyDevice::primeWait(uint32_t p)
+{
+	const uint32_t request = get_vm_long(p + EXTN_DAT_PARAMS);
+	const DiskClock clock{
+		.now = g_ict.getCurrent(),
+		.perSecond = ScriptCyclesPerSecond(),
+		.perCpuCycle = static_cast<uint32_t>(kCycleScale * g_rig->config().clockMult),
+	};
+	const uint32_t step = diskWait_.poll(request, get_vm_long(request + kioReqCount), clock);
+	if (step == 0) return 0;
+	g_cpu.setCyclesRemaining(g_cpu.getCyclesRemaining() - static_cast<int32_t>(step));
+	return 1;
+}
+
 /*
 	Extension trap: dispatch the Sony replacement driver.
 	Handles Open (three phases), Prime, Control, Status,
@@ -1586,6 +1603,9 @@ void SonyDevice::extnSonyAccess(uint32_t p)
 		case kCmndSonyPrime:
 			result = Sony_Prime(p);
 			break;
+		case kCmndPrimeWait:
+			put_vm_word(p + EXTN_DAT_RESULT, primeWait(p));
+			return; /* not a tMacErr */
 		case kCmndSonyControl:
 			result = Sony_Control(p);
 			break;
