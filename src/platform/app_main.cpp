@@ -11,6 +11,7 @@
 #include "config/mac_file.h"
 #include "core/config_loader.h"
 #include "core/main.h"
+#include "debugger/cmd_script.h"
 
 int main(int argc, char **argv)
 {
@@ -138,6 +139,7 @@ int main(int argc, char **argv)
 	}
 
 	backend.runLoop();
+	CheckScriptQuit();
 
 	shell.shutdown();
 	ProgramCleanup();

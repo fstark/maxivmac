@@ -164,6 +164,64 @@ t_durations() {
 }
 run durations t_durations
 
+# ── Errors stop the script ─────────────────────────────────────────────
+
+# t_error LINE PATTERN COMMAND NAME: a script whose line LINE fails.  Without a
+# disk: these run from the first instruction on.
+t_error() {
+	begin "$4" short
+	printf 'print 1\n%s\nprint 222\n' "$3" >"$T/bad.dbg"
+	printf '\nprint 1 +\n' >"$T/inner_bad.dbg"
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
+		--dbg-script="$T/bad.dbg" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 1
+	expect_out "FAIL (line $1): "
+	expect_out "$2"
+	grep -q '000000DE' "$T/out.txt" && fail "went on after the error"
+	end
+}
+run error-unknown t_error 2 "Unknown command 'bogus'" 'bogus'
+run error-usage t_error 2 'Usage: wait for' 'wait for ever'
+run error-condition t_error 2 "unknown symbol 'nosuch'" 'break $400000 if d0 == 0 && nosuch == 1'
+run error-leftover t_error 2 "unexpected 'Trash'" 'wait text The Trash'
+run error-source t_error 2 'cannot open the script' 'source nothere.dbg'
+run error-nested t_error 2 'print 1 +' 'source inner_bad.dbg'
+run error-no-end t_error 3 "has no 'end'" "$(printf 'break $400000\ncommands 1')"
+
+# A script that waits inside a sourced one, two scripts, and a missing one
+t_nested() {
+	begin nested short
+	printf 'source inner.dbg\nprint $12\n' >"$T/outer.dbg"
+	printf 'print $10\nwait for 100ms  # a comment\nprint $11\n' >"$T/inner.dbg"
+	printf 'wait for 100ms\nprint $20\n' >"$T/second.dbg"
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/outer.dbg" \
+		--dbg-script="$T/second.dbg" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	got="$(sed -n 's/^\$000000\(..\) (.*/\1/p' "$T/out.txt" | tr '\n' ' ')"
+	[ "$got" = "10 11 12 20 " ] || fail "ran '$got' instead of '10 11 12 20 '"
+	# Stopping at a breakpoint is fine at the end, but not before
+	printf 'break #50\ncontinue\n\n# the end\n' >"$T/end.dbg"
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/end.dbg" \
+		</dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	echo 'print 1' >>"$T/end.dbg"
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/end.dbg" \
+		</dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 1
+	expect_out 'stopped before the end of the script'
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/none.dbg" \
+		</dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 1
+	expect_out 'cannot open the script'
+	end
+}
+run nested t_nested
+
 # ── Breakpoint commands in scripts (#5) ────────────────────────────────
 
 t_bp_continue() {
@@ -228,7 +286,7 @@ t_type_finder() {
 	begin "$2" type_finder
 	emu "$1" type_finder
 	expect_rc 0
-	expect_out 'text match "Hi There"'
+	expect_out 'text match "Hi There ƒπ"'
 	expect_file "$T/typed.png"
 	end
 }
@@ -247,7 +305,7 @@ t_no_datadir() {
 	RC=$?
 	expect_rc 1
 	expect_out 'data directory not found'
-	expect_out 'FAIL: text matching unavailable'
+	expect_out 'FAIL (line 4): wait text "Trash"'
 	end
 }
 run no_datadir t_no_datadir
@@ -286,12 +344,13 @@ t_clipboard() {
 	begin clipboard clipboard
 	cp "$SCRIPTS/clip.png" "$T/"
 	emu MacPlus clipboard
-	expect_rc 0
+	expect_rc 1
 	expect_out '  empty'
 	expect_out 'text, 4 characters: "Café"'
 	expect_out 'image, 120x80'
 	cmp -s "$T/clip.png" "$T/saved.png" || fail "saved image differs"
-	expect_out 'clipboard: no image'
+	expect_out 'Error: the clipboard has no image'
+	expect_out 'FAIL (line 8)'
 	expect_no_file "$T/none.png"
 	end
 }

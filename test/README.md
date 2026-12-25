@@ -15,8 +15,8 @@ the golden, smoke and script tests.  Add `-j4` to run them side by side.
 
 `test/run_script_tests.sh [maxivmac]` boots `extras/disks/608.hfs`
 headless and drives it with the `.dbg` scripts in `test/scripts/`: boot
-on a Plus and a Mac II, timeouts and durations, breakpoint commands in a
-script, screen matching, choosing a menu item with `guest drag`, finding
+on a Plus and a Mac II, timeouts and durations, errors that must stop the
+script, scripts that call scripts, breakpoint commands in a script, screen matching, choosing a menu item with `guest drag`, finding
 the data directory (and `--datadir`), restarting from the Finder and with
 `guest reset`, `guest clipboard`, Max speed, the host clock, the watchdog signals, and disk
 image locking.  Each test runs in its own temporary directory, from a

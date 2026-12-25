@@ -36,7 +36,7 @@ Debugger *Debugger::instance()
 {
 	return nullptr;
 }
-void Debugger::stop(std::string_view) {}
+void Debugger::guestFatal(const std::string &) {}
 
 
 namespace

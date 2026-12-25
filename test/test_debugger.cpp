@@ -103,21 +103,13 @@ TEST_CASE("symbol size at address")
 
 static uint8_t s_testMem[256] = {};
 
-static uint32_t TestReadLong(uint32_t addr)
+static bool TestRead(uint32_t addr, int bytes, uint32_t &out)
 {
-	if (addr + 3 >= sizeof(s_testMem)) return 0;
-	return (uint32_t(s_testMem[addr]) << 24) | (uint32_t(s_testMem[addr + 1]) << 16) |
-		   (uint32_t(s_testMem[addr + 2]) << 8) | uint32_t(s_testMem[addr + 3]);
-}
-static uint16_t TestReadWord(uint32_t addr)
-{
-	if (addr + 1 >= sizeof(s_testMem)) return 0;
-	return (uint16_t(s_testMem[addr]) << 8) | uint16_t(s_testMem[addr + 1]);
-}
-static uint8_t TestReadByte(uint32_t addr)
-{
-	if (addr >= sizeof(s_testMem)) return 0;
-	return s_testMem[addr];
+	if (addr + bytes > sizeof(s_testMem)) return false;
+	out = 0;
+	for (int i = 0; i < bytes; ++i)
+		out = (out << 8) | s_testMem[addr + i];
+	return true;
 }
 
 static ExprContext MakeTestCtx()
@@ -130,9 +122,7 @@ static ExprContext MakeTestCtx()
 	ctx.aregs[7] = 0x0000FF00;
 	ctx.pc = 0x00400000;
 	ctx.sr = 0x2700;
-	ctx.readLong = TestReadLong;
-	ctx.readWord = TestReadWord;
-	ctx.readByte = TestReadByte;
+	ctx.read = TestRead;
 
 	/* Set up test memory: long at offset 0x10 = 0xDEADBEEF */
 	s_testMem[0x10] = 0xDE;
@@ -542,90 +532,126 @@ TEST_CASE("ParseFmtSpec instruction format")
 	CHECK(f.format == 'i');
 }
 
-/* ── Tokenizer + FmtSpec reassembly simulation ──────── */
+/* ── Examine format, as CmdExamine takes it from the line ──────── */
 
-/* Helper: simulate the format reassembly logic from CmdExamine.
-   Tokenizes "/<fmt> <addr>" and returns the reassembled fmt string. */
-static std::string ReassembleFmt(std::string_view input)
+static FmtSpec ExamineFormat(std::string_view input, std::string &rest)
 {
 	auto args = Tokenize(input);
-	int argIdx = 0;
-
-	/* Skip leading / */
-	if (!args.empty() && args[0].kind == Token::Kind::Operator && args[0].text == "/") ++argIdx;
-
-	auto isFmtChar = [](char c)
-	{
-		return c == 'b' || c == 'w' || c == 'l' || c == 'x' || c == 'd' || c == 's' || c == 'i' ||
-			   c == 't';
-	};
-	auto allFmtChars = [&](const std::string &s)
-	{
-		for (char c : s)
-			if (!isFmtChar(c)) return false;
-		return !s.empty();
-	};
-
-	std::string fmtStr;
-	while (argIdx < static_cast<int>(args.size()))
-	{
-		auto &tok = args[argIdx];
-		if (tok.kind == Token::Kind::End) break;
-		if (tok.kind == Token::Kind::Number && fmtStr.empty())
-		{
-			fmtStr += tok.text;
-			++argIdx;
-			continue;
-		}
-		if (tok.kind == Token::Kind::Word && allFmtChars(tok.text))
-		{
-			fmtStr += tok.text;
-			++argIdx;
-			continue;
-		}
-		break;
-	}
-	return fmtStr;
+	size_t i = 1; // past the '/'
+	std::string fmt = JoinTokens(args, 0, 1) == "/" ? TakeGlued(args, i) : "";
+	rest = JoinTokens(args, i);
+	return ParseFmtSpec(fmt);
 }
 
-TEST_CASE("reassemble x/wx")
+TEST_CASE("examine format stops at the space before the address")
 {
-	CHECK(ReassembleFmt("/wx $082C") == "wx");
+	std::string rest;
+	auto f = ExamineFormat("/2wx $082C", rest);
+	CHECK(f.valid);
+	CHECK(f.count == 2);
+	CHECK(f.size == 'w');
+	CHECK(f.format == 'x');
+	CHECK(rest == "$082C");
+
+	f = ExamineFormat("/10i pc", rest);
+	CHECK(f.count == 10);
+	CHECK(f.format == 'i');
+	CHECK(rest == "pc");
+
+	f = ExamineFormat("/x (a0 + 4)", rest);
+	CHECK(f.format == 'x');
+	CHECK(rest == "(a0 + 4)");
 }
 
-TEST_CASE("reassemble x/2wx — the reported bug")
+TEST_CASE("examine format rejects unknown letters")
 {
-	CHECK(ReassembleFmt("/2wx $082C") == "2wx");
+	CHECK_FALSE(ParseFmtSpec("4z").valid);
+	CHECK_FALSE(ParseFmtSpec("xb").valid); // size comes first
+	CHECK(ParseFmtSpec("").valid);
 }
 
-TEST_CASE("reassemble x/4b")
+/* ── Raw text of an expression ─────────────────────── */
+
+TEST_CASE("join tokens keeps the spacing")
 {
-	CHECK(ReassembleFmt("/4b $400000") == "4b");
+	CHECK(JoinTokens(Tokenize("(a0).w  ==  $10"), 0) == "(a0).w == $10");
+	CHECK(JoinTokens(Tokenize("*(a0 + 4).l = 1"), 1, 7) == "(a0 + 4).l");
 }
 
-TEST_CASE("reassemble x/2bx")
+TEST_CASE("tokenize keeps characters it doesn't know")
 {
-	CHECK(ReassembleFmt("/2bx $08CE") == "2bx");
+	auto t = Tokenize("Macintosh:App ??");
+	REQUIRE(t.size() == 6);
+	CHECK(t[1].isOperator(":"));
+	CHECK(t[3].isOperator("?"));
+	CHECK(t[4].glued);
+	CHECK_FALSE(t[0].quoted);
+	CHECK(Tokenize("\"a\"")[0].quoted);
 }
 
-TEST_CASE("reassemble x/10i")
+/* ── Conditions are checked when they are set ──────── */
+
+TEST_CASE("condition validation")
 {
-	CHECK(ReassembleFmt("/10i pc") == "10i");
+	EnsureSymbolsInit();
+	std::string err;
+	CHECK(ExprValidate("d0 == 0 && (a0 + 22).w == $8300", err));
+	CHECK(ExprValidate("(a0).w & 1", err));
+	CHECK_FALSE(ExprValidate("d0 == 0 && nosuch == 1", err)); // after a false comparison
+	CHECK(err.find("nosuch") != std::string::npos);
+	CHECK_FALSE(ExprValidate("d0", err));
+	CHECK_FALSE(ExprValidate("d0 = 1", err));
+	CHECK_FALSE(ExprValidate("d0 == 1 garbage", err));
+	CHECK_FALSE(ExprValidate("(a0).x == 1", err));
+	CHECK_FALSE(ExprValidate("", err));
 }
 
-TEST_CASE("reassemble bare format x/x")
+TEST_CASE("condition from a command line, with a size suffix")
 {
-	CHECK(ReassembleFmt("/x $1000") == "x");
+	auto ctx = MakeTestCtx();
+	std::string err;
+	CHECK(ExprCheck(JoinTokens(Tokenize("(a0).w == $DEAD"), 0), ctx, err));
+	CHECK(err.empty());
 }
 
-TEST_CASE("reassemble stops at address token")
+TEST_CASE("reading where there is no memory is an error, not 0")
 {
-	/* After format chars, a $ hex address should not be consumed */
-	auto fmt = ReassembleFmt("/2wx $082C");
-	auto parsed = ParseFmtSpec(fmt);
-	CHECK(parsed.count == 2);
-	CHECK(parsed.size == 'w');
-	CHECK(parsed.format == 'x');
+	auto ctx = MakeTestCtx();
+	uint32_t val = 0;
+	std::string err;
+	CHECK_FALSE(ExprEval("($50F00000)", ctx, val, err));
+	CHECK(err.find("$50F00000") != std::string::npos);
+}
+
+/* ── find patterns ─────────────────────────────────── */
+
+static std::vector<int> FindPattern(std::string_view line, std::string *err = nullptr)
+{
+	std::string e;
+	auto p = ParseFindPattern(Tokenize(line), 0, e);
+	if (err) *err = e;
+	return p;
+}
+
+TEST_CASE("find patterns: the documented examples")
+{
+	CHECK(FindPattern("4E56 0000") == std::vector<int>{0x4E, 0x56, 0, 0});
+	CHECK(FindPattern("A9A0") == std::vector<int>{0xA9, 0xA0});
+	CHECK(FindPattern("\"Fi\"") == std::vector<int>{'F', 'i'});
+	CHECK(FindPattern("48E7 ?? ?? 2F00") == std::vector<int>{0x48, 0xE7, -1, -1, 0x2F, 0});
+	CHECK(FindPattern("$41") == std::vector<int>{0x41});
+	CHECK(FindPattern("0x4142") == std::vector<int>{0x41, 0x42});
+	CHECK(FindPattern("\"\xC3\xA9\"") == std::vector<int>{0x8E}); // é
+}
+
+TEST_CASE("find patterns: errors")
+{
+	std::string err;
+	CHECK(FindPattern("4E5", &err).empty());
+	CHECK(FindPattern("Finder", &err).empty()); // not quoted
+	CHECK(err.find("Finder") != std::string::npos);
+	CHECK(FindPattern("", &err).empty());
+	CHECK_FALSE(err.empty());
 }
 
 /* ════════════════════════════════════════════════════════

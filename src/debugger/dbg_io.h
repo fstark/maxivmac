@@ -18,8 +18,9 @@ class DbgIO
 public:
 	virtual ~DbgIO();
 
-	/* Read one line of input (blocking).  Returns false on EOF/error. */
-	virtual bool readLine(char *buf, size_t len) = 0;
+	/* Read one line of input (blocking), without its line end.
+	   Returns false on EOF/error. */
+	virtual bool readLine(std::string &line) = 0;
 
 	/* Formatted write — printf semantics. */
 	virtual void write(const char *fmt, ...) = 0;
@@ -27,9 +28,9 @@ public:
 	/* va_list variant of write(). */
 	virtual void vwrite(const char *fmt, std::va_list ap) = 0;
 
-	/* Mark end of one command's response.
-	   StdioIO: no-op.  SocketIO: sends EOT byte. */
-	virtual void endResponse() = 0;
+	/* Mark end of one command's response, which may have failed.
+	   StdioIO: no-op.  SocketIO: sends EOT, after NAK if it failed. */
+	virtual void endResponse(bool ok = true) = 0;
 
 	/* Flush the output stream. */
 	virtual void flush() = 0;

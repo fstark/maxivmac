@@ -286,23 +286,23 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
 | DBG-1 | **The PC is 2 bytes too high at every instruction stop** (`m68k.cpp:8896`). A breakpoint at `$400` shows `$402` and disassembles the wrong bytes. `info reg` and `x/i pc` use the same value, and `next` steps into calls because it reads the wrong opcode. | **Done.** The address of the instruction about to run is used everywhere | R | S |
-| DBG-2 | **Documented memory commands don't work.** `set *(a0 + 4).l = v` writes to the wrong address; `find` rejects its own examples; `(a0).w` conditions never fire (`cmd_memory.cpp`, `cmd_break.cpp`). | One expression parser, given the raw text | C | M |
-| DBG-3 | **Script errors don't fail the script.** An unknown command prints a message and the run can still exit 0. | Commands return a status; scripts stop on error | C | S-M |
-| DBG-4 | Bad breakpoint conditions are accepted and never fire. | Check them when set | C | S |
-| DBG-5 | Watchpoints report an old value of 0, unmasked new values, and longs as two words. | Pass real old and new values | C | M |
+| DBG-2 | **Documented memory commands don't work.** `set *(a0 + 4).l = v` writes to the wrong address; `find` rejects its own examples; `(a0).w` conditions never fire (`cmd_memory.cpp`, `cmd_break.cpp`). | **Done.** One expression parser, given the raw text; the documented examples are tests | C | M |
+| DBG-3 | **Script errors don't fail the script.** An unknown command prints a message and the run can still exit 0. | **Done.** A command that fails stops the script (exit 1), and the debug client exits 1 | C | S-M |
+| DBG-4 | Bad breakpoint conditions are accepted and never fire. | **Done.** Checked when set, including the part after a false comparison | C | S |
+| DBG-5 | Watchpoints report an old value of 0, unmasked new values, and longs as two words. | **Done.** Whole old and new values, and the address of the instruction | C | M |
 | DBG-6 | Out-of-bounds read for traps that take their selector on the stack, such as SCSIDispatch (`debugger.cpp`, `trapHook`). | **Done.** No more bad read. Breakpoints on those selectors still never fire (DBG-10) | C | S |
-| DBG-7 | Examining memory performs real device reads, which can change device state. | Side-effect-free `peek`. `TypeRegistry` already takes its memory reader as a parameter, so `x/t` and trace dumps need one change; `x/b`, `/w`, `/l` and `/s` need their own | C | M |
-| DBG-8 | A client disconnect can end the emulator (no SIGPIPE handling), and a client cannot interrupt a running guest. | Ignore SIGPIPE; poll the socket | C | S-M |
+| DBG-7 | Examining memory performs real device reads, which can change device state. | **Done.** `PeekMem()`: devices show as `--`, or give an error. Trace dumps still use device reads | C | M |
+| DBG-8 | A client disconnect can end the emulator (no SIGPIPE handling), and a client cannot interrupt a running guest. | SIGPIPE **done**. Still to do: poll the socket | C | S-M |
 | DBG-9 | SIGTERM does not stop a headless script that is waiting at the debugger prompt. Seen once; it needed `kill -9`. | Handle it at the prompt | R | S |
 | DBG-10 | **Selectors passed on the stack are read from address 0** (`trap_tracer.cpp:131`): SCSIDispatch, TEDispatch, Shutdown, ScriptUtil. Parameters are then off by the selector's size, and selector 0 can't be told from "none". | Pass the stack pointer; skip the selector | C | S |
 | DBG-11 | **Event, window and dialog traps decode wrongly.** VAR parameters are pointers pushed by the caller, but `traps.def` lists them as `out` or leaves them out: `GetNextEvent`, `FindWindow`, `DialogSelect`, `GetDItem`, `ModalDialog` and others. | Declare them as `in` pointers, read through on exit | C | M |
 | DBG-12 | **System 7 traps are missing from `traps.def`:** `WaitNextEvent`, `Gestalt`, `OSDispatch`, `AliasDispatch`, `HighLevelFSDispatch`. HFS selectors $10 and $11 are named as file-ID calls but are `PBLockRange` and `PBUnlockRange`. | Add and correct the entries | C | S |
 | DBG-13 | **`wait text` misses some text:** `TextBox` (its length is a long, read as a word), text over 255 bytes, `SetIText`, `TESetText`, window titles and menu items. | Fix and extend the text parameters | C | S-M |
-| DBG-14 | Conditions are ignored on text and screen breakpoints, and ignore counts on screen breakpoints. A reference image of the wrong size never matches, without an error. | Evaluate them; report the size | C | S |
-| DBG-15 | `guest type` silently drops characters outside ASCII, such as the π in THINK C project names. | Report an error, or map Option keys | C | S |
+| DBG-14 | Conditions are ignored on text and screen breakpoints, and ignore counts on screen breakpoints. A reference image of the wrong size never matches, without an error. | **Done.** Every breakpoint fires through the same code; a wrong size is an error | C | S |
+| DBG-15 | `guest type` silently drops characters outside ASCII, such as the π in THINK C project names. | **Done.** Option characters are typed; anything else is an error | C | S |
 | DBG-16 | Trace filters on a structure field, such as `ioFlFndrInfo`, never match: only the names of the innermost fields are compared (`trap_tracer.cpp:455`). `PBCatMove` uses the wrong record, and `errors.def` has only 17 codes. | Fix the filter; complete the `.def` files | C | S |
 | DBG-17 | Mouse moves can be merged across a click, so a fast click-drag may press in the wrong place (`event_queue.cpp:62`). | Merge only with the last event, as `EVENTS.md` says | C | S |
-| DBG-18 | `next` over a Toolbox call can stop inside the routine, just before it returns: Pascal routines remove their arguments, and `next` only watches the stack pointer. | Also wait for the address after the call | R | S |
+| DBG-18 | `next` over a Toolbox call can stop inside the routine, just before it returns: Pascal routines remove their arguments, and `next` only watches the stack pointer. | **Done.** Waits for the address after the call too | R | S |
 | DBG-19 | **`guest launch` hangs the System 7 Finder.** The INIT uses the old `_Launch` parameters, which replace the current application (`init.c`, `PollGuestCmd`). Scripts can open applications by typing their name in the Finder and pressing Cmd-O. | Use the extended block with `launchContinue` when `Gestalt` says so | C | S |
 
 ### 4.6 Tests and CI
@@ -433,7 +433,6 @@ moving what still mattered into the remaining pages. Git history has the rest.
 | Document | What is wrong |
 |----------|---------------|
 | `SHAREDRIVE.md`, `APPLEDOUBLE.md`, `WD_DESIGN.md` | Describe behaviour the code doesn't have (see SD-11 and SD-12) |
-| `DEBUGGER.md` | Examples that don't work (DBG-2) |
 
 **Kept until the shared drive is redesigned:** `SHAREDRIVE_DESIGN.md`,
 `HOSTVOLUME_DESIGN.md`, `APPLEDOUBLE_DESIGN.md`, `CACHE_DESIGN.md`, `WD_DESIGN.md`
@@ -472,7 +471,10 @@ order takes priority over the phases below, which still list the items in detail
    ~~Max speed, Control key, clock, disks ejected on restart, debugger PC, headless
    crash~~ done; ~~CPU-1 to CPU-4~~ done; ~~clipboard (CLP-1 to CLP-6)~~ done
 5. [ ] Debugger, scripting and LLM support, so that an agent can use the Mac and
-   see what happens without help
+   see what happens without help: ~~errors stop scripts, documented commands work
+   (DBG-2 to 5, 7, 14, 15, 18)~~ done; interrupt a running Mac and `guest launch` on
+   System 7 (DBG-8, 9, 19); list windows, menus and buttons (DBG-10 to 13); restart
+   quickly from a known state
 6. [ ] Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1
    and 7.5.3 (a 7.1 disk is still needed)
 7. [ ] Discuss the shared drive design using those results, then rework it
@@ -492,7 +494,7 @@ Everything after this depends on being able to change code safely.
 - [ ] Turn CI on (TST-1) and fix what Linux and Windows report
 - [x] Fix the I/O checksum, make mismatches fatal (TST-2). The existing goldens
       were still valid, so nothing was recorded again
-- [ ] Make script errors fail the script (DBG-3)
+- [x] Make script errors fail the script (DBG-3)
 - [ ] Make the existing tests stricter (TST-5 to TST-7)
 - [ ] Add a sanitizer job (TST-8) and fix the three undefined-behaviour sites
 - [ ] Turn the appendix into permanent tests, starting with SD-1 to SD-4
@@ -549,7 +551,7 @@ week without a text editor or a terminal.
 - [ ] Device state into objects, one device at a time
 - [ ] `Rig` finished, `findDevice` gone, `scc.cpp` cleaned
 - [ ] Host interface extracted; `m68k.cpp` and `machine.cpp` split
-- [ ] Debugger commands rebuilt on one parser, with `peek` (DBG-2, DBG-4 to DBG-8, DBG-10 to DBG-17)
+- [ ] Debugger commands rebuilt on one parser, with `peek`: done except DBG-8, 10 to 13, 16 and 17
 
 **Done when:** two machines can exist in one process, and every device has a
 unit test.

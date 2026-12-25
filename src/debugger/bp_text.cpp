@@ -6,7 +6,6 @@
 #include "debugger/bp_text.h"
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "core/machine.h"
 
 static bool s_showText = false;
 
@@ -29,47 +28,15 @@ void ScriptCaptureText(std::string_view utf8Text, std::string_view trapName)
 		dbg->io().write("[text] %.*s: \"%.*s\"\n", static_cast<int>(trapName.size()),
 						trapName.data(), static_cast<int>(utf8Text.size()), utf8Text.data());
 
-	// Check all text breakpoints
-	auto &bps = dbg->breakpoints();
-	for (size_t i = 0; i < bps.size(); ++i)
+	for (auto &bp : dbg->breakpoints())
 	{
-		auto &bp = bps[i];
 		if (bp.kind != Debugger::Breakpoint::Kind::Text) continue;
-		if (!bp.enabled) continue;
-
-		// Timeout check
-		if (bp.timeoutAt != 0 && g_instructionCount >= bp.timeoutAt)
-			continue; // expired — will be cleaned up by timeout handler
-
-		// Substring match
 		if (utf8Text.find(bp.textPattern) == std::string_view::npos) continue;
+		if (!Debugger::shouldFire(bp)) continue;
 
-		// Ignore count
-		if (bp.ignoreCount > 0)
-		{
-			--bp.ignoreCount;
-			continue;
-		}
-
-		// Match! Fire the breakpoint.
 		dbg->io().write("Breakpoint %u: text match \"%s\" in %.*s\n", bp.id, bp.textPattern.c_str(),
 						static_cast<int>(trapName.size()), trapName.data());
-
-		bool wasTemporary = bp.temporary;
-		bool wasScriptOwned = bp.scriptOwned;
-		uint32_t bpId = bp.id;
-		std::vector<std::string> cmds = bp.commands;
-
-		if (wasTemporary) dbg->deleteById(bpId);
-
-		dbg->stop("");
-
-		// Auto-execute commands; they decide whether to resume
-		if (!cmds.empty() && dbg->runBreakpointCommands(cmds)) return;
-
-		// Try resuming a pending script if scriptOwned
-		if (wasScriptOwned) dbg->tryResumeScript(nullptr);
-
+		dbg->fire(bp.id);
 		return; // only fire one text BP per capture
 	}
 }

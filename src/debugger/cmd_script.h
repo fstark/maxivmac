@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 using ScaledCycleCount = uint64_t;
 
@@ -23,10 +24,17 @@ ScaledCycleCount ScriptDefaultTimeout();
 
 class Debugger;
 
+// A script can't go on.  Prints "<kind> (line N): <message>" (line 0: unknown) and
+// saves fail-<line>.png next to the script.  In script mode exits with status 1.
+// Otherwise stops the guest and drops the scripts, for the prompt to take over.
+void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &message);
+
+// The emulator is about to quit: in script mode, fail if a script isn't finished.
+void CheckScriptQuit();
+
 // Text matching (wait text, break text, showtext) needs the trap
 // definitions from data/debug/traps.def.  Returns true if they are loaded.
-// Otherwise prints an error and, in script mode, exits with status 1
-// rather than letting the script wait forever (#7).
+// Otherwise reports an error, rather than letting a script wait forever (#7).
 bool RequireTextCapture(Debugger &dbg);
 
 // Scaled cycles (g_ict units) per emulated second for the running model.

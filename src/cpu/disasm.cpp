@@ -92,12 +92,9 @@ static uint32_t Disasm_nextilong()
 
 static void Disasm_setpc(uint32_t newpc)
 {
-	if (newpc != Disasm_pc)
-	{
-		Disasm_pc = newpc;
-
-		Disasm_Find_pcp();
-	}
+	/* Even for the same address: the memory map may have changed */
+	Disasm_pc = newpc;
+	Disasm_Find_pcp();
 }
 
 /* -- opcode field extraction ---- */
@@ -2768,8 +2765,10 @@ std::string Disassemble(uint32_t &pc)
 	s_out = &result;
 
 	Disasm_setpc(pc);
+	const bool readable = Disasm_pcp != Disasm_pcp_dummy;
 	m68k_Disasm_one();
 	pc = Disasm_pc;
+	if (!readable) result = "(no memory here)";
 
 	s_out = nullptr;
 	return result;

@@ -35,9 +35,12 @@ maxivmac --headless --dbg-script=build.dbg boot.hfs          # no window
 maxivmac --debugger --dbg-script=build.dbg boot.hfs          # visible window, drops to prompt on finish
 ```
 
-`--headless` runs without a display window.  If any command fails
-(timeout, explicit `fail`), the emulator exits with status 1, prints
-the error with the script line number, and saves a screenshot.
+`--headless` runs without a display window.  If any command fails (an unknown
+name, a wrong argument, a timeout, an explicit `fail`…), the emulator exits with
+status 1, prints the error with the script line number, and saves a screenshot.
+It also fails if the emulator quits before the script's end.  With a prompt to
+return to (`--debugger`, `--debugserver`) the script stops there instead.  See
+"Errors" in DEBUGGER.md.
 
 **Files.** Relative paths in a script (`guest screenshot`, `wait screen`
 reference images) are relative to the script's directory, not to the
@@ -161,15 +164,13 @@ breakpoint target:
 | `wait main` | PC hits symbol |
 | `wait trap GetResource` | Trap fires |
 
-**Timeout:** Each `wait` creates a paired instruction-count breakpoint
-as a deadline.  Whichever fires first (condition or timeout) wins and
-deletes the other.  The timeout defaults to the `default-timeout`
+**Timeout:** The timeout defaults to the `default-timeout`
 setting (`set default-timeout 30s`; 0 = infinite, the default).
 
 **On timeout failure:**
 - Print `TIMEOUT (line N): …` to the debugger output
 - Save screenshot to `<script-dir>/fail-<line>.png`
-- Exit with status 1
+- Exit with status 1, unless there is a prompt to return to
 
 **Interactive use:** If you type `wait` at the prompt with no pending
 script, it behaves like `tbreak <condition>` + `continue` — stops
@@ -202,7 +203,8 @@ guest type "a long string for an editor" hold 20ms gap 20ms
 
 Inject text as keystrokes.  UTF-8 in the script, converted to MacRoman
 key events in the guest.  Each character produces a key-down/key-up
-pair (with Shift around it when needed).  Does not resume the guest —
+pair (with Shift or Option around it when needed, as on a US keyboard: `π` is
+Option-P).  Accented letters, which take two key presses, are an error.  Does not resume the guest —
 just enqueues input.
 
 ### guest key
@@ -383,8 +385,7 @@ The script must wait for shutdown to complete:
 fail "something went wrong"
 ```
 
-Terminate the emulator with exit code 1 and print the message to
-stderr.  Useful in `commands` blocks on breakpoints to catch error
+Fail the script with this message.  Useful in `commands` blocks on breakpoints to catch error
 conditions early.
 
 ## Script suspension and resumption
@@ -396,7 +397,8 @@ breakpoint, timeout, or manual interrupt), the script **resumes**
 from the next line.
 
 This means scripts are linear sequences of commands interspersed with
-wait points.  No nesting, no recursion, no re-entrancy.
+wait points.  A script can `source` another one, which may wait too: the first
+carries on when it is finished.
 
 **What happens at a user breakpoint during a `wait`:**
 
@@ -443,10 +445,10 @@ end
 
 # Trace every instruction between two UI events
 wait text "Open"
-trace insns on
+trace insn on
 guest key return
 wait text "MyFile.c"
-trace insns off
+trace insn off
 
 # Break on a trap during a compile
 wait text "SharedDrive.c"
@@ -458,7 +460,8 @@ delete 1
 
 Note: persistent breakpoints with `commands` that end with `continue`
 give you reactive handlers — the old `ontext` concept falls out for
-free.  `commands` takes the breakpoint's number, as printed by `break`.
+free.  `commands` takes the breakpoint's number, as printed by `break`, or
+without a number the latest breakpoint.
 
 ## Example: build an INIT with THINK C
 

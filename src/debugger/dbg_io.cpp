@@ -4,6 +4,7 @@
 
 #include "debugger/dbg_io.h"
 
+#include <csignal>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -57,9 +58,13 @@ void DbgIO::mirrorToLog(const char *fmt, std::va_list ap)
 class StdioIO final : public DbgIO
 {
 public:
-	bool readLine(char *buf, size_t len) override
+	bool readLine(std::string &line) override
 	{
-		return std::fgets(buf, static_cast<int>(len), stdin) != nullptr;
+		line.clear();
+		int c;
+		while ((c = std::getc(stdin)) != EOF && c != '\n')
+			line += static_cast<char>(c);
+		return c != EOF || !line.empty();
 	}
 
 	void write(const char *fmt, ...) override
@@ -83,7 +88,7 @@ public:
 		}
 	}
 
-	void endResponse() override {}
+	void endResponse(bool) override {}
 
 	void flush() override { std::fflush(stdout); }
 };
@@ -108,32 +113,23 @@ public:
 		if (listenFd_ >= 0) close(listenFd_);
 	}
 
-	bool readLine(char *buf, size_t len) override
+	bool readLine(std::string &line) override
 	{
+		line.clear();
 		if (clientFd_ < 0) return false;
-
-		size_t outPos = 0;
-		while (outPos < len - 1)
+		for (;;)
 		{
-			/* Drain from recv buffer first */
-			while (recvPos_ < recvLen_ && outPos < len - 1)
+			while (recvPos_ < recvLen_)
 			{
-				char c = recvBuf_[recvPos_++];
-				buf[outPos++] = c;
-				if (c == '\n')
-				{
-					buf[outPos] = '\0';
-					return true;
-				}
+				const char c = recvBuf_[recvPos_++];
+				if (c == '\n') return true;
+				line += c;
 			}
-			/* Need more data */
-			ssize_t n = recv(clientFd_, recvBuf_, sizeof(recvBuf_), 0);
+			const ssize_t n = recv(clientFd_, recvBuf_, sizeof(recvBuf_), 0);
 			if (n <= 0) return false; /* client disconnected or error */
 			recvPos_ = 0;
 			recvLen_ = static_cast<size_t>(n);
 		}
-		buf[outPos] = '\0';
-		return outPos > 0;
 	}
 
 	void write(const char *fmt, ...) override
@@ -176,9 +172,10 @@ public:
 		}
 	}
 
-	void endResponse() override
+	void endResponse(bool ok) override
 	{
 		if (clientFd_ < 0) return;
+		if (!ok) send(clientFd_, "\x15", 1, 0);
 		send(clientFd_, "\x04\n", 2, 0);
 	}
 
@@ -221,6 +218,7 @@ private:
 
 std::unique_ptr<DbgIO> CreateSocketIO(int listenFd)
 {
+	std::signal(SIGPIPE, SIG_IGN); /* a client may leave before its answer is ready */
 	return std::make_unique<SocketIO>(listenFd);
 }
 

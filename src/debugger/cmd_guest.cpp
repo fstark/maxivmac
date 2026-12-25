@@ -125,6 +125,8 @@ static void GuestHelp(Debugger &dbg, const std::vector<Token> &args)
 			dbg.io().write("%.*s", static_cast<int>(entry->helpFull.size()),
 						   entry->helpFull.data());
 		}
+		else
+			dbg.setFailed();
 		return;
 	}
 
@@ -161,4 +163,6 @@ void CmdGuest(Debugger &dbg, const std::vector<Token> &args)
 		std::vector<Token> subArgs(args.begin() + 1, args.end());
 		entry->handler(dbg, subArgs);
 	}
+	else
+		dbg.setFailed();
 }

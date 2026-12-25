@@ -788,8 +788,7 @@ bool ProgramMain()
 		if (!s_launchConfig.dbgScripts.empty() && !s_launchConfig.explicitDebugger)
 			dbg->setScriptMode(true);
 		InstallScriptSignalHandlers(dbg->scriptMode());
-		for (auto &script : s_launchConfig.dbgScripts)
-			SourceFile(*dbg, script);
+		if (!s_launchConfig.dbgScripts.empty()) dbg->runScripts(s_launchConfig.dbgScripts);
 	}
 
 	return true;

@@ -1151,7 +1151,7 @@ static void RegFatal(uint32_t regParam[], uint16_t &regResult)
 	fflush(stderr);
 	if (g_debuggerActive)
 	{
-		Debugger::instance()->stop("GUEST FATAL: " + msg);
+		Debugger::instance()->guestFatal(msg);
 		regResult = 0;
 		return;
 	}

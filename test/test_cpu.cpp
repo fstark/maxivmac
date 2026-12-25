@@ -36,10 +36,7 @@ bool Debugger::trapHook(uint16_t)
 {
 	return false;
 }
-bool Debugger::memoryHook(uint32_t, uint32_t, char, uint32_t, uint32_t)
-{
-	return false;
-}
+void Debugger::memoryHook(uint32_t, uint32_t, char) {}
 
 void CustomReset() {}
 uint32_t MMDV_Access(ATTEntryPtr, uint32_t, bool, bool, uint32_t)

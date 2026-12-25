@@ -17,9 +17,9 @@ struct ExprContext
 	uint32_t aregs[8]; // A0-A7
 	uint32_t pc;
 	uint16_t sr;
-	uint32_t (*readLong)(uint32_t addr);
-	uint16_t (*readWord)(uint32_t addr);
-	uint8_t (*readByte)(uint32_t addr);
+	// Read 1, 2 or 4 bytes.  False if the address has no memory behind it (a
+	// device, or nothing).
+	bool (*read)(uint32_t addr, int bytes, uint32_t &outVal);
 };
 
 // Evaluate a value expression (for `print`).
@@ -30,8 +30,12 @@ bool ExprEval(std::string_view text, const ExprContext &ctx, uint32_t &outVal, s
 // Evaluate a condition expression (for breakpoint conditions).
 // Returns true if the condition is satisfied.
 // On parse error, sets outErr and returns false.
-// Supports comparison operators: ==, !=, <, >, <=, >=
+// Supports comparison operators: ==, !=, <, >, <=, >=, &
 bool ExprCheck(std::string_view text, const ExprContext &ctx, std::string &outErr);
+
+// Check the syntax and the names of a condition, without reading memory.
+// Returns false and sets outErr if ExprCheck could never evaluate it.
+bool ExprValidate(std::string_view text, std::string &outErr);
 
 // Parse a single value (register, hex, decimal, global name).
 // Advances *pos past the consumed token.

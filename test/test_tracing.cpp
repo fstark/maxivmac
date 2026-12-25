@@ -44,7 +44,7 @@ class CaptureIO : public DbgIO
 public:
 	std::string captured;
 
-	bool readLine(char *, size_t) override { return false; }
+	bool readLine(std::string &) override { return false; }
 	void write(const char *fmt, ...) override
 	{
 		char buf[1024];
@@ -60,7 +60,7 @@ public:
 		vsnprintf(buf, sizeof(buf), fmt, ap);
 		captured += buf;
 	}
-	void endResponse() override {}
+	void endResponse(bool) override {}
 	void flush() override {}
 };
 

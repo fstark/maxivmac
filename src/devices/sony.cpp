@@ -20,6 +20,7 @@
 #include "core/rig.h"
 #include "core/abnormal_ids.h"
 #include "platform/common/disk_io.h"
+#include "debugger/bp_power.h"
 
 
 /*
@@ -559,6 +560,7 @@ static tMacErr Drive_Eject(DriveIndex driveNo)
 		{
 			if (!AnyDiskInserted())
 			{
+				CheckPowerOffBreakpoints();
 				g_forceMacOff = true;
 			}
 		}

@@ -1,8 +1,8 @@
 // Script commands — wait, fail for automated scripting.
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
-#include "debugger/symbols.h"
+#include "debugger/cmd_util.h"
+#include "debugger/cmd_script.h"
 #include "debugger/bp_screen.h"
 #include "debugger/script_keymap.h"
 #include "debugger/settings.h"
@@ -54,13 +54,8 @@ static ScaledCycleCount CyclesPerGuestTick()
 bool RequireTextCapture(Debugger &dbg)
 {
 	if (g_trapDefs.size() > 0) return true;
-	dbg.io().write("Error: text matching needs the trap definitions, and none are loaded\n"
-				   "       (data directory not found; use --datadir=DIR)\n");
-	if (dbg.scriptMode())
-	{
-		dbg.io().write("FAIL: text matching unavailable\n");
-		std::exit(1);
-	}
+	dbg.error("text matching needs the trap definitions, and none are loaded\n"
+			  "       (data directory not found; use --datadir=DIR)");
 	return false;
 }
 
@@ -68,36 +63,29 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: wait text \"pattern\" [timeout]\n");
-		dbg.io().write("       wait screen \"ref.png\" [timeout] [pct]\n");
-		dbg.io().write("       wait for <duration>\n");
-		dbg.io().write("       wait off [timeout]\n");
-		dbg.io().write("       wait <addr|symbol> [timeout]\n");
-		dbg.io().write("       wait trap <name> [timeout]\n");
-		dbg.io().write("Durations: 5s, 500ms (emulated time), or scaled cycles (1M, 100k, 40000000)\n");
+		dbg.usage("wait text \"pattern\" [timeout]\n"
+				  "       wait screen \"ref.png\" [timeout] [pct]\n"
+				  "       wait for <duration>\n"
+				  "       wait off [timeout]\n"
+				  "       wait <addr|symbol> [timeout]\n"
+				  "       wait trap <name> [timeout]\n"
+				  "Durations: 5s, 500ms (emulated time), or scaled cycles (1M, 100k, 40000000)");
 		return;
 	}
 
 	const uint64_t hz = ScriptCyclesPerSecond();
 
-	// Determine cycle budget (0 = no timeout)
-	// Supports human-readable durations: 5s, 500ms, 1M, 100k, off.
-	// Sets *consumed to the number of tokens the budget used (0 if absent).
+	// Timeout at args[i], up to the last argument: a duration (5s, 500ms, 1M, 100k,
+	// off), or the default.  0 = none.  Sets i to the argument after it.
 	ScaledCycleCount budget = 0;
-	auto parseBudget = [&](size_t argIdx, size_t *consumed = nullptr) -> ScaledCycleCount
+	auto parseTimeout = [&](size_t &i)
 	{
 		uint64_t cycles = 0;
-		size_t n = ParseDurationArg(args, argIdx, hz, cycles);
-		if (consumed) *consumed = n;
+		const size_t n = ParseDurationArg(args, i, hz, cycles);
+		i += n;
 		budget = n ? cycles : ScriptDefaultTimeout();
-		return budget;
 	};
-
-	auto computeDeadline = [&](ScaledCycleCount cycles) -> ScaledCycleCount
-	{
-		if (cycles == 0) return 0; // infinite
-		return g_ict.getCurrent() + cycles;
-	};
+	auto hasArg = [&](size_t i) { return i < args.size() && !args[i].isEnd(); };
 
 	Debugger::Breakpoint bp;
 	bp.enabled = true;
@@ -106,112 +94,83 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 
 	if (args[0].isWord("text"))
 	{
-		if (args.size() < 2 || args[1].isEnd())
+		if (!hasArg(1))
 		{
-			dbg.io().write("Usage: wait text \"pattern\" [timeout]\n");
+			dbg.usage("wait text \"pattern\" [timeout]");
 			return;
 		}
-		if (!RequireTextCapture(dbg)) return;
+		size_t i = 2;
+		parseTimeout(i);
+		if (!ExpectEnd(dbg, args, i) || !RequireTextCapture(dbg)) return;
 		bp.kind = Debugger::Breakpoint::Kind::Text;
 		bp.textPattern = args[1].text;
-		bp.timeoutAt = computeDeadline(parseBudget(2));
 	}
 	else if (args[0].isWord("screen"))
 	{
-		if (args.size() < 2 || args[1].isEnd())
+		if (!hasArg(1))
 		{
-			dbg.io().write("Usage: wait screen \"ref.png\" [timeout] [pct]\n");
+			dbg.usage("wait screen \"ref.png\" [timeout] [pct]");
 			return;
 		}
 		bp.kind = Debugger::Breakpoint::Kind::Screen;
-		if (!bp.screenMatcher.loadReference(dbg.scriptRelative(args[1].text)))
-		{
-			dbg.io().write("Error: cannot load reference PNG '%s'\n", args[1].text.c_str());
+		size_t i = 2;
+		parseTimeout(i);
+		// The threshold comes after the timeout
+		if (i > 2 ? !ParsePercent(dbg, args, i, bp.screenMatcher.threshold)
+				  : !ExpectEnd(dbg, args, i))
 			return;
-		}
-		size_t used = 0;
-		bp.timeoutAt = computeDeadline(parseBudget(2, &used));
-		// Optional threshold, after the budget
-		size_t pctIdx = 2 + used;
-		if (used > 0 && pctIdx < args.size() && args[pctIdx].isNumber())
-			bp.screenMatcher.threshold = static_cast<float>(args[pctIdx].numValue);
+		if (!LoadReferenceImage(dbg, args[1].text, bp.screenMatcher)) return;
 	}
 	else if (args[0].isWord("off"))
 	{
 		bp.kind = Debugger::Breakpoint::Kind::PowerOff;
-		bp.timeoutAt = computeDeadline(parseBudget(1));
+		size_t i = 1;
+		parseTimeout(i);
+		if (!ExpectEnd(dbg, args, i)) return;
 	}
 	else if (args[0].isWord("for"))
 	{
-		if (args.size() < 2 || args[1].isEnd())
+		uint64_t cycles = 0;
+		const size_t n = ParseDurationArg(args, 1, hz, cycles);
+		if (n == 0)
 		{
-			dbg.io().write("Usage: wait for <duration>\n");
+			dbg.usage("wait for <duration>  (e.g. 5s, 500ms, 1M)");
 			return;
 		}
-		uint64_t forCycles = 0;
-		if (!ParseDurationArg(args, 1, hz, forCycles))
-		{
-			dbg.io().write("Cannot parse duration '%s'\n", args[1].text.c_str());
-			return;
-		}
-		ScaledCycleCount target = g_ict.getCurrent() + forCycles;
-		uint32_t id = dbg.setCycleBreak(target, true);
-		dbg.io().write("Waiting %s (bp %u)...\n", DescribeDuration(forCycles, hz).c_str(), id);
+		if (!ExpectEnd(dbg, args, 1 + n)) return;
+		const uint32_t id = dbg.setCycleBreak(g_ict.getCurrent() + cycles, true);
+		dbg.io().write("Waiting %s (bp %u)...\n", DescribeDuration(cycles, hz).c_str(), id);
 		dbg.setRunning();
 		return;
 	}
-	else if (args[0].isWord("trap"))
-	{
-		if (args.size() < 2 || args[1].isEnd())
-		{
-			dbg.io().write("Usage: wait trap <name> [timeout]\n");
-			return;
-		}
-		uint32_t addr = 0;
-		uint16_t trapWord = 0;
-		uint16_t subtrapSel = 0;
-		if (!SymbolsResolve(args[1].text, addr, trapWord, subtrapSel))
-		{
-			dbg.io().write("Cannot resolve '%s'\n", args[1].text.c_str());
-			return;
-		}
-		bp.kind = Debugger::Breakpoint::Kind::Trap;
-		bp.trapWord = trapWord;
-		bp.subtrapSelector = subtrapSel;
-		bp.timeoutAt = computeDeadline(parseBudget(2));
-	}
 	else
 	{
-		// Address or symbol
-		uint32_t addr = 0;
-		uint16_t trapWord = 0;
-		uint16_t subtrapSel = 0;
-		if (args[0].isNumber())
+		// Address, symbol or trap
+		const bool trapOnly = args[0].isWord("trap");
+		size_t i = trapOnly ? 1 : 0;
+		if (!hasArg(i))
 		{
-			addr = args[0].numValue;
+			dbg.usage("wait trap <name> [timeout]");
+			return;
 		}
-		else if (args[0].isWord())
+		const std::string name = TakeGlued(args, i);
+		Location loc;
+		if (!ParseLocation(dbg, name, loc)) return;
+		if (trapOnly && loc.trapWord == 0)
 		{
-			if (!SymbolsResolve(args[0].text, addr, trapWord, subtrapSel))
-			{
-				dbg.io().write("Cannot resolve '%s'\n", args[0].text.c_str());
-				return;
-			}
+			dbg.error("'%s' is not a trap", name.c_str());
+			return;
 		}
-		if (trapWord != 0)
-		{
-			bp.kind = Debugger::Breakpoint::Kind::Trap;
-			bp.trapWord = trapWord;
-			bp.subtrapSelector = subtrapSel;
-		}
-		else
-		{
-			bp.kind = Debugger::Breakpoint::Kind::Address;
-			bp.address = addr;
-		}
-		bp.timeoutAt = computeDeadline(parseBudget(1));
+		bp.kind =
+			loc.trapWord ? Debugger::Breakpoint::Kind::Trap : Debugger::Breakpoint::Kind::Address;
+		bp.address = loc.addr;
+		bp.trapWord = loc.trapWord;
+		bp.subtrapSelector = loc.subtrapSelector;
+		parseTimeout(i);
+		if (!ExpectEnd(dbg, args, i)) return;
 	}
 
+	bp.timeoutAt = budget ? g_ict.getCurrent() + budget : 0;
 	bp.timeoutBudget = bp.timeoutAt ? budget : 0;
 	bp.scriptLine = dbg.currentScriptLine();
 	uint32_t id = dbg.addBreakpoint(std::move(bp));
@@ -223,31 +182,27 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	dbg.setRunning();
 }
 
-// Failure screenshot: <script-dir>/fail-<line>.png, or <script-dir>/<fallback>
-// when there is no script line (e.g. `fail` in breakpoint commands).  Without
-// a script, the script dir is the current directory (#8).
-static void SaveFailureScreenshot(Debugger &dbg, int line, const char *fallback)
+void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &message)
 {
-	std::filesystem::path path = dbg.scriptRelative(
-		line > 0 ? "fail-" + std::to_string(line) + ".png" : std::string(fallback));
-	if (SaveScreenshot(path))
-		dbg.io().write("Screenshot saved: %s\n", path.string().c_str());
+	if (line > 0)
+		dbg.io().write("%s (line %d): %s\n", kind, line, message.c_str());
+	else
+		dbg.io().write("%s: %s\n", kind, message.c_str());
+
+	// Next to the script.  Without a line there may be no script: name it for
+	// what happened.
+	const std::string name = "fail-" + (line > 0 ? std::to_string(line) : "screenshot") + ".png";
+	const auto path = std::filesystem::absolute(dbg.scriptRelative(name));
+	if (SaveScreenshot(path)) dbg.io().write("Screenshot saved: %s\n", path.string().c_str());
+
+	if (dbg.scriptMode()) std::exit(1);
+	dbg.dropScripts();
 }
 
 void CmdFail(Debugger &dbg, const std::vector<Token> &args)
 {
-	std::string msg = "script failed";
-	if (!args.empty() && !args[0].isEnd()) msg = args[0].text;
-
-	int line = dbg.currentScriptLine();
-	if (line > 0)
-		dbg.io().write("FAIL (line %d): %s\n", line, msg.c_str());
-	else
-		dbg.io().write("FAIL: %s\n", msg.c_str());
-
-	SaveFailureScreenshot(dbg, line, "fail-screenshot.png");
-
-	std::exit(1);
+	const std::string msg = JoinTokens(args, 0);
+	AbortScript(dbg, "FAIL", dbg.currentScriptLine(), msg.empty() ? "script failed" : msg);
 }
 
 void CheckScriptTimeouts()
@@ -255,34 +210,23 @@ void CheckScriptTimeouts()
 	auto *dbg = Debugger::instance();
 	if (!dbg) return;
 
-	auto &bps = dbg->breakpoints();
-	ScaledCycleCount now = g_ict.getCurrent();
-
-	for (size_t i = 0; i < bps.size(); ++i)
+	const ScaledCycleCount now = g_ict.getCurrent();
+	for (auto &bp : dbg->breakpoints())
 	{
-		auto &bp = bps[i];
-		if (!bp.scriptOwned) continue;
-		if (!bp.enabled) continue;
-		if (bp.timeoutAt == 0) continue;
-		if (now < bp.timeoutAt) continue;
-
-		// Timeout fired!
-		if (bp.scriptLine > 0)
-			dbg->io().write("TIMEOUT (line %d): wait (bp %u) expired after %s\n", bp.scriptLine,
-							bp.id,
-							DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond()).c_str());
-		else
-			dbg->io().write("TIMEOUT: wait (bp %u) expired after %s\n", bp.id,
-							DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond()).c_str());
-
-		SaveFailureScreenshot(*dbg, bp.scriptLine, "timeout-screenshot.png");
-
-		uint32_t bpId = bp.id;
-		dbg->deleteById(bpId);
-
-		// In headless/scripting mode, exit with error
-		std::exit(1);
+		if (!bp.scriptOwned || !bp.enabled || bp.timeoutAt == 0 || now < bp.timeoutAt) continue;
+		const int line = bp.scriptLine;
+		const std::string what = "wait (bp " + std::to_string(bp.id) + ") expired after " +
+								 DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond());
+		AbortScript(*dbg, "TIMEOUT", line, what);
+		return;
 	}
+}
+
+void CheckScriptQuit()
+{
+	auto *dbg = Debugger::instance();
+	if (dbg && dbg->scriptMode() && (dbg->hasPendingScript() || dbg->scriptWaitPending()))
+		AbortScript(*dbg, "FAIL", 0, "the emulator quit before the end of the script");
 }
 
 /* ── Watchdog signals (#9) ──────────────────────────── */
@@ -400,37 +344,22 @@ static bool ParseKeyTiming(Debugger &dbg, const std::vector<Token> &args, size_t
 		const bool isGap = allowGap && args[i].isWord("gap");
 		if (!isHold && !isGap)
 		{
-			dbg.io().write("Error: unexpected '%s' (expected hold%s <duration>)\n",
-						   args[i].text.c_str(), allowGap ? " or gap" : "");
+			dbg.error("unexpected '%s' (expected hold%s <duration>)", args[i].text.c_str(),
+					  allowGap ? " or gap" : "");
 			return false;
 		}
 		uint64_t cycles = 0;
 		const size_t n = ParseDurationArg(args, i + 1, hz, cycles);
 		if (n == 0 || cycles == 0)
 		{
-			dbg.io().write("Error: '%s' needs a duration, e.g. %s 100ms\n", args[i].text.c_str(),
-						   args[i].text.c_str());
+			dbg.error("'%s' needs a duration, e.g. %s 100ms", args[i].text.c_str(),
+					  args[i].text.c_str());
 			return false;
 		}
 		(isHold ? kt.hold : kt.gap) = cycles;
 		i += 1 + n;
 	}
 	return true;
-}
-
-// The tokenizer splits "cmd-shift-S" into glued tokens: rejoin them.  Sets
-// *next to the first token after the spec.
-static std::string KeySpecText(const std::vector<Token> &args, size_t *next)
-{
-	std::string spec;
-	size_t i = 0;
-	for (; i < args.size() && !args[i].isEnd(); ++i)
-	{
-		if (i > 0 && !args[i].glued) break;
-		spec += args[i].text;
-	}
-	*next = i;
-	return spec;
 }
 
 static void PushKey(ScaledCycleCount t, uint8_t key, bool down)
@@ -491,7 +420,7 @@ void CmdType(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: guest type \"text\" [hold <duration>] [gap <duration>]\n");
+		dbg.usage("guest type \"text\" [hold <duration>] [gap <duration>]");
 		return;
 	}
 
@@ -500,15 +429,23 @@ void CmdType(Debugger &dbg, const std::vector<Token> &args)
 
 	// Convert UTF-8 argument to MacRoman for key lookup
 	std::string macRoman = MacRomanFromUTF8(args[0].text);
+	if (std::ranges::count(macRoman, '?') != std::ranges::count(args[0].text, '?'))
+	{
+		dbg.error("\"%s\" has characters that a Mac doesn't have", args[0].text.c_str());
+		return;
+	}
+	for (uint8_t ch : macRoman)
+		if (CharToKey(ch).keycode == 0xFF)
+		{
+			dbg.error("no single key types '%s'", UTF8FromMacRoman({&ch, 1}).c_str());
+			return;
+		}
+
 	const ScaledCycleCount tick = CyclesPerGuestTick();
 	ScaledCycleCount t = NextKeyTime(kt.gap);
-
 	for (uint8_t ch : macRoman)
 	{
-		auto [keycode, needShift] = CharToMacKey(ch);
-		if (keycode == 0xFF) continue; // unmappable
-
-		const KeySpec ks{keycode, static_cast<uint8_t>(needShift ? kModShift : 0)};
+		const KeySpec ks = CharToKey(ch);
 		t = PushPress(t, ks, tick);
 		t = PushRelease(t + kt.hold, ks, tick);
 		t += kt.gap;
@@ -524,24 +461,19 @@ static bool ParseKeyArgs(Debugger &dbg, const std::vector<Token> &args, const ch
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("%s", usage);
+		dbg.usage(usage);
 		return false;
 	}
 	size_t next = 0;
-	spec = KeySpecText(args, &next);
+	spec = TakeGlued(args, next);
 	ks = ParseKeySpec(spec);
 	if (ks.keycode == 0xFF)
 	{
-		dbg.io().write("Error: cannot resolve key '%s'\n", spec.c_str());
+		dbg.error("unknown key '%s'", spec.c_str());
 		return false;
 	}
 	if (kt) return ParseKeyTiming(dbg, args, next, *kt, false);
-	if (next < args.size() && !args[next].isEnd())
-	{
-		dbg.io().write("Error: unexpected '%s'\n", args[next].text.c_str());
-		return false;
-	}
-	return true;
+	return ExpectEnd(dbg, args, next);
 }
 
 void CmdKey(Debugger &dbg, const std::vector<Token> &args)
@@ -550,8 +482,8 @@ void CmdKey(Debugger &dbg, const std::vector<Token> &args)
 	KeySpec ks;
 	KeyTiming kt = DefaultKeyTiming();
 	if (!ParseKeyArgs(dbg, args,
-					  "Usage: guest key <keyspec> [hold <duration>]  (e.g. cmd-S, return, "
-					  "escape hold 500ms)\n",
+					  "guest key <keyspec> [hold <duration>]  (e.g. cmd-S, return, "
+					  "escape hold 500ms)",
 					  spec, ks, &kt))
 		return;
 
@@ -568,8 +500,8 @@ void CmdKeyDown(Debugger &dbg, const std::vector<Token> &args)
 {
 	std::string spec;
 	KeySpec ks;
-	if (!ParseKeyArgs(dbg, args, "Usage: guest keydown <keyspec>  (e.g. shift, escape, cmd-Q)\n",
-					  spec, ks, nullptr))
+	if (!ParseKeyArgs(dbg, args, "guest keydown <keyspec>  (e.g. shift, escape, cmd-Q)", spec, ks,
+					  nullptr))
 		return;
 	const ScaledCycleCount tick = CyclesPerGuestTick();
 	ScaledCycleCount t = PushPress(NextKeyTime(tick), ks, tick);
@@ -580,8 +512,8 @@ void CmdKeyUp(Debugger &dbg, const std::vector<Token> &args)
 {
 	std::string spec;
 	KeySpec ks;
-	if (!ParseKeyArgs(dbg, args, "Usage: guest keyup <keyspec>  (e.g. shift, escape, cmd-Q)\n",
-					  spec, ks, nullptr))
+	if (!ParseKeyArgs(dbg, args, "guest keyup <keyspec>  (e.g. shift, escape, cmd-Q)", spec, ks,
+					  nullptr))
 		return;
 	const ScaledCycleCount tick = CyclesPerGuestTick();
 	ScaledCycleCount t = PushRelease(NextKeyTime(tick), ks, tick);
@@ -600,11 +532,12 @@ void CmdClearKeys(Debugger &dbg, const std::vector<Token> &)
 
 void CmdLaunch(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.empty())
+	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: launch \"path\"\n");
+		dbg.usage("guest launch \"path\"");
 		return;
 	}
+	if (!ExpectEnd(dbg, args, 1)) return;
 	auto path = MacRomanFromUTF8(args[0].text);
 	ExtFS_QueueGuestCmd(1, path);
 	dbg.io().write("Queued launch: %s\n", args[0].text.c_str());
@@ -629,8 +562,7 @@ void CmdClick(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: click button \"title\"\n");
-		dbg.io().write("       click <x> <y>\n");
+		dbg.usage("guest click button \"title\"\n       guest click <x> <y>");
 		return;
 	}
 
@@ -640,19 +572,20 @@ void CmdClick(Debugger &dbg, const std::vector<Token> &args)
 	{
 		if (args.size() < 2 || args[1].isEnd())
 		{
-			dbg.io().write("Usage: click button \"title\"\n");
+			dbg.usage("guest click button \"title\"");
 			return;
 		}
+		if (!ExpectEnd(dbg, args, 2)) return;
 		auto dlg = guest::readFrontDialog();
 		if (!dlg)
 		{
-			dbg.io().write("Error: front window is not a dialog\n");
+			dbg.error("front window is not a dialog");
 			return;
 		}
 		auto *btn = guest::findButton(*dlg, args[1].text);
 		if (!btn)
 		{
-			dbg.io().write("Error: no button matching \"%s\"\n", args[1].text.c_str());
+			dbg.error("no button matching \"%s\"", args[1].text.c_str());
 			return;
 		}
 		auto pt = guest::itemCenter(*dlg, *btn);
@@ -662,14 +595,14 @@ void CmdClick(Debugger &dbg, const std::vector<Token> &args)
 	}
 	else if (args[0].isNumber() && args.size() >= 2 && args[1].isNumber())
 	{
+		if (!ExpectEnd(dbg, args, 2)) return;
 		clickH = static_cast<int16_t>(args[0].numValue);
 		clickV = static_cast<int16_t>(args[1].numValue);
 		dbg.io().write("click at (%d,%d)\n", clickH, clickV);
 	}
 	else
 	{
-		dbg.io().write("Usage: click button \"title\"\n");
-		dbg.io().write("       click <x> <y>\n");
+		dbg.usage("guest click button \"title\"\n       guest click <x> <y>");
 		return;
 	}
 
@@ -709,13 +642,23 @@ static bool ParsePoint(const std::vector<Token> &args, size_t i, int &h, int &v)
 	return true;
 }
 
+// Parse an optional "<x> <y>", the only arguments.  Returns false after an error.
+static bool ParseOptionalPoint(Debugger &dbg, const std::vector<Token> &args, bool &given, int &h,
+							   int &v)
+{
+	given = ParsePoint(args, 0, h, v);
+	return ExpectEnd(dbg, args, given ? 2 : 0);
+}
+
 void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args)
 {
 	const ScaledCycleCount tick = CyclesPerGuestTick();
 	ScaledCycleCount t = g_ict.getCurrent();
 	int h = 0, v = 0;
+	bool given;
+	if (!ParseOptionalPoint(dbg, args, given, h, v)) return;
 	char what[64];
-	if (ParsePoint(args, 0, h, v))
+	if (given)
 	{
 		PushMousePos(t, h, v);
 		t += tick;
@@ -732,9 +675,10 @@ void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args)
 	int h = 0, v = 0;
 	if (!ParsePoint(args, 0, h, v))
 	{
-		dbg.io().write("Usage: guest mousemove <x> <y>\n");
+		dbg.usage("guest mousemove <x> <y>");
 		return;
 	}
+	if (!ExpectEnd(dbg, args, 2)) return;
 	const ScaledCycleCount tick = CyclesPerGuestTick();
 	ScaledCycleCount t = g_ict.getCurrent();
 	PushMousePos(t, h, v);
@@ -748,8 +692,10 @@ void CmdMouseUp(Debugger &dbg, const std::vector<Token> &args)
 	const ScaledCycleCount tick = CyclesPerGuestTick();
 	ScaledCycleCount t = g_ict.getCurrent();
 	int h = 0, v = 0;
+	bool given;
+	if (!ParseOptionalPoint(dbg, args, given, h, v)) return;
 	char what[64];
-	if (ParsePoint(args, 0, h, v))
+	if (given)
 	{
 		PushMousePos(t, h, v);
 		t += 2 * tick;
@@ -766,12 +712,13 @@ void CmdDrag(Debugger &dbg, const std::vector<Token> &args)
 	int h1, v1, h2, v2;
 	if (!ParsePoint(args, 0, h1, v1) || !ParsePoint(args, 2, h2, v2))
 	{
-		dbg.io().write("Usage: guest drag <x1> <y1> <x2> <y2> [steps]\n");
+		dbg.usage("guest drag <x1> <y1> <x2> <y2> [steps]");
 		return;
 	}
 	int steps = 8;
-	if (args.size() > 4 && args[4].isNumber()) steps = static_cast<int>(args[4].numValue);
-	if (steps < 1) steps = 1;
+	const bool hasSteps = args.size() > 4 && args[4].isNumber();
+	if (hasSteps) steps = std::max(1, static_cast<int>(args[4].numValue));
+	if (!ExpectEnd(dbg, args, hasSteps ? 5 : 4)) return;
 
 	// Press at the start, hold so the guest can react (a menu draws), move in
 	// steps two ticks apart, hold, then release at the end.

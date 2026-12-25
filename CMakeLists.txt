@@ -100,6 +100,7 @@ set(MINIVMAC_SOURCES
     src/debugger/dbg_io.cpp
     src/debugger/dbg_client.cpp
     src/debugger/cmd_parser.cpp
+    src/debugger/cmd_util.cpp
     src/debugger/cmd_exec.cpp
     src/debugger/cmd_break.cpp
     src/debugger/cmd_memory.cpp

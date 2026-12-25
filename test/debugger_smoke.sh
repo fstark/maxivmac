@@ -3,6 +3,7 @@
 set -e
 
 MAXIVMAC="${1:-./bld/macos/maxivmac}"
+case "$MAXIVMAC" in /*) ;; *) MAXIVMAC="$PWD/$MAXIVMAC" ;; esac
 ROM=""
 
 # Find a ROM file and determine model
@@ -185,6 +186,76 @@ run
 print pc
 quit" "\$$NEXT ("
 
+# One session for the memory, register and watchpoint commands.  Code goes to
+# RAM: at \$600000 on a Plus that has just started, before it switches ROM off \$0.
+SESSION=""
+expect() {
+    if echo "$SESSION" | grep -qF -- "$2"; then
+        echo "  PASS: $1"
+        PASS=$((PASS + 1))
+    else
+        echo "  FAIL: $1 (expected '$2')"
+        FAIL=$((FAIL + 1))
+    fi
+}
+if [ "$MODEL" = MacPlus ]; then
+    SESSION=$($MAXIVMAC --debugger --headless --model=MacPlus --rom "$ROM" 2>/dev/null <<'EOF' || true
+set *$600100.w = $7605
+set *($600100 + 2).l = $33FCBEEF
+set *$600106.l = $00600200
+set *$60010A.l = $4EB90060
+set *$60010E.w = $0200
+set *$600110.l = $76077608
+set *$600200.w = $4EF9
+set *$600206.l = $4E714E75
+set *$600202.l = $00600206
+set sp = $600400
+set pc = $600100
+step
+print d3
+watch $600300 2 if val == $1234
+watch $600300 2
+set *$600106.l = $00600300
+continue
+next
+next
+print d3 + $700
+set a0 = $600100
+x/2wx a0
+set *$400000.w = 1
+set *$600000 = $123
+x/2b $EFE1FE
+print ($EFE1FE).b
+x/i $EFE1FE
+guest type "日"
+find/1 $600100 $600200 76 ??
+find $600100 $600200 "3"
+break $400000 if (a0).w == $7605
+break $400000 if d0 == 1 && foo == 2
+tbreak nosuch
+info break
+wait screen "nothere.png"
+quit
+EOF
+)
+    expect "set pc, then step runs there" "\$00000005 (5)"
+    expect "watchpoint shows old and new values" "  new value: \$BEEF"
+    expect "watchpoint shows who wrote" "by the instruction at \$00600102"
+    expect "next steps over a call" "\$00000707 "
+    expect "x/2wx" "\$00600100: 7605 33FC"
+    expect "writing to ROM is an error" "Error: \$00400000 can't be written"
+    expect "a value too big is an error" "Error: \$123 doesn't fit"
+    expect "x doesn't read devices" "\$00EFE1FE: -- --"
+    expect "print doesn't read devices" "Error: no memory at \$00EFE1FE"
+    expect "disassembling a device" "\$00EFE1FE: (no memory here)"
+    expect "characters a Mac doesn't have" "characters that a Mac doesn't have"
+    expect "find hex bytes" "\$00600100: 76 05"
+    expect "find text" "\$00600102: 33"
+    expect "condition with a size" "condition: (a0).w == \$7605"
+    expect "condition checked when set" "unknown symbol 'foo'"
+    expect "missing reference image" "Error: cannot load the reference image"
+fi
+
 # refuse DESCRIPTION PATTERN ARGS...: must fail cleanly (exit 1) with PATTERN
 refuse() {
     local desc="$1" pattern="$2" rc=0
@@ -220,9 +291,11 @@ echo "=============================="
 
 SERVER_PID=""
 cleanup() {
-    rm -f /tmp/maxivmac-dbg-*.sock
+    [ -n "${SOCK:-}" ] && rm -f "$SOCK"
     [ -n "$SERVER_PID" ] && kill $SERVER_PID 2>/dev/null || true
     [ -n "${DISK_TMP:-}" ] && rm -f "$DISK_TMP"
+    [ -n "${SERVER_DIR:-}" ] && rm -rf "$SERVER_DIR"
+    return 0
 }
 trap cleanup EXIT
 
@@ -243,7 +316,9 @@ if [ -z "$DISK" ]; then
 fi
 
 # Start emulator in server mode
-$MAXIVMAC --debugserver --headless --model="$MODEL" "$DISK" &
+# From a directory of its own: a wait that times out saves a screenshot there
+SERVER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-smoke.XXXXXX")"
+(cd "$SERVER_DIR" && exec $MAXIVMAC --debugserver --headless --model="$MODEL" "$DISK") &
 SERVER_PID=$!
 
 # Wait for socket to appear
@@ -307,8 +382,28 @@ else
     SFAIL=$((SFAIL + 1))
 fi
 
+# status DESCRIPTION EXPECTED_STATUS EXPECTED_LINE COMMANDS
+status() {
+    local rc=0
+    output=$($MAXIVMAC debug --socket="$SOCK" "$4" 2>/dev/null) || rc=$?
+    if [ $rc -eq "$2" ] && echo "$output" | grep -qF -- "$3" && ! echo "$output" | grep -qF "000000DE"; then
+        echo "  PASS: $1"
+        SPASS=$((SPASS + 1))
+    else
+        echo "  FAIL: $1 (exit $rc, expected $2 and '$3')"
+        SFAIL=$((SFAIL + 1))
+    fi
+}
+
+# Tests: exit status of the client
+status "commands that work" 0 "00000002" "print 1; print 2"
+status "stops at the first error" 1 "Unknown command 'bogus'" "print 1; bogus; print 222"
+status "semicolon in quotes" 0 'type "a;b"' 'guest type "a;b"'
+status "a wait that times out" 1 "TIMEOUT" 'wait text "never" 50ms'
+status "still there after a timeout" 0 "00000003" "print 3"
+
 # Test: quit (terminates server)
-$MAXIVMAC debug --socket="$SOCK" "quit" >/dev/null 2>&1 || true
+status "quit" 0 "Quitting" "quit; print 222"
 wait $SERVER_PID 2>/dev/null || true
 SERVER_PID=""
 

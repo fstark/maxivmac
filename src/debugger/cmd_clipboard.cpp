@@ -7,7 +7,7 @@
 
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
+#include "debugger/cmd_util.h"
 #include "platform/host_pasteboard.h"
 #include "util/macroman.h"
 
@@ -41,7 +41,7 @@ static bool LoadPng(Debugger &dbg, const std::string &name, std::vector<uint8_t>
 	std::ifstream in(dbg.scriptRelative(name), std::ios::binary);
 	png.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 	if (!png.empty()) return true;
-	dbg.io().write("clipboard: can't read %s\n", name.c_str());
+	dbg.error("can't read '%s'", name.c_str());
 	return false;
 }
 
@@ -54,28 +54,33 @@ void CmdClipboard(Debugger &dbg, const std::vector<Token> &args)
 	{
 		ShowClipboard(io);
 	}
-	else if (sub == "set" && args.size() >= 2)
+	else if (sub == "set" && !args[1].isEnd())
 	{
+		if (!args[2].isEnd() && !ExpectEnd(dbg, args, 3)) return;
 		std::vector<uint8_t> png;
-		if (args.size() >= 3 && !args[2].text.empty() && !LoadPng(dbg, args[2].text, png)) return;
+		if (!args[2].isEnd() && !LoadPng(dbg, args[2].text, png)) return;
 		GetHostPasteboard().copyFromHost(args[1].text, std::move(png));
 		ShowClipboard(io);
 	}
-	else if (sub == "save" && args.size() >= 2)
+	else if (sub == "save" && !args[1].isEnd())
 	{
+		if (!ExpectEnd(dbg, args, 2)) return;
 		const auto &png = GetHostPasteboard().png();
 		if (png.empty())
 		{
-			io.write("clipboard: no image\n");
+			dbg.error("the clipboard has no image");
 			return;
 		}
 		std::ofstream out(dbg.scriptRelative(args[1].text), std::ios::binary);
 		out.write(reinterpret_cast<const char *>(png.data()),
 				  static_cast<std::streamsize>(png.size()));
-		io.write(out ? "clipboard: image saved\n" : "clipboard: can't write the image\n");
+		if (out.flush())
+			io.write("clipboard: image saved\n");
+		else
+			dbg.error("can't write '%s'", args[1].text.c_str());
 	}
 	else
 	{
-		io.write("usage: guest clipboard [set \"text\" [image.png] | save image.png]\n");
+		dbg.usage("guest clipboard [set \"text\" [image.png] | save image.png]");
 	}
 }

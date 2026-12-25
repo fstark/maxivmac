@@ -4,7 +4,7 @@
 
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
+#include "debugger/cmd_util.h"
 #include "debugger/symbols.h"
 #include "debugger/settings.h"
 #include "debugger/cmd_script.h"
@@ -127,6 +127,13 @@ static void InfoBreak(Debugger &dbg)
 		else
 			dbg.io().write("%-4u watchpoint  %s    $%08X  %s len=%u\n", wp.id, enb, wp.address,
 						   mode, wp.length);
+		if (wp.hasValCond)
+		{
+			static constexpr const char *kOps[] = {"==", "!=", "<", ">", "<=", ">=", "&"};
+			io.write("     condition: val %s $%X\n", kOps[wp.valCondOp], wp.valCondValue);
+		}
+		if (!wp.commands.empty()) io.write("     %zu auto-command(s)\n", wp.commands.size());
+		if (wp.ignoreCount > 0) io.write("     ignore next: %u\n", wp.ignoreCount);
 	}
 }
 
@@ -226,20 +233,14 @@ static void InfoGlobals(Debugger &dbg, const std::vector<Token> &args)
 
 static void InfoSymbol(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.size() < 2 || args[1].isEnd())
+	const std::string text = JoinTokens(args, 1);
+	if (text.empty())
 	{
-		dbg.io().write("Usage: info symbol <addr>\n");
+		dbg.usage("info symbol <addr>");
 		return;
 	}
-
-	uint32_t addr = 0;
-	if (args[1].isNumber())
-		addr = args[1].numValue;
-	else
-	{
-		dbg.io().write("Expected address\n");
-		return;
-	}
+	uint32_t addr;
+	if (!EvalArg(dbg, text, "address", addr)) return;
 
 	auto name = SymbolsAtAddress(addr);
 	if (!name.empty())
@@ -507,7 +508,8 @@ void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: info <break|reg|trace|traps|globals|types|symbol|insn|script>\n");
+		dbg.usage(
+			"info <break|reg|trace|traps|globals|types|symbol|insn|via|scrap|console|script>");
 		return;
 	}
 
@@ -537,10 +539,9 @@ void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 	else if (sub == "script")
 		InfoScript(dbg);
 	else
-		dbg.io().write("Unknown info sub-command '%s'.\n"
-					   "  Available: break, reg, trace, traps, globals, types, symbol, insn, via, "
-					   "scrap, console, script\n",
-					   sub.c_str());
+		dbg.error("unknown info sub-command '%s'.  Available: break, reg, trace, traps, globals, "
+				  "types, symbol, insn, via, scrap, console, script",
+				  sub.c_str());
 }
 
 void CmdBacktrace(Debugger &dbg, const std::vector<Token> &)
@@ -618,7 +619,7 @@ void CmdLog(Debugger &dbg, const std::vector<Token> &args)
 		if (dbg.io().setLogFile(path.c_str()))
 			dbg.io().write("logging to %s\n", path.c_str());
 		else
-			dbg.io().write("cannot open '%s' for writing\n", path.c_str());
+			dbg.error("cannot open '%s' for writing", path.c_str());
 		return;
 	}
 

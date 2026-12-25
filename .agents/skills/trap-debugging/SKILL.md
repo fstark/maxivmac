@@ -173,7 +173,7 @@ trap trace shows `→ Open(pb:$807C799C)` at a nearby instruction count.
 
 ```
 x/16bx $0356          # VCB queue header
-x/s $7E9748           # Pascal string at address
+x/p $7E9748           # Pascal string at address
 x/4lx sp              # Stack longwords
 x/10i pc              # Disassemble 10 instructions at PC
 find $400000 $500000 "README"   # Search for ASCII in ROM/RAM

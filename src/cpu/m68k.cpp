@@ -306,6 +306,9 @@ static inline void BackupPC()
 */
 static uint32_t s_fetchedBytes = 0;
 
+/* The debugger changed the PC or memory: the fetched instruction is stale */
+static bool s_refetch = false;
+
 static inline uint32_t m68k_getpc()
 {
 	return V_regs.pc + (V_pc_p - V_regs.pc_pLo);
@@ -799,6 +802,15 @@ static void m68k_go_MaxCycles()
 				s_fetchedBytes = 2;
 				Debugger::instance()->instructionHook(pc);
 				s_fetchedBytes = 0;
+				if (s_refetch)
+				{
+					/* The debugger changed the PC or the instruction */
+					s_refetch = false;
+					UnDecodeNextInstruction(Cycles);
+					DecodeNextInstruction(&d, &Cycles, &y);
+					V_MaxCyclesToGo -= Cycles;
+					V_regs.CurDecOpY = y;
+				}
 			}
 		}
 
@@ -4549,7 +4561,6 @@ static void DoCodeA()
 	if (g_debuggerActive)
 	{
 		Debugger::instance()->trapHook(tw);
-		g_tracer.captureTextParams(tw);
 	}
 
 	g_tracer.enter(tw);
@@ -8366,7 +8377,7 @@ Label_Retry:
 
 	if (g_debuggerActive)
 	{
-		Debugger::instance()->memoryHook(addr, 1, 'R', Data, Data);
+		Debugger::instance()->memoryHook(addr, 1, 'R');
 	}
 
 	return static_cast<uint32_t>(static_cast<int8_t>(Data));
@@ -8410,7 +8421,7 @@ Label_Retry:
 
 	if (g_debuggerActive)
 	{
-		Debugger::instance()->memoryHook(addr, 1, 'W', 0, b);
+		Debugger::instance()->memoryHook(addr, 1, 'W');
 	}
 }
 
@@ -8467,7 +8478,7 @@ static uint32_t get_word_ext(uint32_t addr)
 
 	if (g_debuggerActive)
 	{
-		Debugger::instance()->memoryHook(addr, 2, 'R', Data, Data);
+		Debugger::instance()->memoryHook(addr, 2, 'R');
 	}
 
 	return static_cast<uint32_t>(static_cast<int16_t>(Data));
@@ -8522,7 +8533,7 @@ static void put_word_ext(uint32_t addr, uint32_t w)
 
 		if (g_debuggerActive)
 		{
-			Debugger::instance()->memoryHook(addr, 2, 'W', 0, w);
+			Debugger::instance()->memoryHook(addr, 2, 'W');
 		}
 	}
 }
@@ -8924,6 +8935,45 @@ uint32_t m68k_getPC_public()
 uint16_t m68k_getSR_public()
 {
 	return m68k_getSR();
+}
+
+void m68k_setReg(int n, uint32_t value)
+{
+	V_regs.regs[n] = value;
+}
+
+void m68k_setPC_public(uint32_t pc)
+{
+	Em_Enter();
+	m68k_setpc(pc);
+	/* Between instructions, the opcode is already fetched: see m68k_go_MaxCycles */
+	if (s_fetchedBytes != 0) (void)nextiword();
+	Em_Exit();
+	s_refetch = true;
+}
+
+void m68k_setSR_public(uint16_t sr)
+{
+	Em_Enter();
+	m68k_setSR(sr);
+	Em_Exit();
+}
+
+void m68k_refetch()
+{
+	s_refetch = true;
+}
+
+bool m68k_peekByte(uint32_t addr, uint8_t &out)
+{
+	Em_Enter();
+	ATTEntryPtr p = V_regs.HeadATTel;
+	while ((addr & p->cmpmask) != p->cmpvalu)
+		p = p->Next;
+	const bool ok = (p->Access & kATTA_readreadymask) != 0;
+	if (ok) out = *(p->usebase + (addr & p->usemask));
+	Em_Exit();
+	return ok;
 }
 
 uint32_t m68k_getUSP()

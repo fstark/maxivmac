@@ -118,11 +118,51 @@ static constexpr CharEntry kCharMap[95] = {
 	{MKC_Grave, true},		   // 0x7E '~'
 };
 
-std::pair<uint8_t, bool> CharToMacKey(uint8_t macRomanChar)
+// MacRoman characters typed with Option, and the character on the same key
+struct OptionChar
 {
-	if (macRomanChar < 0x20 || macRomanChar > 0x7E) return {0xFF, false};
-	auto &entry = kCharMap[macRomanChar - 0x20];
-	return {entry.keycode, entry.shift};
+	uint8_t macRoman;
+	char key;
+	bool shift = false;
+};
+
+static constexpr OptionChar kOptionChars[] = {
+	{0x8C, 'a'},		{0xBA, 'b'},	   {0x8D, 'c'},
+	{0xB6, 'd'},		{0xC4, 'f'}, // å ∫ ç ∂ ƒ
+	{0xA9, 'g'},		{0xFA, 'h'},	   {0xC6, 'j'},
+	{0xFB, 'k'},		{0xC2, 'l'}, // © ˙ ∆ ˚ ¬
+	{0xB5, 'm'},		{0xBF, 'o'},	   {0xB9, 'p'},
+	{0xCF, 'q'},		{0xA8, 'r'}, // µ ø π œ ®
+	{0xA7, 's'},		{0xA0, 't'},	   {0xC3, 'v'},
+	{0xB7, 'w'},		{0xC5, 'x'}, // ß † √ ∑ ≈
+	{0xB4, 'y'},		{0xBD, 'z'},	   {0xC1, '1'},
+	{0xAA, '2'},		{0xA3, '3'}, // ¥ Ω ¡ ™ £
+	{0xA2, '4'},		{0xB0, '5'},	   {0xA4, '6'},
+	{0xA6, '7'},		{0xA5, '8'}, // ¢ ∞ § ¶ •
+	{0xBB, '9'},		{0xBC, '0'},	   {0xD0, '-'},
+	{0xAD, '='},		{0xD2, '['}, // ª º – ≠ “
+	{0xD4, ']'},		{0xC7, '\\'},	   {0xC9, ';'},
+	{0xBE, '\''},		{0xB2, ','},						  // ‘ « … æ ≤
+	{0xB3, '.'},		{0xD6, '/'},	   {0xCA, ' '},		  // ≥ ÷ nbsp
+	{0x81, 'a', true},	{0x82, 'c', true}, {0xAF, 'o', true}, // Å Ç Ø
+	{0xAE, '\'', true}, {0xD3, '[', true}, {0xD5, ']', true}, // Æ ” ’
+	{0xC8, '\\', true}, {0xD1, '-', true}, {0xB1, '=', true}, // » — ±
+};
+
+KeySpec CharToKey(uint8_t macRomanChar)
+{
+	if (macRomanChar == '\r' || macRomanChar == '\n') return {MKC_Return, 0};
+	if (macRomanChar == '\t') return {MKC_Tab, 0};
+	if (macRomanChar >= 0x20 && macRomanChar <= 0x7E)
+	{
+		auto &entry = kCharMap[macRomanChar - 0x20];
+		return {entry.keycode, static_cast<uint8_t>(entry.shift ? kModShift : 0)};
+	}
+	for (auto &oc : kOptionChars)
+		if (oc.macRoman == macRomanChar)
+			return {kCharMap[oc.key - 0x20].keycode,
+					static_cast<uint8_t>(kModOption | (oc.shift ? kModShift : 0))};
+	return {0xFF, 0};
 }
 
 // Named key lookup
@@ -184,12 +224,8 @@ static uint8_t LookupKeyName(std::string_view name)
 		if (lower == nk.name) return nk.keycode;
 	}
 
-	// Single character → use CharToMacKey
-	if (name.size() == 1)
-	{
-		auto [kc, _] = CharToMacKey(static_cast<uint8_t>(name[0]));
-		return kc;
-	}
+	// The key a character is on
+	if (name.size() == 1) return CharToKey(static_cast<uint8_t>(name[0])).keycode;
 
 	return 0xFF;
 }
