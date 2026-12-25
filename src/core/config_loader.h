@@ -31,6 +31,7 @@ struct LaunchConfig
 	uint32_t logCount = 0; // how many instructions to log (0 = no logging)
 	bool fullscreen = false;
 	bool headless = false;
+	bool unthrottled = false; // --unthrottled: don't wait for real time (headless only)
 	bool silent = false;
 	bool traceTraps = false;
 	bool help = false;
@@ -78,8 +79,9 @@ std::optional<OverlayKey> ParseOverlayKey(std::string_view name);
 // The key's name as shown to the user (e.g. "Right Option").
 const char *OverlayKeyLabel(OverlayKey key);
 
-// True for runs that must be repeatable (scripts, golden files, traces): the
-// guest clock then starts from a fixed date instead of showing the host's.
+// True for runs that must be repeatable (scripts, golden files, traces) or that
+// don't follow real time (--unthrottled): the guest clock then starts from a fixed
+// date and counts ticks, instead of showing the host's.
 bool NeedsFixedClock(const LaunchConfig &launch);
 
 // Parse command-line arguments into a LaunchConfig.

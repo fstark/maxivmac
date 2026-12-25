@@ -110,6 +110,8 @@ That is more than 30 million guest instructions per second.
 
 A headless run without `--verify` spends most of its time polling the clock,
 because `HeadlessBackend::runLoop` never sleeps (`headless_backend.cpp:32`).
+`--unthrottled` uses that time: a Plus at 1× then runs about 20 times faster than
+a real one.
 
 ### Line coverage
 

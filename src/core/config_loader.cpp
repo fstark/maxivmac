@@ -103,7 +103,8 @@ const char *OverlayKeyLabel(OverlayKey key)
 bool NeedsFixedClock(const LaunchConfig &launch)
 {
 	return !launch.dbgScripts.empty() || !launch.recordPath.empty() || !launch.verifyPath.empty() ||
-		   !launch.tracePath.empty() || !launch.traceCpuPath.empty() || launch.logCount > 0;
+		   !launch.tracePath.empty() || !launch.traceCpuPath.empty() || launch.logCount > 0 ||
+		   launch.unthrottled;
 }
 
 /* A wrong model can damage what it runs, so never fall back to another one. */
@@ -202,6 +203,8 @@ void PrintUsage(const char *progname)
 			"  --scale=N        Window scale factor (default: 2)\n"
 			"  --fullscreen     Start in fullscreen mode\n"
 			"  --headless       Run without GUI (for testing/automation)\n"
+			"  --unthrottled    With --headless: don't wait for real time.  Implies --speed=0,\n"
+			"                   so the Mac gets the right CPU time per tick, only sooner\n"
 			"  --silent         Disable audio output\n"
 			"  --trace-traps    Enable hierarchical A-line trap tracing to stderr\n"
 			"  --diag=LIST      Enable diagnostic traces (comma-separated: %s)\n"
@@ -267,6 +270,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strcmp(arg, "--headless") == 0)
 		{
 			lc.headless = true;
+			continue;
+		}
+		if (strcmp(arg, "--unthrottled") == 0)
+		{
+			lc.unthrottled = true;
 			continue;
 		}
 		if (strcmp(arg, "--silent") == 0)
@@ -558,6 +566,14 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		std::fprintf(stderr, "Error: --debugger and --debugserver are mutually exclusive\n");
 		std::exit(1);
 	}
+
+	if (lc.unthrottled && !lc.headless)
+	{
+		std::fprintf(stderr, "Error: --unthrottled needs --headless\n");
+		std::exit(1);
+	}
+	/* Above 1x the Mac gets more CPU time per tick, which is what this avoids */
+	if (lc.unthrottled && lc.speed < 0) lc.speed = 0;
 
 	/* --dbg-script implies --debugger (unless --debugserver is active) */
 	if (!lc.dbgScripts.empty() && !lc.debugger && lc.debugServerPath.empty()) lc.debugger = true;

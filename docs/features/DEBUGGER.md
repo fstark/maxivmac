@@ -757,6 +757,8 @@ cycles on an 8 MHz Plus/SE, 1 G on a 16 MHz Mac II.  At 1× speed this is
 exactly the guest's clock (`Ticks`, `Time`).  At higher speeds the guest
 gets more CPU per tick, so its clock advances more slowly than the
 duration: `wait for 10s` at 16× moves `Ticks` by about 38, not 600.
+To run a script quickly at 1×, use `--headless --unthrottled`: `wait for 10s`
+is then 10 s for the Mac too, and takes about half a second.
 Messages print both forms, e.g. `5013468970 scaled cycles (~10.00s)`.
 
 ```

@@ -97,6 +97,7 @@ same time (not on Windows).
 | `--scale=N` | Window scale factor (default: 2) |
 | `--fullscreen` | Start in fullscreen mode |
 | `--headless` | Run without GUI (for testing/automation) |
+| `--unthrottled` | With `--headless`: don't wait for real time. Implies `--speed=0`, so the Mac gets the right CPU time per tick, only sooner |
 | `--silent` | Disable audio output |
 | `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command` |
 | `--shared=PATH` | Mount host directory as shared drive (repeatable) |

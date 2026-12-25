@@ -42,6 +42,13 @@ It also fails if the emulator quits before the script's end.  With a prompt to
 return to (`--debugger`, `--debugserver`) the script stops there instead.  See
 "Errors" in DEBUGGER.md.
 
+**Speed.** By default a script runs at 16×: quick, but the Mac gets 16 times
+its normal CPU time per tick, so nothing about timing or performance can be
+tested.  With `--headless --unthrottled` it runs at 1×, one tick after the
+other without waiting for real time: the result is the same as with
+`--speed=0`, about 20 times sooner.  What depends on the outside world (`slip`,
+`pty`) may then time out.
+
 **Files.** Relative paths in a script (`guest screenshot`, `wait screen`
 reference images) are relative to the script's directory, not to the
 current directory.  Failure screenshots go there too, named after the

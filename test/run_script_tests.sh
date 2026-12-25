@@ -395,6 +395,31 @@ t_clock() {
 }
 run clock t_clock
 
+# ── Without waiting for real time (#38) ────────────────────────────────
+
+# ticks FILE: the guest's Ticks shown by the script, as hex digits
+ticks() { sed -n 's/.*\$0000016A: *\([0-9A-F]*\).*/\1/p' "$1" | tail -1; }
+
+# The same script takes the guest to the same place, only sooner
+t_unthrottled() {
+	begin unthrottled ticks
+	emu MacPlus ticks --speed=0
+	expect_rc 0
+	normal="$(ticks "$T/out.txt")"
+	start="$(date +%s)"
+	emu MacPlus ticks --unthrottled
+	expect_rc 0
+	[ $(($(date +%s) - start)) -le 5 ] || fail "10 s of guest time took more than 5 s"
+	fast="$(ticks "$T/out.txt")"
+	[ -n "$normal" ] && [ "$normal" = "$fast" ] || fail "Ticks is '$fast' instead of '$normal'"
+	"$EMU" --unthrottled --model=MacPlus </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 1
+	expect_out 'needs --headless'
+	end
+}
+run unthrottled t_unthrottled
+
 # ── Watchdog signals (#9) ──────────────────────────────────────────────
 
 t_signals() {
