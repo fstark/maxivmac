@@ -1,5 +1,6 @@
 #include "storage/appledouble.h"
 #include "storage/appledouble_internal.h"
+#include "storage/atomic_file.h"
 #include "classic/mac_codes.h"
 #include "classic/mac_time.h"
 
@@ -114,116 +115,109 @@ namespace detail
 
 ParsedSidecar ParseSidecar(const std::filesystem::path &sidecarPath)
 {
-	ParsedSidecar result;
+	ParsedSidecar bad;
+	std::error_code ec;
+	const auto size = std::filesystem::file_size(sidecarPath, ec);
+	if (ec)
+	{
+		bad.damaged = std::filesystem::exists(std::filesystem::symlink_status(sidecarPath, ec));
+		return bad;
+	}
+	if (size == 0) return bad; // nothing to lose
+	bad.damaged = true;
 
 	std::ifstream file(sidecarPath, std::ios::binary);
-	if (!file.is_open()) return result;
+	if (!file.is_open()) return bad;
 
 	// Read entire file
 	std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)),
 							  std::istreambuf_iterator<char>());
 
-	if (data.size() < kHeaderSize) return result;
-
-	uint32_t magic = ReadBE32(data.data());
-	uint32_t version = ReadBE32(data.data() + 4);
-	if (magic != kAppleDoubleMagic) return result;
-	if (version != kAppleDoubleVersion) return result;
+	if (data.size() < kHeaderSize) return bad;
+	if (ReadBE32(data.data()) != kAppleDoubleMagic) return bad;
+	if (ReadBE32(data.data() + 4) != kAppleDoubleVersion) return bad;
 
 	uint16_t numEntries = ReadBE16(data.data() + 24);
 	uint32_t descEnd = kHeaderSize + numEntries * kEntryDescSize;
-	if (data.size() < descEnd) return result;
+	if (data.size() < descEnd) return bad;
 
+	ParsedSidecar result;
+	result.header.assign(data.begin(), data.begin() + kHeaderSize);
 	for (uint16_t i = 0; i < numEntries; ++i)
 	{
 		const uint8_t *desc = data.data() + kHeaderSize + i * kEntryDescSize;
-		SidecarEntry entry;
-		entry.id = ReadBE32(desc);
-		entry.offset = ReadBE32(desc + 4);
-		entry.length = ReadBE32(desc + 8);
-		result.entries.push_back(entry);
+		const uint32_t id = ReadBE32(desc);
+		const uint32_t offset = ReadBE32(desc + 4);
+		const uint32_t length = ReadBE32(desc + 8);
 
 		// Validate the entry data fits
-		if (uint64_t{entry.offset} + entry.length > data.size()) return {};
+		if (uint64_t{offset} + length > data.size()) return bad;
+		std::vector<uint8_t> bytes(data.begin() + offset, data.begin() + offset + length);
 
-		if (entry.id == kEntryIdFinderInfo && entry.length == kFinderInfoSize)
+		if (id == kEntryIdFinderInfo && length >= kFinderInfoSize)
 		{
-			result.finderInfoData.assign(data.begin() + entry.offset,
-										 data.begin() + entry.offset + entry.length);
+			result.finderInfoData = std::move(bytes);
+			result.finderInfoOffset = offset;
 		}
-		else if (entry.id == kEntryIdResourceFork)
+		else if (id == kEntryIdResourceFork)
 		{
-			result.resourceForkData.assign(data.begin() + entry.offset,
-										   data.begin() + entry.offset + entry.length);
+			result.resourceForkData = std::move(bytes);
+			result.hasResourceEntry = true;
 		}
+		else
+			result.entries.push_back({id, offset, std::move(bytes)});
 	}
 
 	result.valid = true;
 	return result;
 }
 
-void WriteSidecar(const std::filesystem::path &sidecarPath, const std::optional<FinderInfo> &finder,
-				  const std::optional<std::vector<uint8_t>> &rsrcFork)
+std::error_code SaveSidecar(const std::filesystem::path &sidecarPath, const ParsedSidecar &sidecar)
 {
-	// Count entries
-	uint16_t numEntries = 0;
-	if (finder.has_value()) ++numEntries;
-	if (rsrcFork.has_value() && !rsrcFork->empty()) ++numEntries;
+	if (sidecar.damaged) return std::make_error_code(std::errc::illegal_byte_sequence);
 
-	if (numEntries == 0) return;
+	struct Part
+	{
+		uint32_t id, offset;
+		const std::vector<uint8_t> *data;
+	};
+	std::vector<Part> parts;
+	for (const auto &e : sidecar.entries)
+		parts.push_back({e.id, e.offset, &e.data});
+	if (sidecar.HasFinderInfo())
+		parts.push_back({kEntryIdFinderInfo, sidecar.finderInfoOffset, &sidecar.finderInfoData});
+	std::ranges::stable_sort(parts, {}, &Part::offset);
 
-	uint32_t descLen = numEntries * kEntryDescSize;
-	uint32_t dataOffset = kHeaderSize + descLen;
+	if (parts.empty() && !sidecar.HasResourceFork())
+	{
+		std::error_code ec;
+		std::filesystem::remove(sidecarPath, ec); // OK if it doesn't exist
+		return ec;
+	}
 
-	// Build the file
-	std::vector<uint8_t> output;
+	// The only part that changes size goes last, so that the others stay where
+	// they are: macOS stores positions in the file.  For the same reason, an
+	// empty one keeps its place in the table.
+	if (sidecar.HasResourceFork() || (sidecar.hasResourceEntry && sidecar.HasFinderInfo()))
+		parts.push_back({kEntryIdResourceFork, 0, &sidecar.resourceForkData});
 
-	// Header: magic(4) + version(4) + filler(16) + numEntries(2) = 26
-	output.resize(kHeaderSize, 0);
+	std::vector<uint8_t> output = sidecar.header;
+	output.resize(kHeaderSize + parts.size() * kEntryDescSize, 0);
 	WriteBE32(output.data(), kAppleDoubleMagic);
 	WriteBE32(output.data() + 4, kAppleDoubleVersion);
-	// filler bytes [8..23] stay zero
-	WriteBE16(output.data() + 24, numEntries);
+	WriteBE16(output.data() + 24, static_cast<uint16_t>(parts.size()));
 
-	// Entry descriptors
-	output.resize(kHeaderSize + descLen, 0);
-	uint32_t currentOffset = dataOffset;
-	uint16_t descIdx = 0;
-
-	std::vector<uint8_t> finderBlob;
-	if (finder.has_value())
+	for (size_t i = 0; i < parts.size(); ++i)
 	{
-		finderBlob = BlobFromFinderInfo(*finder);
-		uint8_t *desc = output.data() + kHeaderSize + descIdx * kEntryDescSize;
-		WriteBE32(desc, kEntryIdFinderInfo);
-		WriteBE32(desc + 4, currentOffset);
-		WriteBE32(desc + 8, kFinderInfoSize);
-		currentOffset += kFinderInfoSize;
-		++descIdx;
+		if (parts[i].offset > output.size()) output.resize(parts[i].offset, 0);
+		uint8_t *desc = output.data() + kHeaderSize + i * kEntryDescSize;
+		WriteBE32(desc, parts[i].id);
+		WriteBE32(desc + 4, static_cast<uint32_t>(output.size()));
+		WriteBE32(desc + 8, static_cast<uint32_t>(parts[i].data->size()));
+		output.insert(output.end(), parts[i].data->begin(), parts[i].data->end());
 	}
-
-	if (rsrcFork.has_value() && !rsrcFork->empty())
-	{
-		uint8_t *desc = output.data() + kHeaderSize + descIdx * kEntryDescSize;
-		WriteBE32(desc, kEntryIdResourceFork);
-		WriteBE32(desc + 4, currentOffset);
-		WriteBE32(desc + 8, static_cast<uint32_t>(rsrcFork->size()));
-		++descIdx;
-	}
-
-	// Append data
-	if (finder.has_value())
-	{
-		output.insert(output.end(), finderBlob.begin(), finderBlob.end());
-	}
-	if (rsrcFork.has_value() && !rsrcFork->empty())
-	{
-		output.insert(output.end(), rsrcFork->begin(), rsrcFork->end());
-	}
-
-	std::ofstream out(sidecarPath, std::ios::binary | std::ios::trunc);
-	out.write(reinterpret_cast<const char *>(output.data()),
-			  static_cast<std::streamsize>(output.size()));
+	return storage::ReplaceFile(sidecarPath,
+								{reinterpret_cast<const char *>(output.data()), output.size()});
 }
 
 FinderInfo FinderInfoFromBlob(const std::vector<uint8_t> &blob)
@@ -261,11 +255,19 @@ std::vector<uint8_t> BlobFromFinderInfo(const FinderInfo &info)
 FinderInfo GetFinderInfo(const std::filesystem::path &hostPath, const TypeMap &typeMap)
 {
 	auto sc = detail::ParseSidecar(SidecarPathFor(hostPath));
-	if (sc.valid && sc.HasFinderInfo())
+	auto info = typeMap.lookup(hostPath.extension().string());
+	if (!sc.HasFinderInfo()) return info;
+
+	auto stored = detail::FinderInfoFromBlob(sc.finderInfoData);
+	// macOS also writes sidecars just for extended attributes, with no type
+	const bool untyped =
+		sc.finderInfoData.size() > kFinderInfoSize && !stored.type && !stored.creator;
+	if (untyped)
 	{
-		return detail::FinderInfoFromBlob(sc.finderInfoData);
+		stored.type = info.type;
+		stored.creator = info.creator;
 	}
-	return typeMap.lookup(hostPath.extension().string());
+	return stored;
 }
 
 FinderInfo GetFinderInfo(const std::filesystem::path &hostPath)
@@ -273,46 +275,31 @@ FinderInfo GetFinderInfo(const std::filesystem::path &hostPath)
 	return GetFinderInfo(hostPath, DefaultTypeMap());
 }
 
-void SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info,
-				   const TypeMap &typeMap)
+std::error_code SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info,
+							  const TypeMap &typeMap)
 {
-	auto ext = hostPath.extension().string();
-	auto defaultInfo = typeMap.lookup(ext);
 	auto sidecarPath = SidecarPathFor(hostPath);
 	auto sc = detail::ParseSidecar(sidecarPath);
 
-	if (info == defaultInfo)
-	{
-		// Setting to default — remove Finder info from sidecar
-		if (sc.valid && sc.HasResourceFork())
-		{
-			// Keep sidecar with resource fork only
-			detail::WriteSidecar(sidecarPath, std::nullopt,
-								 std::make_optional(sc.resourceForkData));
-		}
-		else if (sc.valid)
-		{
-			// No resource fork — delete sidecar entirely
-			std::error_code ec;
-			std::filesystem::remove(sidecarPath, ec);
-		}
-		// else: no sidecar exists, nothing to do
-	}
+	// Our 16 bytes.  Behind them may be more: a comment ID, a script code...
+	auto blob = detail::BlobFromFinderInfo(info);
+	if (sc.HasFinderInfo())
+		std::copy_n(blob.begin(), 16, sc.finderInfoData.begin());
 	else
-	{
-		// Non-default: create/update sidecar
-		std::optional<std::vector<uint8_t>> rsrc;
-		if (sc.valid && sc.HasResourceFork())
-		{
-			rsrc = sc.resourceForkData;
-		}
-		detail::WriteSidecar(sidecarPath, info, rsrc);
-	}
+		sc.finderInfoData = std::move(blob);
+
+	// What the extension already says needs no sidecar
+	if (info == typeMap.lookup(hostPath.extension().string()) &&
+		std::all_of(sc.finderInfoData.begin() + 16, sc.finderInfoData.end(),
+					[](uint8_t b) { return b == 0; }))
+		sc.finderInfoData.clear();
+
+	return detail::SaveSidecar(sidecarPath, sc);
 }
 
-void SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info)
+std::error_code SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info)
 {
-	SetFinderInfo(hostPath, info, DefaultTypeMap());
+	return SetFinderInfo(hostPath, info, DefaultTypeMap());
 }
 
 /* ════════════════════════════════════════════════════
@@ -322,66 +309,20 @@ void SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info
 size_t GetDirFinderInfo(const std::filesystem::path &hostPath, uint8_t *outBuf, size_t len)
 {
 	auto sc = detail::ParseSidecar(SidecarPathFor(hostPath));
-	if (!sc.valid || !sc.HasFinderInfo()) return 0;
-	size_t toCopy = std::min(len, sc.finderInfoData.size());
+	if (!sc.HasFinderInfo()) return 0;
+	size_t toCopy = std::min(len, size_t{kFinderInfoSize});
 	std::memcpy(outBuf, sc.finderInfoData.data(), toCopy);
 	return toCopy;
 }
 
-void SetDirFinderInfo(const std::filesystem::path &hostPath, const uint8_t *data, size_t len)
+std::error_code SetDirFinderInfo(const std::filesystem::path &hostPath, const uint8_t *data,
+								 size_t len)
 {
 	auto sidecarPath = SidecarPathFor(hostPath);
 	auto sc = detail::ParseSidecar(sidecarPath);
-
-	/* Build a 32-byte finder blob from the raw directory info */
-	std::vector<uint8_t> finderBlob(kFinderInfoSize, 0);
-	std::memcpy(finderBlob.data(), data, std::min(len, size_t(kFinderInfoSize)));
-
-	/* Preserve existing resource fork if any */
-	std::optional<std::vector<uint8_t>> rsrc;
-	if (sc.valid && sc.HasResourceFork()) rsrc = sc.resourceForkData;
-
-	/* Count entries */
-	uint16_t numEntries = 1; /* always have finder info */
-	if (rsrc.has_value() && !rsrc->empty()) ++numEntries;
-
-	uint32_t descLen = numEntries * kEntryDescSize;
-	uint32_t dataOffset = kHeaderSize + descLen;
-
-	std::vector<uint8_t> output;
-	output.resize(kHeaderSize, 0);
-	detail::WriteBE32(output.data(), kAppleDoubleMagic);
-	detail::WriteBE32(output.data() + 4, kAppleDoubleVersion);
-	detail::WriteBE16(output.data() + 24, numEntries);
-
-	output.resize(kHeaderSize + descLen, 0);
-	uint32_t currentOffset = dataOffset;
-	uint16_t descIdx = 0;
-
-	/* Finder info entry */
-	uint8_t *desc = output.data() + kHeaderSize + descIdx * kEntryDescSize;
-	detail::WriteBE32(desc, kEntryIdFinderInfo);
-	detail::WriteBE32(desc + 4, currentOffset);
-	detail::WriteBE32(desc + 8, kFinderInfoSize);
-	currentOffset += kFinderInfoSize;
-	++descIdx;
-
-	/* Resource fork entry (if present) */
-	if (rsrc.has_value() && !rsrc->empty())
-	{
-		desc = output.data() + kHeaderSize + descIdx * kEntryDescSize;
-		detail::WriteBE32(desc, kEntryIdResourceFork);
-		detail::WriteBE32(desc + 4, currentOffset);
-		detail::WriteBE32(desc + 8, static_cast<uint32_t>(rsrc->size()));
-		++descIdx;
-	}
-
-	output.insert(output.end(), finderBlob.begin(), finderBlob.end());
-	if (rsrc.has_value() && !rsrc->empty()) output.insert(output.end(), rsrc->begin(), rsrc->end());
-
-	std::ofstream out(sidecarPath, std::ios::binary | std::ios::trunc);
-	out.write(reinterpret_cast<const char *>(output.data()),
-			  static_cast<std::streamsize>(output.size()));
+	if (!sc.HasFinderInfo()) sc.finderInfoData.assign(kFinderInfoSize, 0);
+	std::memcpy(sc.finderInfoData.data(), data, std::min(len, size_t{kFinderInfoSize}));
+	return detail::SaveSidecar(sidecarPath, sc);
 }
 
 /* ════════════════════════════════════════════════════
@@ -409,97 +350,41 @@ std::vector<uint8_t> ReadResourceFork(const std::filesystem::path &hostPath, uin
 	return {sc.resourceForkData.begin() + offset, sc.resourceForkData.begin() + offset + toRead};
 }
 
-bool WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
-					   std::span<const uint8_t> data)
+std::error_code WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
+								  std::span<const uint8_t> data)
 {
-	if (data.empty()) return true;
+	if (data.empty()) return {};
 
 	// 64-bit: the offset comes from the guest and may be anything
 	uint64_t needed = uint64_t{offset} + data.size();
-	if (needed > kMaxResourceForkSize) return false;
+	if (needed > kMaxResourceForkSize) return std::make_error_code(std::errc::file_too_large);
 
 	auto sidecarPath = SidecarPathFor(hostPath);
 	auto sc = detail::ParseSidecar(sidecarPath);
-
-	std::vector<uint8_t> fork;
-	std::optional<FinderInfo> finder;
-
-	if (sc.valid)
-	{
-		fork = std::move(sc.resourceForkData);
-		if (sc.HasFinderInfo())
-		{
-			finder = detail::FinderInfoFromBlob(sc.finderInfoData);
-		}
-	}
-
-	// Grow the fork if needed
-	if (needed > fork.size())
-	{
-		fork.resize(static_cast<size_t>(needed), 0);
-	}
-
-	// Copy new data in
+	auto &fork = sc.resourceForkData;
+	if (needed > fork.size()) fork.resize(static_cast<size_t>(needed), 0);
 	std::memcpy(fork.data() + offset, data.data(), data.size());
-
-	detail::WriteSidecar(sidecarPath, finder, std::make_optional(std::move(fork)));
-	return true;
+	return detail::SaveSidecar(sidecarPath, sc);
 }
 
-bool SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize,
-						 const TypeMap &typeMap)
+std::error_code SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize,
+									const TypeMap &typeMap)
 {
-	if (newSize > kMaxResourceForkSize) return false;
+	if (newSize > kMaxResourceForkSize) return std::make_error_code(std::errc::file_too_large);
 
-	std::error_code ec;
 	auto sidecarPath = SidecarPathFor(hostPath);
 	auto sc = detail::ParseSidecar(sidecarPath);
-
-	std::vector<uint8_t> fork;
-	std::optional<FinderInfo> finder;
-
-	if (sc.valid)
+	sc.resourceForkData.resize(newSize, 0);
+	if (newSize == 0 && sc.finderInfoData.size() == kFinderInfoSize)
 	{
-		fork = std::move(sc.resourceForkData);
-		if (sc.HasFinderInfo())
-		{
-			finder = detail::FinderInfoFromBlob(sc.finderInfoData);
-		}
+		// Without a fork, the type may be just what the extension says
+		auto blob = detail::BlobFromFinderInfo(typeMap.lookup(hostPath.extension().string()));
+		if (sc.finderInfoData == blob) sc.finderInfoData.clear();
 	}
-
-	fork.resize(newSize, 0);
-
-	if (newSize == 0)
-	{
-		if (finder.has_value())
-		{
-			// Keep sidecar with Finder info only
-			auto ext = hostPath.extension().string();
-			auto defaultInfo = typeMap.lookup(ext);
-			if (*finder == defaultInfo)
-			{
-				// Finder info is default and no rsrc fork → delete
-				std::filesystem::remove(sidecarPath, ec);
-			}
-			else
-			{
-				detail::WriteSidecar(sidecarPath, finder, std::nullopt);
-			}
-		}
-		else
-		{
-			// No finder info, no resource fork → delete sidecar
-			std::filesystem::remove(sidecarPath, ec);
-		}
-	}
-	else
-	{
-		detail::WriteSidecar(sidecarPath, finder, std::make_optional(std::move(fork)));
-	}
-	return true;
+	return detail::SaveSidecar(sidecarPath, sc);
 }
 
-bool SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize)
+std::error_code SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize)
 {
 	return SetResourceForkSize(hostPath, newSize, DefaultTypeMap());
 }

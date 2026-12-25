@@ -1772,3 +1772,316 @@ TEST_CASE("HostVolume: removing a folder")
 		CHECK(vol.findByName(kRoot, "dir") != nullptr);
 	}
 }
+
+/* ══════════════════════════════════════════════════════
+   What the guest can do to host files
+   ══════════════════════════════════════════════════════ */
+
+namespace
+{
+
+std::string slurp(const fs::path &p)
+{
+	std::ifstream f(p, std::ios::binary);
+	return {std::istreambuf_iterator<char>(f), {}};
+}
+
+struct Volume : storage::HostVolume
+{
+	storage::OSErr err = 0;
+	uint32_t size = 0, count = 0;
+
+	explicit Volume(const fs::path &p) { REQUIRE(mount(p)); }
+
+	uint32_t cnid(std::string_view name)
+	{
+		auto *e = findByName(kRootDirID, name);
+		return e ? e->cnid : 0;
+	}
+	uint32_t open(std::string_view name, uint8_t permission = 0,
+				  storage::ForkType fork = storage::ForkType::Data)
+	{
+		return openFork(cnid(name), fork, size, err, permission);
+	}
+	storage::OSErr write(uint32_t h, uint32_t offset, std::string_view s)
+	{
+		return writeFork(h, offset, {reinterpret_cast<const uint8_t *>(s.data()), s.size()}, count);
+	}
+	std::string read(std::string_view name)
+	{
+		uint32_t h = open(name, 1);
+		std::vector<uint8_t> buf(1000);
+		readFork(h, 0, buf, count);
+		closeFork(h);
+		return {buf.begin(), buf.begin() + count};
+	}
+};
+
+/* As macOS writes it for a file with the attribute com.example.keep: a Finder
+   info entry of 155 bytes with the attributes and their positions in the file,
+   and an empty resource fork */
+std::string macSidecar()
+{
+	std::string s("\0\5\x16\7\0\2\0\0Mac OS X        \0\2", 26);
+	s += std::string("\0\0\0\x9\0\0\0\x32\0\0\0\x9b", 12) +
+		 std::string("\0\0\0\2\0\0\0\xcd\0\0\0\0", 12);
+	s += std::string(34, '\0') + std::string("ATTR\0\0\0\0\0\0\0\xcd\0\0\0\xbf\0\0\0\xe", 20);
+	s += std::string(14, '\0') + std::string("\0\1\0\0\0\xbf\0\0\0\xe\0\0\x11", 13);
+	s += std::string("com.example.keep\0", 17);
+	s.resize(0xbf, '\0');
+	return s + "do not lose me";
+}
+
+} // namespace
+
+TEST_CASE("HostVolume: a file opened for reading can't be changed")
+{
+	TempDir td;
+	writeFile(td.path / "data", "precious");
+	writeFile(td.path / "note.txt", "precious");
+	Volume vol(td.path);
+	for (auto name : {"data", "note.txt"})
+	{
+		uint32_t h = vol.open(name, 1);
+		REQUIRE(h != 0);
+		CHECK(vol.write(h, 0, "X") == storage::kWrPermErr);
+		CHECK(vol.count == 0);
+		CHECK(vol.setEOF(h, 0) == storage::kWrPermErr);
+		CHECK(slurp(td.path / name) == "precious");
+		uint32_t r = vol.open(name, 1, storage::ForkType::Resource);
+		CHECK(vol.write(r, 0, "X") == storage::kWrPermErr);
+		CHECK_FALSE(fs::exists(td.path / ("._" + std::string(name))));
+	}
+}
+
+#ifndef _WIN32
+TEST_CASE("HostVolume: a file the host protects")
+{
+	TempDir td;
+	writeFile(td.path / "data", "precious");
+	writeFile(td.path / "note.txt", "precious");
+	fs::permissions(td.path / "data", fs::perms::owner_read);
+	fs::permissions(td.path / "note.txt", fs::perms::owner_read);
+	Volume vol(td.path);
+	for (auto name : {"data", "note.txt"})
+	{
+		CHECK(vol.open(name, 3) == 0);
+		CHECK(vol.err == storage::kPermErr);
+		uint32_t h = vol.open(name, 0); // whatever is allowed
+		REQUIRE(h != 0);
+		CHECK(vol.write(h, 0, "X") == storage::kWrPermErr);
+		vol.closeFork(h);
+		h = vol.open(name, 0, storage::ForkType::Resource);
+		CHECK(vol.write(h, 0, "X") == storage::kWrPermErr);
+		CHECK(slurp(td.path / name) == "precious");
+	}
+}
+
+TEST_CASE("HostVolume: saving keeps what the host knows about the file")
+{
+	TempDir td;
+	writeFile(td.path / "run.txt", "#!/bin/sh\n");
+	fs::permissions(td.path / "run.txt", fs::perms::owner_all);
+	fs::create_directory(td.path / "elsewhere");
+	writeFile(td.path / "elsewhere/real.txt", "one\n");
+	fs::create_symlink("elsewhere/real.txt", td.path / "link.txt");
+	writeFile(td.path / "a.txt", "one\n");
+	fs::create_hard_link(td.path / "a.txt", td.path / "b.txt");
+	Volume vol(td.path);
+
+	for (auto name : {"run.txt", "link.txt", "a.txt"})
+	{
+		uint32_t h = vol.open(name);
+		CHECK(vol.write(h, 0, "X") == storage::kNoErr);
+		vol.closeFork(h);
+	}
+	CHECK((fs::status(td.path / "run.txt").permissions() & fs::perms::owner_exec) !=
+		  fs::perms::none);
+	CHECK(fs::is_symlink(td.path / "link.txt"));
+	CHECK(slurp(td.path / "elsewhere/real.txt") == "Xne\n");
+	CHECK(slurp(td.path / "b.txt") == "Xne\n");
+	for (const auto &f : fs::directory_iterator(td.path)) // no temporary file left
+		CHECK_FALSE(f.path().filename().string().starts_with("."));
+}
+#endif
+
+TEST_CASE("HostVolume: writing text")
+{
+	TempDir td;
+	auto file = td.path / "note.txt";
+
+	SUBCASE("changes only what is written")
+	{
+		writeFile(file, "a \xF0\x9F\x98\x80 b\r\nc\r\n"); // an emoji and CRLF
+		Volume vol(td.path);
+		uint32_t h = vol.open("note.txt");
+		CHECK(vol.size == 8);
+		CHECK(vol.write(h, 0, "A") == storage::kNoErr);
+		CHECK(slurp(file) == "A \xF0\x9F\x98\x80 b\r\nc\r\n");
+		CHECK(vol.write(h, 5, "\rd\re\r") == storage::kNoErr);
+		CHECK(slurp(file) == "A \xF0\x9F\x98\x80 b\r\nd\r\ne\r\n");
+		CHECK(vol.findByName(kRoot, "note.txt")->dataForkSize == 10);
+	}
+	SUBCASE("saves what the guest saw when it writes everything")
+	{
+		writeFile(file, "a \xF0\x9F\x98\x80\r\nb\r\n");
+		Volume vol(td.path);
+		auto seen = vol.read("note.txt");
+		CHECK(seen == "a ?\rb\r");
+		uint32_t h = vol.open("note.txt");
+		CHECK(vol.setEOF(h, 0) == storage::kNoErr);
+		CHECK(vol.write(h, 0, seen) == storage::kNoErr);
+		CHECK(slurp(file) == "a ?\r\nb\r\n");
+	}
+	SUBCASE("keeps the line endings of an old Mac file")
+	{
+		writeFile(file, "one\rtwo\r");
+		Volume vol(td.path);
+		CHECK(vol.write(vol.open("note.txt"), 8, "three\r") == storage::kNoErr);
+		CHECK(slurp(file) == "one\rtwo\rthree\r");
+	}
+	SUBCASE("never merges two line endings")
+	{
+		writeFile(file, "a\nb\rcd");
+		Volume vol(td.path);
+		CHECK(vol.write(vol.open("note.txt"), 4, "\r") == storage::kNoErr);
+		CHECK(vol.read("note.txt") == "a\rb\r\rd");
+		CHECK(vol.findByName(kRoot, "note.txt")->dataForkSize == 6);
+	}
+	SUBCASE("past the end")
+	{
+		writeFile(file, "ab");
+		Volume vol(td.path);
+		CHECK(vol.write(vol.open("note.txt"), 4, "c") == storage::kNoErr);
+		CHECK(slurp(file) == std::string("ab\0\0c", 5));
+		CHECK(vol.findByName(kRoot, "note.txt")->dataForkSize == 5);
+	}
+}
+
+TEST_CASE("HostVolume: a program that sets the type after writing reads what it wrote")
+{
+	TempDir td;
+	writeFile(td.path / "host", "caf\xC3\xA9\n");
+	Volume vol(td.path);
+	const std::string text = "caf\x8E\r";
+	uint32_t made = vol.createFile(kRoot, "made", vol.err);
+	uint32_t h = vol.open("made");
+	CHECK(vol.write(h, 0, text) == storage::kNoErr);
+
+	vol.setFileInfo(made, classic::FourCC("TEXT"), classic::FourCC("ttxt"), 0);
+	CHECK(slurp(td.path / "made") == "caf\xC3\xA9\n");
+	CHECK(vol.read("made") == text);
+	CHECK(vol.write(h, 5, "\x8E") == storage::kNoErr); // the open fork follows
+	CHECK(vol.read("made") == text + "\x8E");
+
+	vol.setFileInfo(made, classic::FourCC("ttro"), classic::FourCC("ttxt"), 0);
+	CHECK(vol.read("made") == text + "\x8E");
+	CHECK(vol.write(h, 0, "C") == storage::kNoErr);
+	CHECK(vol.read("made").starts_with("Caf\x8E"));
+
+	// A host file is only shown differently
+	vol.setFileInfo(vol.cnid("host"), classic::FourCC("TEXT"), 0, 0);
+	CHECK(slurp(td.path / "host") == "caf\xC3\xA9\n");
+	CHECK(vol.read("host") == text);
+}
+
+TEST_CASE("HostVolume: long names")
+{
+	TempDir td;
+	const std::string stem = "Minutes of the planning meeting, ";
+	writeFile(td.path / (stem + "May.txt"), "may");
+	writeFile(td.path / (stem + "June.txt"), "june");
+	auto nameOf = [&](Volume &vol, const std::string &content) -> std::string
+	{
+		for (int i = 1; auto *e = vol.nthChild(kRoot, i); ++i)
+			if (std::string name = e->macName; vol.read(name) == content) return name;
+		return {};
+	};
+	Volume vol(td.path);
+	REQUIRE(vol.childCount(kRoot) == 2);
+	const auto may = nameOf(vol, "may"), june = nameOf(vol, "june");
+	CHECK(may.size() == 31);
+	CHECK(may != june);
+
+	CHECK(vol.write(vol.open(june), 0, "J") == storage::kNoErr);
+	CHECK(slurp(td.path / (stem + "June.txt")) == "June");
+	CHECK(slurp(td.path / (stem + "May.txt")) == "may");
+
+	writeFile(td.path / (stem + "April.txt"), "april"); // names don't depend on the others
+	Volume again(td.path);
+	CHECK(again.childCount(kRoot) == 3);
+	CHECK(nameOf(again, "may") == may);
+
+	CHECK(vol.rename(kRoot, may, "May") == storage::kNoErr);
+	CHECK(slurp(td.path / "May") == "may");
+}
+
+TEST_CASE("HostVolume: two host names that look the same on the Mac")
+{
+	TempDir td;
+	writeFile(td.path / "a:b", "one");
+	writeFile(td.path / "a\x1B"
+						"2Fb",
+			  "two");
+	Volume vol(td.path);
+	CHECK(vol.childCount(kRoot) == 2);
+	vol.invalidateAll();
+	CHECK(vol.childCount(kRoot) == 2);
+}
+
+TEST_CASE("HostVolume: a file too large for the Mac is left out")
+{
+	TempDir td;
+	for (auto name : {"big", "big.txt"})
+	{
+		writeFile(td.path / name, "x");
+		fs::resize_file(td.path / name, 0x1'0000'0010); // sparse
+	}
+	writeFile(td.path / "small", "x");
+	Volume vol(td.path);
+	CHECK(vol.childCount(kRoot) == 1);
+}
+
+TEST_CASE("HostVolume: sidecars made by macOS")
+{
+	TempDir td;
+	writeFile(td.path / "note.txt", "x");
+	auto sidecar = td.path / "._note.txt";
+	const auto original = macSidecar();
+	writeFile(sidecar, original);
+	Volume vol(td.path);
+	CHECK(vol.findByName(kRoot, "note.txt")->isText); // it holds no type
+
+	auto attributes = [&] { return slurp(sidecar).substr(26 + 24 + 32, 0xcd - 26 - 24 - 32); };
+	const auto before = attributes();
+
+	vol.setFileInfo(vol.cnid("note.txt"), classic::FourCC("TEXT"), classic::FourCC("MPS "), 0, 7);
+	CHECK(attributes() == before);
+	CHECK(vol.write(vol.open("note.txt", 0, storage::ForkType::Resource), 0, "fork") ==
+		  storage::kNoErr);
+	CHECK(attributes() == before);
+	CHECK(slurp(sidecar).size() == original.size() + 4);
+
+	Volume again(td.path);
+	auto *e = again.findByName(kRoot, "note.txt");
+	CHECK(e->creator == classic::FourCC("MPS "));
+	CHECK(e->fdLocation == 7);
+	CHECK(e->rsrcForkSize == 4);
+
+	again.setFileInfo(e->cnid, classic::FourCC("TEXT"), classic::FourCC("ttxt"), 0);
+	CHECK(attributes() == before);
+}
+
+TEST_CASE("HostVolume: a sidecar we can't read is left alone")
+{
+	TempDir td;
+	writeFile(td.path / "file", "x");
+	writeFile(td.path / "._file", "something else entirely");
+	Volume vol(td.path);
+	auto *e = vol.findByName(kRoot, "file");
+	const uint32_t type = e->type, creator = e->creator;
+	CHECK(vol.setFileInfo(e->cnid, classic::FourCC("APPL"), 0, 0) == storage::kIoErr);
+	CHECK(vol.setFileInfo(e->cnid, type, creator, 0, 5) == storage::kNoErr); // moving its icon
+	CHECK(vol.write(vol.open("file", 0, storage::ForkType::Resource), 0, "X") == storage::kIoErr);
+	CHECK(slurp(td.path / "._file") == "something else entirely");
+}

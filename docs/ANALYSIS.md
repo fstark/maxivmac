@@ -160,11 +160,11 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 |----|---------|-----|:---:|:----:|
 | SD-1 | **SetEOF cuts text files short.** The guest's MacRoman length is applied to the UTF-8 file (HV:955). Saving `café café END` leaves `café café E`. | **Done.** The file is cut or extended in place, so nothing is re-encoded | R | S |
 | SD-2 | **Create and move silently overwrite.** `createFile` checks only the cached catalog, then opens with `"wb"` (HV:397). `move` never checks the destination (HV:507). `rename` checks only the catalog. Files the host added since the last scan are lost; so are dotfiles and names that don't map to MacRoman (C). | **Done.** Exclusive create and rename; the guest gets `dupFNErr` | R | S |
-| SD-3 | **Writing one byte rewrites the whole text file, with losses.** Emoji and CJK become `?`, and CRLF becomes LF, even in untouched parts (HV:902). A type change while a file is open also flips the conversion mode (HV:662, C). | Fix the mode at open; show files that don't round-trip as locked; keep CRLF | R | M |
+| SD-3 | **Writing one byte rewrites the whole text file, with losses.** Emoji and CJK become `?`, and CRLF becomes LF, even in untouched parts (HV:902). A type change while a file is open also flips the conversion mode (HV:662, C). | **Done.** Only the characters written change, and line endings keep their host form. What the guest writes is saved as it saw it, `?` included (see Decisions). If the guest created the file, a type change converts the contents | R | M |
 | SD-4 | **Guest-triggered host crash.** `offset + size` wraps in 32 bits, then `memcpy` writes out of bounds (AD:430). The offset comes from guest registers. | **Done.** 64-bit checks, forks capped at 2 GB (resource forks 16 MB), transfers at 128 MB | R | S |
-| SD-5 | **Failed writes report success.** Sidecar and text writers return `void`, so a full disk gives `noErr`. On error, the INIT also reads the file handle as the byte count (DR:203, DR:270). | Return status everywhere. Done: a failed read or write now gives the guest 0 bytes. The INIT also ignores errors from SetEOF (`drive.c:294`) | C | S-M |
-| SD-6 | **Files are rewritten in place.** A crash or a full disk loses the whole file or resource fork (AD:222, AD:379). | Temporary file, then rename | C | S |
-| SD-7 | **Sidecar rewrites drop data.** Only 16 bytes of Finder info and the resource fork survive (AD:163). An unreadable sidecar is overwritten. | Keep unknown entries | C | M |
+| SD-5 | **Failed writes report success.** Sidecar and text writers return `void`, so a full disk gives `noErr`. On error, the INIT also reads the file handle as the byte count (DR:203, DR:270). | **Done.** Every writer returns its error, and a full disk gives `dskFulErr` | C | S-M |
+| SD-6 | **Files are rewritten in place.** A crash or a full disk loses the whole file or resource fork (AD:222, AD:379). | **Done.** `ReplaceFile()`: temporary file, then rename. Permissions, attributes, dates and links are kept | C | S |
+| SD-7 | **Sidecar rewrites drop data.** Only 16 bytes of Finder info and the resource fork survive (AD:163). An unreadable sidecar is overwritten. | **Done.** Everything else is kept, including the extended attributes that macOS stores there. A sidecar we don't understand is never replaced | C | M |
 | SD-8 | **Filesystem exceptions are not caught.** `file_size`, `last_write_time` and directory iteration can throw (AD:294, AD:527, HV:1128). A file vanishing during a scan can end the emulator. | **Done.** `error_code` overloads | C | S |
 | SD-9 | **Dangling pointer when listing folders.** `childCount` can grow the catalog vector while `pbWriteDirFields` holds a pointer into it (EX:464). | **Done.** The entry is copied | C | S |
 
@@ -173,12 +173,12 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
 | SD-10 | **Renaming a folder empties its subfolders.** Paths are updated only for cached entries, and the cache is dropped about every 2 s (HV:553, HV:625). | Derive paths from the parent chain | R | S-M |
-| SD-11 | **Names sharing 31 characters collide.** One file is hidden, and edits can hit the wrong one (HV:1141). `APPLEDOUBLE.md` describes a `~N` scheme that was never built. | Build the `~N` scheme | R | M |
+| SD-11 | **Names sharing 31 characters collide.** One file is hidden, and edits can hit the wrong one (HV:1141). `APPLEDOUBLE.md` describes a `~N` scheme that was never built. | **Done.** Long names always get a tag made from the full name, as in Mac OS 9: `Minutes of the plannin#EE59.txt` | R | M |
 | SD-12 | **Two shared folders get mixed up.** Working directory 1 and drive slot 1 both encode to -32001 (`drive_constants.h`). `WD_DESIGN.md` says this cannot happen. Each `HSetVol` also uses up a new number (EX:932). | **Done.** Folders are numbered after the drives, and reused | C | M |
 | SD-13 | **Shared drives vanish after a guest restart.** Mounts are queued once and never again (`drive_manager.cpp:90, 217`). | On INIT start, close forks and queue mounts again | C | S |
 | SD-14 | **Partial paths fail** in Create, Delete, Rename, DirCreate and CatMove (EX:656-750). This probably explains "files end up at root". | One shared path resolver | C | S-M |
 | SD-15 | **Folder layout is lost** when a folder is renamed or moved: its sidecar stays behind (HV:520, HV:592). | **Done.** The sidecar moves too | C | S |
-| SD-16 | Read-only opens can still write. | Check permission in `writeFork` | C | S |
+| SD-16 | Read-only opens can still write. | **Done.** `wrPermErr`, also for files the host protects | C | S |
 | SD-17 | Symlinks inside a shared folder give the guest access outside it. | Containment check, or document it | C | S |
 | SD-18 | Every drive reports slot 0's size and counts (DR:608); totals wrap at 4 GB. | Per-slot, clamped values | C | S |
 | SD-19 | Image import clears text imported just before, so a clipboard holding both loses the text (`macsrc/init/pict.c:261`). | **Done** with CLP-2 | C | S |
@@ -189,7 +189,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-24 | **Unmounting from the host leaves a ghost volume in the guest.** `drive unmount` frees only the host side. A reused slot shows the new folder under the old name (`drive.c:1080`). | Tell the INIT to eject the slot | C | S-M |
 | SD-25 | Small gaps: Read ignores newline mode (a host log line is enough), VCB file and folder counts stay 0, `ioVNxtCNID` is made up, and `FreeFCB` clears only one field. | Fill in the fields | C | S |
 | SD-26 | Text conversion depends only on type `TEXT` and can't be turned off for some files, such as C sources. | Per-type or per-folder setting, decided with SD-3 | C | S-M |
-| SD-27 | Host files of 4 GB or more show a wrapped size, so a copy made in the guest is silently cut short. | Hide them, or show them as locked | C | S |
+| SD-27 | Host files of 4 GB or more show a wrapped size, so a copy made in the guest is silently cut short. | **Done.** Files over 2 GB are left out, with a log line | C | S |
 | SD-28 | **File dates were converted as UTC**, but a classic Mac works in local time. Harmless while its clock was wrong too; with the right time every file would be off by the time zone, and wrong dates written back to the host. | **Done.** One conversion, with the offset the guest clock uses (`classic/mac_time.h`) | C | S |
 | SD-29 | **The Finder reports that a shared drive "needs minor repairs"**, then that the desktop could not be completely rebuilt (System 6). At the end of a rebuild it looks up the drive by name in directory 1, the root's parent, and we answered "file not found". | **Done.** `GetCatInfo` finds the root by its name | C | S |
 | SD-30 | **Full paths without a volume reference are not recognised on System 7:** `PBGetCatInfo("shared:File")` with `ioVRefNum` 0 goes to the ROM, which answers -58. | Look at the volume name in the path before passing a call on | C | S |
@@ -441,7 +441,7 @@ moving what still mattered into the remaining pages. Git history has the rest.
 
 | Document | What is wrong |
 |----------|---------------|
-| `SHAREDRIVE.md`, `APPLEDOUBLE.md`, `WD_DESIGN.md` | Describe behaviour the code doesn't have (see SD-11 and SD-12) |
+| `WD_DESIGN.md` | Describes behaviour the code doesn't have (see SD-12) |
 
 **Kept until the shared drive is redesigned:** `SHAREDRIVE_DESIGN.md`,
 `HOSTVOLUME_DESIGN.md`, `APPLEDOUBLE_DESIGN.md`, `CACHE_DESIGN.md`, `WD_DESIGN.md`
@@ -487,7 +487,11 @@ order takes priority over the phases below, which still list the items in detail
    quickly from a known state (`checkpoint`, `restore`)~~ done
 6. [x] ~~Test the shared drive on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1 and
    7.5.3 (`macsrc/tests/drive.py`)~~ done
-7. [ ] Discuss the shared drive design using those results, then rework it
+7. [ ] Rework the shared drive. Decided: keep patching File Manager calls, without the
+   File System Manager
+   - [x] ~~Protect host files (SD-3, 5, 6, 7, 11, 16, 27)~~ done
+   - [ ] Make it reliable (SD-10, 13, 14, 23, 24, 30)
+   - [ ] Polish on System 7 (SD-32)
 8. [ ] Package the Mac app (PKG-1), with errors shown in the app (UI-3), and make the
    README images, which are all missing (`media/MEDIA_NEEDED.md`)
 
@@ -597,11 +601,10 @@ Pick by interest; each item is independent once phase 4 is done.
 - **ROMs:** the app ships them.
 - **Mini vMac parity:** no longer a goal. Inherited CPU bugs and cycle counts can
   be fixed freely; record new goldens when they change.
-- **Text conversion (SD-3):** a text file containing characters MacRoman doesn't
-  have (emoji, CJK, invalid UTF-8) appears locked to the guest. It can be read,
-  and saved under another name. CRLF files stay writable, with their line endings
-  kept. Possible later additions: a per-folder "allow lossy edits" option, or
-  merging the guest's changes into the original text.
+- **Text conversion (SD-3):** you save what you see. Characters MacRoman doesn't
+  have (emoji, CJK) show as `?`, and saving the file from the Mac writes `?`. The
+  file is not locked. Opening it without saving changes nothing, and line endings
+  keep their host form. This replaces an earlier decision to lock such files.
 
 **Open**
 

@@ -20,6 +20,29 @@ namespace storage
 
 namespace fs = std::filesystem;
 
+namespace
+{
+
+OSErr OSErrFrom(const std::error_code &ec)
+{
+	if (!ec) return kNoErr;
+	if (ec == std::errc::no_space_on_device || ec == std::errc::file_too_large) return kDskFulErr;
+	if (ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted ||
+		ec == std::errc::read_only_file_system)
+		return kWrPermErr;
+	return kIoErr;
+}
+
+/* The Mac would see a wrapped size, and copy only a part */
+bool TooLarge(const fs::path &path)
+{
+	std::error_code ec;
+	auto size = fs::file_size(path, ec);
+	return !ec && size > kMaxForkSize;
+}
+
+} // namespace
+
 /* ── CnidTable ────────────────────────────────────── */
 
 bool CnidKey::operator==(const CnidKey &o) const
@@ -152,6 +175,7 @@ bool HostVolume::mount(const std::filesystem::path &hostDir)
 	rootPath_ = hostDir;
 	catalog_.clear();
 	openForks_.clear();
+	guestCreated_.clear();
 	nextHandle_ = 1;
 	textStats_ = {};
 
@@ -432,6 +456,12 @@ uint32_t HostVolume::createFile(uint32_t parentDirID, std::string_view macName, 
 	ce.macName = std::string(macName);
 	ce.isDirectory = false;
 	ce.dataForkSize = 0;
+	/* As the next scan will see it, so that its text is converted from the start */
+	auto finder = appledouble::GetFinderInfo(hostPath, typeMap_);
+	ce.type = finder.type;
+	ce.creator = finder.creator;
+	ce.isText = (ce.type == classic::FourCC("TEXT"));
+	guestCreated_.insert(ce.cnid);
 	ce.crDate = currentMacDate();
 	ce.modDate = ce.crDate;
 	catalog_.push_back(std::move(ce));
@@ -656,7 +686,20 @@ OSErr HostVolume::setFileInfo(uint32_t cnid, uint32_t type, uint32_t creator, ui
 	CatalogEntry *e = mutableFindByCNID(cnid);
 	if (!e || e->isDirectory) return kFnfErr;
 
-	appledouble::SetFinderInfo(e->hostPath, {type, creator, flags, location, folder}, typeMap_);
+	/* A position that can't be stored, on a read-only folder, isn't worth an alert */
+	auto ec =
+		appledouble::SetFinderInfo(e->hostPath, {type, creator, flags, location, folder}, typeMap_);
+	if (ec && (type != e->type || creator != e->creator)) return OSErrFrom(ec);
+
+	const bool toText = (type == classic::FourCC("TEXT"));
+	if (toText != e->isText && guestCreated_.contains(cnid))
+	{
+		ec = toText ? appledouble::ConvertFileToText(e->hostPath)
+					: appledouble::ConvertFileFromText(e->hostPath);
+		if (ec) return OSErrFrom(ec);
+		reopenFiles(cnid);
+	}
+
 	e->type = type;
 	e->creator = creator;
 	e->finderFlags = flags;
@@ -664,7 +707,7 @@ OSErr HostVolume::setFileInfo(uint32_t cnid, uint32_t type, uint32_t creator, ui
 	e->fdFldr = folder;
 
 	bool wasText = e->isText;
-	e->isText = (type == classic::FourCC("TEXT"));
+	e->isText = toText;
 	if (e->isText != wasText) invalidateTextSize(*e);
 
 	return kNoErr;
@@ -738,7 +781,29 @@ uint32_t HostVolume::openFork(uint32_t cnid, ForkType fork, uint32_t &outSize, O
 		}
 	}
 
-	bool wantWrite = (permission != 1);
+	/* The host has the last word.  As on a locked file, asking for writing
+	   fails, and "whatever is allowed" (0) opens for reading. */
+	FILE *fp = nullptr;
+	bool canWrite = false;
+	if (!e->isVirtual)
+	{
+		fp = fopen(e->hostPath.c_str(), "r+b");
+		canWrite = (fp != nullptr);
+		if (!fp) fp = fopen(e->hostPath.c_str(), "rb");
+		if (!fp)
+		{
+			errOut = (errno == ENOENT) ? kFnfErr : (errno == EACCES) ? kPermErr : kIoErr;
+			return 0;
+		}
+		if (!canWrite && permission >= 2)
+		{
+			fclose(fp);
+			errOut = kPermErr;
+			return 0;
+		}
+	}
+
+	const bool hasWrite = canWrite && permission != 1;
 	uint32_t handle = nextHandle_++;
 
 	if (e->isVirtual)
@@ -756,15 +821,6 @@ uint32_t HostVolume::openFork(uint32_t cnid, ForkType fork, uint32_t &outSize, O
 			return handle;
 		}
 
-		FILE *fp = fopen(e->hostPath.c_str(), "r+b");
-		if (!fp) fp = fopen(e->hostPath.c_str(), "rb");
-		if (!fp) fp = fopen(e->hostPath.c_str(), "w+b");
-		if (!fp)
-		{
-			errOut = kIoErr;
-			return 0;
-		}
-
 		if (e->isText)
 		{
 			outSize = e->dataForkSize;
@@ -776,12 +832,15 @@ uint32_t HostVolume::openFork(uint32_t cnid, ForkType fork, uint32_t &outSize, O
 			fseek(fp, 0, SEEK_SET);
 		}
 
-		openForks_[handle] = {cnid, ForkType::Data, fp, wantWrite, e->hostPath, e->isText};
+		openForks_[handle] = {cnid, ForkType::Data, fp, hasWrite, e->hostPath, e->isText};
+		if (e->isText && hasWrite)
+			openForks_[handle].lineEnding = appledouble::LineEndingOf(e->hostPath);
 	}
 	else
 	{
 		/* Resource fork: no FILE*, handled by AppleDouble library or virtual data */
-		openForks_[handle] = {cnid, ForkType::Resource, nullptr, wantWrite, e->hostPath, e->isText};
+		if (fp) fclose(fp);
+		openForks_[handle] = {cnid, ForkType::Resource, nullptr, hasWrite, e->hostPath, e->isText};
 		if (e->isVirtual)
 			outSize = static_cast<uint32_t>(virtualIconFork_.size());
 		else
@@ -871,11 +930,22 @@ OSErr HostVolume::readFork(uint32_t handle, uint32_t offset, std::span<uint8_t> 
 
 void HostVolume::reopenFiles()
 {
+	std::unordered_set<uint32_t> cnids;
+	for (const auto &[handle, of] : openForks_)
+		cnids.insert(of.cnid);
+	for (uint32_t cnid : cnids)
+		reopenFiles(cnid);
+}
+
+void HostVolume::reopenFiles(uint32_t cnid)
+{
+	const CatalogEntry *e = mutableFindByCNID(cnid);
 	for (auto &[handle, of] : openForks_)
 	{
-		if (!of.fp) continue;
-		FILE *again = fopen(of.hostPath.c_str(), "r+b");
-		if (!again) again = fopen(of.hostPath.c_str(), "rb");
+		if (!of.fp || of.cnid != cnid) continue;
+		const std::string &path = e ? e->hostPath : of.hostPath;
+		FILE *again = fopen(path.c_str(), "r+b");
+		if (!again) again = fopen(path.c_str(), "rb");
 		if (!again) continue; /* gone since: the open one still has its contents */
 		fclose(of.fp);
 		of.fp = again;
@@ -906,11 +976,12 @@ OSErr HostVolume::writeFork(uint32_t handle, uint32_t offset, std::span<const ui
 	if (!e && !of.hostPath.empty())
 		CACHE_LOG("writeFork: cnid=%u evicted, using of.hostPath", of.cnid);
 
+	if (isVirtual) return kWPrErr;
+	if (!of.hasWrite) return kWrPermErr;
+
 	if (of.fork == ForkType::Resource)
 	{
-		if (isVirtual) return kWPrErr;
-
-		if (!appledouble::WriteResourceFork(hostPath, offset, data)) return kDskFulErr;
+		if (auto ec = appledouble::WriteResourceFork(hostPath, offset, data)) return OSErrFrom(ec);
 		if (e)
 		{
 			e->rsrcForkSize = appledouble::ResourceForkSize(hostPath);
@@ -922,14 +993,14 @@ OSErr HostVolume::writeFork(uint32_t handle, uint32_t offset, std::span<const ui
 
 	if (isText)
 	{
-		auto existing = appledouble::MacRomanFromUTF8File(hostPath);
-		if (offset + data.size() > existing.size()) existing.resize(offset + data.size());
-		std::memcpy(existing.data() + offset, data.data(), data.size());
-		appledouble::UTF8FileFromMacRoman(hostPath, existing);
+		uint32_t newSize = 0;
+		if (auto ec = appledouble::WriteTextFile(hostPath, offset, data, of.lineEnding, newSize))
+			return OSErrFrom(ec);
+		reopenFiles(of.cnid);
 		outWritten = static_cast<uint32_t>(data.size());
 		if (e)
 		{
-			e->dataForkSize = static_cast<uint32_t>(existing.size());
+			e->dataForkSize = newSize;
 			e->modDate = currentMacDate();
 		}
 		return kNoErr;
@@ -940,7 +1011,12 @@ OSErr HostVolume::writeFork(uint32_t handle, uint32_t offset, std::span<const ui
 	if (!fp) return kWPrErr;
 	fseek(fp, static_cast<long>(offset), SEEK_SET);
 	size_t wrote = fwrite(data.data(), 1, data.size(), fp);
-	fflush(fp);
+	if (wrote != data.size() || fflush(fp) != 0) // a full disk may show only here
+	{
+		std::error_code ec(errno, std::generic_category());
+		clearerr(fp);
+		return OSErrFrom(ec);
+	}
 
 	if (e)
 	{
@@ -967,13 +1043,15 @@ OSErr HostVolume::setEOF(uint32_t handle, uint32_t newSize)
 
 	if (newSize > kMaxForkSize) return kDskFulErr;
 	if (isVirtual) return kWPrErr;
+	if (!of.hasWrite) return kWrPermErr;
 
 	if (!e && !of.hostPath.empty())
 		CACHE_LOG("setEOF: cnid=%u evicted, using of.hostPath", of.cnid);
 
 	if (of.fork == ForkType::Resource)
 	{
-		if (!appledouble::SetResourceForkSize(hostPath, newSize, typeMap_)) return kDskFulErr;
+		if (auto ec = appledouble::SetResourceForkSize(hostPath, newSize, typeMap_))
+			return OSErrFrom(ec);
 		if (e) e->rsrcForkSize = newSize;
 	}
 	else if (isText)
@@ -1157,13 +1235,24 @@ void HostVolume::ensureScanned(uint32_t dirID)
 	// Walk one level of the host directory.  Its own error code: a file that
 	// vanishes while we look at it must not end the walk.
 	std::error_code walkEc;
+	std::vector<fs::directory_entry> entries;
 	for (fs::directory_iterator it(hostPath, walkEc), end; !walkEc && it != end;
 		 it.increment(walkEc))
+		entries.push_back(*it);
+	// The host's order may change; the names given below must not
+	std::ranges::sort(entries, {}, [](const auto &e) { return e.path(); });
+
+	std::unordered_set<CnidKey, CnidKeyHash> taken;
+	for (const auto &entry : entries)
 	{
-		const auto &entry = *it;
 		std::string name = entry.path().filename().string();
 		if (name.empty() || name[0] == '.') continue;
 		if (appledouble::IsSidecar(name)) continue;
+		if (TooLarge(entry.path()))
+		{
+			DIAG(ExtFS, "skipping '%s': too large for a Mac file\n", name.c_str());
+			continue;
+		}
 
 		auto macName = appledouble::MacNameFromHost(name);
 		if (!macName)
@@ -1171,7 +1260,11 @@ void HostVolume::ensureScanned(uint32_t dirID)
 			DIAG(ExtFS, "skipping '%s': not representable in MacRoman\n", name.c_str());
 			continue;
 		}
-		if (macName->size() > 31) *macName = macName->substr(0, 31);
+		const std::string wanted = *macName;
+		if (wanted.size() > appledouble::kMaxMacName)
+			*macName = appledouble::ShortMacName(name, wanted);
+		for (unsigned salt = 1; !taken.insert({dirID, *macName}).second; ++salt)
+			*macName = appledouble::ShortMacName(name, wanted, salt);
 
 		uint32_t cnid = cnidTable_.resolve(dirID, *macName, entry.path().string());
 
@@ -1217,13 +1310,13 @@ void HostVolume::ensureScanned(uint32_t dirID)
 	}
 
 	// Prune deleted: remove entries whose parent is dirID but whose
-	// host file no longer exists on disk.
+	// host file no longer exists on disk, or can no longer be shown.
 	auto before = catalog_.size();
 	std::erase_if(catalog_,
 				  [&](const CatalogEntry &e)
 				  {
 					  if (e.parentDirID != dirID || e.isVirtual) return false;
-					  if (!fs::exists(e.hostPath, ec))
+					  if (!fs::exists(e.hostPath, ec) || TooLarge(e.hostPath))
 					  {
 						  CACHE_LOG("ensureScanned: pruned cnid=%u name=\"%s\"", e.cnid,
 									e.macName.c_str());

@@ -49,6 +49,8 @@ inline constexpr OSErr kDupFNErr = -48;	 /* duplicate filename */
 inline constexpr OSErr kOpWrErr = -49;	 /* file already open for write */
 inline constexpr OSErr kParamErr = -50;	 /* parameter error */
 inline constexpr OSErr kRfNumErr = -51;	 /* bad refnum */
+inline constexpr OSErr kPermErr = -54;	 /* can't open a locked file for writing */
+inline constexpr OSErr kWrPermErr = -61; /* opened for reading only */
 inline constexpr OSErr kDirNFErr = -120; /* directory not found */
 
 // HFS keeps fork lengths in a signed 32-bit integer.
@@ -209,6 +211,10 @@ private:
 	Periodic invalidation evicts cached entries; the next guest access
 	re-scans from disk, picking up external additions and deletions.
 
+	Names too long for the Mac, or that only differ in ways it can't show,
+	get a short unique one: see appledouble::ShortMacName().  Files that can't
+	be shown at all (too large, or with a name outside MacRoman) are left out.
+
 	Fork I/O is handle-based: openFork() returns a uint32_t handle that
 	subsequent read/write/setEOF/close calls operate on.  Data forks
 	map to real files on disk; resource forks map to AppleDouble sidecars.
@@ -264,7 +270,7 @@ public:
 	// begins from the root directory.
 	const CatalogEntry *findByPath(uint32_t startDirID, std::string_view hfsPath);
 
-	// Return the nth child (0-based) of a directory.  Used for catalog iteration.
+	// Return the nth child (1-based) of a directory.  Used for catalog iteration.
 	const CatalogEntry *nthChild(uint32_t parentDirID, int index);
 
 	// Count immediate children of a directory.
@@ -327,7 +333,12 @@ public:
 		Data forks map to the real host file.  Resource forks are read/
 		written via AppleDouble sidecars (no host FILE* is held open).
 		TEXT data forks are transparently converted between UTF-8 (on
-		disk) and MacRoman (presented to the guest).
+		disk) and MacRoman (presented to the guest).  Characters the Mac
+		doesn't have show as '?', and are saved as such where the guest
+		writes: you save what you see.  Line endings keep their host form.
+
+		Writes fail, changing nothing, if the fork was opened for reading
+		or the host file can't be written.
 	*/
 
 	// Open a fork and return a handle (or 0 on error).  outSize receives
@@ -408,9 +419,14 @@ private:
 		bool hasWrite = false;
 		std::string hostPath; // absolute path, copied at open time
 		bool isText = false;  // copied at open time
+		std::string lineEnding = "\n"; // of a text file, for what the guest writes
 	};
 	std::unordered_map<uint32_t, OpenFork> openForks_; // handle → OpenFork
 	uint32_t nextHandle_ = 1;						   // monotonic handle allocator
+
+	// Files created by the guest since the mount.  When their type changes to
+	// or from TEXT, the contents are converted so that it reads what it wrote.
+	std::unordered_set<uint32_t> guestCreated_;
 
 	mutable TextStats textStats_; // mutable: updated by const-ish read paths
 
@@ -430,6 +446,10 @@ private:
 								   uint32_t parentDirID, uint32_t cnid, std::string_view macName);
 
 	CatalogEntry *mutableFindByCNID(uint32_t cnid);
+
+	// Open again the files of the open forks of one entry, after its host
+	// file was replaced by a new one.
+	void reopenFiles(uint32_t cnid);
 
 	// Rename a file or folder and its sidecar on the host, never replacing
 	// anything.  Returns kDupFNErr if the destination, in dstDirID, exists.

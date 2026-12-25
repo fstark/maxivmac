@@ -65,13 +65,18 @@ described in the [HELIOS EtherShare documentation](https://www.helios.de/support
 | `7c` | `\|`      |
 
 The mapping must be round-trippable: encoding then decoding always returns the
-original Mac filename. Mac filenames are limited to 31 bytes; the library enforces
-this and truncates with `~N` disambiguation when needed.
+original Mac filename. Mac filenames are limited to 31 bytes. A longer host
+name is cut and gets a tag made from the full name, before its extension:
+`Minutes of the plannin#EE59.txt`. It is the same every time, whatever other files
+the folder holds.
 
 ### Text encoding
 
 - Text files (type `TEXT`) need encoding conversion between Mac OS Roman (guest)
   and UTF-8 (host).
+- Characters Mac OS Roman doesn't have, such as emoji, show as `?`. They are saved
+  as `?` where the guest writes, and stay as they are in the rest of the file.
+- Line endings show as CR. What the guest writes gets the file's own: LF, CRLF or CR.
 - **Size mismatch problem:** UTF-8 characters may be 1–4 bytes while Mac OS Roman
   is always single-byte, so the Mac-visible file size can differ from the host file
   size. The library must convert the entire file content to determine the guest-side
@@ -83,6 +88,12 @@ this and truncates with `~N` disambiguation when needed.
 ### Atomicity and cleanup
 
 - When a file is deleted, its sidecar is deleted with it. No orphaned `._` files.
+- Text files and sidecars are never rewritten in place: the new contents go to a
+  temporary file, which then takes the name of the old one. After an error, such as
+  a full disk, the old file is still complete.
+- A sidecar keeps every entry the library doesn't use. macOS stores extended
+  attributes behind the Finder info, with their position in the file, so entries
+  don't move. A `._` file that isn't valid AppleDouble is never replaced.
 - Resource fork writes may rewrite the entire sidecar. This is acceptable — these
   operations are infrequent and not performance-critical.
 

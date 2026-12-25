@@ -78,6 +78,7 @@ set(MINIVMAC_SOURCES
 
     # Storage
     src/storage/appledouble.cpp
+    src/storage/atomic_file.cpp
     src/storage/filename_encoding.cpp
     src/storage/text_convert.cpp
     src/storage/host_volume.cpp
@@ -345,6 +346,7 @@ add_executable(icon-extract
     tools/icon_extract/png_text.cpp
     tools/icon_extract/stb_impl.cpp
     src/storage/appledouble.cpp
+    src/storage/atomic_file.cpp
     src/storage/filename_encoding.cpp
     src/storage/text_convert.cpp
     src/util/macroman.cpp
@@ -376,6 +378,7 @@ target_compile_options(machine-pictures PRIVATE -Wall -Wextra -Werror)
 add_executable(ad2bin
     tools/ad2bin/ad2bin.cpp
     src/storage/appledouble.cpp
+    src/storage/atomic_file.cpp
     src/storage/filename_encoding.cpp
     src/storage/text_convert.cpp
     src/util/macroman.cpp
@@ -428,6 +431,7 @@ add_executable(tests
     src/debugger/settings.cpp
     src/debugger/duration.cpp
     src/storage/appledouble.cpp
+    src/storage/atomic_file.cpp
     src/storage/filename_encoding.cpp
     src/storage/text_convert.cpp
     src/storage/host_volume.cpp

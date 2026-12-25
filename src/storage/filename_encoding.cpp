@@ -107,6 +107,28 @@ std::optional<std::string> MacNameFromHost(std::string_view hostName)
 	return result;
 }
 
+std::string ShortMacName(std::string_view hostName, std::string_view macName, unsigned salt)
+{
+	uint32_t hash = 2166136261u; // FNV-1a
+	for (unsigned char c : hostName)
+		hash = (hash ^ c) * 16777619u;
+	hash = (hash ^ salt) * 16777619u;
+
+	std::string tag = "#";
+	for (int shift = 12; shift >= 0; shift -= 4)
+		tag += kHexDigits[((hash >> 16) ^ hash) >> shift & 0xF];
+
+	// Keep a short extension: it is how people tell files apart
+	auto dot = macName.rfind('.');
+	std::string_view ext;
+	if (dot != std::string_view::npos && dot > 0 && macName.size() - dot <= 5)
+		ext = macName.substr(dot);
+
+	auto stem = macName.substr(0, macName.size() - ext.size());
+	stem = stem.substr(0, kMaxMacName - tag.size() - ext.size());
+	return std::string(stem) + tag + std::string(ext);
+}
+
 bool IsSidecar(std::string_view name)
 {
 	return name.size() >= 2 && name[0] == '.' && name[1] == '_';

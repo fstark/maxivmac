@@ -91,9 +91,9 @@ std::filesystem::path SidecarPathFor(const std::filesystem::path &hostPath);
 
 FinderInfo GetFinderInfo(const std::filesystem::path &hostPath);
 FinderInfo GetFinderInfo(const std::filesystem::path &hostPath, const TypeMap &typeMap);
-void SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info);
-void SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info,
-				   const TypeMap &typeMap);
+std::error_code SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info);
+std::error_code SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info,
+							  const TypeMap &typeMap);
 
 /* ── Directory Finder info (DInfo+DXInfo, raw 32 bytes) ─── */
 
@@ -102,7 +102,8 @@ void SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info
 size_t GetDirFinderInfo(const std::filesystem::path &hostPath, uint8_t *outBuf, size_t len);
 
 // Write the raw 32-byte FinderInfo blob for a directory to its sidecar.
-void SetDirFinderInfo(const std::filesystem::path &hostPath, const uint8_t *data, size_t len);
+std::error_code SetDirFinderInfo(const std::filesystem::path &hostPath, const uint8_t *data,
+								 size_t len);
 
 /* ── Resource fork access ─────────────────────────── */
 
@@ -115,13 +116,14 @@ std::vector<uint8_t> ReadResourceFork(const std::filesystem::path &hostPath, uin
 // the Resource Manager can't address more than 16 MB.
 inline constexpr uint32_t kMaxResourceForkSize = 0x01000000;
 
-// Return false, changing nothing, if the fork would exceed the maximum.
-bool WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
-					   std::span<const uint8_t> data);
+// Fail with std::errc::file_too_large if the fork would exceed the maximum.
+// Whatever the error, the fork is unchanged.
+std::error_code WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
+								  std::span<const uint8_t> data);
 
-bool SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize);
-bool SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize,
-						 const TypeMap &typeMap);
+std::error_code SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize);
+std::error_code SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize,
+									const TypeMap &typeMap);
 
 /* ── Composite query ──────────────────────────────── */
 
@@ -137,7 +139,20 @@ void SetModDate(const std::filesystem::path &hostPath, uint32_t macDate);
 
 std::vector<uint8_t> MacRomanFromUTF8File(const std::filesystem::path &hostPath);
 uint32_t MacRomanSizeFromUTF8File(const std::filesystem::path &hostPath);
-void UTF8FileFromMacRoman(const std::filesystem::path &hostPath, std::span<const uint8_t> macRoman);
+
+// The first line ending in the file: "\n", "\r\n" or "\r".  "\n" if none.
+std::string LineEndingOf(const std::filesystem::path &hostPath);
+
+// Write Mac text over the characters from offset on, encoded as UTF-8 with the
+// given line ending.  The rest of the file does not change.  outSize receives
+// the new size in Mac characters.  On error the file is unchanged.
+std::error_code WriteTextFile(const std::filesystem::path &hostPath, uint32_t offset,
+							  std::span<const uint8_t> macRoman, std::string_view lineEnding,
+							  uint32_t &outSize);
+
+// Convert a whole file from Mac text to UTF-8, or back.
+std::error_code ConvertFileToText(const std::filesystem::path &hostPath);
+std::error_code ConvertFileFromText(const std::filesystem::path &hostPath);
 
 // Truncate or zero-extend a UTF-8 file so that it holds macRomanSize Mac
 // characters.  Returns false if the file can't be resized.
@@ -147,6 +162,14 @@ bool SetTextFileSize(const std::filesystem::path &hostPath, uint32_t macRomanSiz
 
 std::string HostNameFromMac(std::string_view macName);
 std::optional<std::string> MacNameFromHost(std::string_view hostName);
+
+inline constexpr size_t kMaxMacName = 31;
+
+// A name for a file whose Mac name is too long, or taken by another file:
+// "Minutes of the plannin#3F2A.txt" cut to 31 characters, as Mac OS 9 did.
+// It depends only on the file's own name, so it is the same every time.  salt
+// gives another one, if even that is taken.
+std::string ShortMacName(std::string_view hostName, std::string_view macName, unsigned salt = 0);
 
 /* ── Directory enumeration ────────────────────────── */
 

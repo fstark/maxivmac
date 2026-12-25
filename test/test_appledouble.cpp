@@ -478,7 +478,9 @@ TEST_CASE("writeSidecar Finder info only round-trips")
 {
 	auto p = std::filesystem::temp_directory_path() / "._fi_rt";
 	FinderInfo fi{classic::FourCC("APPL"), classic::FourCC("myap"), 0x0100};
-	detail::WriteSidecar(p, fi, std::nullopt);
+	detail::ParsedSidecar out;
+	out.finderInfoData = detail::BlobFromFinderInfo(fi);
+	CHECK_FALSE(detail::SaveSidecar(p, out));
 
 	auto sc = detail::ParseSidecar(p);
 	REQUIRE(sc.valid);
@@ -493,7 +495,9 @@ TEST_CASE("writeSidecar resource fork only round-trips")
 {
 	auto p = std::filesystem::temp_directory_path() / "._rf_rt";
 	std::vector<uint8_t> rsrc = {0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE};
-	detail::WriteSidecar(p, std::nullopt, rsrc);
+	detail::ParsedSidecar out;
+	out.resourceForkData = rsrc;
+	CHECK_FALSE(detail::SaveSidecar(p, out));
 
 	auto sc = detail::ParseSidecar(p);
 	REQUIRE(sc.valid);
@@ -508,7 +512,10 @@ TEST_CASE("writeSidecar both entries round-trips")
 	auto p = std::filesystem::temp_directory_path() / "._both_rt";
 	FinderInfo fi{classic::FourCC("TEXT"), classic::FourCC("ttxt"), 0};
 	std::vector<uint8_t> rsrc = {1, 2, 3, 4, 5};
-	detail::WriteSidecar(p, fi, rsrc);
+	detail::ParsedSidecar out;
+	out.finderInfoData = detail::BlobFromFinderInfo(fi);
+	out.resourceForkData = rsrc;
+	CHECK_FALSE(detail::SaveSidecar(p, out));
 
 	auto sc = detail::ParseSidecar(p);
 	REQUIRE(sc.valid);
@@ -923,4 +930,26 @@ TEST_CASE("ParseSidecar rejects an entry whose end wraps around")
 	f.write(reinterpret_cast<const char *>(bad), 8);
 	f.close();
 	CHECK_FALSE(detail::ParseSidecar(sc).valid);
+}
+
+/* ══════════════════════════════════════════════════════
+   Names that need shortening
+   ══════════════════════════════════════════════════════ */
+
+TEST_CASE("ShortMacName")
+{
+	const std::string a = "Minutes of the planning meeting, May.txt";
+	const std::string b = "Minutes of the planning meeting, June.txt";
+	auto shortA = ShortMacName(a, a), shortB = ShortMacName(b, b);
+	CHECK(shortA.size() == kMaxMacName);
+	CHECK(shortA.starts_with("Minutes of the plannin#"));
+	CHECK(shortA.ends_with(".txt"));
+	CHECK(shortA != shortB);
+	CHECK(shortA == ShortMacName(a, a));
+	CHECK(shortA != ShortMacName(a, a, 1));
+
+	const std::string noExt(60, 'x'), oddExt = std::string(40, 'x') + ". And more text";
+	CHECK(ShortMacName(noExt, noExt).size() == kMaxMacName);
+	CHECK(ShortMacName(oddExt, oddExt).size() == kMaxMacName);
+	CHECK(ShortMacName("a", "a").starts_with("a#"));
 }

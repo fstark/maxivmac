@@ -20,6 +20,7 @@ EMU = ROOT / 'bld/macos/maxivmac'
 INIT = 'maxivmac INIT'
 BINARY = bytes(range(256)) * 20
 ACCENTS = 'café crème END\n'
+LONG = 'Minutes of the planning meeting, '
 
 # System: disk, volume, folder of the INIT, text editor
 SYSTEMS = {
@@ -84,7 +85,10 @@ class Mac:
         (self.shared / 'Folder A/Inner').mkdir(parents=True)
         for name, data in {'readme.txt': b'Read me line one\nline two\n', 'accents.txt': ACCENTS.encode(),
                            'data.bin': BINARY, 'Folder A/a.txt': b'in a\n',
-                           'Folder A/Inner/deep.txt': b'deep\n'}.items():
+                           'Folder A/dos.txt': 'one 😀\r\ntwo\r\n'.encode(),
+                           'Folder A/Inner/deep.txt': b'deep\n',
+                           f'Folder A/Inner/{LONG}May.txt': b'text of May\n',
+                           f'Folder A/Inner/{LONG}June.txt': b'text of June\n'}.items():
             (self.shared / name).write_bytes(data)
 
     def files(self):
@@ -179,6 +183,13 @@ def duplicate(m):
     m.see('data.bin')
     need(copy.exists() and copy.read_bytes() == BINARY, 'no copy, or a wrong one')
 
+def duplicate_text(m):
+    m.select('accents.txt')
+    m.do('guest menu "File" "Duplicate"; wait for 100s')
+    copy = m.shared / ('Copy of accents.txt' if m.system == '608' else 'accents.txt copy')
+    need(copy.exists(), 'no copy')
+    need(copy.read_bytes() == ACCENTS.encode(), f'the copy holds {copy.read_bytes()}')
+
 def rename(m):
     m.select('data.bin')
     m.do(('' if m.system == '608' else 'guest key Return; wait for 40s; ')
@@ -240,6 +251,24 @@ def save(m):
          'guest key cmd-S; wait for 60s')
     need((m.shared / 'accents.txt').read_bytes() == ('X' + ACCENTS).encode(), 'the host file is wrong')
 
+def save_dos(m):
+    """Line endings stay; a character the Mac doesn't have is saved as it shows"""
+    m.do('guest click icon "Folder A" double; wait for 60s; guest click icon "dos.txt" double; wait for 100s; '
+         'guest type "X"; wait for 10s; guest key cmd-S; wait for 60s')
+    data = (m.shared / 'Folder A/dos.txt').read_bytes()
+    need(data == b'Xone ?\r\ntwo\r\n', f'the host file holds {data}')
+
+def long_names(m):
+    m.do('guest click icon "Folder A" double; wait for 60s; guest click icon "Inner" double; wait for 60s')
+    screen = m.screen()  # the window may cut one of the names
+    names = re.findall(r'"(Minutes of the plannin#[0-9A-F]{4}\.txt)"', screen)
+    need(names and '"3 items"' in screen, f'shows {names}')
+    m.do(f'guest click icon "{names[0]}" double; wait for 100s; guest type "X"; wait for 10s; '
+         'guest key cmd-S; wait for 60s')
+    inner = m.shared / 'Folder A/Inner'
+    texts = sorted((inner / f'{LONG}{month}.txt').read_bytes() for month in ('May', 'June'))
+    need(texts in ([b'Xtext of June\n', b'text of May\n'], [b'Xtext of May\n', b'text of June\n']), f'{texts}')
+
 def save_as(m):
     m.do('guest click icon "accents.txt" double; wait for 100s; guest menu "File" "Save As…"; wait for 60s; '
          'guest type "report"; wait for 10s; guest key Return; wait for 80s')
@@ -247,8 +276,8 @@ def save_as(m):
     need((m.shared / 'report').read_bytes() == ACCENTS.encode(), 'the host file is wrong')
 
 
-ALL = [folders, new_folder, duplicate, rename, move, trash, copy_to_disk, comment, eject, alias,
-       open_document, open_dialog, save, save_as]
+ALL = [folders, new_folder, duplicate, duplicate_text, rename, move, trash, copy_to_disk, comment, eject, alias,
+       open_document, open_dialog, save, save_dos, long_names, save_as]
 
 
 def main():

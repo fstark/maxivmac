@@ -2,6 +2,9 @@
 
 Implements the specification in [APPLEDOUBLE.md](APPLEDOUBLE.md).
 
+The code has changed since: a sidecar is no longer written in place, and entries the
+library doesn't use are kept. Where they differ, APPLEDOUBLE.md is right.
+
 All code must follow [STYLE.md](../STYLE.md) and [NAMING.md](../NAMING.md).
 
 This document describes a **standalone, unit-tested library** with no

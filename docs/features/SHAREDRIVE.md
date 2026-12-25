@@ -204,8 +204,13 @@ renames, moves and deletes files, makes aliases and ejects the drive:
 
 ## Limitations
 
-- **Flat namespace limit:** filenames longer than 31 characters are
-  truncated to fit HFS conventions.
+- **Names over 31 characters** are cut and get a tag, as in
+  `Minutes of the plannin#EE59.txt`. The host file keeps its name.
+- **Emoji and other characters the Mac doesn't have** show as `?` in text files. If
+  you save the file from the Mac, they are saved as `?`. Files whose *name* has
+  such characters are not shown.
+- **Files over 2 GB** are not shown.
+- **Files the host protects** can be opened, but not changed.
 - **Host changes appear after about 2 seconds**, but only in the GUI:
   headless runs never refresh (SD-23 in [ANALYSIS.md](../ANALYSIS.md)).
 - **No persistent file IDs.**  CNIDs are ephemeral — assigned by a

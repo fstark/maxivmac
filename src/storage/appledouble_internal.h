@@ -39,21 +39,31 @@ inline void WriteBE16(uint8_t *p, uint16_t v)
 
 /* ── Sidecar data structures ─────────────────────── */
 
+// An entry we don't use, kept as it is: a comment, dates, an icon...
 struct SidecarEntry
 {
 	uint32_t id = 0;
-	uint32_t offset = 0;
-	uint32_t length = 0;
+	uint32_t offset = 0; // in the file it was read from
+	std::vector<uint8_t> data;
 };
 
 struct ParsedSidecar
 {
 	bool valid = false;
-	std::vector<SidecarEntry> entries;
-	std::vector<uint8_t> finderInfoData; // 32 bytes if present
-	std::vector<uint8_t> resourceForkData;
+	bool damaged = false;		 // there is a file, but not one we understand
+	std::vector<uint8_t> header; // as read: programs sign the unused bytes
 
-	bool HasFinderInfo() const { return finderInfoData.size() == kFinderInfoSize; }
+	// 32 bytes, or more: macOS puts extended attributes behind them, and
+	// refers to them by their position in the file
+	std::vector<uint8_t> finderInfoData;
+	uint32_t finderInfoOffset = 0;
+
+	std::vector<uint8_t> resourceForkData;
+	bool hasResourceEntry = false; // may be there and empty
+
+	std::vector<SidecarEntry> entries;
+
+	bool HasFinderInfo() const { return finderInfoData.size() >= kFinderInfoSize; }
 	bool HasResourceFork() const { return !resourceForkData.empty(); }
 };
 
@@ -61,8 +71,9 @@ struct ParsedSidecar
 
 ParsedSidecar ParseSidecar(const std::filesystem::path &sidecarPath);
 
-void WriteSidecar(const std::filesystem::path &sidecarPath, const std::optional<FinderInfo> &finder,
-				  const std::optional<std::vector<uint8_t>> &rsrcFork);
+// Write everything the sidecar holds, or delete the file if that is nothing.
+// Refuses to replace a file that ParseSidecar did not understand.
+std::error_code SaveSidecar(const std::filesystem::path &sidecarPath, const ParsedSidecar &sidecar);
 
 /* ── Finder info blob helpers ─────────────────────── */
 
