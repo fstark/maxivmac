@@ -450,6 +450,12 @@ add_executable(tests
 )
 target_include_directories(tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/libs/stb" "${CMAKE_SOURCE_DIR}/tools/icon_extract")
 target_compile_options(tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(MAXIVMAC_SANITIZE)
+    target_compile_options(tests PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(tests PRIVATE
+        -fsanitize=address,undefined)
+endif()
 set_source_files_properties(test/test_stb_image_impl.cpp PROPERTIES
     COMPILE_FLAGS "-Wno-error"
 )
