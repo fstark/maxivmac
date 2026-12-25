@@ -19,7 +19,7 @@ void CmdHelp(Debugger &dbg, const std::vector<Token> &args)
 		/* Detailed help for a specific command */
 		auto *table = dbg.commandTable();
 		int n = dbg.commandTableSize();
-		auto *entry = DispatchCommand(args[0].text, table, n);
+		auto *entry = DispatchCommand(args[0].text, table, n, &dbg.io());
 		if (entry)
 		{
 			/* "help guest [subcmd]" — delegate to guest's built-in help */
@@ -40,6 +40,7 @@ void CmdHelp(Debugger &dbg, const std::vector<Token> &args)
 						   entry->helpFull.data());
 			return;
 		}
+		dbg.setFailed();
 		return;
 	}
 

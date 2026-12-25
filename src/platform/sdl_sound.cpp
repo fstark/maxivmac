@@ -5,6 +5,7 @@
 #include "platform/common/osglu_common.h"
 #include "platform/platform.h"
 #include "platform/common/tick_timer.h"
+#include "util/wav_writer.h"
 
 #include <SDL3/SDL.h>
 
@@ -466,8 +467,17 @@ bool SoundInit()
 	return true; /* keep going, even if no sound */
 }
 
+static WavWriter s_recording;
+
+bool SoundRecordTo(const std::string &path)
+{
+	return s_recording.open(path, kSoundSampleRate);
+}
+
 void SoundEndWrite(uint16_t actL)
 {
+	/* First, as Sound_EndWrite0 converts finished blocks in place */
+	if (s_recording.isOpen()) s_recording.write({s_soundBuffer + (s_writeOffset & kAllBuffMask), actL});
 	Sound_EndWrite0(actL);
 }
 

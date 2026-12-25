@@ -185,6 +185,73 @@ TEST_CASE("DriveManager: WD monotonic")
 	CHECK(wd3 == wd2 + 1);
 }
 
+TEST_CASE("DriveManager: WD refnums are never drive refnums")
+{
+	TempDir a("dm_wd_a"), b("dm_wd_b");
+	storage::DriveManager dm;
+	dm.mount(a.path);
+	dm.mount(b.path);
+
+	/* Both are negative vRefNums: -32001 must not mean two things */
+	for (int slot : {0, 1})
+	{
+		int16_t ref = storage::EncodeGuestWDRef(dm.rootWD(slot));
+		CHECK(dm.slotFromVRefNum(ref) == -1);
+		int found = -1;
+		dm.resolveDir(ref, 0, found);
+		CHECK(found == slot);
+	}
+}
+
+TEST_CASE("DriveManager: WD for the same folder and owner is reused")
+{
+	TempDir td("dm_wd_reuse");
+	storage::DriveManager dm;
+	dm.mount(td.path);
+
+	uint32_t wd = dm.openWD(0, 42, 7);
+	CHECK(dm.openWD(0, 42, 7) == wd);
+	CHECK(dm.openWD(0, 42, 8) != wd);
+	CHECK(dm.openWD(0, 43, 7) != wd);
+
+	/* The root WD belongs to the drive, so a guest can't close it */
+	dm.closeWD(dm.rootWD(0));
+	CHECK(dm.isOurWD(dm.rootWD(0)));
+}
+
+TEST_CASE("DriveManager: WD numbers run out cleanly and closed ones return")
+{
+	TempDir td("dm_wd_full");
+	storage::DriveManager dm;
+	dm.mount(td.path);
+
+	uint32_t dir = 100, last = 0;
+	while (uint32_t wd = dm.openWD(0, dir))
+	{
+		REQUIRE(storage::DecodeGuestWDRef(storage::EncodeGuestWDRef(wd)) == wd);
+		REQUIRE(storage::EncodeGuestWDRef(wd) < 0);
+		last = wd;
+		REQUIRE(++dir < 2000);
+	}
+	dm.closeWD(last);
+	CHECK(dm.openWD(0, dir) == last);
+}
+
+TEST_CASE("DriveManager: WDs of an unmounted drive are forgotten")
+{
+	TempDir a("dm_wd_gone"), b("dm_wd_next");
+	storage::DriveManager dm;
+	dm.mount(a.path);
+	uint32_t wd = dm.openWD(0, 42, 7);
+	dm.unmount(0);
+	CHECK_FALSE(dm.isOurWD(wd));
+
+	/* The next drive gets the same slot, but not the old folder */
+	dm.mount(b.path);
+	CHECK(dm.wdToSlot(wd) == -1);
+	CHECK(dm.wdToDirID(dm.defaultWD()) == storage::HostVolume::kRootDirID);
+}
+
 TEST_CASE("DriveManager: WD default")
 {
 	storage::DriveManager dm;

@@ -33,19 +33,21 @@ Without `--debugger`, the emulator runs normally — zero overhead.
 
 ```
 maxivmac --debugger --dbg-script=shared.dbg disk.hfs
-maxivmac --debugserver --dbg-script=debug_create.dbg disk.hfs
+maxivmac --debugserver --dbg-script=trace.dbg disk.hfs
 ```
 
 `--dbg-script=FILE` loads FILE and executes every line as a debugger
 command before the first interactive prompt.  The flag is repeatable;
-multiple scripts are processed in order.
+the scripts run one after the other.
 
 Script parsing rules:
 - Lines starting with `#` are comments.
 - Empty / whitespace-only lines are skipped.
+- ` # text` after a command is a comment too.
 - `commands N … end` blocks take the script's lines up to `end`.
-- Relative paths (screenshots, reference images) are relative to the
-  script's directory.
+- Relative paths (screenshots, reference images, `source`) are relative to
+  the script's directory.
+- A command that fails stops the script: see "Errors".
 
 The debugger needs `data/debug/` (trap, type and global definitions).
 It is found next to the executable, in the macOS app bundle, or in
@@ -59,7 +61,7 @@ The debugger hooks into the CPU loop at the top of each instruction
 dispatch.  When the emulator is **stopped** (breakpoint hit, step
 completed, user interrupt), it enters the command loop.  When it is
 **running**, the hook checks breakpoints and watchpoints with minimal
-cost (hash lookups, not linear scans).
+cost.
 
 Ctrl-C (SIGINT) pauses a running emulator and drops to the prompt.
 
@@ -74,14 +76,17 @@ All commands use the shortest unambiguous prefix (e.g. `b` for `break`,
 
 | Command | Short | Description |
 |---------|-------|-------------|
-| `run` / `continue` | `r` / `c` | Resume execution until next breakpoint or Ctrl-C |
+| `run` / `continue` | `r` / `c` | Resume execution until next breakpoint or Ctrl-C. `continue &` gives a debug client its prompt back at once |
+| `interrupt` | | Stop a guest that runs in the background |
 | `next [N]` | `n` | Execute N instructions (default 1), stepping *over* calls |
 | `step [N]` | `s` | Execute N instructions (default 1), stepping *into* calls |
 | `finish` | `fin` | Run until current function or trap handler returns |
 | `until <addr>` | `u` | Run until PC reaches addr (address only, not traps) |
 
-`next` works by recording the current stack depth and running until
-the stack returns to that depth at the instruction *after* the call.
+`next` runs until the PC is at the instruction *after* the call (or a few
+bytes further, as some routines take data placed there) and the stack is
+back to its depth before the call, or higher when the routine removed its
+arguments.
 
 `finish` works the same way: run until SP ≥ saved SP and the
 instruction is RTS, RTD, or RTE.  This works seamlessly with A-line
@@ -96,7 +101,8 @@ the entire trap handler and stop when it returns to the caller.
 | `break <location> if <cond>` | Conditional breakpoint |
 | `break #<N>` | Break at instruction number N |
 | `break #-<N>` | Break at current insn count minus N |
-| `ignore <id> <count>` | Skip next N hits of breakpoint |
+| `commands [<id>]` | Commands to run when it fires (default: the latest one) |
+| `ignore <id> <count>` | Skip next N hits of a breakpoint or watchpoint |
 | `delete <id>` | Delete breakpoint/watchpoint by ID |
 | `delete` | Delete all |
 | `disable <id>` | Disable without deleting |
@@ -105,7 +111,8 @@ the entire trap handler and stop when it returns to the caller.
 
 A `<location>` is one of:
 
-- **Hex address**: `$4000`, `0x4000`, `4000` — break when PC == addr
+- **Address**: `$4000`, `0x4000` (without a prefix, numbers are decimal), or
+  an expression such as `pc + $10` or `(a7)` — break when PC == addr
 - **Trap name**: `GetResource`, `_GetResource`, `$A9A0` — break when
   the trap is dispatched (A-line handler, before the ROM code runs)
 - **Low-memory global**: `CurApName`, `ApplZone` — shorthand for the
@@ -125,14 +132,14 @@ Breakpoint 1 at $00401A
 (dbg) break GetResource
 Breakpoint 2 on trap GetResource ($A9A0)
 (dbg) break $4000 if d0 == 0
-Breakpoint 3 at $4000 (conditional: d0 == 0)
+Breakpoint 3 at $00004000
+  condition: d0 == 0
 (dbg) break #50000
 Breakpoint 4 at instruction #50000
 (dbg) break #-50000
-(resolved to instruction #31401989)
 Breakpoint 5 at instruction #31401989
 (dbg) ignore 2 15
-Will ignore next 15 crossings of breakpoint 2.
+Will ignore the next 15 hits of 2.
 ```
 
 ### Watchpoints (memory breakpoints)
@@ -144,29 +151,26 @@ Will ignore next 15 crossings of breakpoint 2.
 | `rwatch <addr> [len]` | Break on read |
 | `awatch <addr> [len]` | Break on read or write |
 
-`<addr>` accepts hex addresses or low-memory global names.
+`<addr>` is an expression.  A low-memory global on its own gives the length
+too.
 
-The optional `if val == <v>` condition filters on the written value
-so the watchpoint only fires when a specific value is stored.  The
-`val` keyword refers to the value being written; standard comparison
-operators (`==`, `!=`, `<`, `>`, `<=`, `>=`, `&`) are supported.
+The optional `if val == <v>` condition tests the whole watched value (1, 2 or
+4 bytes) after the instruction, with `==`, `!=`, `<`, `>`, `<=`, `>=` or `&`.
 
 ```
 (dbg) watch CurApRefNum
-Watchpoint 4 on write to CurApRefNum ($0900, 2 bytes)
+Watchpoint 4: write $00000900-00000901 (CurApRefNum)
 (dbg) awatch $1000 4
-Watchpoint 5 on access to $1000 (4 bytes)
+Watchpoint 5: access $00001000-00001003
 (dbg) watch $DEAD if val == $42
-Watchpoint 6 on write to $DEAD (1 byte, if val == $42)
-(dbg) watch CurApRefNum if val != 0
-Watchpoint 7 on write to CurApRefNum ($0900, 2 bytes, if val != $0000)
+Watchpoint 6: write $0000DEAD-0000DEAD
 ```
 
-When a watchpoint fires, the debugger prints the old and new values:
+A watchpoint stops after the instruction that made the access, and shows it:
 ```
-Watchpoint 4 hit: CurApRefNum ($0900)
-  Old value: $0002
-  New value: $0003
+Watchpoint 4: write to $00000900 (CurApRefNum) by the instruction at $0040E1C2
+  old value: $0002
+  new value: $0003
 ```
 
 ### Registers
@@ -175,7 +179,7 @@ Watchpoint 4 hit: CurApRefNum ($0900)
 |---------|-------------|
 | `info reg` | Print all registers (D0–D7, A0–A7, PC, SR, USP, ISP) |
 | `print <expr>` | Print expression value |
-| `set <reg> = <val>` | Modify a register |
+| `set <reg> = <val>` | Modify a register (`set pc` resumes from there) |
 
 `<expr>` can reference registers by name (`d0`–`d7`, `a0`–`a7`, `pc`,
 `sr`, `sp`) and low-memory globals by name.  Basic arithmetic is
@@ -189,9 +193,9 @@ A0=00400000  A1=00000000  A2=00000000  A3=00000000
 A4=00000000  A5=00000000  A6=00FFFE00  A7=00FFFE00
 PC=00400200  SR=2700 [S--Z---]  USP=00000000  ISP=00FFFE00
 (dbg) print d0
-$00000000
+$00000000 (0)
 (dbg) print (a0)
-$4E750000
+$4E750000 (1316290560)
 ```
 
 ### Memory Examination
@@ -204,21 +208,23 @@ Format: `x/[count][size][format] <addr>`
 
 - **count**: number of units (default 1)
 - **size**: `b` byte, `w` word (2), `l` long (4) — default `w`
-- **format**: `x` hex (default), `d` decimal, `s` string (Mac Roman),
-  `i` disassemble, `t` type-aware struct dump (see below)
+- **format**: `x` hex (default), `d` decimal, `s` C string, `p` Pascal string
+  (both Mac Roman), `i` disassemble, `t` type-aware struct dump (see below)
+
+A space ends the format.  Examining memory never touches devices, since
+reading one can change its state: their addresses show as `--`, and give an
+error in an expression.
 
 ```
 (dbg) x/8w $400
-$000400: 0001 0002 0003 0004 0005 0006 0007 0008
-(dbg) x/4i $401A
-$00401A: 4E56 0000    LINK    A6,#0
-$00401E: 2F00         MOVE.L  D0,-(A7)
-$004020: 4EB9 0040102A JSR     $0040102A
-$004026: 4E5E         UNLK    A6
-(dbg) x/1s CurApName
-$000910: "Finder"
-(dbg) x/16b $0
-$000000: 00 04 00 00 00 00 04 00 00 00 28 00 00 00 04 1A
+$00000400: 0001 0002 0003 0004 0005 0006 0007 0008
+(dbg) x/2i $401A
+$0000401A: LINK A6, #0
+$0000401E: MOVE.L D0, -(A7)
+(dbg) x/p CurApName
+$00000910: "Finder"
+(dbg) x/2w a0 + 4
+$00012344: 0000 1234
 ```
 
 #### Structured memory display (`x/t`)
@@ -257,7 +263,10 @@ New types can be added to the `.def` file without recompiling.
 | `set *<addr>.w = <val>` | Write word (2 bytes) |
 | `set *<addr>.l = <val>` | Write long (4 bytes) |
 
-`<addr>` accepts hex addresses, register expressions, or global names.
+`<addr>` is an expression.  The `*` already means "memory at", so parentheses
+right after it only group: `*(a0 + 4)` writes at a0 + 4, and `*((a0))` at the
+address stored at a0.  A value too big for the size, or an address that can't
+be written, is an error.
 
 ```
 (dbg) set *$0900 = $03
@@ -276,21 +285,21 @@ means "write to memory at this address" rather than to a register.
 
 `<pattern>` is a sequence of hex bytes, optionally interspersed with
 `??` wildcards that match any byte.  A quoted string searches for the
-ASCII (Mac Roman) byte sequence.
+Mac Roman byte sequence; without quotes, text is an error.
 
 ```
 (dbg) find $0 $80000 4E56 0000
-$004012: 4E 56 00 00
-$00802A: 4E 56 00 00
+$00004012: 4E 56 00 00
+$0000802A: 4E 56 00 00
 2 matches
 (dbg) find $0 $80000 A9A0
-$00401C: A9 A0
+$0000401C: A9 A0
 1 match
 (dbg) find $0 $1000 "Finder"
-$000910: 46 69 6E 64 65 72
+$00000910: 46 69 6E 64 65 72
 1 match
 (dbg) find $400000 $410000 48E7 ?? ?? 2F00
-$408C00: 48 E7 FF CE 2F 00
+$00408C00: 48 E7 FF CE 2F 00
 1 match
 ```
 
@@ -370,8 +379,8 @@ When breakpoint 1 fires, the debugger:
 This lets Beatrix capture exactly the instructions inside a trap call
 without drowning in output.
 
-Every kind of breakpoint (address, trap, text, screen, power-off) works
-the same way: it stops, runs its commands, and carries on only if the
+Every kind of breakpoint (address, trap, text, screen, power-off) and
+every watchpoint works the same way: it checks its condition and ignore count, stops, runs its commands, and carries on only if the
 commands resume execution (`continue`, `step`, `finish`, a `wait`…).
 Commands after the one that resumes are not run.  Without a resuming
 command, you get the prompt.  Breakpoint commands never resume a
@@ -435,6 +444,7 @@ CInfoPBRec                union    108
 | Command | Description |
 |---------|-------------|
 | `info insn` | Print current instruction count |
+| `info time` | Print the time, to measure how long something takes (see below) |
 | `info script` | Show pending script state, default timeout, active waits |
 | `log [N]` | Show last N guest console log lines (default 20) |
 | `log grep <pattern>` | Show guest log lines matching pattern |
@@ -446,6 +456,31 @@ CInfoPBRec                union    108
 | `help [cmd]` | Show help (see below) |
 | `quit` | Exit emulator |
 
+**Timing.** `info time` prints one line:
+
+```
+(dbg) info time
+cycle=966741153 ticks=7422 since-last=4905
+```
+
+- `cycle`: CPU cycles since the start, as in the 68000 manuals.  Not the
+  scaled cycles of `wait`, which are 64 times smaller.
+- `ticks`: the guest's `Ticks` global.
+- `since-last`: CPU cycles since the previous `info time` (0 the first time).
+
+So this times the code between two addresses:
+
+```
+wait 0x12340
+info time
+wait 0x12388
+info time
+```
+
+The time includes any interrupt in between: measure several times and keep the
+smallest.  A tick has 130,240 cycles on an 8 MHz Mac and twice that on a Mac II,
+at 1× only (`--speed=0` or `--unthrottled`).
+
 ### Settings
 
 Settings are managed with `set <name> <value>` and `show [<name>]`:
@@ -454,6 +489,7 @@ Settings are managed with `set <name> <value>` and `show [<name>]`:
 |---------|------|---------|-------------|
 | `default-timeout` | duration | 0 (infinite) | Default timeout for `wait` (0 = infinite) |
 | `confirm` | bool | off | Require y/n for destructive commands (e.g. `delete` all) |
+| `disk-cost` | text | off | Time of each disk read or write, e.g. `5ms,250`. Needs `--disk-cost` at start (see SCRIPTING.md) |
 
 ```
 (dbg) set default-timeout 10s
@@ -463,7 +499,26 @@ confirm = on
 (dbg) show
 default-timeout      = 5013468970  Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)
 confirm              = on          Require y/n confirmation for destructive commands
+disk-cost            = off         Time of each disk read or write: 5ms,250 (5 ms, then 250 KB/s) or off
 ```
+
+### Errors
+
+A command that can't do what it was asked prints `Error: …` (or `Usage: …`):
+an unknown command or name, an argument it doesn't understand, text left over
+after the last argument, a file that can't be read.
+
+- **In a script** the script stops there: `FAIL (line N): <the line>`, and a
+  screenshot in `<script-dir>/fail-N.png`.  A `wait` that times out, `fail`, a
+  fatal error in the guest, and an emulator that quits before the script's end
+  do the same.
+- **With `--dbg-script` alone**, the emulator then exits with status 1.
+- **At a prompt** (`--debugger`, `--debugserver`), it stops the guest, drops the
+  rest of the script and returns to the prompt.
+- **`maxivmac debug`** stops at the first command that fails, with status 1.
+
+Finding nothing (`find`, `log grep`, `guest dialog` without a dialog) is an
+answer, not an error.
 
 ### Script Auto-Exit
 
@@ -529,41 +584,23 @@ $00008300 (33536)
 
 ---
 
-## Implementation Hooks
+## Implementation
 
-The debugger leverages existing emulator infrastructure:
+- `m68k_go_MaxCycles()` calls `Debugger::instructionHook()` before each
+  instruction.  Watchpoints, stepping, breakpoints and the prompt all happen
+  there.  After it, the CPU fetches the instruction again if a command changed
+  the PC or memory.
+- `DoCodeA()` calls `trapHook()`: trap breakpoints, and text capture.
+- `get_byte_ext()` and friends call `memoryHook()`, which only notes the hit.
+  An active watchpoint turns off the CPU's memory shortcuts, so that every
+  access gets there.
+- Screen breakpoints, timeouts and signals are checked once per tick.
+- Every breakpoint goes through `Debugger::shouldFire()` and `fire()`, and every
+  command line through `runLine()`.
+- `cmd_util.h` has what commands share: `PeekMem()` to read memory without side
+  effects, and argument parsing that reports what it doesn't understand.
 
-| Need | Existing facility |
-|------|-------------------|
-| Instruction interception | `m68k_go_MaxCycles()` loop — add check at top |
-| Register read | `m68k_getRegs()`, `m68k_getPC_public()`, `m68k_getSR_public()` |
-| Register write | Direct access to `V_regs` (new setter API) |
-| Memory read/write | `get_vm_byte/word/long()`, `put_vm_byte/word/long()` |
-| Watchpoints | `get_byte_ext()` / `put_byte_ext()` — add address check |
-| Trap breakpoints | `DoCodeA()` — check trap word against breakpoint set |
-| Trap tracing | `TrapTracer` with `DbgIO*` for unified output |
-| Instruction logging | `g_logStart` / `g_logEnd` mechanism (repurposed as toggle) |
-| I/O logging | Existing `IOR`/`IOW` log in CPU loop |
-| Trap name lookup | `trap_dict_name()`, `trap_dict_search()` |
-| Disassembly | `DisasmOneOrSave()` (existing in m68k.cpp) |
-| Instruction count | `g_instructionCount` global |
-
-### Data Structures
-
-- **BreakpointTable** — hash map keyed by PC address, value is
-  breakpoint record (id, enabled, condition, command list).
-- **TrapBreakpointTable** — hash map keyed by trap word (uint16_t).
-- **WatchpointList** — small vector (expect <10 active watchpoints);
-  checked in `get_byte_ext()`/`put_byte_ext()` slow path.
-- **Symbol tables** — sorted arrays for binary search + prefix matching.
-
-### Performance
-
-When no breakpoints/watchpoints are set and the debugger is in `run`
-mode, the per-instruction cost is a single boolean check (`g_dbg_active`).
-Breakpoints add a hash lookup per instruction.  Watchpoints only fire
-on the memory slow path (cache miss → device or unmapped region), so
-they have zero fast-path cost.
+Without `--debugger` or `--debugserver` the cost is one test per instruction.
 
 ---
 
@@ -606,11 +643,11 @@ instead of an emulator.  No emulator initialization occurs — the
 ```
 # One-shot: send command, print response, exit
 maxivmac debug "info reg"
-maxivmac debug "break $00400000"
+maxivmac debug 'break $00400000'
 maxivmac debug "step 5"
 
 # Multi-command: semicolons separate commands in one-shot mode
-maxivmac debug "break $4000; run"
+maxivmac debug 'break $4000; run'
 maxivmac debug "info reg; info insn"
 
 # Script file: read commands from file
@@ -620,18 +657,49 @@ maxivmac debug --script=session.dbg
 maxivmac debug
 
 # Explicit socket path (when multiple servers are running)
-maxivmac debug --socket=/tmp/maxivmac-dbg-42.sock "print $d0"
+maxivmac debug --socket=/tmp/maxivmac-dbg-42.sock "print d0"
 ```
 
+Quote commands with single quotes when they contain `$`, or the shell replaces
+it: `maxivmac debug 'print $d0'` prints the number $D0.
+
+One-shot commands and `--script` stop at the first command that fails, and the
+client then exits with status 1.  It also does when a `wait` times out, or when
+the emulator goes away without being told to `quit` or `exit`.
+
 **Socket auto-discovery:** when `--socket` is not provided, the client
-looks for a single `/tmp/maxivmac-dbg-*.sock` file.  If exactly one
-exists, it connects.  If multiple exist, it lists them and exits with
+looks for a single `/tmp/maxivmac-dbg-*.sock` file, after deleting those of
+emulators that are gone.  If exactly one exists, it connects.  If multiple exist, it lists them and exits with
 an error asking the user to specify `--socket=`.
+
+### Working with a running guest
+
+`continue &` answers at once and leaves the guest running.  Clients can then
+come and go:
+
+```sh
+maxivmac debug "continue &"
+maxivmac debug "info reg"                     # paused only while this runs
+maxivmac debug 'guest click 100 60; wait for 2s; guest screenshot "menu"'
+maxivmac debug "interrupt"                    # stop it, e.g. to step
+```
+
+- A `wait` started this way leaves the guest running when it is over.
+- `step`, `next` and `finish` need a stopped guest.
+- If a breakpoint stops the guest while no client is connected, the next
+  client is told why.
+- Ctrl-C in a client that waits for an answer stops the guest; a second one
+  ends the client.
+- A client that leaves, even in the middle of a `continue`, doesn't affect
+  the guest.
+
+`SIGTERM` ends the server, running or stopped.
 
 ### Protocol
 
 Text-based, one command per line.  Each response is terminated by an
-ASCII EOT byte (`\x04`) on a line by itself:
+ASCII EOT byte (`\x04`) on a line by itself, with a NAK byte (`\x15`) before it
+if the command failed:
 
 ```
 Client → Server:  step 5\n
@@ -641,8 +709,9 @@ Server → Client:  $00400E2A: 4E75  RTS\n
 ```
 
 The server accepts one client connection at a time (serialized).
-A second connection blocks until the first disconnects.  The emulator
-is single-threaded, so concurrent commands are not meaningful.
+A second one is refused with an error.  The emulator is single-threaded:
+it looks for commands once per tick while the guest runs.  While a client
+waits for an answer, the server accepts only `interrupt` from it.
 
 **One-shot mode:** connect → send → read until EOT → print → close.
 
@@ -716,6 +785,8 @@ cycles on an 8 MHz Plus/SE, 1 G on a 16 MHz Mac II.  At 1× speed this is
 exactly the guest's clock (`Ticks`, `Time`).  At higher speeds the guest
 gets more CPU per tick, so its clock advances more slowly than the
 duration: `wait for 10s` at 16× moves `Ticks` by about 38, not 600.
+To run a script quickly at 1×, use `--headless --unthrottled`: `wait for 10s`
+is then 10 s for the Mac too, and takes about half a second.
 Messages print both forms, e.g. `5013468970 scaled cycles (~10.00s)`.
 
 ```
@@ -729,14 +800,13 @@ Messages print both forms, e.g. `5013468970 scaled cycles (~10.00s)`.
 StdText, and TextBox traps.  Text is converted from MacRoman to UTF-8
 before matching.
 
-`wait screen` performs OCR on the current frame buffer and does a
-substring match on the recognized text.
+`wait screen` compares the current frame buffer with a reference PNG,
+pixel by pixel.  It does not recognise text.
 
 `wait for` simply pauses script execution for the given duration,
 allowing the guest to run freely.
 
-On a timeout the script fails: it prints `TIMEOUT (line N): …`, saves
-`<script-dir>/fail-<line>.png` and exits with status 1.
+On a timeout the script fails with `TIMEOUT (line N): …`: see "Errors".
 
 ### Guest OS Control
 
@@ -747,6 +817,8 @@ All guest interaction commands use the `guest` prefix.
 | `guest launch "path"` | Launch application via SharedDrive INIT |
 | `guest exittoshell` | Quit current app (ExitToShell via INIT) |
 | `guest shutdown` | Shut down the guest (via INIT) |
+| `guest reset` | Restart at once, like the overlay's Reboot; disks stay in |
+| `guest clipboard` | Show, `set` or `save` the host clipboard as the guest sees it (see SCRIPTING.md) |
 
 ```
 (dbg) guest launch "Shared:Apps:THINK C 5:THINK Project Manager"
@@ -754,8 +826,9 @@ All guest interaction commands use the `guest` prefix.
 (dbg) guest shutdown
 ```
 
-`launch` queues a command for the SharedDrive INIT which sets the
-working directory and calls `_Launch`.  The path uses Mac `:` separators.
+`launch` queues a command for the INIT, which starts the application
+the next time the front application asks for an event.  The path uses Mac
+`:` separators.  See [SCRIPTING.md](SCRIPTING.md#guest-launch).
 
 ### Dialog Introspection & Clicking
 
@@ -812,6 +885,7 @@ when the gesture starts.
 | `guest screenshot "name"` | Save the screen to `<script-dir>/name.png` |
 | `kill -USR1 <pid>` | Save `<script-dir>/signal-<n>.png` and keep running |
 | `kill -TERM <pid>` | (script mode) save `<script-dir>/killed.png`, flush, exit 143 |
+| `--time-limit=SECONDS` | After this much real time, save `<script-dir>/time-limit.png` and exit 124 |
 
 The signal messages say which script line is waiting, which is what a
 watchdog wants to know about a hung script.  Debugger output is flushed
@@ -850,7 +924,7 @@ guest launch "Shared:Apps:THINK C 5:THINK Project Manager"
 wait text "THINK Project"
 guest key cmd-o
 wait text "Open"
-guest type "MyProject.π"
+guest type "MyProject.π"        # Option characters work too
 guest key Return
 wait for 1M
 guest key cmd-k

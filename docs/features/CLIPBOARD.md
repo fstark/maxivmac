@@ -1,14 +1,30 @@
 # Clipboard Sync
 
-Automatic, transparent clipboard synchronization between the emulated
-Mac and the host OS.  Cut or copy on either side and the text appears
-on the other — no user action required.
+Copy on the Mac or on the host, and paste on the other side.  Text and
+images both work, separately or together, with no user action.
 
 ## Setup
 
-The ClipSync INIT must be installed in the guest Mac's System file.
-Until packaging is automated, this is a manual step — drag the INIT
-into the System Folder and reboot the emulated Mac.
+The [maxivmac INIT](../../macsrc/init/INIT.md) must be in the guest's
+System Folder (in Extensions on System 7).
+
+## What it does
+
+- **Text** is UTF-8 on the host and Mac OS Roman on the guest.  Line ends
+  are translated too (LF ↔ CR).
+- **Images** are PNG on the host and PICT on the guest.
+  - To the host, the INIT draws the PICT twice, on white and on black.
+    Pixels that differ are transparent in the PNG.
+  - To the guest, transparent areas become white, because a PICT has no
+    transparency.
+  - The depth follows the main screen: 1-bit on compact Macs and on
+    1-bit screens, 32-bit on colour screens.  Colour needs 32-Bit
+    QuickDraw (System 7, or its extension on System 6); without it,
+    images are 1-bit.
+- **Text and image together:** each copy crosses as a whole.  Host
+  applications pick the type they prefer.
+- **Only the front application is synchronised**, about twice a second,
+  and always before it receives an event.
 
 ## Limitations
 
@@ -17,70 +33,94 @@ into the System Folder and reboot the emulated Mac.
   back).  The desk scrap is updated immediately, but private-scrap
   apps cache their clipboard internally and only refresh on a genuine
   resume + `convertClipboard` event.  This is authentic Mac behavior.
-- **Large clipboard** (> 4 KB) is untested.
+  Three workarounds were tried and failed: injecting events in the
+  jGNEFilter (MultiFinder doesn't deliver `app4Evt` that way), patching
+  `WaitNextEvent` (THINK C calls `GetNextEvent`), and `PostEvent` (not
+  treated as suspend/resume).  The next step would be to trace how
+  MultiFinder itself sends suspend and resume.
+- **Images on 1-bit Macs** use a 50% threshold without dithering, so
+  photos look poor.
+- **Styles and private types stay in the guest.**  Applications in the
+  guest still exchange them with each other.
+- **Large clipboards** (text over 4 KB, images over 640×480) are
+  untested.
 
-## What it does
+## Testing
 
-- **Host → Mac:** text copied on the host appears in the Mac's desk
-  scrap within ~0.5 seconds.
-- **Mac → Host:** text copied on the Mac is pushed to the host
-  clipboard immediately.
-- **Encoding:** UTF-8 on the host, Mac OS Roman on the guest.
-  Conversion and line-ending translation (LF ↔ CR) happen
-  automatically.
-- **Data types:** TEXT and PICT.  If the Mac scrap has both, both are
-  sent — the host clipboard gets `text/plain` + `image/png`.  Host
-  apps pick whichever they prefer.
-- **PICT → Host:** The INIT renders the PICT through QuickDraw into
-  an offscreen buffer (two passes: white and black background).  The
-  host composites the passes to compute alpha, encodes as PNG, and
-  places on the host clipboard.
-- **Host → Mac:** The INIT queries host image dimensions, allocates
-  a buffer, receives decoded pixels, and creates a PICT via
-  `OpenPicture`/`CopyBits`/`ClosePicture`.
-- **Transparency:** Two-pass alpha detection: pixels that differ
-  between white-bg and black-bg renders are transparent.
-- **Depth:** Matches main screen — 1-bit BitMap on compact Macs,
-  32-bit GWorld on color Macs.
+`macsrc/tests/clipboard.sh` checks the INIT on System 6.0.8, on a Plus and
+a Mac II: two applications under MultiFinder, text and image together, and
+two images of the same size.  It takes about 30 seconds and is not part of
+`ctest`.  Give it another INIT's directory to test that one.
+
+A headless run has no system clipboard.  In a script, `guest clipboard set`
+stands in for a copy made on the host, and `guest clipboard` shows what the
+guest copied (see [SCRIPTING.md](SCRIPTING.md)).  With `--diag=CLIP`, the
+INIT logs each import and export.
+
+Never tested, by hand or by script:
+
+- MacPaint lasso copy: the surroundings should be transparent.
+- MacWrite copy with a picture in it.
+- A full-screen copy on a colour Mac II.
 
 ## Architecture
 
 ```
-┌──────────────────────────────────────────────────┐
-│  Guest Mac                                       │
-│                                                  │
-│  Application ──► Desk Scrap (ScrapCount @ $0968) │
-│       ▲                      │                   │
-│       │                      ▼                   │
-│  ClipSync INIT (jGNEFilter)                      │
-│    polls ScrapCount + ClipSeqNo every 30 ticks   │
-│    reads/writes desk scrap via Toolbox calls      │
-│    talks to host via register block I/O           │
-└──────────────┬───────────────────────────────────┘
-               │  memory-mapped registers
-               │  at extnBlockBase + $20
-               ▼
-┌──────────────────────────────────────────────────┐
-│  Emulator (C++)                                  │
-│                                                  │
-│  extn_clip.cpp                                   │
-│    dispatches clipboard commands ($100–$10B)      │
-│    reads/writes guest RAM directly                │
-│    converts UTF-8 ↔ Mac OS Roman                 │
-│              │                                   │
-│              ▼                                   │
-│  extn_clip_pict.cpp                              │
-│    PictExport/PictHasImage/PictImport handlers   │
-│    two-pass compositing via pict_convert.cpp     │
-│              │                                   │
-│              ▼                                   │
-│  clipboard.cpp (platform layer)                  │
-│    SDL_GetClipboardText / SDL_SetClipboardText   │
-│    SDL_GetClipboardData / SDL_SetClipboardData   │
-└──────────────────────────────────────────────────┘
+Application ── desk scrap (ScrapCount, $0968)
+                   │
+maxivmac INIT      │ clip.c, pict.c, called from the jGNEFilter
+                   │ register block at extnBlockBase + $20
+───────────────────┼──────────────────────────────────────────
+extn_clip.cpp      │ commands $100-$10D
+extn_clip_pict.cpp │ PICT pixels ↔ PNG (pict_convert.cpp)
+                   │
+HostPasteboard     │ the current contents, whoever copied them
+                   │
+SystemClipboard    │ SDL, or NSPasteboard for writing on macOS
 ```
 
-## Components
+### Host: `HostPasteboard`
+
+It holds one copy of the clipboard, which every guest query reads.
+
+- **`seq` counts host copies only.**  Contents are compared whole when the
+  system reports a change, so our own writes coming back don't count, and
+  a new image of the same size does.
+- **A guest copy is staged** between `ClipBegin` and `ClipCommit`, then
+  written to the system in one go.  Without `ClipBegin` (older INITs),
+  each export replaces the clipboard at once.
+- **The system clipboard is attached only when there is a window.**
+- On macOS, writing goes through `NSPasteboard`: SDL publishes the text
+  under the wrong type when there is also an image, and loses the contents
+  when the app quits.
+
+### Guest: which application may sync
+
+Under MultiFinder each application has its own scrap and its own
+`ScrapCount` (Technical Note #180).  When the user copies, MultiFinder
+changes the others' `ScrapCount` at once, but gives them the new contents
+only when they come to the front.  Two rules follow:
+
+1. **A background application must not export.**  It could send its old
+   scrap over the new copy.
+2. **Every application must import a host copy itself.**  A scrap written
+   by the INIT is not a user Copy, so MultiFinder does not pass it on.
+
+Nothing tells a filter which application is in front on System 6.  User
+input only goes to the front one, so it is the last application that
+received a click, a key or an activate event.  If it stops asking for
+events for a second, another one takes over.
+
+For each application, keyed by `CurApRefNum` ($0900), the host remembers
+the last `seq` it imported and its `ScrapCount` (`ClipKVSet`).  This is
+cleared when the guest restarts.  Then, on each sync:
+
+- A host copy this application hasn't seen: import it.  This comes first,
+  because `ScrapCount` may have changed for an older copy elsewhere.
+- Otherwise, if `ScrapCount` changed: export.
+
+There is no loop: a guest copy doesn't change `seq`, and an import records
+the new `ScrapCount`.
 
 ### Register block I/O (`machine.cpp`)
 
@@ -109,92 +149,24 @@ Address varies by model:
 - Compact Macs (Plus, SE, Classic, etc.): `$F0C020`
 - Mac II: `$50F0C020`
 
-### Clipboard commands (`extn_clip.cpp`)
+### Commands
 
 | Command      | Code  | Parameters                          | Returns                    |
 |--------------|-------|-------------------------------------|----------------------------|
-| ClipVersion  | $100  | —                                   | p0 = version (currently 3) |
+| ClipVersion  | $100  | —                                   | p0 = version (4)           |
 | ClipExport   | $101  | p0 = buffer addr, p1 = byte count   | result                     |
 | ClipImport   | $102  | p0 = buffer addr, p1 = capacity     | p1 = actual byte count     |
-| ClipHasData  | $103  | —                                   | p0 = 1 if host has text    |
+| ClipHasData  | $103  | —                                   | p0 = 1 if there is text    |
 | ClipGetLen   | $104  | —                                   | p0 = byte count            |
-| ClipSeqNo    | $105  | —                                   | p0 = sequence number       |
+| ClipSeqNo    | $105  | —                                   | p0 = number of host copies, p1 = 1 if the contents were copied in the guest |
 | ClipKVSet    | $106  | p0 = key, p1 = value                | result                     |
 | ClipKVGet    | $107  | p0 = key                            | p0 = value (0 if unset)    |
 | ClipDbgLog   | $108  | p0 = format string addr, p1–p6 args | result                     |
-| PictExport   | $109  | p0 = BitMap/PixMap ptr, p1 = pass   | result                     |
+| PictExport   | $109  | p0 = BitMap/PixMap ptr, p1 = pass (0 white, 1 black) | result    |
 | PictHasImage | $10A  | —                                   | p0 = has?, p1 = w, p2 = h  |
-| PictImport   | $10B  | p0 = buf, p1 = rowBytes, p2 = depth, p3 = w, p4 = h | result   |
-
-`ClipSeqNo` increments whenever the host clipboard changes (text or
-image).  The guest polls it to detect new content without reading the
-full clipboard.  After a `ClipExport` or `PictExport`, the sequence
-number is not bumped — this prevents feedback loops.
-
-`ClipKVSet` / `ClipKVGet` provide a host-side key-value store that
-the INIT uses to track per-app sync state under MultiFinder (avoids
-A5/globals issues across partitions).
-
-### Platform layer (`clipboard.h` / `clipboard.cpp`)
-
-Three functions, backed by SDL3:
-
-- `hostClipHasText()` — wraps `SDL_HasClipboardText()`
-- `hostClipGetTextMacRoman()` — gets UTF-8, converts to Mac OS Roman,
-  swaps LF → CR
-- `HostClipSetText(buf, len)` — swaps CR → LF, converts Mac OS Roman
-  to UTF-8, calls `SDL_SetClipboardText()`
-- `HostClipHasImage(w, h)` — checks for `image/png` on host clipboard,
-  reads PNG header for dimensions via `stbi_info_from_memory`
-- `HostClipGetImageRGBA(w, h)` — decodes PNG from host clipboard to
-  RGBA pixels via `stbi_load_from_memory`
-- `HostClipSetImage(png, len)` — places PNG data on host clipboard
-  via `SDL_SetClipboardData`
-
-Without SDL (`HAVE_SDL` undefined), all functions return false/empty.
-
-### ClipSync INIT (`macsrc/clipsync/init.c`)
-
-A small 68k INIT (THINK C code resource) loaded at boot from the
-System file.  This is the recommended Mac-side component for all
-configurations including MultiFinder.
-
-**Install sequence:**
-
-1. Finds extension register base via the `SonyVarsPtr` chain ($0134)
-2. Verifies `ClipVersion` ≥ 2
-3. Allocates `FilterGlobals` in the system heap
-4. Stores globals pointer at low-memory $0B00
-5. Saves previous `jGNEFilter` ($029A), installs its own
-6. Seeds per-app KV state for the startup app
-7. `DetachResource` + `HLock` to stay resident
-
-**Sync loop (fires on every `GetNextEvent` / `WaitNextEvent`):**
-
-- Throttled to every 30 ticks (~0.5 s)
-- Uses `CurApRefNum` ($0900) as per-app key
-- **Host → Mac:** compares `ClipSeqNo` vs KV-stored last sequence;
-  if different → `ClipGetLen` + `ClipImport` + `ZeroScrap` +
-  `PutScrap('TEXT', ...)`
-- **Mac → Host:** compares low-memory `ScrapCount` ($0968) vs
-  KV-stored last count; if different → `GetScrap('TEXT', ...)` +
-  `ClipExport`
-- Properly chains to any previous jGNEFilter
-
-Because the jGNEFilter runs in each app's partition context, it
-bypasses MultiFinder's per-partition scrap isolation.
-
-### ClipSync console app (`macsrc/clipsync/main.c`)
-
-A standalone THINK C console application that performs the same
-bidirectional sync in a polling loop.  Useful for testing or for
-single-app (non-MultiFinder) environments.
-
-### Legacy DAs (`macsrc/clipin/`, `macsrc/clipout/`)
-
-`ClipIn` and `ClipOut` are classic desk accessories using the older
-parameter-block extension interface.  They perform one-shot
-host→Mac and Mac→host transfers respectively, then auto-close.
+| PictImport   | $10B  | p0 = buf, p1 = rowBytes, p2 = depth, p3 = w, p4 = h | result     |
+| ClipCommit   | $10C  | —                                   | same as ClipSeqNo          |
+| ClipBegin    | $10D  | —                                   | result                     |
 
 ## 68k calling convention
 
@@ -214,17 +186,11 @@ Four instructions per call:
 
 | File | Purpose |
 |------|---------|
-| `src/core/extn_clip.h` | Dispatcher interface |
-| `src/core/extn_clip.cpp` | Command handlers + debug console |
-| `src/core/extn_clip_pict.h` | PICT command handler interface |
-| `src/core/extn_clip_pict.cpp` | PictExport/PictHasImage/PictImport handlers |
-| `src/core/pict_convert.h` | Pixel compositing + format conversion interface |
-| `src/core/pict_convert.cpp` | Two-pass alpha compositing, PNG encode, RGBA↔Mac |
-| `src/platform/common/clipboard.h` | Platform abstraction |
-| `src/platform/common/clipboard.cpp` | SDL3 implementation + encoding |
-| `src/platform/clipboard_image.h` | Image clipboard (host → SDL) |
-| `src/platform/clipboard_image.cpp` | SDL3 image clipboard via callback |
-| `src/core/machine.cpp` | Register block ATT dispatch |
-| `src/core/machine_config.h` | Extension block base address + size |
-| `macsrc/init/clip.c` | Clipboard sync loop (jGNEFilter) |
-| `macsrc/init/pict.c` | PICT export/import (guest side) |
+| `src/core/extn_clip.*` | Text, sequence and key-value commands |
+| `src/core/extn_clip_pict.*` | Image commands |
+| `src/core/pict_convert.*` | Two-pass alpha, PNG, RGBA ↔ Mac pixels |
+| `src/platform/host_pasteboard.*` | `HostPasteboard` |
+| `src/platform/system_clipboard.*`, `platform_macos.mm` | System clipboard |
+| `src/debugger/cmd_clipboard.cpp` | `guest clipboard` |
+| `macsrc/init/clip.c` | Sync logic, text (guest side) |
+| `macsrc/init/pict.c` | Images (guest side) |

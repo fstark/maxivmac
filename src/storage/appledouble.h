@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace appledouble
@@ -110,11 +111,16 @@ uint32_t ResourceForkSize(const std::filesystem::path &hostPath);
 std::vector<uint8_t> ReadResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
 									  uint32_t count);
 
-void WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
+// Forks above this size are refused.  The whole fork is held in memory, and
+// the Resource Manager can't address more than 16 MB.
+inline constexpr uint32_t kMaxResourceForkSize = 0x01000000;
+
+// Return false, changing nothing, if the fork would exceed the maximum.
+bool WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
 					   std::span<const uint8_t> data);
 
-void SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize);
-void SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize,
+bool SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize);
+bool SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize,
 						 const TypeMap &typeMap);
 
 /* ── Composite query ──────────────────────────────── */
@@ -133,6 +139,10 @@ std::vector<uint8_t> MacRomanFromUTF8File(const std::filesystem::path &hostPath)
 uint32_t MacRomanSizeFromUTF8File(const std::filesystem::path &hostPath);
 void UTF8FileFromMacRoman(const std::filesystem::path &hostPath, std::span<const uint8_t> macRoman);
 
+// Truncate or zero-extend a UTF-8 file so that it holds macRomanSize Mac
+// characters.  Returns false if the file can't be resized.
+bool SetTextFileSize(const std::filesystem::path &hostPath, uint32_t macRomanSize);
+
 /* ── Filename escaping ────────────────────────────── */
 
 std::string HostNameFromMac(std::string_view macName);
@@ -145,6 +155,8 @@ bool IsSidecar(std::string_view name);
 /* ── Sidecar lifecycle ────────────────────────────── */
 
 bool DeleteWithSidecar(const std::filesystem::path &hostPath);
-bool RenameWithSidecar(const std::filesystem::path &oldPath, const std::filesystem::path &newPath);
+// Never replaces an existing file: fails with std::errc::file_exists.
+std::error_code RenameWithSidecar(const std::filesystem::path &oldPath,
+								  const std::filesystem::path &newPath);
 
 } // namespace appledouble

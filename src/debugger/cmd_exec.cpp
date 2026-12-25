@@ -4,20 +4,30 @@
 
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
-#include "debugger/symbols.h"
+#include "debugger/cmd_util.h"
 
 #include "core/machine.h"
 #include "cpu/m68k.h"
 
-#include <cstdio>
-
-void CmdRun(Debugger &dbg, const std::vector<Token> &)
+void CmdRun(Debugger &dbg, const std::vector<Token> &args)
 {
+	const bool background = !args.empty() && args[0].isOperator("&");
+	if (!ExpectEnd(dbg, args, background ? 1 : 0)) return;
+	if (background && !dbg.io().isSocket())
+	{
+		dbg.error("'&' needs --debugserver: here, press Ctrl-C to stop the guest");
+		return;
+	}
+	if (background) dbg.runInBackground();
 	// Resume a suspended script, unless this is a breakpoint's command list,
 	// or the script is waiting on its own condition (the wait resumes it).
-	if (!dbg.inBreakpointCommands() && !dbg.scriptWaitPending() && dbg.tryResumeScript(nullptr))
+	if (!dbg.inBreakpointCommands() && !dbg.inScript() && !dbg.scriptWaitPending() &&
+		dbg.hasPendingScript())
+	{
+		dbg.tryResumeScript();
 		return;
+	}
+	if (background) return;
 	dbg.io().write("[running]\n");
 	dbg.setRunning();
 }
@@ -27,44 +37,29 @@ void CmdContinue(Debugger &dbg, const std::vector<Token> &args)
 	CmdRun(dbg, args);
 }
 
+/* Stepping starts from the current instruction */
+static bool RequireStopped(Debugger &dbg)
+{
+	if (dbg.isStopped()) return true;
+	dbg.error("the guest is running: 'interrupt' it first");
+	return false;
+}
+
 void CmdStep(Debugger &dbg, const std::vector<Token> &args)
 {
-	uint32_t n = 1;
-	if (!args.empty() && args[0].isNumber()) n = args[0].numValue;
-	if (n == 0) n = 1;
-	dbg.setStepping(n);
+	uint32_t n;
+	if (ParseCount(dbg, args, n) && RequireStopped(dbg)) dbg.setStepping(n);
 }
 
 void CmdNext(Debugger &dbg, const std::vector<Token> &args)
 {
-	uint32_t n = 1;
-	if (!args.empty() && args[0].isNumber()) n = args[0].numValue;
-	if (n == 0) n = 1;
-
-	/* Read opcode at current PC */
-	uint32_t pc = m68k_getPC_public();
-	uint16_t opcode = get_vm_word(pc);
-
-	/* BSR: 0110xxx[xx], JSR: 0100111010xxxxxx, A-line trap: 1010xxxxxxxxxxxx */
-	bool isCall = false;
-	if ((opcode & 0xFF00) == 0x6100) isCall = true; /* BSR */
-	if ((opcode & 0xFFC0) == 0x4E80) isCall = true; /* JSR */
-	if ((opcode & 0xF000) == 0xA000) isCall = true; /* A-line trap */
-
-	if (isCall)
-	{
-		uint32_t d[8], a[8];
-		m68k_getRegs(d, a);
-		dbg.setNexting(a[7], n); /* saved SP + remaining count */
-	}
-	else
-	{
-		dbg.setStepping(n);
-	}
+	uint32_t n;
+	if (ParseCount(dbg, args, n) && RequireStopped(dbg)) dbg.next(n);
 }
 
-void CmdFinish(Debugger &dbg, const std::vector<Token> &)
+void CmdFinish(Debugger &dbg, const std::vector<Token> &args)
 {
+	if (!ExpectEnd(dbg, args, 0) || !RequireStopped(dbg)) return;
 	uint32_t d[8], a[8];
 	m68k_getRegs(d, a);
 	dbg.io().write("[finishing, SP=$%08X]\n", a[7]);
@@ -73,44 +68,30 @@ void CmdFinish(Debugger &dbg, const std::vector<Token> &)
 
 void CmdUntil(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.empty() || args[0].isEnd())
+	const std::string text = JoinTokens(args, 0);
+	if (text.empty())
 	{
-		dbg.io().write("Usage: until <addr>\n");
+		dbg.usage("until <addr>");
 		return;
 	}
-
-	uint32_t addr = 0;
-	if (args[0].isNumber())
+	Location loc;
+	if (!ParseLocation(dbg, text, loc)) return;
+	if (loc.trapWord != 0)
 	{
-		addr = args[0].numValue;
+		dbg.error("'%s' is a trap: use 'wait trap %s'", text.c_str(), text.c_str());
+		return;
 	}
-	else
-	{
-		/* Try symbol lookup */
-		uint16_t tw;
-		if (!SymbolsResolve(args[0].text, addr, tw))
-		{
-			dbg.io().write("Cannot resolve '%s'\n", args[0].text.c_str());
-			return;
-		}
-		if (tw != 0)
-		{
-			dbg.io().write("'%s' is a trap — use 'wait trap %s' instead.\n",
-						   args[0].text.c_str(), args[0].text.c_str());
-			return;
-		}
-	}
-
-	dbg.io().write("[running until $%08X]\n", addr);
-	dbg.setUntil(addr);
+	dbg.io().write("[running until $%08X]\n", loc.addr);
+	dbg.setUntil(loc.addr);
 }
 
 void CmdSource(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.empty() || args[0].isEnd())
+	const std::string path = JoinTokens(args, 0);
+	if (path.empty())
 	{
-		dbg.io().write("Usage: source <path>\n");
+		dbg.usage("source <path>");
 		return;
 	}
-	SourceFile(dbg, args[0].text);
+	if (!SourceFile(dbg, path)) dbg.setFailed();
 }

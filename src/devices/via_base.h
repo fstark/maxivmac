@@ -75,6 +75,15 @@ public:
 	bool T1Running = true;
 	uint64_t T1LastTime = 0;
 	bool T2Running = true;
+	/*
+		Set when timer 2 is loaded with a short interval.  The timers
+		pause during the extra cycles of speeds above 1x, but timer 2
+		must then keep running: executing too many instructions during a
+		short interval can crash code that plays sounds.  Known cases:
+		the completion sound in Jigsaw Puzzle (Captain's Software),
+		HyperCard's ballerina demo and "The Manhole", alert sounds in
+		the Sound control panel, and ResEdit's "Try Scale With Sound".
+	*/
 	bool T2C_ShortTime = false;
 	uint64_t T2LastTime = 0;
 

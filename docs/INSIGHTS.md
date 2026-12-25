@@ -5,8 +5,8 @@ Architecture reference for the current (post-Phase-5) codebase.
 > **History:** The original minivmac codebase used a 3-stage build pipeline,
 > custom type aliases (`ui3b` → `uint8_t`, etc.), visibility macros
 > (`LOCALPROC` → `static void`, etc.), and per-model compile-time `#define`s.
-> All of that has been replaced.  For the original analysis and the complete
-> old→new file mapping, see `docs/done/PLAN-3.md`.
+> All of that has been replaced.  See "Original file names" at the end to
+> compare with the original code (branch `origin/reference`).
 >
 > The CPU emulator descends from the **Un*x Amiga Emulator (UAE)** by Bernd
 > Schmidt (adapted by Philip Cummins via vMac).  FPU emulation by Ross Martin.
@@ -135,3 +135,53 @@ constants live in `src/core/emulation_config.h`:
 CPU feature flags (`Use68020`, `EmFPU`, `EmMMU`) are now pure runtime fields in
 `MachineConfig` — no compile-time defines.  The dispatch table is fixed up in
 `M68KITAB_setup()` based on the runtime values.
+
+---
+
+## Why the backend owns the main loop
+
+ImGui has to draw every host frame, even when the guest screen hasn't
+changed, and has to see input events before anything else.  It can't sit
+under a core loop that blocks.  So the backend runs the loop and calls the
+core, and `PlatformBackend` has no "present", "poll" or "delay" call.
+
+---
+
+## Original file names
+
+Where the code from the original Mini vMac (`src/` in branch
+`origin/reference`) lives now.  Names without an extension cover the `.c`
+and `.h` files.
+
+| Original | Now in `src/` |
+|----------|---------------|
+| `GLOBGLUE` | `core/machine.cpp` |
+| `PROGMAIN` | `core/main.cpp` |
+| `ENDIANAC.h` | `core/endian.h` |
+| `PICOMMON.h` | `core/common.h` |
+| `MINEM68K` | `cpu/m68k.cpp` |
+| `M68KITAB` | `cpu/m68k_tables.cpp` |
+| `DISAM68K` | `cpu/disasm.cpp` |
+| `FPCPEMDV.h` | `cpu/fpu_emdev.h` |
+| `FPMATHEM.h` | `cpu/fpu_math.h` |
+| `VIAEMDEV, VIA2EMDV` | `devices/via_base.cpp` |
+| `IWMEMDEV` | `devices/iwm.cpp` |
+| `SCCEMDEV` | `devices/scc.cpp` |
+| `RTCEMDEV` | `devices/rtc.cpp` |
+| `ROMEMDEV` | `devices/rom.cpp` |
+| `SCSIEMDV` | `devices/scsi.cpp` |
+| `SONYEMDV` | `devices/sony.cpp` |
+| `SCRNEMDV` | `devices/screen.cpp` |
+| `VIDEMDEV` | `devices/video.cpp` |
+| `MOUSEMDV` | `devices/mouse.cpp` |
+| `ADBEMDEV` | `devices/adb.cpp` |
+| `ASCEMDEV` | `devices/asc.cpp` |
+| `SNDEMDEV` | `devices/sound.cpp` |
+| `KBRDEMDV` | `devices/keyboard.cpp` |
+| `PMUEMDEV` | `devices/pmu.cpp` |
+| `ADBSHARE.h` | `devices/adb_shared.h` |
+| `SCRNHACK.h` | `devices/screen_hack.h` |
+| `OSGLUAAA.h` | `platform/platform.h` |
+| `COMOSGLU.h` | `platform/common/osglu_common.cpp` |
+| `PBUFSTDC.h` | `platform/common/param_buffers.cpp` |
+| `DATE2SEC.h` | `platform/common/date_to_sec.h` |

@@ -815,7 +815,7 @@ TEST_CASE("RenameWithSidecar moves file and sidecar")
 	SetFinderInfo(old_p, custom);
 
 	auto new_p = std::filesystem::temp_directory_path() / "ren_new.txt";
-	CHECK(RenameWithSidecar(old_p, new_p));
+	CHECK_FALSE(RenameWithSidecar(old_p, new_p)); // no error
 	CHECK_FALSE(std::filesystem::exists(old_p));
 	CHECK_FALSE(std::filesystem::exists(SidecarPathFor(old_p)));
 	CHECK(std::filesystem::exists(new_p));
@@ -828,7 +828,7 @@ TEST_CASE("RenameWithSidecar file with no sidecar")
 {
 	auto old_p = writeTempFile("data", "ren_noscar.txt");
 	auto new_p = std::filesystem::temp_directory_path() / "ren_noscar2.txt";
-	CHECK(RenameWithSidecar(old_p, new_p));
+	CHECK_FALSE(RenameWithSidecar(old_p, new_p)); // no error
 	CHECK(std::filesystem::exists(new_p));
 	CHECK_FALSE(std::filesystem::exists(SidecarPathFor(new_p)));
 	std::filesystem::remove(new_p);
@@ -870,4 +870,57 @@ TEST_CASE("GetFileInfo with sidecar")
 	CHECK(info.dataForkSize == 5);
 	CHECK(info.isText == false);
 	DeleteWithSidecar(p);
+}
+
+/* ── Files that vanish or are damaged ─────────────── */
+
+namespace
+{
+
+std::filesystem::path makeCleanDir()
+{
+	auto d = std::filesystem::temp_directory_path() / "test_ad_damage";
+	std::filesystem::remove_all(d);
+	std::filesystem::create_directory(d);
+	return d;
+}
+
+} // namespace
+
+TEST_CASE("File queries survive a missing file")
+{
+	auto dir = makeCleanDir();
+	auto p = dir / "gone";
+	FileInfo info;
+	CHECK_NOTHROW(info = GetFileInfo(p));
+	CHECK(info.dataForkSize == 0);
+	CHECK_NOTHROW(SetModDate(p, 0));
+}
+
+TEST_CASE("Clearing Finder info survives a folder that can't be written")
+{
+	auto dir = makeCleanDir();
+	auto p = dir / "file.txt";
+	std::ofstream(p) << "x";
+	SetFinderInfo(p, {classic::FourCC("APPL"), classic::FourCC("test"), 0});
+	std::filesystem::permissions(dir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+	CHECK_NOTHROW(SetFinderInfo(p, FinderInfoFromExtension(".txt")));
+	CHECK_NOTHROW(SetResourceForkSize(p, 0));
+	std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
+}
+
+TEST_CASE("ParseSidecar rejects an entry whose end wraps around")
+{
+	auto dir = makeCleanDir();
+	auto p = dir / "file";
+	std::ofstream(p) << "x";
+	std::vector<uint8_t> data(20, 0xAB);
+	WriteResourceFork(p, 0, data);
+	auto sc = SidecarPathFor(p);
+	std::fstream f(sc, std::ios::in | std::ios::out | std::ios::binary);
+	f.seekp(26 + 4); // first entry: offset, then length
+	const unsigned char bad[8] = {0xFF, 0xFF, 0xFF, 0xF0, 0x00, 0x00, 0x00, 0x20};
+	f.write(reinterpret_cast<const char *>(bad), 8);
+	f.close();
+	CHECK_FALSE(detail::ParseSidecar(sc).valid);
 }

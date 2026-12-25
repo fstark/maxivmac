@@ -36,8 +36,10 @@ The overlay shows three states:
 | Current    | `Mac II · System 6.0.7 · INIT dev-abc`  | white  |
 | Stale      | `Mac II · System 6.0.7 · INIT dev-abc`  | yellow |
 
-"Stale" means the INIT version string doesn't match the host's
-`MAXIVMAC_VERSION`.
+"Stale" means that the INIT isn't the one we ship.  Its version is read
+from `macsrc/init/._maxivmac INIT` when the app is built
+(`cmake/GenerateVersion.cmake`), so a new version of the app doesn't make
+an unchanged INIT stale.
 
 ## Building the INIT
 
@@ -109,7 +111,7 @@ legacy ID from the old SharedDrive-only INIT.  Move to ID 128
 ### Clipboard errors are silent
 
 `SyncClipboard()` returns void and ignores all errors from
-`ExportMacToHost` / `ImportHostToMac`.  If clipboard transfer fails,
+its import and export.  If clipboard transfer fails,
 nothing is logged.  Add `dbg_log` calls on error paths so failures
 are visible in the debug console.
 

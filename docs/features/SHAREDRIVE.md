@@ -94,8 +94,17 @@ Every mounted drive is assigned a small integer **slot number**
 ## Supported systems
 
 - **System 6** (primary target).  No File System Manager required.
-- **System 7.0–7.1** also works — the trap-patching approach is
-  compatible; HFS-specific traps (`_HFSDispatch`) are supported.
+- **System 7** works in part.  Results noted on 10 July 2026, by hand:
+
+  | System | Mac Plus | Mac II |
+  |--------|----------|--------|
+  | 6.0.8 | works, eject works | works, eject works |
+  | 7.0.1 | works, eject fails (-56) | works, eject fails (-56) |
+  | 7.1 | not tested | not tested |
+  | 7.5.3 | **crashes** (bomb) | works, eject fails (-56) |
+
+  A fix for the eject error (`3c36bb5`) was committed at about the same
+  time, so those results need a retest.
 - MultiFinder: supported.  The INIT patches OS traps globally.
 
 ## What it looks like
@@ -193,15 +202,14 @@ Every mounted drive is assigned a small integer **slot number**
 
 - **Flat namespace limit:** filenames longer than 31 characters are
   truncated to fit HFS conventions.
-- **No live refresh.**  The catalog is built at mount time.  Files
-  added to the host folder after boot are not visible until the
-  volume is ejected and re-mounted.
+- **Host changes appear after about 2 seconds**, but only in the GUI:
+  headless runs never refresh (SD-23 in [ANALYSIS.md](../ANALYSIS.md)).
 - **No persistent file IDs.**  CNIDs are ephemeral — assigned by a
   monotonic counter starting at 16, re-assigned on each mount.
   Aliases pointing into the volume resolve by name only.
 - **Directory delete** requires the directory to be empty.
-- **System 7.5+ with FSM** is not targeted (the trap-patching
-  approach may conflict with the native File System Manager).
+- **The File System Manager of later System 7 versions** is not used;
+  see "Background" in [SHAREDRIVE_DESIGN.md](SHAREDRIVE_DESIGN.md).
 - **[NEW] Maximum 8 drives.**  At most 8 shared drives can be
   mounted simultaneously.
 

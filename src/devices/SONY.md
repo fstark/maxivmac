@@ -190,6 +190,13 @@ Implements the Toolbox-level `.Sony` device driver operations:
 | `kCmndSonyOpenB` | 6 | Open phase B — initialize SonyVars, drive queue |
 | `kCmndSonyOpenC` | 7 | Open phase C — set mount callback address |
 | `kCmndSonyMount` | 8 | Mount a disk — set drive variables, return event message |
+| `kCmndPrimeWait` | 9 | With `--disk-cost` only: is the wait before Prime over? 1 = ask again, 0 = go on |
+
+With `--disk-cost`, `Sony_InstallWait()` (rom.cpp) adds a small loop after the disk
+icon and makes it the driver's Prime routine.  It sends `kCmndPrimeWait` until the
+answer is 0, then jumps to the normal Prime.  The host can't simply remove the
+cycles: a wait of several ticks would lose vertical blanking interrupts.  The
+timing is in `disk_cost.cpp`.
 
 ---
 

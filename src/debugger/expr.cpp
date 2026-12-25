@@ -15,6 +15,7 @@
 #include "debugger/symbols.h"
 
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 
 static void SkipSpaces(std::string_view text, int &pos)
@@ -122,32 +123,31 @@ bool ExprParseValue(std::string_view text, int &pos, const ExprContext &ctx, uin
 		}
 		++pos;
 
-		/* Check for size suffix: .b, .w, .l */
-		if (pos + 1 < static_cast<int>(text.size()) && text[pos] == '.')
+		/* Size suffix: .b, .w, .l (the default) */
+		int bytes = 4;
+		if (pos < static_cast<int>(text.size()) && text[pos] == '.')
 		{
-			char sz = std::tolower(static_cast<unsigned char>(text[pos + 1]));
-			if (sz == 'b')
+			const char sz =
+				pos + 1 < static_cast<int>(text.size())
+					? static_cast<char>(std::tolower(static_cast<unsigned char>(text[pos + 1])))
+					: '\0';
+			if (sz != 'b' && sz != 'w' && sz != 'l')
 			{
-				pos += 2;
-				outVal = ctx.readByte ? ctx.readByte(addr) : 0;
-				return true;
+				outErr = "expected .b, .w or .l after ')'";
+				return false;
 			}
-			else if (sz == 'w')
-			{
-				pos += 2;
-				outVal = ctx.readWord ? ctx.readWord(addr) : 0;
-				return true;
-			}
-			else if (sz == 'l')
-			{
-				pos += 2;
-				/* fall through to readLong below */
-			}
+			pos += 2;
+			bytes = (sz == 'b') ? 1 : (sz == 'w') ? 2 : 4;
 		}
-		if (ctx.readLong)
-			outVal = ctx.readLong(addr);
-		else
-			outVal = 0;
+		outVal = 0;
+		if (ctx.read && !ctx.read(addr, bytes, outVal))
+		{
+			char buf[64];
+			std::snprintf(buf, sizeof(buf), "no memory at $%08X (a device, or nothing)",
+						  static_cast<unsigned>(addr));
+			outErr = buf;
+			return false;
+		}
 		return true;
 	}
 
@@ -366,45 +366,51 @@ static bool EvalComparison(uint32_t lhs, int op, uint32_t rhs)
 	}
 }
 
-bool ExprCheck(std::string_view text, const ExprContext &ctx, std::string &outErr)
+/* parseOnly: go through the whole text, whatever the comparisons give */
+static bool ParseCondition(std::string_view text, const ExprContext &ctx, bool parseOnly,
+						   std::string &outErr)
 {
 	int pos = 0;
 
 	for (;;)
 	{
-		/* Parse lhs */
 		uint32_t lhs;
 		if (!ParseAdditiveExpr(text, pos, ctx, lhs, outErr)) return false;
 
-		/* Parse operator */
 		int op;
 		if (!ParseCompOp(text, pos, op))
 		{
-			outErr = "expected comparison operator";
+			outErr = "expected a comparison: == != < > <= >= &";
 			return false;
 		}
 
-		/* Parse rhs */
 		uint32_t rhs;
 		if (!ParseAdditiveExpr(text, pos, ctx, rhs, outErr)) return false;
 
-		if (!EvalComparison(lhs, op, rhs)) return false;
+		if (!parseOnly && !EvalComparison(lhs, op, rhs)) return false;
 
-		/* Check for && conjunction */
 		SkipSpaces(text, pos);
 		if (pos + 1 < static_cast<int>(text.size()) && text[pos] == '&' && text[pos + 1] == '&')
 		{
 			pos += 2;
 			continue;
 		}
-
-		/* End of expression or trailing text */
-		SkipSpaces(text, pos);
 		if (pos < static_cast<int>(text.size()))
 		{
-			outErr = "unexpected trailing text in condition";
+			outErr = "unexpected '" + std::string(text.substr(pos)) + "' in the condition";
 			return false;
 		}
 		return true;
 	}
+}
+
+bool ExprCheck(std::string_view text, const ExprContext &ctx, std::string &outErr)
+{
+	return ParseCondition(text, ctx, false, outErr);
+}
+
+bool ExprValidate(std::string_view text, std::string &outErr)
+{
+	const ExprContext ctx{}; /* no reader: dereferences give 0 */
+	return ParseCondition(text, ctx, true, outErr);
 }

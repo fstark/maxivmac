@@ -44,6 +44,23 @@ bool ScreenMatcher::loadReference(const std::filesystem::path &png)
 	return true;
 }
 
+bool LoadReferenceImage(Debugger &dbg, const std::string &name, ScreenMatcher &matcher)
+{
+	if (!matcher.loadReference(dbg.scriptRelative(name)))
+	{
+		dbg.error("cannot load the reference image '%s'", name.c_str());
+		return false;
+	}
+	if (matcher.refWidth != g_screenWidth || matcher.refHeight != g_screenHeight)
+	{
+		dbg.error("'%s' is %dx%d, but the screen is %dx%d", name.c_str(), matcher.refWidth,
+				  matcher.refHeight, static_cast<int>(g_screenWidth),
+				  static_cast<int>(g_screenHeight));
+		return false;
+	}
+	return true;
+}
+
 /*
 	Compare framebuffer to reference pixel-by-pixel (RGB only).
 	Return true if at least threshold% of pixels match.
@@ -77,50 +94,20 @@ void CheckScreenBreakpoints()
 	auto *dbg = Debugger::instance();
 	if (!dbg) return;
 
-	auto &bps = dbg->breakpoints();
-	bool hasScreenBp = false;
-	for (const auto &bp : bps)
+	const uint8_t *fb = nullptr;
+	for (auto &bp : dbg->breakpoints())
 	{
-		if (bp.kind == Debugger::Breakpoint::Kind::Screen && bp.enabled)
-		{
-			hasScreenBp = true;
-			break;
-		}
-	}
-	if (!hasScreenBp) return;
+		if (bp.kind != Debugger::Breakpoint::Kind::Screen || !bp.enabled) continue;
+		if (!fb && g_shell) fb = g_shell->getFramebuffer();
+		if (!fb) return;
+		if (!bp.screenMatcher.matches(fb, static_cast<int>(g_screenWidth),
+									  static_cast<int>(g_screenHeight)))
+			continue;
+		if (!Debugger::shouldFire(bp)) continue;
 
-	if (!g_shell) return;
-	const uint8_t *fb = g_shell->getFramebuffer();
-	if (!fb) return;
-	int width = static_cast<int>(g_screenWidth);
-	int height = static_cast<int>(g_screenHeight);
-
-	for (size_t i = 0; i < bps.size(); ++i)
-	{
-		auto &bp = bps[i];
-		if (bp.kind != Debugger::Breakpoint::Kind::Screen) continue;
-		if (!bp.enabled) continue;
-
-		if (bp.screenMatcher.matches(fb, width, height))
-		{
-			dbg->io().write("Breakpoint %u: screen match\n", bp.id);
-
-			bool wasTemporary = bp.temporary;
-			bool wasScriptOwned = bp.scriptOwned;
-			uint32_t bpId = bp.id;
-			std::vector<std::string> cmds = bp.commands;
-
-			if (wasTemporary) dbg->deleteById(bpId);
-
-			dbg->stop("");
-
-			// Auto-execute commands; they decide whether to resume
-			if (!cmds.empty() && dbg->runBreakpointCommands(cmds)) return;
-
-			if (wasScriptOwned) dbg->tryResumeScript(nullptr);
-
-			return; // only fire one per tick
-		}
+		dbg->io().write("Breakpoint %u: screen match\n", bp.id);
+		dbg->fire(bp.id);
+		return; // only fire one per tick
 	}
 }
 

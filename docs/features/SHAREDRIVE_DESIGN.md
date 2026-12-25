@@ -6,6 +6,44 @@ All code must follow [STYLE.md](../STYLE.md) and [NAMING.md](../NAMING.md).
 
 ---
 
+## Background
+
+Why the INIT patches traps, and what to read before changing that.
+
+- **System 6 has no File System Manager (FSM)**, so File Manager calls are
+  intercepted at the trap level.  The Device Manager and Resource Manager
+  are deliberately left alone: the Resource Manager reaches our files
+  through `_OpenRF` and `_Read`.
+- **`ToExtFS` ($3F2) has not been tried.**  It is the low-memory hook for
+  external file systems that predates FSM.  Check Inside Macintosh IV
+  before the redesign.
+- **`vcbFSID` is a trade-off.**  With `'SD'` (now), the system treats the
+  volume as external and returns `extFSErr` (-58) for every call we miss;
+  one such miss broke double-click opening in the System 7 Finder
+  (`3311474`).  With 0, the Finder drew a proper disk icon (`263a263`),
+  but missed calls go to the HFS code, which has no real volume to read.
+- **FSM availability:** BasiliskII needs FSM 1.2 or later and checks for it
+  with `Gestalt`.  Which System versions include it, and whether it can be
+  added to 7.0 and 7.1, is still to be checked in a guest.
+- **`_HFSDispatch` selectors**, from Apple's headers on the build disk:
+  $10 LockRange, $11 UnlockRange, $14-$16 create, delete and resolve file
+  ID, $17 ExchangeFiles, $18 CatSearch, $1A OpenDF, $1B MakeFSSpec,
+  $30 GetVolParms.
+- **Unused idea:** trace an old RAM disk or network volume to see how it
+  presents itself to the Finder.
+
+References:
+
+- BasiliskII (GPLv2): `extfs.cpp`, `extfs_defs.h`,
+  `extfs_platform_unix.cpp`, `extfs_macosx.mm`
+- Apple FSM 1.2 SDK, "Guide to the File System Manager": the component
+  interface, the utility routines (`UTAllocateVCB`, `UTDetermineVol`), and
+  every selector an external file system must handle
+- Inside Macintosh: Files, and Devices (drive queue, `AddDrive`)
+- Technical Note 102, "HFS Elucidations"
+
+---
+
 ## 1. Directory Layout
 
 No new directories.  New files integrate into existing module boundaries.

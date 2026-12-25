@@ -56,6 +56,7 @@ extern "C" void platformRemoveMenuKeyEquivalents();
 #include <vector>
 
 #include "platform/host_pasteboard.h"
+#include "platform/system_clipboard.h"
 #include "launcher/snapshots.h"
 #include "stb_image_write.h"
 
@@ -80,6 +81,24 @@ static constexpr std::array kShortcuts = {
 	ShortcutEntry{SDL_SCANCODE_N, UIAction::Interrupt},
 	ShortcutEntry{SDL_SCANCODE_Q, UIAction::PowerOff},
 };
+
+/* ── Overlay key ─────────────────────────────────────── */
+
+static bool IsOverlayKey(SDL_Scancode scancode)
+{
+	switch (GetEmulatorConfig().overlayKey)
+	{
+		case OverlayKey::Ctrl:
+			return scancode == SDL_SCANCODE_LCTRL || scancode == SDL_SCANCODE_RCTRL;
+		case OverlayKey::RightCtrl:
+			return scancode == SDL_SCANCODE_RCTRL;
+		case OverlayKey::RightOption:
+			return scancode == SDL_SCANCODE_RALT;
+		case OverlayKey::RightCommand:
+			return scancode == SDL_SCANCODE_RGUI;
+	}
+	return false;
+}
 
 /* ── Speed presets ───────────────────────────────────── */
 
@@ -119,6 +138,7 @@ bool ImGuiBackend::init(EmulatorShell *shell)
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
 	InitKeyCodes();
+	GetHostPasteboard().attach(MakeSystemClipboard());
 	return true;
 }
 
@@ -206,10 +226,9 @@ void ImGuiBackend::runLoop()
 				continue;
 			}
 
-			/* --- Ctrl key for overlay state machine --- */
+			/* --- Overlay key state machine --- */
 			if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
-				(event.key.scancode == SDL_SCANCODE_LCTRL ||
-				 event.key.scancode == SDL_SCANCODE_RCTRL))
+				IsOverlayKey(event.key.scancode))
 			{
 				switch (overlayMode_)
 				{
@@ -226,8 +245,7 @@ void ImGuiBackend::runLoop()
 				}
 				continue;
 			}
-			if (event.type == SDL_EVENT_KEY_UP && (event.key.scancode == SDL_SCANCODE_LCTRL ||
-												   event.key.scancode == SDL_SCANCODE_RCTRL))
+			if (event.type == SDL_EVENT_KEY_UP && IsOverlayKey(event.key.scancode))
 			{
 				switch (overlayMode_)
 				{
@@ -252,8 +270,7 @@ void ImGuiBackend::runLoop()
 			/* Shortcut dispatch while overlay is visible.
 			   Works with or without Ctrl held (so bare keys work in sticky mode). */
 			if (overlayMode_ != OverlayMode::Hidden && event.type == SDL_EVENT_KEY_DOWN &&
-				!event.key.repeat && event.key.scancode != SDL_SCANCODE_LCTRL &&
-				event.key.scancode != SDL_SCANCODE_RCTRL)
+				!event.key.repeat && !IsOverlayKey(event.key.scancode))
 			{
 				UIAction action = UIAction::None;
 				if ((event.key.mod & (SDL_KMOD_LSHIFT | SDL_KMOD_RSHIFT)) &&
@@ -310,47 +327,38 @@ void ImGuiBackend::runLoop()
 				if (overlayMode_ != OverlayMode::Hidden)
 				{
 					/* A click outside the overlay panel dismisses it; the click
-					   is forwarded to the emulator naturally below.
-					   Any other event while the overlay is visible is discarded. */
+					   is forwarded to the emulator naturally below.  Other input
+					   is discarded, except releases: the guest may have seen the
+					   key or button go down. */
 					if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 						overlayMode_ = OverlayMode::Hidden;
-					else
+					else if (event.type == SDL_EVENT_KEY_DOWN ||
+							 event.type == SDL_EVENT_MOUSE_MOTION ||
+							 event.type == SDL_EVENT_MOUSE_WHEEL)
 						continue;
 				}
 
-				if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
-					 event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
-					event.button.button == SDL_BUTTON_RIGHT)
-				{
-					PlatformEvent pe = translateSdlEvent(event);
-					if (pe.type != PlatformEvent::Type::None)
-					{
-						const uint8_t ctrlKey = SDLScan2MacKeyCode(SDL_SCANCODE_LCTRL);
-						if (ctrlKey != 0xFF)
-						{
-							PlatformEvent ctrlEvt;
-							ctrlEvt.type = (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
-											 ? PlatformEvent::Type::KeyDown
-											 : PlatformEvent::Type::KeyUp;
-							ctrlEvt.macKeyCode = ctrlKey;
-
-							if (ctrlEvt.type == PlatformEvent::Type::KeyDown)
-							{
-								shell_->dispatchEvent(ctrlEvt);
-								shell_->dispatchEvent(pe);
-							}
-							else
-							{
-								shell_->dispatchEvent(pe);
-								shell_->dispatchEvent(ctrlEvt);
-							}
-							continue;
-						}
-					}
-				}
-
 				PlatformEvent pe = translateSdlEvent(event);
-				if (pe.type != PlatformEvent::Type::None) shell_->dispatchEvent(pe);
+				const bool click = pe.type != PlatformEvent::Type::None;
+
+				/* A right-click is a Control-click.  Control is always released,
+				   even if the guest never got the click. */
+				const bool rightButton = (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+										  event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+										 event.button.button == SDL_BUTTON_RIGHT;
+				PlatformEvent control;
+				control.macKeyCode = MKC_Control;
+				if (rightButton && click && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+				{
+					control.type = PlatformEvent::Type::KeyDown;
+					shell_->dispatchEvent(control);
+				}
+				if (click) shell_->dispatchEvent(pe);
+				if (rightButton && event.type == SDL_EVENT_MOUSE_BUTTON_UP)
+				{
+					control.type = PlatformEvent::Type::KeyUp;
+					shell_->dispatchEvent(control);
+				}
 			}
 		}
 
@@ -494,6 +502,7 @@ void ImGuiBackend::bootFromLauncherConfig(const LaunchConfig &config)
 {
 	/* Update the global config with user's choices */
 	SetLaunchConfig(config);
+	g_speedValue = GetEmulatorConfig().speed;
 
 	/* Tear down the selector window — initMachine will create
 	   the properly-sized emulation window. */
@@ -626,9 +635,7 @@ bool ImGuiBackend::imGuiConsumedEvent(const SDL_Event &event) const
 			   when the viewport is not hovered. */
 			return false;
 		case SDL_EVENT_KEY_DOWN:
-		case SDL_EVENT_KEY_UP:
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
-		case SDL_EVENT_MOUSE_BUTTON_UP:
 		case SDL_EVENT_MOUSE_WHEEL:
 			/* Forward to the emulator only when the emulator viewport
 			   is hovered (from the previous frame).  In Windowed the
@@ -740,8 +747,11 @@ PlatformEvent ImGuiBackend::translateSdlEvent(SDL_Event &event)
 				pEvt.type = PlatformEvent::Type::MouseButtonUp;
 				pEvt.isRelative = true;
 			}
-			else if (mouseInEmuView(event.button.x, event.button.y, pEvt.x, pEvt.y))
+			else if (g_mouseButtonState)
 			{
+				/* Even outside the guest screen, or the button would stay down;
+				   the shell clamps the position. */
+				(void)mouseInEmuView(event.button.x, event.button.y, pEvt.x, pEvt.y);
 				pEvt.type = PlatformEvent::Type::MouseButtonUp;
 			}
 			break;
@@ -1003,7 +1013,7 @@ void ImGuiBackend::captureScreenshot()
 		reinterpret_cast<const uint32_t *>(shell_->getFramebuffer()), emuTexW_, emuTexH_);
 	if (!png.empty())
 	{
-		GetHostPasteboard().setImage(png.data(), png.size());
+		GetHostPasteboard().copyFromHost({}, std::move(png));
 		overlay_.flash("Screenshot copied to clipboard", 2000);
 	}
 }

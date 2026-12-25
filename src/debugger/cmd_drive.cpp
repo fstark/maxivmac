@@ -4,38 +4,33 @@
 
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
+#include "debugger/cmd_util.h"
 #include "core/extn_extfs.h"
-
-#include <cstdlib>
 
 void CmdDrive(Debugger &dbg, const std::vector<Token> &args)
 {
 	auto &io = dbg.io();
+	const std::string sub = args.empty() ? "" : args[0].text;
 
-	if (args.empty())
+	if (sub == "mount" && !args[1].isEnd())
 	{
-		io.write("usage: drive mount <path> | unmount <slot> | list\n");
-		return;
-	}
-
-	if (args[0].text == "mount" && args.size() >= 2)
-	{
-		int slot = ExtFSMountDrive(args[1].text);
+		const std::string path = JoinTokens(args, 1);
+		const int slot = ExtFSMountDrive(path);
 		if (slot < 0)
-			io.write("mount failed: path invalid or no free slot\n");
+			dbg.error("cannot mount '%s': not a directory, or no free slot", path.c_str());
 		else
 			io.write("mounted slot %d\n", slot);
 	}
-	else if (args[0].text == "unmount" && args.size() >= 2)
+	else if (sub == "unmount" && args[1].isNumber())
 	{
-		int slot = std::atoi(args[1].text.c_str());
+		if (!ExpectEnd(dbg, args, 2)) return;
+		const int slot = static_cast<int>(args[1].numValue);
 		if (!ExtFSUnmountDrive(slot))
-			io.write("slot %d is not mounted\n", slot);
+			dbg.error("slot %d is not mounted", slot);
 		else
 			io.write("unmounted slot %d\n", slot);
 	}
-	else if (args[0].text == "list")
+	else if (sub == "list" && args[1].isEnd())
 	{
 		auto printLine = [](void *ctx, const char *line)
 		{ static_cast<DbgIO *>(ctx)->write("%s\n", line); };
@@ -43,6 +38,6 @@ void CmdDrive(Debugger &dbg, const std::vector<Token> &args)
 	}
 	else
 	{
-		io.write("usage: drive mount <path> | unmount <slot> | list\n");
+		dbg.usage("guest drive mount <path> | unmount <slot> | list");
 	}
 }

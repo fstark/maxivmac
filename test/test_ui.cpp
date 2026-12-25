@@ -3,6 +3,9 @@
 */
 
 #include <doctest/doctest.h>
+#include "classic/mac_time.h"
+#include "platform/keycodes.h"
+#include "platform/platform_config.h"
 #include "platform/ui_math.h"
 #include <cstdint>
 #include <algorithm>
@@ -148,4 +151,40 @@ TEST_CASE("BGRA to RGBA swizzle")
 	CHECK(r == 0x56);
 	CHECK(g == 0x34);
 	CHECK(b == 0x12);
+}
+
+/* ── Keyboard ────────────────────────────────────────── */
+
+TEST_CASE("Both Control keys are the guest's Control key")
+{
+	CHECK(MKC_formac_Control == 0x3B);
+	CHECK(MKC_formac_RControl == 0x3B);
+}
+
+/* ── Clock ───────────────────────────────────────────── */
+
+TEST_CASE("UtcOffsetOf: local time minus UTC")
+{
+	std::tm tm{};
+	tm.tm_year = 90; // 14 March 1990
+	tm.tm_mon = 2;
+	tm.tm_mday = 14;
+	tm.tm_hour = 12;
+	const int64_t noonUtc = 637416000;
+	CHECK(classic::UtcOffsetOf(tm, noonUtc) == 0);
+	CHECK(classic::UtcOffsetOf(tm, noonUtc - 7200) == 7200);	   // two hours east
+	CHECK(classic::UtcOffsetOf(tm, noonUtc + 5 * 3600) == -18000); // New York
+	CHECK(noonUtc + classic::kMacEpochOffset == 0xA223E2C0);	   // the fixed clock's start
+
+	tm.tm_mday = 15; // local date is already tomorrow
+	tm.tm_hour = 1;
+	CHECK(classic::UtcOffsetOf(tm, noonUtc + 12 * 3600) == 3600);
+}
+
+TEST_CASE("Mac time is local, and converts back")
+{
+	const int64_t t = 1700000000;
+	CHECK(classic::MacFromUnixTime(t) ==
+		  static_cast<uint32_t>(t + classic::kMacEpochOffset + classic::HostUtcOffset()));
+	CHECK(classic::UnixFromMacTime(classic::MacFromUnixTime(t)) == t);
 }

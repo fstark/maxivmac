@@ -4,6 +4,7 @@
 
 #include "debugger/cmd_parser.h"
 #include "debugger/dbg_io.h"
+#include "util/macroman.h"
 
 #include <cctype>
 #include <cstdio>
@@ -93,7 +94,7 @@ std::vector<Token> Tokenize(std::string_view line)
 		}
 
 		/* Skip whitespace */
-		while (pos < len && line[pos] == ' ')
+		while (pos < len && (line[pos] == ' ' || line[pos] == '\t' || line[pos] == '\r'))
 			++pos;
 		if (pos >= len) break;
 
@@ -111,6 +112,7 @@ std::vector<Token> Tokenize(std::string_view line)
 			t.kind = Token::Kind::Word;
 			t.text = std::string(line.substr(start, pos - start));
 			t.numValue = 0;
+			t.quoted = true;
 			tokens.push_back(std::move(t));
 			if (pos < len) ++pos; /* skip closing quote */
 			continue;
@@ -201,7 +203,12 @@ std::vector<Token> Tokenize(std::string_view line)
 			continue;
 		}
 
-		/* Unknown character — skip */
+		/* Anything else: let the command decide.  Dropping it would hide typos. */
+		Token t;
+		t.kind = Token::Kind::Operator;
+		t.text = std::string(1, c);
+		t.numValue = 0;
+		tokens.push_back(std::move(t));
 		++pos;
 	}
 	if (tokens.size() != lastCount) tokens.back().glued = startGlued;
@@ -212,6 +219,30 @@ std::vector<Token> Tokenize(std::string_view line)
 	end.numValue = 0;
 	tokens.push_back(std::move(end));
 	return tokens;
+}
+
+std::string JoinTokens(const std::vector<Token> &args, size_t from, size_t to)
+{
+	std::string out;
+	for (size_t i = from; i < to && i < args.size() && !args[i].isEnd(); ++i)
+	{
+		if (i > from && !args[i].glued) out += ' ';
+		out += args[i].text;
+	}
+	return out;
+}
+
+std::string TakeGlued(const std::vector<Token> &args, size_t &i)
+{
+	const size_t from = i;
+	int depth = 0;
+	while (i < args.size() && !args[i].isEnd() && (i == from || args[i].glued || depth > 0))
+	{
+		if (args[i].isOperator("(")) ++depth;
+		if (args[i].isOperator(")")) --depth;
+		++i;
+	}
+	return JoinTokens(args, from, i);
 }
 
 const CmdEntry *DispatchCommand(std::string_view input, const CmdEntry *table, int tableSize,
@@ -297,10 +328,59 @@ FmtSpec ParseFmtSpec(const std::string &spec)
 
 	/* Format letter */
 	if (pos < len && (spec[pos] == 'x' || spec[pos] == 'd' || spec[pos] == 's' ||
-					  spec[pos] == 'i' || spec[pos] == 't'))
+					  spec[pos] == 'p' || spec[pos] == 'i' || spec[pos] == 't'))
 	{
 		f.format = spec[pos++];
 	}
 
+	f.valid = (pos == len);
+
 	return f;
+}
+
+/* ── Pattern parser for the find command ───────────── */
+
+std::vector<int> ParseFindPattern(const std::vector<Token> &args, size_t i, std::string &outErr)
+{
+	std::vector<int> pattern;
+	while (i < args.size() && !args[i].isEnd())
+	{
+		if (args[i].quoted)
+		{
+			for (char c : MacRomanFromUTF8(args[i].text))
+				pattern.push_back(static_cast<uint8_t>(c));
+			++i;
+			continue;
+		}
+
+		const std::string text = TakeGlued(args, i);
+		std::string_view hex = text;
+		if (hex.starts_with('$'))
+			hex.remove_prefix(1);
+		else if (hex.starts_with("0x") || hex.starts_with("0X"))
+			hex.remove_prefix(2);
+
+		const std::string digits = (hex.size() == 1 ? "0" : "") + std::string(hex);
+		if (digits.empty() || digits.size() % 2 != 0)
+		{
+			outErr = "'" + text + "' is not a whole number of bytes";
+			return {};
+		}
+		for (size_t j = 0; j < digits.size(); j += 2)
+		{
+			const std::string pair = digits.substr(j, 2);
+			uint32_t val = 0;
+			if (pair == "??")
+				pattern.push_back(-1);
+			else if (ParseNumber("$" + pair, val))
+				pattern.push_back(static_cast<int>(val));
+			else
+			{
+				outErr = "'" + text + "' is not hex bytes, ?? or a \"string\"";
+				return {};
+			}
+		}
+	}
+	if (pattern.empty()) outErr = "no pattern to look for";
+	return pattern;
 }

@@ -183,7 +183,3 @@ breakpoints/counting are inactive.
 
 Deferred. These can be added incrementally once the mechanism
 is proven with HFSDispatch and SCSI.
-
-## Design
-
-See [DISPATCH_TRAPS_DESIGN.md](DISPATCH_TRAPS_DESIGN.md).

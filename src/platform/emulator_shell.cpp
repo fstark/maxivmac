@@ -269,7 +269,7 @@ bool EmulatorShell::initMachine()
 	if (!scanCommandLine()) return false;
 	if (!LoadMacRom(romPath_, d_arg_, appParent_, pref_dir_)) return false;
 	if (!loadInitialImages()) return false;
-	if (!InitLocationDat()) return false;
+	if (!InitLocationDat(NeedsFixedClock(lc))) return false;
 	if (!backend_->audioInit()) return false;
 	if (!createMainWindow()) return false;
 
@@ -960,7 +960,8 @@ const char *EmulatorShell::windowTitle() const
 {
 	static char buf[256];
 	const char *base = (nullptr != n_arg_) ? n_arg_ : kStrAppName;
-	snprintf(buf, sizeof(buf), "%s (press Ctrl for overlay)", base);
+	snprintf(buf, sizeof(buf), "%s (press %s for overlay)", base,
+			 OverlayKeyLabel(GetEmulatorConfig().overlayKey));
 	return buf;
 }
 

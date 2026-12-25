@@ -21,12 +21,14 @@ void CmdClearKeys(Debugger &dbg, const std::vector<Token> &args);
 void CmdLaunch(Debugger &dbg, const std::vector<Token> &args);
 void CmdExitToShell(Debugger &dbg, const std::vector<Token> &args);
 void CmdShutdown(Debugger &dbg, const std::vector<Token> &args);
+void CmdReset(Debugger &dbg, const std::vector<Token> &args);
 void CmdClick(Debugger &dbg, const std::vector<Token> &args);
 void CmdDrag(Debugger &dbg, const std::vector<Token> &args);
 void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args);
 void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args);
 void CmdMouseUp(Debugger &dbg, const std::vector<Token> &args);
 void CmdDialog(Debugger &dbg, const std::vector<Token> &args);
+void CmdClipboard(Debugger &dbg, const std::vector<Token> &args);
 
 /* ── Guest sub-command table ─────────────────────────── */
 
@@ -74,6 +76,10 @@ static CmdEntry s_guestCmds[] = {
 	{"shutdown", "", CmdShutdown, "Shut down guest via INIT",
 	 "guest shutdown\n  Queue a shutdown command for the SharedDrive INIT.\n",
 	 "Guest"},
+	{"reset", "", CmdReset, "Restart the emulated Mac",
+	 "guest reset\n  Restart at once, like the overlay's Reboot.  Disks stay in, but the guest\n"
+	 "  can't save anything first: shut down in the guest to keep its disks clean.\n",
+	 "Guest"},
 	{"click", "", CmdClick, "Click at coords or dialog button",
 	 "guest click button \"title\"\n  Click a dialog button by title.\n"
 	 "guest click <x> <y>\n  Click at screen coordinates.\n",
@@ -96,6 +102,13 @@ static CmdEntry s_guestCmds[] = {
 	{"dialog", "", CmdDialog, "Dump front dialog structure",
 	 "guest dialog\n  Show all items in the front dialog window.\n",
 	 "Guest"},
+	{"clipboard", "", CmdClipboard, "Show or set the host clipboard",
+	 "guest clipboard\n  Show the host clipboard, as the guest sees it.\n"
+	 "guest clipboard set \"text\" [image.png]\n"
+	 "  Copy text, an image or both, as a host application would (\"\" = no text).\n"
+	 "  A headless run has a clipboard of its own and never touches the real one.\n"
+	 "guest clipboard save image.png\n  Save the image to a file.\n",
+	 "Guest"},
 };
 
 static constexpr int kNumGuestCmds = sizeof(s_guestCmds) / sizeof(s_guestCmds[0]);
@@ -112,6 +125,8 @@ static void GuestHelp(Debugger &dbg, const std::vector<Token> &args)
 			dbg.io().write("%.*s", static_cast<int>(entry->helpFull.size()),
 						   entry->helpFull.data());
 		}
+		else
+			dbg.setFailed();
 		return;
 	}
 
@@ -148,4 +163,6 @@ void CmdGuest(Debugger &dbg, const std::vector<Token> &args)
 		std::vector<Token> subArgs(args.begin() + 1, args.end());
 		entry->handler(dbg, subArgs);
 	}
+	else
+		dbg.setFailed();
 }

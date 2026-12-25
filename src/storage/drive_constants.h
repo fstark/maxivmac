@@ -14,6 +14,12 @@ inline constexpr int kMaxDrives = 8;
 inline constexpr int16_t kBaseVRefNum = 32000; // vRefNum = -(kBaseVRefNum + slot)
 inline constexpr int16_t kBaseDriveNum = 8;	   // driveNum = kBaseDriveNum + slot
 
+/* Working directories are numbered after the drives, because the guest sees
+   both as negative vRefNums counted from the same base.  The last one is the
+   lowest 16-bit integer. */
+inline constexpr uint32_t kFirstWDRef = kMaxDrives;
+inline constexpr uint32_t kLastWDRef = 32768 - kBaseVRefNum;
+
 /* Encode/decode guest WD refnums.
    Guest vRefNum for a WD is -(wdRef + kBaseVRefNum). */
 inline uint32_t DecodeGuestWDRef(int16_t guestVRefNum)

@@ -10,6 +10,7 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -18,8 +19,12 @@ class DbgIO
 public:
 	virtual ~DbgIO();
 
-	/* Read one line of input (blocking).  Returns false on EOF/error. */
-	virtual bool readLine(char *buf, size_t len) = 0;
+	/* Read one line of input (blocking), without its line end.
+	   Returns false on EOF/error.  Calls idle() while waiting. */
+	virtual bool readLine(std::string &line) = 0;
+
+	/* Called several times a second while waiting for input: handles signals. */
+	std::function<void()> idle;
 
 	/* Formatted write — printf semantics. */
 	virtual void write(const char *fmt, ...) = 0;
@@ -27,9 +32,9 @@ public:
 	/* va_list variant of write(). */
 	virtual void vwrite(const char *fmt, std::va_list ap) = 0;
 
-	/* Mark end of one command's response.
-	   StdioIO: no-op.  SocketIO: sends EOT byte. */
-	virtual void endResponse() = 0;
+	/* Mark end of one command's response, which may have failed.
+	   StdioIO: no-op.  SocketIO: sends EOT, after NAK if it failed. */
+	virtual void endResponse(bool ok = true) = 0;
 
 	/* Flush the output stream. */
 	virtual void flush() = 0;
@@ -37,9 +42,19 @@ public:
 	/* True for socket-based transports (affects disconnect handling). */
 	virtual bool isSocket() const { return false; }
 
-	/* Accept a client connection (blocking).  No-op for stdio.
+	/* Accept a client connection (blocking, calls idle()).  No-op for stdio.
 	   Returns false if the listen socket was closed. */
 	virtual bool acceptClient() { return true; }
+
+	/* The same without blocking, for a server whose guest is running. */
+	enum class Poll
+	{
+		Nothing,
+		Ready, /* a client has connected; a line has arrived */
+		Closed /* the client has gone */
+	};
+	virtual Poll pollClient() { return Poll::Nothing; }
+	virtual Poll pollLine(std::string &) { return Poll::Nothing; }
 
 	/* Close the current client connection.  No-op for stdio. */
 	virtual void closeClient() {}

@@ -4,124 +4,100 @@
 
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
+#include "debugger/cmd_util.h"
 #include "debugger/symbols.h"
 
-#include <cstdio>
+/* trace traps [+|-]<name>...: all names must be known before anything changes */
+static void TraceTrapNames(Debugger &dbg, const std::vector<Token> &args)
+{
+	struct Change
+	{
+		bool adding;
+		std::string name;
+		uint16_t trapWord;
+		uint16_t selector;
+	};
+	std::vector<Change> changes;
+	bool incremental = false; /* any +/- prefix: add to or remove from the filter */
+
+	for (size_t i = 1; i < args.size() && !args[i].isEnd(); ++i)
+	{
+		Change c{true, {}, 0, 0};
+		if (args[i].isOperator("+") || args[i].isOperator("-"))
+		{
+			incremental = true;
+			c.adding = args[i].isOperator("+");
+			++i;
+		}
+		c.name = args[i].text;
+		uint32_t addr;
+		if (args[i].isEnd() || !SymbolsResolve(c.name, addr, c.trapWord, c.selector) ||
+			c.trapWord == 0)
+		{
+			dbg.error("unknown trap '%s'", c.name.c_str());
+			return;
+		}
+		changes.push_back(std::move(c));
+	}
+
+	if (!incremental) dbg.removeAllTraps();
+	for (auto &c : changes)
+	{
+		const char sign = c.adding ? '+' : '-';
+		if (c.selector != 0)
+		{
+			c.adding ? dbg.addSubtrap(c.trapWord, c.selector)
+					 : dbg.removeSubtrap(c.trapWord, c.selector);
+			dbg.io().write("  %c filter: %s ($%04X sel $%02X)\n", sign, c.name.c_str(), c.trapWord,
+						   c.selector);
+		}
+		else
+		{
+			c.adding ? dbg.addTrap(c.trapWord) : dbg.removeTrap(c.trapWord);
+			dbg.io().write("  %c filter: %s ($%04X)\n", sign, c.name.c_str(), c.trapWord);
+		}
+	}
+	dbg.setTraceTraps(true);
+	dbg.io().write("Trap tracing enabled (filtered)\n");
+}
 
 void CmdTrace(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.size() < 2 || args[0].isEnd() || args[1].isEnd())
 	{
-		dbg.io().write("Usage: trace <traps|insn|io> <on|off|names...>\n");
+		dbg.usage("trace <traps|insn|io> <on|off|names...>");
 		return;
 	}
 
 	auto &target = args[0].text;
-	auto &action = args[1].text;
-
-	if (target == "traps")
+	const bool isTraps = target == "traps";
+	if (!isTraps && target != "insn" && target != "io")
 	{
-		if (action == "on")
-		{
-			dbg.addAllTraps();
-			dbg.setTraceTraps(true);
-			dbg.io().write("Trap tracing enabled (all traps)\n");
-		}
-		else if (action == "off")
-		{
-			dbg.setTraceTraps(false);
-			dbg.removeAllTraps();
-			dbg.io().write("Trap tracing disabled\n");
-		}
-		else
-		{
-			/* Detect incremental mode: any +/- prefix means add/remove */
-			bool incremental = false;
-			for (size_t i = 1; i < args.size() && !args[i].isEnd(); ++i)
-				if (args[i].isOperator() && (args[i].text == "+" || args[i].text == "-"))
-				{
-					incremental = true;
-					break;
-				}
+		dbg.error("unknown trace target '%s'. Use: traps, insn, io", target.c_str());
+		return;
+	}
+	if (isTraps && !args[1].isWord("on") && !args[1].isWord("off"))
+	{
+		TraceTrapNames(dbg, args);
+		return;
+	}
 
-			if (!incremental) dbg.removeAllTraps();
-
-			for (size_t i = 1; i < args.size() && !args[i].isEnd(); ++i)
-			{
-				bool adding = true;
-				if (args[i].isOperator() && (args[i].text == "+" || args[i].text == "-"))
-				{
-					adding = (args[i].text == "+");
-					if (++i >= args.size() || args[i].isEnd())
-					{
-						dbg.io().write("  missing trap name after '%c'\n", adding ? '+' : '-');
-						break;
-					}
-				}
-				uint32_t addr;
-				uint16_t tw;
-				uint16_t subSel = 0;
-				if (SymbolsResolve(args[i].text, addr, tw, subSel) && tw != 0)
-				{
-					if (subSel != 0)
-					{
-						adding ? dbg.addSubtrap(tw, subSel) : dbg.removeSubtrap(tw, subSel);
-						dbg.io().write("  %c filter: %s ($%04X sel $%02X)\n", adding ? '+' : '-',
-									   args[i].text.c_str(), tw, subSel);
-					}
-					else
-					{
-						adding ? dbg.addTrap(tw) : dbg.removeTrap(tw);
-						dbg.io().write("  %c filter: %s ($%04X)\n", adding ? '+' : '-',
-									   args[i].text.c_str(), tw);
-					}
-				}
-				else
-				{
-					dbg.io().write("  unknown trap: %s\n", args[i].text.c_str());
-				}
-			}
-			dbg.setTraceTraps(true);
-			dbg.io().write("Trap tracing enabled (filtered)\n");
-		}
+	bool on;
+	if (!ParseOnOff(dbg, args, 1, on)) return;
+	if (isTraps)
+	{
+		on ? dbg.addAllTraps() : dbg.removeAllTraps();
+		dbg.setTraceTraps(on);
+		dbg.io().write(on ? "Trap tracing enabled (all traps)\n" : "Trap tracing disabled\n");
 	}
 	else if (target == "insn")
 	{
-		if (action == "on")
-		{
-			dbg.setTraceInsn(true);
-			dbg.io().write("Instruction tracing enabled\n");
-		}
-		else if (action == "off")
-		{
-			dbg.setTraceInsn(false);
-			dbg.io().write("Instruction tracing disabled\n");
-		}
-		else
-		{
-			dbg.io().write("Usage: trace insn <on|off>\n");
-		}
-	}
-	else if (target == "io")
-	{
-		if (action == "on")
-		{
-			dbg.setTraceIO(true);
-			dbg.io().write("I/O tracing enabled\n");
-		}
-		else if (action == "off")
-		{
-			dbg.setTraceIO(false);
-			dbg.io().write("I/O tracing disabled\n");
-		}
-		else
-		{
-			dbg.io().write("Usage: trace io <on|off>\n");
-		}
+		dbg.setTraceInsn(on);
+		dbg.io().write("Instruction tracing %s\n", on ? "enabled" : "disabled");
 	}
 	else
 	{
-		dbg.io().write("Unknown trace target '%s'. Use: traps, insn, io\n", target.c_str());
+		dbg.setTraceIO(on);
+		dbg.io().write("I/O tracing %s\n", on ? "enabled" : "disabled");
 	}
 }

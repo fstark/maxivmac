@@ -9,7 +9,10 @@
 
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
+#include "devices/disk_cost.h"
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct LaunchConfig
@@ -29,14 +32,18 @@ struct LaunchConfig
 	uint32_t logCount = 0; // how many instructions to log (0 = no logging)
 	bool fullscreen = false;
 	bool headless = false;
+	bool unthrottled = false; // --unthrottled: don't wait for real time (headless only)
 	bool silent = false;
+	std::string audioOutPath; // --audio-out: WAV file of what the Mac plays
 	bool traceTraps = false;
 	bool help = false;
 	bool showVersion = false; // --version
-	std::string title;	 // --title: window title (platform-specific)
-	std::string romDir;	 // --romdir: directory to search for ROM files
-	std::string dbglogPath; // --dbglog: emulator debug log file (default: none)
+	std::string title;		  // --title: window title (platform-specific)
+	std::string romDir;		  // --romdir: directory to search for ROM files
+	std::string dbglogPath;	  // --dbglog: emulator debug log file (default: none)
 	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
+
+	std::optional<DiskCost> diskCost; // --disk-cost: set, even to "off", if scripts may change it
 
 	// StateRecorder options
 	std::string recordPath;		   // --record=<path>
@@ -58,14 +65,29 @@ struct LaunchConfig
 
 	// Debugger
 	bool debugger = false;
-	bool explicitDebugger = false; // true if --debugger was given explicitly
+	bool explicitDebugger = false;		 // true if --debugger was given explicitly
 	std::string debugServerPath;		 // empty = not enabled, "auto" = default path
+	unsigned timeLimit = 0;				 // --time-limit: seconds, 0 = none
 	std::vector<std::string> dbgScripts; // --dbg-script=FILE (repeatable)
 	std::string diagSubsystems;			 // --diag=extfs,guest,...
 
 	// Direct .mac file launch (positional arg ending in .mac)
 	std::string macFilePath;
+
+	// Key that opens the overlay (--overlay-key=, or overlay-key in the .mac file)
+	std::optional<OverlayKey> overlayKey;
 };
+
+// Parse an overlay key name: ctrl, right-ctrl, right-option or right-command.
+std::optional<OverlayKey> ParseOverlayKey(std::string_view name);
+
+// The key's name as shown to the user (e.g. "Right Option").
+const char *OverlayKeyLabel(OverlayKey key);
+
+// True for runs that must be repeatable (scripts, golden files, traces) or that
+// don't follow real time (--unthrottled): the guest clock then starts from a fixed
+// date and counts ticks, instead of showing the host's.
+bool NeedsFixedClock(const LaunchConfig &launch);
 
 // Parse command-line arguments into a LaunchConfig.
 LaunchConfig ParseCommandLine(int argc, char *argv[]);

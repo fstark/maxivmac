@@ -440,7 +440,6 @@ Each emulated 1/60th-second frame follows this sequence:
 | 5     | `VIA1Device::iCA1_PulseNtfy()`           | Always — **VBL interrupt** |
 | 6     | `SonyDevice::update()`                   | Always — floppy motor  |
 | 7     | `SCCDevice::serialTick()`                | Always — serial I/O    |
-| 7a    | `SCCDevice::localTalkTick()`             | `EmLocalTalk` only     |
 | 8     | `RTCDevice::interrupt()`                 | Always — 1-sec update  |
 | 9     | `VideoDevice::update()`                  | `emVidCard` (not Plus) |
 | 10    | `SubTickTaskStart()`                     | Starts 16 sub-ticks    |
@@ -468,6 +467,18 @@ CyclesScaledPerSubTick = CyclesScaledPerTick / 16
 
 `ExtraTimeBeginNotify()` / `ExtraTimeEndNotify()` pause/resume VIA timers
 to avoid timer drift during extra emulation cycles between ticks.
+
+Exception: timer 2 keeps running when it was loaded with a short interval
+(`T2C_ShortTime`), because some sound code crashes if too many instructions
+run during it.  See the comment in `src/devices/via_base.h`.
+
+### Cycle Counting
+
+Each opcode has a base cost in the 64K dispatch table, in units of 1/64
+cycle, plus 1.25 cycles for each average memory access
+(`src/core/machine.h`).  Costs known only at run time are subtracted by the
+instruction handlers: branches taken or not, shift counts, `MOVEM` registers,
+`MUL` bit patterns, `DIV` and exceptions.
 
 ---
 
@@ -560,7 +571,7 @@ address translation table in `machine.cpp`.
 `SonyDevice` manages the high-level floppy disk emulation:
 - `update()` — called each tick for motor control
 - `extnDiskAccess()` / `extnSonyAccess()` — extension trap handlers
-- `ejectAllDisks()` — ejects all mounted floppies
+- `unmountAllDisks()` — forgets what is mounted; the disks stay in for the next boot
 - The custom Sony driver patched into ROM (see §11) traps to `extnBlockBase`
   to communicate with `SonyDevice`.
 

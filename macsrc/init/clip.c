@@ -5,14 +5,9 @@
 
 #include "defs.h"
 
-/* ---- clipboard operations ---- */
+/* ---- export and import ---- */
 
-/*
-	Export Mac scrap to host clipboard.
-	Reads 'TEXT' from the desk scrap, sends via ClipExport.
-	Returns: number of bytes exported, or -1 on error.
-*/
-static long ExportMacToHost(char *regBase)
+static void ExportTextToHost(char *regBase)
 {
 	Handle h;
 	long offset;
@@ -22,132 +17,170 @@ static long ExportMacToHost(char *regBase)
 	if (h == NULL)
 	{
 		clip_log(regBase, "clip: export failed (NewHandle)");
-		return -1;
+		return;
 	}
 
 	length = GetScrap(h, 'TEXT', &offset);
-	if (length <= 0)
+	if (length > 0)
 	{
-		DisposHandle(h);
-		return (length == 0) ? 0 : -1;
+		HLock(h);
+		reg_set(regBase, 0, (unsigned long)*h);
+		reg_set(regBase, 1, (unsigned long)length);
+		reg_command(regBase, kClipExport);
+		HUnlock(h);
 	}
-
-	HLock(h);
-	reg_set(regBase, 0, (unsigned long)*h);
-	reg_set(regBase, 1, (unsigned long)length);
-	reg_command(regBase, kClipExport);
-	HUnlock(h);
 	DisposHandle(h);
-
-	if (reg_result(regBase) != 0)
-	{
-		clip_log(regBase, "clip: export failed (host rejected)");
-		return -1;
-	}
-	return length;
 }
 
-/*
-	Import host clipboard to Mac desk scrap.
-	Calls ClipGetLen + ClipImport, then ZeroScrap + PutScrap.
-	Returns: number of bytes imported, or -1 on error / 0 if
-	empty.
-*/
-static long ImportHostToMac(char *regBase)
+/* Send everything the host can use, as one copy */
+static void ExportScrap(char *regBase)
 {
-	long len, actual;
+	reg_command(regBase, kClipBegin);
+	ExportTextToHost(regBase);
+	ExportPictToHost(regBase);
+	reg_command(regBase, kClipCommit);
+}
+
+static void ImportTextFromHost(char *regBase, long len)
+{
 	Ptr buf;
 	long err;
-
-	/* ClipGetLen */
-	reg_command(regBase, kClipGetLen);
-	len = (long)reg_get(regBase, 0);
-	if (len <= 0) return 0;
 
 	buf = NewPtr(len);
 	if (buf == NULL)
 	{
-		clip_log(regBase, "clip: import failed (alloc)");
-		return -1;
+		clip_log1(regBase, "clip: import failed (no memory for %ld bytes)", len);
+		return;
 	}
-
-	/* ClipImport */
 	reg_set(regBase, 0, (unsigned long)buf);
 	reg_set(regBase, 1, (unsigned long)len);
 	reg_command(regBase, kClipImport);
-	if (reg_result(regBase) != 0)
-	{
-		clip_log(regBase, "clip: import failed (host error)");
-		DisposPtr(buf);
-		return -1;
-	}
-	actual = (long)reg_get(regBase, 1);
+	len = (long)reg_get(regBase, 1);
 
-	err = ZeroScrap();
-	if (err != 0)
-	{
-		clip_log1(regBase, "Import: ZeroScrap=%ld", err);
-		DisposPtr(buf);
-		return -1;
-	}
-
-	err = PutScrap(actual, 'TEXT', buf);
-	clip_log2(regBase, "Import: PutScrap(%ld)=%ld", actual, err);
-
+	err = PutScrap(len, 'TEXT', buf);
+	if (err != 0) clip_log1(regBase, "clip: PutScrap=%ld", err);
 	DisposPtr(buf);
-	return (err == 0) ? actual : -1;
+}
+
+/* Replace the scrap with the host's text and image */
+static void ImportScrap(char *regBase)
+{
+	long len;
+	Boolean hasImage;
+
+	reg_command(regBase, kClipGetLen);
+	len = (long)reg_get(regBase, 0);
+	reg_command(regBase, kPictHasImage);
+	hasImage = reg_get(regBase, 0) != 0;
+
+	/* Files, for example: nothing for us, so keep what we have */
+	if (len <= 0 && !hasImage) return;
+
+	if (ZeroScrap() != 0)
+	{
+		clip_log(regBase, "clip: import failed (ZeroScrap)");
+		return;
+	}
+	if (len > 0) ImportTextFromHost(regBase, len);
+	if (hasImage) ImportPictFromHost(regBase);
+}
+
+/* ---- which application ---- */
+
+/*
+	Under MultiFinder every application has its own scrap and its own ScrapCount
+	(Technical Note #180).  When the user copies, MultiFinder adds one to the
+	others' ScrapCount, but gives them the new scrap only when they come to the
+	front.  So a background application must not export: it could send its old
+	scrap over the new copy.
+
+	Nothing in System 6 tells a filter who is in front.  But user input only goes
+	to the front application, so it is the last one to have had some.  If that one
+	stops asking for events, another one has taken over.
+*/
+static Boolean InFront(Globals *g, EventRecord *event, Boolean gotEvent, long now)
+{
+	short app = *(short *)kCurApRefNum;
+
+	if (gotEvent && app != g->frontApp)
+	{
+		switch (event->what)
+		{
+			case mouseDown:
+			case keyDown:
+			case autoKey:
+				g->frontApp = app;
+				break;
+			case activateEvt:
+				if (event->modifiers & activeFlag) g->frontApp = app;
+				break;
+		}
+	}
+	if (app != g->frontApp && now - g->frontTicks > 60) g->frontApp = app;
+	if (app != g->frontApp) return false;
+
+	g->frontTicks = now;
+	return true;
 }
 
 /* ---- sync logic ---- */
 
 /*
-	SyncClipboard — called from the unified jGNEFilter.
-	Runs in the current application's context.
-	Checks host clipboard and Mac scrap for changes.
-	Internally throttled to every 30 ticks (~0.5s).
-*/
-void SyncClipboard(Globals *g)
-{
-	long now;
-	short appId;
-	unsigned long hostSeq, lastSeq;
-	short scrapCnt;
-	unsigned long lastCnt;
-	unsigned long key;
+	SyncClipboard — called from the unified jGNEFilter, in the context of the
+	application that is asking for an event.
 
-	/* Throttle: at most every 30 ticks (~0.5s) */
-	now = TickCount();
-	if (now - g->lastClipTicks < 30) return;
+	What an application has seen is kept on the host, by CurApRefNum: the number of
+	the last host copy, and its ScrapCount.  Without MultiFinder all applications
+	have the same CurApRefNum, but then they also share one scrap.
+
+	The host number doesn't change when the guest copies.  MultiFinder passes on
+	guest copies, complete with styles and private types, so applications must not
+	import those from the host.
+*/
+void SyncClipboard(Globals *g, EventRecord *event, Boolean gotEvent)
+{
+	long now = TickCount();
+	unsigned long key, hostSeq, scrapCnt;
+	Boolean fromHost, seenBefore;
+
+	if (!InFront(g, event, gotEvent, now)) return;
+
+	/*
+		Every 30 ticks (~0.5s) is enough, except that an application may go to sleep
+		until the next event.  So a new scrap must be seen in the first call after
+		the Copy, and a host copy before the application gets the event, which may be
+		a Paste.
+	*/
+	if (!gotEvent && g->lastScrapCnt == *(short *)kScrapCount && now - g->lastClipTicks < 30)
+		return;
 	g->lastClipTicks = now;
 
-	appId = *(short *)kCurApRefNum;
-
-	/* --- Host -> Mac --- */
+	key = (unsigned long)*(unsigned short *)kCurApRefNum * 2;
 	reg_command(g->regBase, kClipSeqNo);
 	hostSeq = reg_get(g->regBase, 0);
-	key = (unsigned long)appId * 2;
-	lastSeq = kv_get(g->regBase, key);
+	fromHost = reg_get(g->regBase, 1) == 0;
+	/* Never 0, which is what the host returns for an application it doesn't know */
+	scrapCnt = 0x10000L | *(unsigned short *)kScrapCount;
+	seenBefore = kv_get(g->regBase, key + 1) != 0;
 
-	if (hostSeq != lastSeq)
+	if (fromHost && (!seenBefore || kv_get(g->regBase, key) != hostSeq))
 	{
-		clip_log2(g->regBase, "Sync: host->mac seq %lx != %lx", hostSeq, lastSeq);
-		if (ImportHostToMac(g->regBase) < 0) clip_log(g->regBase, "clip: import error (ignored)");
-		ImportPictFromHost(g->regBase);
-		kv_set(g->regBase, key, hostSeq);
-		/* Prevent feedback: update mac->host scrapCount too */
-		kv_set(g->regBase, (unsigned long)appId * 2 + 1, (unsigned long)*(short *)kScrapCount);
+		/*
+			Before looking at ScrapCount: it may have changed for an older copy
+			in another application.
+		*/
+		clip_log2(g->regBase, "Sync: import host copy %ld into app %ld", hostSeq,
+				  *(short *)kCurApRefNum);
+		ImportScrap(g->regBase);
+		scrapCnt = 0x10000L | *(unsigned short *)kScrapCount;
 	}
-
-	/* --- Mac -> Host --- */
-	scrapCnt = *(short *)kScrapCount;
-	key = (unsigned long)appId * 2 + 1;
-	lastCnt = kv_get(g->regBase, key);
-
-	if ((unsigned long)scrapCnt != lastCnt)
+	else if (seenBefore && kv_get(g->regBase, key + 1) != scrapCnt)
 	{
-		clip_log2(g->regBase, "Sync: mac->host cnt %ld != %ld", (unsigned long)scrapCnt, lastCnt);
-		if (ExportMacToHost(g->regBase) < 0) clip_log(g->regBase, "clip: export error (ignored)");
-		ExportPictToHost(g->regBase);
-		kv_set(g->regBase, key, (unsigned long)scrapCnt);
+		clip_log2(g->regBase, "Sync: export from app %ld, count %ld", *(short *)kCurApRefNum,
+				  *(short *)kScrapCount);
+		ExportScrap(g->regBase);
 	}
+	kv_set(g->regBase, key, hostSeq);
+	kv_set(g->regBase, key + 1, scrapCnt);
+	g->lastScrapCnt = (short)scrapCnt;
 }

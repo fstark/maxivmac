@@ -21,8 +21,6 @@
 
 /* Global singleton */
 
-#define IWM_dolog 0
-
 /*
 	REPORT_ABNORMAL_ID unused 0x0603 - 0x06FF
 */
@@ -102,22 +100,13 @@ static uint8_t IWM_Read_Reg()
 			{
 				REPORT_ABNORMAL_ID(AbnormalID::kVIA2_IWM_Data_Read, "IWM Data Read");
 			}
-#if IWM_dolog
-			dbglog_WriteNote("IWM Data Read");
-#endif
 			return s_iwm.DataIn;
 			break;
 		case 1:
-#if IWM_dolog
-			dbglog_WriteNote("IWM Status Read");
-#endif
 			return s_iwm.Status;
 			break;
 		case 2:
 			REPORT_ABNORMAL_ID(AbnormalID::kVIA2_IWM_Handshake_Read, "IWM Handshake Read");
-#if IWM_dolog
-			dbglog_WriteNote("IWM Handshake Read");
-#endif
 			return s_iwm.Handshake;
 			break;
 		case 3:
@@ -136,9 +125,6 @@ static void IWM_Write_Reg(uint8_t in)
 {
 	if (((s_iwm.Lines & kmtr) >> 4) == 0)
 	{
-#if IWM_dolog
-		dbglog_WriteNote("IWM Mode Register Write");
-#endif
 		s_iwm.Mode = in;
 		s_iwm.Status = ((s_iwm.Status & 0xE0) + (s_iwm.Mode & 0x1F));
 	}
@@ -148,9 +134,6 @@ static void IWM_Write_Reg(uint8_t in)
    Decodes the address into a control-line toggle, read, or write. */
 uint32_t IWMDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 {
-#if IWM_dolog
-	dbglog_AddrAccess("IWM", Data, WriteMem, addr);
-#endif
 
 	switch (addr)
 	{

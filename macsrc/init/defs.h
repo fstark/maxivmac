@@ -245,6 +245,7 @@
 #define kExtFSGetVolName 0x021A
 #define kCmdUnmount 0x021B
 #define kExtFSGuestCmd 0x0220
+#define kExtFSLaunchFailed 0x0221
 
 /* Host returns this when the volume is not ours — guest passes through to ROM */
 #define kNotOurs 0xFFFE
@@ -277,6 +278,8 @@
 #define kPictExport 0x0109
 #define kPictHasImage 0x010A
 #define kPictImport 0x010B
+#define kClipCommit 0x010C
+#define kClipBegin 0x010D
 
 /* ---- Trap-log flags ---- */
 
@@ -313,9 +316,10 @@ typedef struct
 	short ejected; /* nonzero after _Eject */
 
 	/* clip */
-	long lastClipTicks;           /* throttle clipboard checks */
-	unsigned long lastHostSeq;    /* last seen host pasteboard seq */
-	short lastScrapCnt;           /* last seen ScrapCount */
+	long lastClipTicks; /* throttle clipboard checks */
+	short lastScrapCnt; /* ScrapCount at the last check */
+	long frontTicks;	/* when the front application last asked for an event */
+	short frontApp;		/* its CurApRefNum */
 
 	/* INIT file location (for future auto-update) */
 	short initVRefNum;
@@ -325,6 +329,7 @@ typedef struct
 	/* filter */
 	long oldFilter;	   /* previous jGNEFilter */
 	long lastPollTick; /* TickCount at last poll */
+	long lastCmdTick;  /* the same for commands */
 } Globals;
 
 /* ---- Register access macros ---- */
@@ -387,7 +392,7 @@ void dbg_hexdump(char *regBase, char *label, unsigned char *addr, short len);
 
 /* ---- Function prototypes — clip.c ---- */
 
-void SyncClipboard(Globals *g);
+void SyncClipboard(Globals *g, EventRecord *event, Boolean gotEvent);
 
 /* ---- Function prototypes — pict.c ---- */
 

@@ -145,6 +145,7 @@ static struct regstruct
 
 	bool TracePending;
 	bool ExternalInterruptPending;
+	bool Stopped; /* by STOP, until the next exception */
 	uint8_t *fIPL;
 #ifdef r_regs
 	struct regstruct *save_regs;
@@ -298,6 +299,15 @@ static inline void BackupPC()
 		Recalc_PC_Block();
 	}
 }
+
+/*
+	Bytes of the current instruction already fetched but not yet executed: 2
+	while the debugger looks at it, 0 otherwise.
+*/
+static uint32_t s_fetchedBytes = 0;
+
+/* The debugger changed the PC or memory: the fetched instruction is stale */
+static bool s_refetch = false;
 
 static inline uint32_t m68k_getpc()
 {
@@ -789,7 +799,18 @@ static void m68k_go_MaxCycles()
 			/* Debugger per-instruction hook */
 			if (g_debuggerActive)
 			{
+				s_fetchedBytes = 2;
 				Debugger::instance()->instructionHook(pc);
+				s_fetchedBytes = 0;
+				if (s_refetch)
+				{
+					/* The debugger changed the PC or the instruction */
+					s_refetch = false;
+					UnDecodeNextInstruction(Cycles);
+					DecodeNextInstruction(&d, &Cycles, &y);
+					V_MaxCyclesToGo -= Cycles;
+					V_regs.CurDecOpY = y;
+				}
 			}
 		}
 
@@ -3421,8 +3442,8 @@ static void NeedDefaultLazyXFlagNegL()
 
 static void NeedDefaultLazyXFlagAsr()
 {
-	uint32_t cnt = V_regs.LazyFlagArgSrc;
-	uint32_t dst = V_regs.LazyFlagArgDst;
+	uint32_t cnt = V_regs.LazyXFlagArgSrc;
+	uint32_t dst = V_regs.LazyXFlagArgDst;
 
 	XFLG = ((dst >> (cnt - 1)) & 1);
 
@@ -3431,21 +3452,21 @@ static void NeedDefaultLazyXFlagAsr()
 
 static void NeedDefaultLazyXFlagAslB()
 {
-	XFLG = (V_regs.LazyFlagArgDst >> (8 - V_regs.LazyFlagArgSrc)) & 1;
+	XFLG = (V_regs.LazyXFlagArgDst >> (8 - V_regs.LazyXFlagArgSrc)) & 1;
 
 	V_regs.LazyXFlagKind = kLazyFlagsDefault;
 }
 
 static void NeedDefaultLazyXFlagAslW()
 {
-	XFLG = (V_regs.LazyFlagArgDst >> (16 - V_regs.LazyFlagArgSrc)) & 1;
+	XFLG = (V_regs.LazyXFlagArgDst >> (16 - V_regs.LazyXFlagArgSrc)) & 1;
 
 	V_regs.LazyXFlagKind = kLazyFlagsDefault;
 }
 
 static void NeedDefaultLazyXFlagAslL()
 {
-	XFLG = (V_regs.LazyFlagArgDst >> (32 - V_regs.LazyFlagArgSrc)) & 1;
+	XFLG = (V_regs.LazyXFlagArgDst >> (32 - V_regs.LazyXFlagArgSrc)) & 1;
 
 	V_regs.LazyXFlagKind = kLazyFlagsDefault;
 }
@@ -4477,6 +4498,8 @@ static void ExceptionTo(uint32_t newpc, int nr)
 {
 	uint16_t saveSR = m68k_getSR();
 
+	V_regs.Stopped = false;
+
 	if (0 == V_regs.s)
 	{
 		V_regs.usp = m68k_areg(7);
@@ -4538,7 +4561,6 @@ static void DoCodeA()
 	if (g_debuggerActive)
 	{
 		Debugger::instance()->trapHook(tw);
-		g_tracer.captureTextParams(tw);
 	}
 
 	g_tracer.enter(tw);
@@ -6873,11 +6895,9 @@ static void DoCodeFdefault()
 
 static void m68k_setstopped()
 {
-	/* not implemented. doesn't seemed to be used on Mac Plus */
-	Exception(4); /* fake an illegal instruction */
-#if m68k_logExceptions
-	dbglog_WriteNote("*** set stopped");
-#endif
+	/* m68k_go_nCycles does the waiting */
+	V_regs.Stopped = true;
+	NeedToGetOut();
 }
 
 static void DoCodeStop()
@@ -7039,10 +7059,15 @@ static void DoCHK2orCMP2()
 	NeedDefaultLazyAllFlags();
 
 	ZFLG = Bool2Bit((upper == regv) || (lower == regv));
+	/*
+		The bounds can be signed or unsigned. All values are sign-extended here, so an
+		unsigned range that crosses the sign bit has lower > upper, and what is outside
+		it is the gap between the two.
+	*/
 	CFLG =
 		Bool2Bit((((int32_t)lower) <= ((int32_t)upper))
 					 ? (((int32_t)regv) < ((int32_t)lower) || ((int32_t)regv) > ((int32_t)upper))
-					 : (((int32_t)regv) > ((int32_t)upper) || ((int32_t)regv) < ((int32_t)lower)));
+					 : (((int32_t)regv) > ((int32_t)upper) && ((int32_t)regv) < ((int32_t)lower)));
 
 	if ((extra & 0x800) && (CFLG != 0))
 	{
@@ -7777,6 +7802,7 @@ static void DoBitField()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint16_t extra = nextiword();
 	uint32_t offset = ((extra & 0x0800) != 0) ? m68k_dreg((extra >> 6) & 7) : ((extra >> 6) & 0x1f);
+	const uint32_t fullOffset = offset; /* BFFFO's result starts from this, not from offset */
 	uint32_t width = ((extra & 0x0020) != 0) ? m68k_dreg(extra & 7) : extra;
 	uint8_t bfa[5] = {};
 	uint32_t offwid = 0;
@@ -7880,7 +7906,7 @@ static void DoBitField()
 		case 5: /* BFFFO */
 		{
 			uint32_t mask = 1 << ((width == 0) ? 31 : (width - 1));
-			uint32_t i = offset;
+			uint32_t i = fullOffset;
 
 			while ((0 != mask) && (0 == (tmp & mask)))
 			{
@@ -8351,7 +8377,7 @@ Label_Retry:
 
 	if (g_debuggerActive)
 	{
-		Debugger::instance()->memoryHook(addr, 1, 'R', Data, Data);
+		Debugger::instance()->memoryHook(addr, 1, 'R');
 	}
 
 	return static_cast<uint32_t>(static_cast<int8_t>(Data));
@@ -8395,7 +8421,7 @@ Label_Retry:
 
 	if (g_debuggerActive)
 	{
-		Debugger::instance()->memoryHook(addr, 1, 'W', 0, b);
+		Debugger::instance()->memoryHook(addr, 1, 'W');
 	}
 }
 
@@ -8452,7 +8478,7 @@ static uint32_t get_word_ext(uint32_t addr)
 
 	if (g_debuggerActive)
 	{
-		Debugger::instance()->memoryHook(addr, 2, 'R', Data, Data);
+		Debugger::instance()->memoryHook(addr, 2, 'R');
 	}
 
 	return static_cast<uint32_t>(static_cast<int16_t>(Data));
@@ -8507,7 +8533,7 @@ static void put_word_ext(uint32_t addr, uint32_t w)
 
 		if (g_debuggerActive)
 		{
-			Debugger::instance()->memoryHook(addr, 2, 'W', 0, w);
+			Debugger::instance()->memoryHook(addr, 2, 'W');
 		}
 	}
 }
@@ -8622,6 +8648,13 @@ void m68k_go_nCycles(uint32_t n)
 		{
 			V_regs.ExternalInterruptPending = false;
 			DoCheckExternalInterruptPending();
+		}
+		if (V_regs.Stopped)
+		{
+			/* Only an interrupt can end this, and none arrives before we return */
+			V_MaxCyclesToGo = 0;
+			V_regs.MoreCyclesToGo = 0;
+			break;
 		}
 		if (V_regs.t1 != 0)
 		{
@@ -8856,6 +8889,7 @@ void m68k_reset()
 
 	V_regs.ExternalInterruptPending = false;
 	V_regs.TracePending = false;
+	V_regs.Stopped = false;
 	V_regs.intmask = 7;
 
 	if (s_cpuConfig->use68020)
@@ -8895,12 +8929,51 @@ void m68k_getRegs(uint32_t *d, uint32_t *a)
 
 uint32_t m68k_getPC_public()
 {
-	return V_regs.pc + (V_pc_p - V_regs.pc_pLo);
+	return m68k_getpc() - s_fetchedBytes;
 }
 
 uint16_t m68k_getSR_public()
 {
 	return m68k_getSR();
+}
+
+void m68k_setReg(int n, uint32_t value)
+{
+	V_regs.regs[n] = value;
+}
+
+void m68k_setPC_public(uint32_t pc)
+{
+	Em_Enter();
+	m68k_setpc(pc);
+	/* Between instructions, the opcode is already fetched: see m68k_go_MaxCycles */
+	if (s_fetchedBytes != 0) (void)nextiword();
+	Em_Exit();
+	s_refetch = true;
+}
+
+void m68k_setSR_public(uint16_t sr)
+{
+	Em_Enter();
+	m68k_setSR(sr);
+	Em_Exit();
+}
+
+void m68k_refetch()
+{
+	s_refetch = true;
+}
+
+bool m68k_peekByte(uint32_t addr, uint8_t &out)
+{
+	Em_Enter();
+	ATTEntryPtr p = V_regs.HeadATTel;
+	while ((addr & p->cmpmask) != p->cmpvalu)
+		p = p->Next;
+	const bool ok = (p->Access & kATTA_readreadymask) != 0;
+	if (ok) out = *(p->usebase + (addr & p->usemask));
+	Em_Exit();
+	return ok;
 }
 
 uint32_t m68k_getUSP()

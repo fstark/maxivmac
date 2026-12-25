@@ -4,13 +4,14 @@
 
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
+#include "debugger/cmd_util.h"
 #include "debugger/symbols.h"
 #include "debugger/settings.h"
 #include "debugger/cmd_script.h"
 #include "debugger/duration.h"
 
 #include "core/extn_clip.h"
+#include "core/ict_scheduler.h"
 #include "core/machine.h"
 #include "core/rig.h"
 #include "cpu/m68k.h"
@@ -127,6 +128,13 @@ static void InfoBreak(Debugger &dbg)
 		else
 			dbg.io().write("%-4u watchpoint  %s    $%08X  %s len=%u\n", wp.id, enb, wp.address,
 						   mode, wp.length);
+		if (wp.hasValCond)
+		{
+			static constexpr const char *kOps[] = {"==", "!=", "<", ">", "<=", ">=", "&"};
+			io.write("     condition: val %s $%X\n", kOps[wp.valCondOp], wp.valCondValue);
+		}
+		if (!wp.commands.empty()) io.write("     %zu auto-command(s)\n", wp.commands.size());
+		if (wp.ignoreCount > 0) io.write("     ignore next: %u\n", wp.ignoreCount);
 	}
 }
 
@@ -226,20 +234,14 @@ static void InfoGlobals(Debugger &dbg, const std::vector<Token> &args)
 
 static void InfoSymbol(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.size() < 2 || args[1].isEnd())
+	const std::string text = JoinTokens(args, 1);
+	if (text.empty())
 	{
-		dbg.io().write("Usage: info symbol <addr>\n");
+		dbg.usage("info symbol <addr>");
 		return;
 	}
-
-	uint32_t addr = 0;
-	if (args[1].isNumber())
-		addr = args[1].numValue;
-	else
-	{
-		dbg.io().write("Expected address\n");
-		return;
-	}
+	uint32_t addr;
+	if (!EvalArg(dbg, text, "address", addr)) return;
 
 	auto name = SymbolsAtAddress(addr);
 	if (!name.empty())
@@ -503,11 +505,27 @@ static void InfoScript(Debugger &dbg)
 		io.write("Active wait conditions: none\n");
 }
 
+// For timing: real CPU cycles, unlike the scaled ones of the wait commands
+static void InfoTime(Debugger &dbg)
+{
+	static uint64_t s_last = 0;
+	static bool s_haveLast = false;
+
+	const uint64_t cycle = g_ict.getCurrent() / kCycleScale;
+	const uint64_t since = s_haveLast ? cycle - s_last : 0;
+	uint32_t ticks = 0;
+	PeekMem(0x16A, 4, ticks);
+	dbg.io().write("cycle=%" PRIu64 " ticks=%u since-last=%" PRIu64 "\n", cycle, ticks, since);
+	s_last = cycle;
+	s_haveLast = true;
+}
+
 void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: info <break|reg|trace|traps|globals|types|symbol|insn|script>\n");
+		dbg.usage(
+			"info <break|reg|trace|traps|globals|types|symbol|insn|via|scrap|console|script|time>");
 		return;
 	}
 
@@ -536,11 +554,14 @@ void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 		InfoConsole(dbg, args);
 	else if (sub == "script")
 		InfoScript(dbg);
+	else if (sub == "time")
+	{
+		if (ExpectEnd(dbg, args, 1)) InfoTime(dbg);
+	}
 	else
-		dbg.io().write("Unknown info sub-command '%s'.\n"
-					   "  Available: break, reg, trace, traps, globals, types, symbol, insn, via, "
-					   "scrap, console, script\n",
-					   sub.c_str());
+		dbg.error("unknown info sub-command '%s'.  Available: break, reg, trace, traps, globals, "
+				  "types, symbol, insn, via, scrap, console, script, time",
+				  sub.c_str());
 }
 
 void CmdBacktrace(Debugger &dbg, const std::vector<Token> &)
@@ -618,7 +639,7 @@ void CmdLog(Debugger &dbg, const std::vector<Token> &args)
 		if (dbg.io().setLogFile(path.c_str()))
 			dbg.io().write("logging to %s\n", path.c_str());
 		else
-			dbg.io().write("cannot open '%s' for writing\n", path.c_str());
+			dbg.error("cannot open '%s' for writing", path.c_str());
 		return;
 	}
 

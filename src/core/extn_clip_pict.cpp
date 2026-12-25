@@ -4,16 +4,16 @@
 	Handles PictExport ($109), PictHasImage ($10A), PictImport ($10B).
 	PictExport receives two-pass pixel data from the guest (white-bg
 	and black-bg renders), composites to RGBA, encodes as PNG, and
-	places on the host clipboard.
+	passes it to the host pasteboard.
 */
 
 #include "core/extn_clip_pict.h"
-#include "core/extn_clip.h"
 #include "core/diag.h"
 #include "core/pict_convert.h"
 #include "platform/host_pasteboard.h"
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 /* Guest RAM access */
@@ -34,11 +34,6 @@ static int s_passHeight = 0;
 static int s_passDepth = 0; /* 1 or 32 */
 static int s_passRowBytes = 0;
 static bool s_haveWhitePass = false;
-
-/* Feedback suppression: dimensions of the last imported image. */
-static int s_importedW = 0;
-static int s_importedH = 0;
-static bool s_justImported = false;
 
 /* ── Read pixel data from guest RAM ──────────────────── */
 
@@ -124,16 +119,6 @@ void HandlePictExport(uint32_t regParam[], uint16_t &regResult)
 		return;
 	}
 
-	/* Suppress feedback: guest is re-exporting what it just imported */
-	if (s_justImported && width == s_importedW && height == s_importedH)
-	{
-		DIAG(CLIP, "PictExport: suppressed feedback re-export %dx%d\n", width, height);
-		s_justImported = false;
-		s_haveWhitePass = false;
-		regResult = 0;
-		return;
-	}
-
 	std::vector<uint8_t> rgba;
 	if (depth == 1)
 		rgba = Composite1Bit(s_passWhite.data(), pixels.data(), width, height, rowBytes);
@@ -145,8 +130,7 @@ void HandlePictExport(uint32_t regParam[], uint16_t &regResult)
 	{
 		DIAG(CLIP, "PictExport: composited %dx%d depth=%d -> %zu bytes PNG\n", width, height, depth,
 			 png.size());
-		GetHostPasteboard().setImage(png.data(), png.size());
-		ExtnClipMarkImageExported(width, height);
+		GetHostPasteboard().setGuestImage(std::move(png));
 	}
 
 	s_passWhite.clear();
@@ -230,9 +214,6 @@ void HandlePictImport(uint32_t regParam[], uint16_t &regResult)
 	}
 
 	DIAG(CLIP, "PictImport: wrote %ux%u depth=%u into guest RAM\n", width, height, depth);
-	s_justImported = true;
-	s_importedW = static_cast<int>(width);
-	s_importedH = static_cast<int>(height);
 	regResult = 0;
 }
 
@@ -244,7 +225,4 @@ void ExtnPictReset()
 	s_passDepth = 0;
 	s_passRowBytes = 0;
 	s_haveWhitePass = false;
-	s_justImported = false;
-	s_importedW = 0;
-	s_importedH = 0;
 }

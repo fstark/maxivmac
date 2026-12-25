@@ -4,6 +4,7 @@
 
 #include "debugger/dbg_io.h"
 
+#include <csignal>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -52,14 +54,51 @@ void DbgIO::mirrorToLog(const char *fmt, std::va_list ap)
 	std::fflush(logFile_);
 }
 
+#ifndef _WIN32
+/* Wait until fd can be read, calling idle() now and then: a signal handler only
+   sets a flag, and somebody has to look at it. */
+static void WaitReadable(int fd, const std::function<void()> &idle)
+{
+	static constexpr int kIdleMs = 200;
+	struct pollfd p = {fd, POLLIN, 0};
+	for (;;)
+	{
+		if (idle) idle();
+		if (poll(&p, 1, kIdleMs) > 0) return;
+	}
+}
+#endif
+
 /* ── StdioIO ────────────────────────────────────────── */
 
 class StdioIO final : public DbgIO
 {
 public:
-	bool readLine(char *buf, size_t len) override
+	bool readLine(std::string &line) override
 	{
-		return std::fgets(buf, static_cast<int>(len), stdin) != nullptr;
+		line.clear();
+#ifdef _WIN32
+		int c;
+		while ((c = std::getc(stdin)) != EOF && c != '\n')
+			line += static_cast<char>(c);
+		return c != EOF || !line.empty();
+#else
+		/* Not through stdin, whose buffer would hide input from poll */
+		for (;;)
+		{
+			while (bufPos_ < bufLen_)
+			{
+				const char c = buf_[bufPos_++];
+				if (c == '\n') return true;
+				line += c;
+			}
+			WaitReadable(STDIN_FILENO, idle);
+			const ssize_t n = ::read(STDIN_FILENO, buf_, sizeof(buf_));
+			if (n <= 0) return !line.empty();
+			bufPos_ = 0;
+			bufLen_ = static_cast<size_t>(n);
+		}
+#endif
 	}
 
 	void write(const char *fmt, ...) override
@@ -83,9 +122,14 @@ public:
 		}
 	}
 
-	void endResponse() override {}
+	void endResponse(bool) override {}
 
 	void flush() override { std::fflush(stdout); }
+
+private:
+	char buf_[4096]{};
+	size_t bufPos_ = 0;
+	size_t bufLen_ = 0;
 };
 
 std::unique_ptr<DbgIO> CreateStdioIO()
@@ -108,32 +152,23 @@ public:
 		if (listenFd_ >= 0) close(listenFd_);
 	}
 
-	bool readLine(char *buf, size_t len) override
+	bool readLine(std::string &line) override
 	{
-		if (clientFd_ < 0) return false;
-
-		size_t outPos = 0;
-		while (outPos < len - 1)
+		for (;;)
 		{
-			/* Drain from recv buffer first */
-			while (recvPos_ < recvLen_ && outPos < len - 1)
-			{
-				char c = recvBuf_[recvPos_++];
-				buf[outPos++] = c;
-				if (c == '\n')
-				{
-					buf[outPos] = '\0';
-					return true;
-				}
-			}
-			/* Need more data */
-			ssize_t n = recv(clientFd_, recvBuf_, sizeof(recvBuf_), 0);
-			if (n <= 0) return false; /* client disconnected or error */
-			recvPos_ = 0;
-			recvLen_ = static_cast<size_t>(n);
+			const Poll got = takeLine(line);
+			if (got != Poll::Nothing) return got == Poll::Ready;
+			waitForInput(clientFd_);
+			receive();
 		}
-		buf[outPos] = '\0';
-		return outPos > 0;
+	}
+
+	Poll pollLine(std::string &line) override
+	{
+		if (readable(listenFd_)) refuseClient();
+		while (readable(clientFd_) && receive())
+			;
+		return takeLine(line);
 	}
 
 	void write(const char *fmt, ...) override
@@ -152,8 +187,6 @@ public:
 			return;
 		}
 
-		if (clientFd_ < 0) return;
-
 		char stackBuf[4096];
 		std::va_list ap2;
 		va_copy(ap2, ap);
@@ -163,7 +196,7 @@ public:
 		if (n < 0) return;
 		if (static_cast<size_t>(n) < sizeof(stackBuf))
 		{
-			send(clientFd_, stackBuf, static_cast<size_t>(n), 0);
+			sendOrKeep(stackBuf, static_cast<size_t>(n));
 		}
 		else
 		{
@@ -172,13 +205,14 @@ public:
 			va_copy(ap2, ap);
 			std::vsnprintf(heapBuf.data(), heapBuf.size(), fmt, ap2);
 			va_end(ap2);
-			send(clientFd_, heapBuf.data(), static_cast<size_t>(n), 0);
+			sendOrKeep(heapBuf.data(), static_cast<size_t>(n));
 		}
 	}
 
-	void endResponse() override
+	void endResponse(bool ok) override
 	{
 		if (clientFd_ < 0) return;
+		if (!ok) send(clientFd_, "\x15", 1, 0);
 		send(clientFd_, "\x04\n", 2, 0);
 	}
 
@@ -189,15 +223,14 @@ public:
 	bool acceptClient() override
 	{
 		if (listenFd_ < 0) return false;
-		clientFd_ = accept(listenFd_, nullptr, nullptr);
-		if (clientFd_ < 0)
-		{
-			std::perror("accept");
-			return false;
-		}
-		recvPos_ = 0;
-		recvLen_ = 0;
-		return true;
+		waitForInput(listenFd_);
+		return acceptNow();
+	}
+
+	Poll pollClient() override
+	{
+		if (!readable(listenFd_)) return Poll::Nothing;
+		return acceptNow() ? Poll::Ready : Poll::Nothing;
 	}
 
 	void closeClient() override
@@ -207,20 +240,106 @@ public:
 			close(clientFd_);
 			clientFd_ = -1;
 		}
-		recvPos_ = 0;
-		recvLen_ = 0;
+		received_.clear();
+		closed_ = false;
 	}
 
 private:
+	static bool readable(int fd)
+	{
+		struct pollfd p = {fd, POLLIN, 0};
+		return fd >= 0 && poll(&p, 1, 0) > 0;
+	}
+
+	/* Wait for fd, turning other clients away meanwhile */
+	void waitForInput(int fd)
+	{
+		static constexpr int kIdleMs = 200;
+		for (;;)
+		{
+			if (idle) idle();
+			/* Once each: macOS reports a descriptor listed twice only once */
+			struct pollfd p[2] = {{fd, POLLIN, 0}, {listenFd_, POLLIN, 0}};
+			if (poll(p, fd == listenFd_ ? 1 : 2, kIdleMs) <= 0) continue;
+			if (p[0].revents != 0) return;
+			if (p[1].revents != 0) refuseClient();
+		}
+	}
+
+	bool acceptNow()
+	{
+		clientFd_ = accept(listenFd_, nullptr, nullptr);
+		if (clientFd_ < 0)
+		{
+			std::perror("accept");
+			return false;
+		}
+		received_.clear();
+		closed_ = false;
+		send(clientFd_, backlog_.data(), backlog_.size(), 0);
+		backlog_.clear();
+		return true;
+	}
+
+	void refuseClient()
+	{
+		const int fd = accept(listenFd_, nullptr, nullptr);
+		if (fd < 0) return;
+		static constexpr char kBusy[] = "Error: another client is connected\n\x15\x04\n";
+		send(fd, kBusy, sizeof(kBusy) - 1, 0);
+		close(fd);
+	}
+
+	/* Read what has arrived.  False if the client has gone. */
+	bool receive()
+	{
+		char buf[4096];
+		const ssize_t n = recv(clientFd_, buf, sizeof(buf), 0);
+		if (n > 0)
+			received_.append(buf, static_cast<size_t>(n));
+		else
+			closed_ = true;
+		return n > 0;
+	}
+
+	Poll takeLine(std::string &line)
+	{
+		const size_t end = received_.find('\n');
+		if (end != std::string::npos)
+		{
+			line = received_.substr(0, end);
+			received_.erase(0, end + 1);
+			return Poll::Ready;
+		}
+		return closed_ || clientFd_ < 0 ? Poll::Closed : Poll::Nothing;
+	}
+
+	/* Without a client, keep the latest output for the next one: it says why the
+	   guest stopped. */
+	void sendOrKeep(const char *text, size_t len)
+	{
+		static constexpr size_t kMaxBacklog = 16384;
+		if (clientFd_ >= 0)
+		{
+			send(clientFd_, text, len, 0);
+			return;
+		}
+		backlog_.append(text, len);
+		if (backlog_.size() <= kMaxBacklog) return;
+		const size_t cut = backlog_.find('\n', backlog_.size() - kMaxBacklog);
+		backlog_.erase(0, cut == std::string::npos ? backlog_.size() - kMaxBacklog : cut + 1);
+	}
+
 	int listenFd_ = -1;
 	int clientFd_ = -1;
-	char recvBuf_[4096]{};
-	size_t recvPos_ = 0;
-	size_t recvLen_ = 0;
+	std::string received_; /* not yet read as lines */
+	bool closed_ = false;
+	std::string backlog_;
 };
 
 std::unique_ptr<DbgIO> CreateSocketIO(int listenFd)
 {
+	std::signal(SIGPIPE, SIG_IGN); /* a client may leave before its answer is ready */
 	return std::make_unique<SocketIO>(listenFd);
 }
 

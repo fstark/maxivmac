@@ -7,11 +7,6 @@
 
 #include <cstdint>
 #include <string_view>
-#include <utility>
-
-// Map a MacRoman byte to (Mac virtual keycode, needShift).
-// Returns {0xFF, false} for unmappable characters.
-std::pair<uint8_t, bool> CharToMacKey(uint8_t macRomanChar);
 
 // Parse a modifier+key spec like "cmd-shift-S" or "return".
 // Returns (keycode, modifierMask). modifierMask bits:
@@ -22,6 +17,10 @@ struct KeySpec
 	uint8_t modifiers;
 };
 KeySpec ParseKeySpec(std::string_view spec);
+
+// The key that types a MacRoman character on a US keyboard, with Shift and Option
+// as needed.  The keycode is 0xFF if no single key does.
+KeySpec CharToKey(uint8_t macRomanChar);
 
 // Modifier mask bits
 inline constexpr uint8_t kModCmd = 0x01;

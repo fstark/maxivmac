@@ -26,7 +26,11 @@
 #include "core/diag.h"
 #include "core/config_loader.h"
 #include "config/mac_file.h"
+#include "platform/common/keyboard_map.h"
+#include "platform/common/tick_timer.h"
+#include "platform/sdl_sound.h"
 #include "platform/version.h"
+#include "util/time_limit.h"
 #include "core/rig.h"
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
@@ -42,10 +46,12 @@
 #include "debugger/dbg_io.h"
 #include "debugger/bp_screen.h"
 #include "debugger/cmd_script.h"
+#include "debugger/settings.h"
 #include "debugger/symbols.h"
 #include "lang/type_registry.h"
 #include "lang/global_registry.h"
 
+#include <chrono>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -76,7 +82,12 @@ static void EmulatedHardwareZap()
 
 static void DoMacReset()
 {
-	if (auto *d = g_rig->findDevice<SonyDevice>()) d->ejectAllDisks();
+	if (auto *d = g_rig->findDevice<SonyDevice>()) d->unmountAllDisks();
+	/* Let go of the VIA output lines first.  Among other things they select the
+	   Mac II's memory layout, and its ROM fails its RAM test on the old one. */
+	if (auto *d = g_rig->findDevice<VIA1Device>()) d->reset();
+	if (auto *d = g_rig->findDevice<VIA2Device>()) d->reset();
+	if (auto *d = g_rig->findDevice<KeyboardDevice>()) d->reset();
 	EmulatedHardwareZap();
 }
 
@@ -160,7 +171,11 @@ static int s_ticksSinceSecond = 0;
 */
 static void SixtiethSecondNotify()
 {
-	if (++s_ticksSinceSecond >= 60)
+	if (g_clockFollowsHost)
+	{
+		g_curMacDateInSeconds = HostMacSeconds();
+	}
+	else if (++s_ticksSinceSecond >= 60)
 	{
 		s_ticksSinceSecond = 0;
 		g_curMacDateInSeconds++;
@@ -177,9 +192,6 @@ static void SixtiethSecondNotify()
 	if (auto *d = g_rig->findDevice<SonyDevice>()) d->update();
 
 	if (auto *d = g_rig->findDevice<SCCDevice>()) d->serialTick();
-#if EmLocalTalk
-	if (auto *d = g_rig->findDevice<SCCDevice>()) d->localTalkTick();
-#endif
 	if (auto *d = g_rig->findDevice<RTCDevice>()) d->interrupt();
 	if (g_rig->config().emVidCard)
 		if (auto *d = g_rig->findDevice<VideoDevice>()) d->update();
@@ -199,7 +211,9 @@ static void SixtiethEndNotify()
 		CheckScreenBreakpoints();
 		CheckScriptTimeouts();
 		CheckScriptSignals();
+		if (auto *dbg = Debugger::instance()) dbg->pollClient();
 	}
+	CheckTimeLimit();
 }
 
 static void ExtraTimeBeginNotify()
@@ -245,8 +259,8 @@ bool InitEmulation()
 {
 	if (DataDir().empty())
 	{
-		std::fprintf(stderr,
-					 "Warning: maxivmac data directory not found (use --datadir=DIR). Looked in:\n");
+		std::fprintf(
+			stderr, "Warning: maxivmac data directory not found (use --datadir=DIR). Looked in:\n");
 		for (auto &c : DataDirCandidates(""))
 			std::fprintf(stderr, "  %s\n", c.c_str());
 		std::fprintf(stderr, "Trap names, low-memory globals and guest text capture are "
@@ -389,6 +403,13 @@ static void m68k_go_nCycles_1(uint32_t n)
 static uint32_t s_extraSubTicksToDo = 0;
 
 /*
+	At Max speed, how long a tick may keep the host busy.  A tick is due every
+	16.6 ms; the rest is left for events, drawing and sound.
+*/
+static constexpr uint8_t kSpeedMax = 0xFF;
+static constexpr auto kMaxSpeedBudget = std::chrono::milliseconds(12);
+
+/*
 	Emulate one 60 Hz tick: run SixtiethSecondNotify, execute the
 	cycle budget, then SixtiethEndNotify.  Extra sub-ticks are
 	accumulated for speed multipliers.
@@ -420,9 +441,9 @@ static void DoEmulateOneTick()
 
 	SixtiethEndNotify();
 
-	if ((uint8_t)-1 == g_speedValue)
+	if (kSpeedMax == g_speedValue)
 	{
-		s_extraSubTicksToDo = (uint32_t)-1;
+		s_extraSubTicksToDo = 0; /* limited by time instead */
 	}
 	else
 	{
@@ -437,17 +458,19 @@ static void DoEmulateOneTick()
 	}
 }
 
-static bool MoreSubTicksToDo()
-{
-	return s_extraSubTicksToDo > 0;
-}
-
-void DoEmulateExtraTime()
+static void DoEmulateExtraTime(std::chrono::steady_clock::time_point tickStart)
 {
 	/* Run extra sub-ticks for speed multiplier (anything over 1x).
 	   VIA timers are frozen for the duration. */
 
-	if (MoreSubTicksToDo())
+	auto moreToDo = [tickStart]()
+	{
+		if (kSpeedMax == g_speedValue)
+			return std::chrono::steady_clock::now() - tickStart < kMaxSpeedBudget;
+		return s_extraSubTicksToDo > 0;
+	};
+
+	if (moreToDo())
 	{
 		ExtraTimeBeginNotify();
 		do
@@ -462,8 +485,8 @@ void DoEmulateExtraTime()
 				}
 			}
 			m68k_go_nCycles_1(CYCLES_SCALED_PER_SUB_TICK);
-			--s_extraSubTicksToDo;
-		} while (MoreSubTicksToDo());
+			if (s_extraSubTicksToDo > 0) --s_extraSubTicksToDo;
+		} while (moreToDo());
 		ExtraTimeEndNotify();
 	}
 }
@@ -475,8 +498,9 @@ void RunEmulatedTicksToTrueTime()
 	   is no catch-up loop.  If the host falls behind wall-clock
 	   time, ticks are simply dropped. */
 
+	const auto tickStart = std::chrono::steady_clock::now();
 	DoEmulateOneTick();
-	DoEmulateExtraTime();
+	DoEmulateExtraTime(tickStart);
 
 	DoneWithDrawingForTick();
 }
@@ -520,9 +544,13 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	s_launchConfig.modelExplicit = lc.modelExplicit;
 	s_launchConfig.romPath = lc.romPath;
 	s_launchConfig.ramMB = lc.ramMB;
-	s_launchConfig.speed = lc.speed;
-	s_launchConfig.diskPaths = lc.diskPaths;
-	s_launchConfig.sharedDirs = lc.sharedDirs;
+	/* --unthrottled chose the speed: 1x, or the one of the command line */
+	if (!s_launchConfig.unthrottled) s_launchConfig.speed = lc.speed;
+	/* Disks and shared folders given on the command line come after the machine's own */
+	auto putFirst = [](std::vector<std::string> &all, const std::vector<std::string> &own)
+	{ all.insert(all.begin(), own.begin(), own.end()); };
+	putFirst(s_launchConfig.diskPaths, lc.diskPaths);
+	putFirst(s_launchConfig.sharedDirs, lc.sharedDirs);
 	if (lc.screenW) s_launchConfig.screenW = lc.screenW;
 	if (lc.screenH) s_launchConfig.screenH = lc.screenH;
 	if (lc.screenDepth != LaunchConfig::kScreenDepthDefault)
@@ -531,6 +559,7 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	if (!lc.serialB.empty()) s_launchConfig.serialB = lc.serialB;
 	if (!lc.slipRedirs.empty()) s_launchConfig.slipRedirs = lc.slipRedirs;
 	if (!lc.macFilePath.empty()) s_launchConfig.macFilePath = lc.macFilePath;
+	if (!s_launchConfig.overlayKey) s_launchConfig.overlayKey = lc.overlayKey;
 	rememberGuestSystem();
 
 	s_machineConfig = BuildMachineConfig(s_launchConfig);
@@ -591,6 +620,8 @@ void ProgramEarlyInit(int argc, char *argv[])
 	s_launchConfig = ParseCommandLine(argc, argv);
 	if (!s_launchConfig.dataDir.empty()) SetDataDirOverride(s_launchConfig.dataDir);
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
+	if (s_launchConfig.unthrottled) g_skipThrottle = true;
+	if (s_launchConfig.timeLimit) StartTimeLimit(s_launchConfig.timeLimit);
 
 	/* Apply --diag= early so device init can log */
 	ApplyDiagFlags(s_launchConfig.diagSubsystems);
@@ -635,6 +666,7 @@ void ProgramEarlyInit(int argc, char *argv[])
 		if (listenFd < 0) std::exit(1);
 		std::fprintf(stderr, "debugserver: listening on %s\n", path.c_str());
 		Debugger::create(CreateSocketIO(listenFd).release());
+		g_runInBackground = true; /* the client's window is in front, not ours */
 		g_debuggerActive = true;
 #else
 		std::fprintf(stderr, "Debug server is not supported on Windows.\n");
@@ -760,14 +792,25 @@ bool ProgramMain()
 	/* Apply --diag= subsystem flags (may re-apply; idempotent) */
 	ApplyDiagFlags(s_launchConfig.diagSubsystems);
 
+	if (s_launchConfig.diskCost)
+	{
+		if (auto *d = g_rig->findDevice<SonyDevice>()) d->setDiskCost(*s_launchConfig.diskCost);
+		SettingSetString("disk-cost", FormatDiskCost(*s_launchConfig.diskCost));
+	}
+
+	if (!s_launchConfig.audioOutPath.empty() && !SoundRecordTo(s_launchConfig.audioOutPath))
+	{
+		std::fprintf(stderr, "Error: cannot write to '%s'\n", s_launchConfig.audioOutPath.c_str());
+		return false;
+	}
+
 	/* Execute startup debug scripts (after registries so trap names resolve) */
 	if (auto *dbg = Debugger::instance())
 	{
 		if (!s_launchConfig.dbgScripts.empty() && !s_launchConfig.explicitDebugger)
 			dbg->setScriptMode(true);
 		InstallScriptSignalHandlers(dbg->scriptMode());
-		for (auto &script : s_launchConfig.dbgScripts)
-			SourceFile(*dbg, script);
+		if (!s_launchConfig.dbgScripts.empty()) dbg->runScripts(s_launchConfig.dbgScripts);
 	}
 
 	return true;

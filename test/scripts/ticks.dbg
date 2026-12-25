@@ -1,0 +1,4 @@
+# Shows how far the guest got in 10 s of its own time.
+wait for 10s
+x/1l 0x16A
+exit 0

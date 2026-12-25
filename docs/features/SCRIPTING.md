@@ -35,9 +35,40 @@ maxivmac --headless --dbg-script=build.dbg boot.hfs          # no window
 maxivmac --debugger --dbg-script=build.dbg boot.hfs          # visible window, drops to prompt on finish
 ```
 
-`--headless` runs without a display window.  If any command fails
-(timeout, explicit `fail`), the emulator exits with status 1, prints
-the error with the script line number, and saves a screenshot.
+`--headless` runs without a display window.  If any command fails (an unknown
+name, a wrong argument, a timeout, an explicit `fail`…), the emulator exits with
+status 1, prints the error with the script line number, and saves a screenshot.
+It also fails if the emulator quits before the script's end.  With a prompt to
+return to (`--debugger`, `--debugserver`) the script stops there instead.  See
+"Errors" in DEBUGGER.md.
+
+**Speed.** By default a script runs at 16×: quick, but the Mac gets 16 times
+its normal CPU time per tick, so nothing about timing or performance can be
+tested.  With `--headless --unthrottled` it runs at 1×, one tick after the
+other without waiting for real time: the result is the same as with
+`--speed=0`, about 20 times sooner.  What depends on the outside world (`slip`,
+`pty`) may then time out.
+
+**Sound.** `--audio-out=PATH` records everything the Mac plays to a WAV file
+(16-bit, mono, 22255 Hz), even headless or with `--silent`.  It has exactly 370
+samples per tick from the first one, silence included, so sample `n` belongs to
+tick `n / 370` since power on: `cycle / 130240` of `info time` on an 8 MHz Mac at
+1×.  Above 1× the length is right, but the Mac had too much CPU time and gaps may
+be hidden.
+
+**Disk speed.** A disk access normally costs the Mac almost nothing.  To test a
+program that reads while it works, `--disk-cost=5ms,250` makes each read or write
+take 5 ms, then 250 KB/s:
+
+- the first part is elapsed time: interrupts run meanwhile without making it
+  longer;
+- the second is CPU time, as the CPU of these Macs moves the bytes itself: what
+  interrupts take is added to it.
+
+To start the Mac quickly and measure afterwards, use `--disk-cost=off`, then
+`set disk-cost 5ms,250` in the script.  Measure at 1× (`--unthrottled`).  It is a
+model: the time doesn't depend on the place on the disk, and never varies.  Shared
+folders stay free, and the PowerBook 100 isn't supported.
 
 **Files.** Relative paths in a script (`guest screenshot`, `wait screen`
 reference images) are relative to the script's directory, not to the
@@ -63,6 +94,14 @@ kill -TERM <pid>   # saves <script-dir>/killed.png, flushes, exits 143
 
 Both print the line the script is waiting at.  A second `SIGTERM`
 terminates at once.
+
+**Time limit.** `--time-limit=60` ends the emulator after 60 s of real time,
+whatever it is doing, so that a test can't leave one running with its disks
+locked.  It prints `TIME LIMIT (60 s)` with the line the script is waiting at,
+saves `<script-dir>/time-limit.png` and exits with status 124, as the `timeout`
+command does.  If the emulator is blocked, for instance at the debugger prompt,
+it ends 2 s later without a screenshot.  Unlike `default-timeout`, it doesn't
+depend on the guest's time, and covers more than `wait`.
 
 Since it's just a `.dbg` file, you can also `source build.dbg` from
 the interactive debugger prompt.
@@ -161,15 +200,13 @@ breakpoint target:
 | `wait main` | PC hits symbol |
 | `wait trap GetResource` | Trap fires |
 
-**Timeout:** Each `wait` creates a paired instruction-count breakpoint
-as a deadline.  Whichever fires first (condition or timeout) wins and
-deletes the other.  The timeout defaults to the `default-timeout`
+**Timeout:** The timeout defaults to the `default-timeout`
 setting (`set default-timeout 30s`; 0 = infinite, the default).
 
 **On timeout failure:**
 - Print `TIMEOUT (line N): …` to the debugger output
 - Save screenshot to `<script-dir>/fail-<line>.png`
-- Exit with status 1
+- Exit with status 1, unless there is a prompt to return to
 
 **Interactive use:** If you type `wait` at the prompt with no pending
 script, it behaves like `tbreak <condition>` + `continue` — stops
@@ -202,7 +239,8 @@ guest type "a long string for an editor" hold 20ms gap 20ms
 
 Inject text as keystrokes.  UTF-8 in the script, converted to MacRoman
 key events in the guest.  Each character produces a key-down/key-up
-pair (with Shift around it when needed).  Does not resume the guest —
+pair (with Shift or Option around it when needed, as on a US keyboard: `π` is
+Option-P).  Accented letters, which take two key presses, are an error.  Does not resume the guest —
 just enqueues input.
 
 ### guest key
@@ -290,6 +328,22 @@ The application must be idle: a gesture made while it is busy (e.g. the
 Finder still drawing its windows after boot) is over before it calls
 `MenuSelect`.  Wait for the screen to settle first (`wait for 5s`).
 
+### guest clipboard
+
+```
+guest clipboard                          # show the contents, and who copied them
+guest clipboard set "text"               # as if copied in a host application
+guest clipboard set "text" "image.png"   # text and image
+guest clipboard set "" "image.png"       # image only
+guest clipboard save "image.png"         # write the image to a file
+```
+
+A headless run doesn't touch the system clipboard: this is the host
+clipboard as the guest sees it.  With a window, `set` also changes the
+system clipboard.  File names are relative to the script.  The guest needs
+the maxivmac INIT, and takes about half a second to import a copy: wait
+before pasting.
+
 ### guest showtext
 
 ```
@@ -315,14 +369,17 @@ Useful for discovering what strings to match with `wait text` or
 guest launch "Shared Drive:My App"
 ```
 
-Launch an application by its Mac path.  The INIT handles this via
-the host→guest command channel — the emulator tells the INIT to
-call `_Launch` with the given path.
+Launch an application by its full Mac path, from a disk or a shared drive.
+This needs the maxivmac INIT.  System 7 and MultiFinder start the
+application next to the current one; the System 6 Finder is replaced by it,
+as when you open an application yourself.
 
-The INIT's jGNE filter runs in the context of the current app, so
-`_Launch` is valid — it terminates the current app and starts the
-new one.  Under MultiFinder, `_Launch` should spawn a new process
-instead of replacing the current one, but this needs testing.
+If the application can't be started, the script fails, e.g. with `cannot
+launch "Macintosh:Nope": error -43` (file not found).
+
+The command waits until the front application asks for an event.  Under
+MultiFinder an idle application may sleep until you type or click, so send a
+harmless key first if it has been idle: `guest key Right`.
 
 ### guest screenshot
 
@@ -367,8 +424,7 @@ The script must wait for shutdown to complete:
 fail "something went wrong"
 ```
 
-Terminate the emulator with exit code 1 and print the message to
-stderr.  Useful in `commands` blocks on breakpoints to catch error
+Fail the script with this message.  Useful in `commands` blocks on breakpoints to catch error
 conditions early.
 
 ## Script suspension and resumption
@@ -380,7 +436,8 @@ breakpoint, timeout, or manual interrupt), the script **resumes**
 from the next line.
 
 This means scripts are linear sequences of commands interspersed with
-wait points.  No nesting, no recursion, no re-entrancy.
+wait points.  A script can `source` another one, which may wait too: the first
+carries on when it is finished.
 
 **What happens at a user breakpoint during a `wait`:**
 
@@ -427,10 +484,10 @@ end
 
 # Trace every instruction between two UI events
 wait text "Open"
-trace insns on
+trace insn on
 guest key return
 wait text "MyFile.c"
-trace insns off
+trace insn off
 
 # Break on a trap during a compile
 wait text "SharedDrive.c"
@@ -442,7 +499,8 @@ delete 1
 
 Note: persistent breakpoints with `commands` that end with `continue`
 give you reactive handlers — the old `ontext` concept falls out for
-free.  `commands` takes the breakpoint's number, as printed by `break`.
+free.  `commands` takes the breakpoint's number, as printed by `break`, or
+without a number the latest breakpoint.
 
 ## Example: build an INIT with THINK C
 

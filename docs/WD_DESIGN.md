@@ -88,7 +88,7 @@ never sees those refnums.
 
 | Command         | Code   | Description                              |
 |-----------------|--------|------------------------------------------|
-| `kPB_SetVol`    | 0x0246 | Set default volume/directory.  Host resolves WD, updates `defaultWD_`, returns slot index so guest can write `DefVCBPtr`. |
+| `kPB_SetVol`    | 0x0246 | Set default volume/directory.  Host resolves the WD (HFS form only; the flat form always selects the root, see SD-21 in ANALYSIS.md), updates `defaultWD_`, returns slot index so guest can write `DefVCBPtr`. |
 | `kPB_GetVol`    | 0x0247 | Fill PB with current default WD info (name, vRefNum, ioWDDirID, etc.). |
 | `kPB_OpenWD`    | 0x0242 | Open a WD; returns encoded guest vRefNum. |
 | `kPB_CloseWD`   | 0x0243 | Close a WD.                              |

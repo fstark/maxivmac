@@ -29,6 +29,12 @@ struct ScreenMatcher
 	bool matches(const uint8_t *framebuffer, int width, int height) const;
 };
 
+class Debugger;
+
+// Load a reference image named in a command, relative to the running script.
+// Reports an error if it can't be read or can't match, being of another size.
+bool LoadReferenceImage(Debugger &dbg, const std::string &name, ScreenMatcher &matcher);
+
 // Called once per tick (60 Hz). Checks all active screen breakpoints.
 void CheckScreenBreakpoints();
 

@@ -21,6 +21,7 @@ struct Token
 	std::string text;
 	uint64_t numValue; // valid when kind == Number
 	bool glued = false; // no whitespace between this token and the previous one ("5s" → 5, s)
+	bool quoted = false; // came from "..." (kind is Word)
 
 	bool isWord() const { return kind == Kind::Word; }
 	bool isWord(std::string_view s) const { return kind == Kind::Word && text == s; }
@@ -31,8 +32,18 @@ struct Token
 };
 
 // Tokenize a command line into tokens.
-// Returns vector of tokens for parsing by command handlers.
+// Returns vector of tokens for parsing by command handlers, ending with an End token.
+// A character that starts no other token becomes a one-character Operator.
 std::vector<Token> Tokenize(std::string_view line);
+
+// Put tokens [from, to) back together as they were typed: a space only where
+// there was one.  Stops at the End token.
+std::string JoinTokens(const std::vector<Token> &args, size_t from, size_t to = SIZE_MAX);
+
+// Take args[i] and the tokens glued to it as one text ("$400+4", "4E56", "??"),
+// and advance i past them.  Spaces inside parentheses don't end it: "(a0 + 4)".
+// Empty at the end.
+std::string TakeGlued(const std::vector<Token> &args, size_t &i);
 
 // Try to parse a token as a hex/decimal number.  Returns true on success.
 // Supports $hex, 0xhex, and decimal formats.
@@ -73,9 +84,17 @@ struct FmtSpec
 {
 	int count = 1;
 	char size = 'w';   /* b, w, l */
-	char format = 'x'; /* x, d, s, i, t */
+	char format = 'x'; /* x, d, s, p, i, t */
+	bool valid = true; /* false if the text has anything else */
 };
 
 // Parse format specification for the x (examine) command.
-// Format: [count][size][format] where size is b/w/l and format is x/d/s/i/t.
+// Format: [count][size][format] where size is b/w/l and format is x/d/s/p/i/t.
 FmtSpec ParseFmtSpec(const std::string &spec);
+
+/* ── Pattern for the find command ──────────────────── */
+
+// Parse the tokens from args[i] on into bytes, -1 for a ?? wildcard.  Accepts
+// hex digits ("4E56 0000", "$A9A0", "48E7 ?? ??") and "quoted text".
+// On error returns an empty vector and sets outErr.
+std::vector<int> ParseFindPattern(const std::vector<Token> &args, size_t i, std::string &outErr);

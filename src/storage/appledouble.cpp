@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -142,7 +144,7 @@ ParsedSidecar ParseSidecar(const std::filesystem::path &sidecarPath)
 		result.entries.push_back(entry);
 
 		// Validate the entry data fits
-		if (entry.offset + entry.length > data.size()) return {};
+		if (uint64_t{entry.offset} + entry.length > data.size()) return {};
 
 		if (entry.id == kEntryIdFinderInfo && entry.length == kFinderInfoSize)
 		{
@@ -291,7 +293,8 @@ void SetFinderInfo(const std::filesystem::path &hostPath, const FinderInfo &info
 		else if (sc.valid)
 		{
 			// No resource fork — delete sidecar entirely
-			std::filesystem::remove(sidecarPath);
+			std::error_code ec;
+			std::filesystem::remove(sidecarPath, ec);
 		}
 		// else: no sidecar exists, nothing to do
 	}
@@ -406,10 +409,14 @@ std::vector<uint8_t> ReadResourceFork(const std::filesystem::path &hostPath, uin
 	return {sc.resourceForkData.begin() + offset, sc.resourceForkData.begin() + offset + toRead};
 }
 
-void WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
+bool WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
 					   std::span<const uint8_t> data)
 {
-	if (data.empty()) return;
+	if (data.empty()) return true;
+
+	// 64-bit: the offset comes from the guest and may be anything
+	uint64_t needed = uint64_t{offset} + data.size();
+	if (needed > kMaxResourceForkSize) return false;
 
 	auto sidecarPath = SidecarPathFor(hostPath);
 	auto sc = detail::ParseSidecar(sidecarPath);
@@ -427,21 +434,24 @@ void WriteResourceFork(const std::filesystem::path &hostPath, uint32_t offset,
 	}
 
 	// Grow the fork if needed
-	uint32_t needed = offset + static_cast<uint32_t>(data.size());
 	if (needed > fork.size())
 	{
-		fork.resize(needed, 0);
+		fork.resize(static_cast<size_t>(needed), 0);
 	}
 
 	// Copy new data in
 	std::memcpy(fork.data() + offset, data.data(), data.size());
 
 	detail::WriteSidecar(sidecarPath, finder, std::make_optional(std::move(fork)));
+	return true;
 }
 
-void SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize,
+bool SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize,
 						 const TypeMap &typeMap)
 {
+	if (newSize > kMaxResourceForkSize) return false;
+
+	std::error_code ec;
 	auto sidecarPath = SidecarPathFor(hostPath);
 	auto sc = detail::ParseSidecar(sidecarPath);
 
@@ -469,7 +479,7 @@ void SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize
 			if (*finder == defaultInfo)
 			{
 				// Finder info is default and no rsrc fork → delete
-				std::filesystem::remove(sidecarPath);
+				std::filesystem::remove(sidecarPath, ec);
 			}
 			else
 			{
@@ -479,18 +489,19 @@ void SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize
 		else
 		{
 			// No finder info, no resource fork → delete sidecar
-			std::filesystem::remove(sidecarPath);
+			std::filesystem::remove(sidecarPath, ec);
 		}
 	}
 	else
 	{
 		detail::WriteSidecar(sidecarPath, finder, std::make_optional(std::move(fork)));
 	}
+	return true;
 }
 
-void SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize)
+bool SetResourceForkSize(const std::filesystem::path &hostPath, uint32_t newSize)
 {
-	SetResourceForkSize(hostPath, newSize, DefaultTypeMap());
+	return SetResourceForkSize(hostPath, newSize, DefaultTypeMap());
 }
 
 /* ════════════════════════════════════════════════════
@@ -502,15 +513,16 @@ uint32_t MacDateFromFileTime(std::filesystem::file_time_type ft)
 	auto sys = std::chrono::file_clock::to_sys(ft);
 	auto epoch = sys.time_since_epoch();
 	auto secs = std::chrono::duration_cast<std::chrono::seconds>(epoch).count();
-	return static_cast<uint32_t>(secs + classic::kMacEpochOffset);
+	return classic::MacFromUnixTime(secs);
 }
 
 void SetModDate(const std::filesystem::path &hostPath, uint32_t macDate)
 {
-	auto secs = static_cast<int64_t>(macDate) - static_cast<int64_t>(classic::kMacEpochOffset);
+	auto secs = classic::UnixFromMacTime(macDate);
 	auto sys = std::chrono::system_clock::time_point(std::chrono::seconds(secs));
 	auto ft = std::chrono::file_clock::from_sys(sys);
-	std::filesystem::last_write_time(hostPath, ft);
+	std::error_code ec;
+	std::filesystem::last_write_time(hostPath, ft, ec);
 }
 
 /* ════════════════════════════════════════════════════
@@ -524,8 +536,10 @@ FileInfo GetFileInfo(const std::filesystem::path &hostPath, const TypeMap &typeM
 	info.rsrcForkSize = ResourceForkSize(hostPath);
 	info.isText = (info.finder.type == classic::FourCC("TEXT"));
 
-	auto ft = std::filesystem::last_write_time(hostPath);
-	info.modDate = MacDateFromFileTime(ft);
+	// The file may vanish at any time: another program owns the folder too
+	std::error_code ec;
+	auto ft = std::filesystem::last_write_time(hostPath, ec);
+	info.modDate = ec ? 0 : MacDateFromFileTime(ft);
 	info.crDate = info.modDate; // POSIX has no creation date generally
 
 	if (info.isText)
@@ -534,7 +548,8 @@ FileInfo GetFileInfo(const std::filesystem::path &hostPath, const TypeMap &typeM
 	}
 	else
 	{
-		info.dataForkSize = static_cast<uint32_t>(std::filesystem::file_size(hostPath));
+		auto size = std::filesystem::file_size(hostPath, ec);
+		info.dataForkSize = ec ? 0 : static_cast<uint32_t>(size);
 	}
 
 	return info;
@@ -551,42 +566,42 @@ FileInfo GetFileInfo(const std::filesystem::path &hostPath)
 
 bool DeleteWithSidecar(const std::filesystem::path &hostPath)
 {
-	try
-	{
-		if (std::filesystem::is_directory(hostPath))
-		{
-			// Also check for sidecar in parent
-			auto sidecar = SidecarPathFor(hostPath);
-			std::filesystem::remove(sidecar); // OK if doesn't exist
-			return std::filesystem::remove(hostPath);
-		}
-		auto sidecar = SidecarPathFor(hostPath);
-		std::filesystem::remove(sidecar); // OK if doesn't exist
-		return std::filesystem::remove(hostPath);
-	}
-	catch (const std::filesystem::filesystem_error &)
-	{
-		return false;
-	}
+	// The file goes first: if that fails, it still has its resource fork
+	std::error_code ec;
+	if (!std::filesystem::remove(hostPath, ec)) return false;
+	std::filesystem::remove(SidecarPathFor(hostPath), ec); // OK if doesn't exist
+	return true;
 }
 
-bool RenameWithSidecar(const std::filesystem::path &oldPath, const std::filesystem::path &newPath)
+/* Plain rename() silently replaces the destination, which may be a file the
+   user has just put there. */
+static std::error_code RenameNoReplace(const std::filesystem::path &oldPath,
+									   const std::filesystem::path &newPath)
 {
-	try
-	{
-		std::filesystem::rename(oldPath, newPath);
-		auto oldSidecar = SidecarPathFor(oldPath);
-		if (std::filesystem::exists(oldSidecar))
-		{
-			auto newSidecar = SidecarPathFor(newPath);
-			std::filesystem::rename(oldSidecar, newSidecar);
-		}
-		return true;
-	}
-	catch (const std::filesystem::filesystem_error &)
-	{
-		return false;
-	}
+#ifdef __APPLE__
+	if (renamex_np(oldPath.c_str(), newPath.c_str(), RENAME_EXCL) == 0) return {};
+	if (errno != ENOTSUP) return {errno, std::generic_category()};
+	// Volume without exclusive rename (some network and FAT volumes)
+#endif
+	std::error_code ec;
+	if (std::filesystem::exists(std::filesystem::symlink_status(newPath, ec)))
+		return std::make_error_code(std::errc::file_exists);
+	std::filesystem::rename(oldPath, newPath, ec);
+	return ec;
+}
+
+std::error_code RenameWithSidecar(const std::filesystem::path &oldPath,
+								  const std::filesystem::path &newPath)
+{
+	if (auto ec = RenameNoReplace(oldPath, newPath)) return ec;
+
+	// A sidecar already at the destination has no file, so it can go
+	std::error_code ec, ignored;
+	auto oldSidecar = SidecarPathFor(oldPath);
+	if (!std::filesystem::exists(oldSidecar, ignored)) return {};
+	std::filesystem::rename(oldSidecar, SidecarPathFor(newPath), ec);
+	if (ec) RenameNoReplace(newPath, oldPath); // keep the file and its resources together
+	return ec;
 }
 
 } // namespace appledouble

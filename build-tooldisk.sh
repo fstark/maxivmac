@@ -57,7 +57,8 @@ hformat -l "maxivmac Tools $VERSION" "$OUTPUT"
 
 # Convert README: LF -> CR, substitute version
 TMPREADME=$(mktemp)
-trap 'rm -f "$TMPREADME" "$INIT_DIR/maxivmac INIT.bin" "$TOOLDISK_DIR/ImportFl.bin" "$TOOLDISK_DIR/ExportFl.bin"' EXIT
+TMPBOOT=$(mktemp -d)
+trap 'rm -rf "$TMPBOOT"; rm -f "$TMPREADME" "$INIT_DIR/maxivmac INIT.bin" "$TOOLDISK_DIR/ImportFl.bin" "$TOOLDISK_DIR/ExportFl.bin"' EXIT
 sed "s/%%VERSION%%/$VERSION/" "$TOOLDISK_DIR/README" | tr '\n' '\r' > "$TMPREADME"
 
 # Convert AppleDouble files to MacBinary for hcopy -m
@@ -81,15 +82,19 @@ hcopy -m "$TOOLDISK_DIR/ImportFl.bin" ":ImportFl"
 hcopy -m "$TOOLDISK_DIR/ExportFl.bin" ":ExportFl"
 humount
 
-# Boot emulator to let Finder create the Desktop file
+# Boot emulator to let Finder create the Desktop file, from a copy of the
+# System 6.0.8 test disk with the INIT, which the script needs to shut down
 MAXIVMAC="${SCRIPT_DIR}/bld/macos/maxivmac"
-MAC_FILE="$TOOLDISK_DIR/build.mac"
 DBG_SCRIPT="$TOOLDISK_DIR/build-tooldisk.dbg"
 
 if [[ -x "$MAXIVMAC" ]]; then
+    cp "$SCRIPT_DIR/macsrc/tests/608.hfs" "$TMPBOOT/boot.hfs"
+    hmount "$TMPBOOT/boot.hfs"
+    hcopy -m "$INIT_DIR/maxivmac INIT.bin" ":System Folder:maxivmac INIT"
+    humount
     echo "Booting emulator to create Desktop file..."
-    "$MAXIVMAC" --headless --dbg-script="$DBG_SCRIPT" "$MAC_FILE" || true
-    # "$MAXIVMAC" --dbg-script="$DBG_SCRIPT" "$MAC_FILE" || true
+    "$MAXIVMAC" --headless --silent --model=MacII --dbg-script="$DBG_SCRIPT" \
+        "$TMPBOOT/boot.hfs" "$OUTPUT"
 else
     echo "Warning: maxivmac not found at $MAXIVMAC — skipping Desktop file creation."
     echo "         The Finder will show a warning on first mount."

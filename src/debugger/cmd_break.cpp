@@ -4,7 +4,7 @@
 
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
+#include "debugger/cmd_util.h"
 #include "debugger/symbols.h"
 #include "debugger/settings.h"
 #include "debugger/bp_text.h"
@@ -16,250 +16,196 @@
 #include "cpu/trap_tracer.h"
 #include "debugger/cmd_script.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
-#include <cstring>
+#include <string_view>
 
-/* Parse a watchpoint value condition: "if val <op> <value>" */
-static bool ParseValCond(DbgIO &io, const std::vector<Token> &args, int startIdx, bool &hasValCond,
-						 uint8_t &valCondOp, uint32_t &valCondValue)
+/* Parse a watchpoint value condition at args[i]: "if val <op> <value>".  None is
+   fine; anything else is an error. */
+static bool ParseValCond(Debugger &dbg, const std::vector<Token> &args, size_t i,
+						 Debugger::Watchpoint &wp)
 {
-	hasValCond = false;
-	valCondOp = 0;
-	valCondValue = 0;
+	if (i >= args.size() || args[i].isEnd()) return true;
+	if (!args[i].isWord("if")) return ExpectEnd(dbg, args, i);
 
-	/* Look for "if" "val" <op> <value> */
-	int i = startIdx;
-	auto end = static_cast<int>(args.size());
-	while (i < end && !args[i].isEnd())
+	static constexpr std::string_view kOps[] = {"==", "!=", "<", ">", "<=", ">=", "&"};
+	if (i + 3 < args.size() && args[i + 1].isWord("val") && args[i + 2].isOperator())
 	{
-		if (args[i].isWord("if"))
+		for (size_t op = 0; op < std::size(kOps); ++op)
 		{
-			++i;
-			if (i < end && args[i].isWord("val"))
+			if (args[i + 2].text != kOps[op]) continue;
+			if (!EvalArg(dbg, JoinTokens(args, i + 3), "value", wp.valCondValue)) return false;
+			if (wp.length != 1 && wp.length != 2 && wp.length != 4)
 			{
-				++i;
-				if (i < end && args[i].isOperator())
-				{
-					auto &op = args[i].text;
-					if (op == "==")
-						valCondOp = 0;
-					else if (op == "!=")
-						valCondOp = 1;
-					else if (op == "<")
-						valCondOp = 2;
-					else if (op == ">")
-						valCondOp = 3;
-					else if (op == "<=")
-						valCondOp = 4;
-					else if (op == ">=")
-						valCondOp = 5;
-					else if (op == "&")
-						valCondOp = 6;
-					else
-					{
-						io.write("Unknown watchpoint operator '%s'\n", op.c_str());
-						return false;
-					}
-					++i;
-					if (i < end && args[i].isNumber())
-					{
-						valCondValue = args[i].numValue;
-						hasValCond = true;
-						return true;
-					}
-					io.write("Expected value after operator\n");
-					return false;
-				}
+				dbg.error("a value condition needs a length of 1, 2 or 4, not %u", wp.length);
+				return false;
 			}
-			io.write("Expected 'val <op> <value>' after 'if'\n");
-			return false;
+			if (wp.length < 4 && wp.valCondValue >> (8 * wp.length) != 0)
+			{
+				dbg.error("the value $%X doesn't fit in %u byte(s)", wp.valCondValue, wp.length);
+				return false;
+			}
+			wp.valCondOp = static_cast<uint8_t>(op);
+			wp.hasValCond = true;
+			return true;
 		}
-		++i;
 	}
-	return true;
+	dbg.error("expected 'if val <op> <value>', with == != < > <= >= or &");
+	return false;
+}
+
+/* break screen/text/off: false if args isn't one of these */
+static bool BreakOnEvent(Debugger &dbg, const std::vector<Token> &args)
+{
+	Debugger::Breakpoint bp;
+	bp.enabled = true;
+
+	if (args[0].isWord("text"))
+	{
+		if (args.size() < 2 || args[1].isEnd())
+		{
+			dbg.usage("break text \"pattern\"");
+			return true;
+		}
+		if (!ExpectEnd(dbg, args, 2) || !RequireTextCapture(dbg)) return true;
+		bp.kind = Debugger::Breakpoint::Kind::Text;
+		bp.textPattern = args[1].text;
+		const uint32_t id = dbg.addBreakpoint(std::move(bp));
+		dbg.io().write("Breakpoint %u: text \"%s\"\n", id, args[1].text.c_str());
+		return true;
+	}
+
+	if (args[0].isWord("off"))
+	{
+		if (!ExpectEnd(dbg, args, 1)) return true;
+		bp.kind = Debugger::Breakpoint::Kind::PowerOff;
+		const uint32_t id = dbg.addBreakpoint(std::move(bp));
+		dbg.io().write("Breakpoint %u: power-off\n", id);
+		return true;
+	}
+
+	if (args[0].isWord("screen"))
+	{
+		if (args.size() < 2 || args[1].isEnd())
+		{
+			dbg.usage("break screen \"ref.png\" [threshold%]");
+			return true;
+		}
+		bp.kind = Debugger::Breakpoint::Kind::Screen;
+		if (!LoadReferenceImage(dbg, args[1].text, bp.screenMatcher) ||
+			!ParsePercent(dbg, args, 2, bp.screenMatcher.threshold))
+			return true;
+		const float threshold = bp.screenMatcher.threshold;
+		const uint32_t id = dbg.addBreakpoint(std::move(bp));
+		dbg.io().write("Breakpoint %u: screen \"%s\" (threshold %.1f%%)\n", id,
+					   args[1].text.c_str(), threshold);
+		return true;
+	}
+	return false;
+}
+
+/* break #<insn> and break cycle <N> */
+static bool BreakOnCount(Debugger &dbg, const std::vector<Token> &args)
+{
+	if (args[0].isOperator("#"))
+	{
+		const bool negative = args.size() >= 2 && args[1].isOperator("-");
+		const size_t i = negative ? 2 : 1;
+		if (i >= args.size() || !args[i].isNumber())
+		{
+			dbg.usage("break #<N> or break #-<N>");
+			return true;
+		}
+		if (!ExpectEnd(dbg, args, i + 1)) return true;
+
+		uint64_t n = args[i].numValue;
+		if (negative)
+		{
+			if (n > g_instructionCount)
+			{
+				dbg.error("only %" PRIu64 " instructions have run", g_instructionCount);
+				return true;
+			}
+			n = g_instructionCount - n;
+		}
+		const uint32_t id = dbg.setInsnBreak(n);
+		dbg.io().write("Breakpoint %u at instruction #%" PRIu64 "\n", id, n);
+		return true;
+	}
+
+	if (args[0].isWord("cycle"))
+	{
+		const bool relative = args.size() >= 2 && args[1].isOperator("+");
+		const size_t i = relative ? 2 : 1;
+		if (i >= args.size() || !args[i].isNumber())
+		{
+			dbg.usage("break cycle <N> or break cycle +<N>");
+			return true;
+		}
+		if (!ExpectEnd(dbg, args, i + 1)) return true;
+		const ScaledCycleCount target = (relative ? g_ict.getCurrent() : 0) + args[i].numValue;
+		const uint32_t id = dbg.setCycleBreak(target);
+		dbg.io().write("Breakpoint %u at cycle %" PRIu64 "\n", id, target);
+		return true;
+	}
+	return false;
 }
 
 void CmdBreak(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: break <location> [if <cond>]\n");
-		dbg.io().write("       break #<insn>   Break at instruction number\n");
-		dbg.io().write("       break text \"pattern\"  Break on text match\n");
-		dbg.io().write("       break off       Break on power-off\n");
+		dbg.usage("break <location> [if <cond>]\n"
+				  "       break #<insn>   Break at instruction number\n"
+				  "       break cycle <N> Break at cycle number\n"
+				  "       break text \"pattern\"  Break on text match\n"
+				  "       break screen \"ref.png\" [threshold%]  Break on screen match\n"
+				  "       break off       Break on power-off");
 		return;
 	}
+	if (BreakOnEvent(dbg, args) || BreakOnCount(dbg, args)) return;
 
-	/* break text "pattern" — text breakpoint */
-	if (args[0].isWord("text"))
-	{
-		if (args.size() < 2 || args[1].isEnd())
-		{
-			dbg.io().write("Usage: break text \"pattern\"\n");
-			return;
-		}
-		if (!RequireTextCapture(dbg)) return;
-		Debugger::Breakpoint bp;
-		bp.enabled = true;
-		bp.kind = Debugger::Breakpoint::Kind::Text;
-		bp.textPattern = args[1].text;
-		uint32_t id = dbg.addBreakpoint(std::move(bp));
-		dbg.io().write("Breakpoint %u: text \"%s\"\n", id,
-					   dbg.breakpoints().back().textPattern.c_str());
-		return;
-	}
+	size_t ifIdx = 0;
+	while (!args[ifIdx].isEnd() && !(ifIdx > 0 && args[ifIdx].isWord("if")))
+		++ifIdx;
 
-	/* break off — power-off breakpoint */
-	if (args[0].isWord("off"))
-	{
-		Debugger::Breakpoint bp;
-		bp.enabled = true;
-		bp.kind = Debugger::Breakpoint::Kind::PowerOff;
-		uint32_t id = dbg.addBreakpoint(std::move(bp));
-		dbg.io().write("Breakpoint %u: power-off\n", id);
-		return;
-	}
+	Location loc;
+	if (!ParseLocation(dbg, JoinTokens(args, 0, ifIdx), loc)) return;
 
-	/* break screen "ref.png" [threshold%] — screen breakpoint */
-	if (args[0].isWord("screen"))
-	{
-		if (args.size() < 2 || args[1].isEnd())
-		{
-			dbg.io().write("Usage: break screen \"ref.png\" [threshold%%]\n");
-			return;
-		}
-		Debugger::Breakpoint bp;
-		bp.enabled = true;
-		bp.kind = Debugger::Breakpoint::Kind::Screen;
-		if (!bp.screenMatcher.loadReference(args[1].text))
-		{
-			dbg.io().write("Error: cannot load reference PNG '%s'\n", args[1].text.c_str());
-			return;
-		}
-		if (args.size() >= 3 && args[2].isNumber())
-			bp.screenMatcher.threshold = static_cast<float>(args[2].numValue);
-		uint32_t id = dbg.addBreakpoint(std::move(bp));
-		dbg.io().write("Breakpoint %u: screen \"%s\" (threshold %.1f%%)\n", id,
-					   args[1].text.c_str(), dbg.breakpoints().back().screenMatcher.threshold);
-		return;
-	}
-
-	/* break #N or break #-N — instruction-count breakpoint */
-	if (args[0].isOperator("#") && args.size() >= 2)
-	{
-		bool negative = false;
-		size_t numIdx = 1;
-
-		if (args[1].isOperator("-") && args.size() >= 3 && args[2].isNumber())
-		{
-			negative = true;
-			numIdx = 2;
-		}
-		else if (!args[1].isNumber())
-		{
-			dbg.io().write("Usage: break #<N> or break #-<N>\n");
-			return;
-		}
-
-		uint32_t n = args[numIdx].numValue;
-		if (negative)
-		{
-			if (n > g_instructionCount)
-			{
-				dbg.io().write("Error: offset %u exceeds current insn count %" PRIu64 "\n", n,
-							   g_instructionCount);
-				return;
-			}
-			n = static_cast<uint32_t>(g_instructionCount - n);
-			dbg.io().write("(resolved to instruction #%u)\n", n);
-		}
-		uint32_t id = dbg.setInsnBreak(n);
-		dbg.io().write("Breakpoint %u at instruction #%u\n", id, n);
-		return;
-	}
-
-	/* break cycle <N> or break cycle +<N> — cycle-count breakpoint */
-	if (args[0].isWord("cycle") && args.size() >= 2)
-	{
-		ScaledCycleCount target = 0;
-		if (args[1].isOperator("+") && args.size() >= 3 && args[2].isNumber())
-		{
-			target = g_ict.getCurrent() + args[2].numValue;
-		}
-		else if (args[1].isNumber())
-		{
-			target = args[1].numValue;
-		}
-		else
-		{
-			dbg.io().write("Usage: break cycle <N> or break cycle +<N>\n");
-			return;
-		}
-		uint32_t id = dbg.setCycleBreak(target);
-		dbg.io().write("Breakpoint %u at cycle %" PRIu64 "\n", id, target);
-		return;
-	}
-
-	uint32_t addr = 0;
-	uint16_t trapWord = 0;
-	uint16_t subtrapSelector = 0;
-
-	if (args[0].isNumber())
-	{
-		addr = args[0].numValue;
-	}
-	else if (args[0].isWord())
-	{
-		if (!SymbolsResolve(args[0].text, addr, trapWord, subtrapSelector))
-		{
-			dbg.io().write("Cannot resolve '%s'\n", args[0].text.c_str());
-			return;
-		}
-	}
-	else
-	{
-		dbg.io().write("Expected address or symbol name\n");
-		return;
-	}
-
-	/* Parse optional condition */
 	std::string condition;
-	for (size_t i = 1; i < args.size(); ++i)
+	if (!args[ifIdx].isEnd())
 	{
-		if (args[i].isWord("if"))
+		condition = JoinTokens(args, ifIdx + 1);
+		std::string err;
+		if (!ExprValidate(condition, err))
 		{
-			/* Capture everything after "if" as the condition */
-			for (size_t j = i + 1; j < args.size(); ++j)
-			{
-				if (args[j].isEnd()) break;
-				if (!condition.empty()) condition += ' ';
-				condition += args[j].text;
-			}
-			break;
+			dbg.error("condition: %s", err.c_str());
+			return;
 		}
 	}
 
-	uint32_t id = dbg.addBreakpoint(addr, trapWord, subtrapSelector, condition);
+	const uint32_t id = dbg.addBreakpoint(loc.addr, loc.trapWord, loc.subtrapSelector, condition);
 
-	if (subtrapSelector != 0)
+	if (loc.subtrapSelector != 0)
 	{
 		dbg.io().write("Breakpoint %u on subtrap %s ($%04X sel $%02X)\n", id,
-					   SymbolsSubtrapName(trapWord, subtrapSelector), trapWord, subtrapSelector);
+					   SymbolsSubtrapName(loc.trapWord, loc.subtrapSelector), loc.trapWord,
+					   loc.subtrapSelector);
 	}
-	else if (trapWord)
+	else if (loc.trapWord)
 	{
-		dbg.io().write("Breakpoint %u on trap %s ($%04X)\n", id, SymbolsTrapName(trapWord),
-					   trapWord);
+		dbg.io().write("Breakpoint %u on trap %s ($%04X)\n", id, SymbolsTrapName(loc.trapWord),
+					   loc.trapWord);
 	}
 	else
 	{
-		auto sym = SymbolsAtAddress(addr);
+		auto sym = SymbolsAtAddress(loc.addr);
 		if (!sym.empty())
-			dbg.io().write("Breakpoint %u at $%08X (%.*s)\n", id, addr,
+			dbg.io().write("Breakpoint %u at $%08X (%.*s)\n", id, loc.addr,
 						   static_cast<int>(sym.size()), sym.data());
 		else
-			dbg.io().write("Breakpoint %u at $%08X\n", id, addr);
+			dbg.io().write("Breakpoint %u at $%08X\n", id, loc.addr);
 	}
 
 	if (!condition.empty()) dbg.io().write("  condition: %s\n", condition.c_str());
@@ -269,53 +215,45 @@ static void DoWatch(Debugger &dbg, const std::vector<Token> &args, char mode)
 {
 	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: %cwatch <addr> [len] [if val <op> <value>]\n",
-					   mode == 'R' ? 'r' : (mode == 'A' ? 'a' : ' '));
+		dbg.usage(mode == 'R'	? "rwatch <addr> [len] [if val <op> <value>]"
+				  : mode == 'A' ? "awatch <addr> [len] [if val <op> <value>]"
+								: "watch <addr> [len] [if val <op> <value>]");
 		return;
 	}
 
-	uint32_t addr = 0;
-	uint32_t len = 1;
-	int nextArg = 1;
+	Debugger::Watchpoint wp;
+	wp.mode = mode;
+	wp.length = 1;
+	size_t i = 0;
+	if (!EvalArg(dbg, TakeGlued(args, i), "address", wp.address)) return;
 
-	if (args[0].isNumber())
+	/* A global has its own size */
+	const uint16_t size = SymbolsSizeAt(wp.address);
+	if (args[0].isWord() && i == 1 && size > 0) wp.length = size;
+
+	if (i < args.size() && !args[i].isEnd() && !args[i].isWord("if"))
 	{
-		addr = args[0].numValue;
-	}
-	else if (args[0].isWord())
-	{
-		uint16_t tw;
-		if (!SymbolsResolve(args[0].text, addr, tw))
+		static constexpr uint32_t kMaxLength = 0x10000;
+		if (!EvalArg(dbg, TakeGlued(args, i), "length", wp.length)) return;
+		if (wp.length == 0 || wp.length > kMaxLength)
 		{
-			dbg.io().write("Cannot resolve '%s'\n", args[0].text.c_str());
+			dbg.error("the length must be 1 to %u", kMaxLength);
 			return;
 		}
-		/* Auto-detect size from global */
-		uint16_t sz = SymbolsSizeAt(addr);
-		if (sz > 0) len = sz;
 	}
+	if (!ParseValCond(dbg, args, i, wp)) return;
 
-	/* Optional explicit length */
-	if (nextArg < static_cast<int>(args.size()) && args[nextArg].isNumber())
-	{
-		len = args[nextArg].numValue;
-		++nextArg;
-	}
-
-	bool hasValCond;
-	uint8_t valCondOp;
-	uint32_t valCondValue;
-	if (!ParseValCond(dbg.io(), args, nextArg, hasValCond, valCondOp, valCondValue)) return;
-
-	uint32_t id = dbg.addWatchpoint(addr, len, mode, hasValCond, valCondOp, valCondValue);
+	const uint32_t addr = wp.address;
+	const uint32_t last = addr + wp.length - 1;
+	const uint32_t id = dbg.addWatchpoint(std::move(wp));
 
 	const char *modeStr = (mode == 'W') ? "write" : (mode == 'R') ? "read" : "access";
 	auto sym = SymbolsAtAddress(addr);
 	if (!sym.empty())
-		dbg.io().write("Watchpoint %u: %s $%08X-%08X (%.*s)\n", id, modeStr, addr, addr + len,
+		dbg.io().write("Watchpoint %u: %s $%08X-%08X (%.*s)\n", id, modeStr, addr, last,
 					   static_cast<int>(sym.size()), sym.data());
 	else
-		dbg.io().write("Watchpoint %u: %s $%08X-%08X\n", id, modeStr, addr, addr + len);
+		dbg.io().write("Watchpoint %u: %s $%08X-%08X\n", id, modeStr, addr, last);
 }
 
 void CmdWatch(Debugger &dbg, const std::vector<Token> &args)
@@ -344,9 +282,10 @@ void CmdDelete(Debugger &dbg, const std::vector<Token> &args)
 		{
 			dbg.io().write("Delete all breakpoints and watchpoints? (y/n) ");
 			dbg.io().flush();
-			char buf[64];
-			if (!dbg.io().readLine(buf, sizeof(buf))) return;
-			if (buf[0] != 'y' && buf[0] != 'Y')
+			dbg.io().endResponse();
+			std::string answer;
+			if (!dbg.io().readLine(answer)) return;
+			if (!answer.starts_with('y') && !answer.starts_with('Y'))
 			{
 				dbg.io().write("Not confirmed.\n");
 				return;
@@ -368,134 +307,131 @@ void CmdDelete(Debugger &dbg, const std::vector<Token> &args)
 		return;
 	}
 
-	if (args[0].isNumber())
-	{
-		if (dbg.deleteById(args[0].numValue))
-			dbg.io().write("Deleted %u\n", args[0].numValue);
-		else
-			dbg.io().write("No breakpoint/watchpoint with id %u\n", args[0].numValue);
-	}
+	uint32_t id;
+	if (!ParseId(dbg, args, "delete [<id>]", id)) return;
+	if (dbg.deleteById(id))
+		dbg.io().write("Deleted %u\n", id);
+	else
+		dbg.error("no breakpoint or watchpoint %u", id);
+}
+
+static void SetEnabled(Debugger &dbg, const std::vector<Token> &args, bool enable)
+{
+	uint32_t id;
+	if (!ParseId(dbg, args, enable ? "enable <id>" : "disable <id>", id)) return;
+	if (dbg.enableById(id, enable))
+		dbg.io().write("%s %u\n", enable ? "Enabled" : "Disabled", id);
+	else
+		dbg.error("no breakpoint or watchpoint %u", id);
 }
 
 void CmdDisable(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.empty() || !args[0].isNumber())
-	{
-		dbg.io().write("Usage: disable <id>\n");
-		return;
-	}
-	if (dbg.enableById(args[0].numValue, false))
-		dbg.io().write("Disabled %u\n", args[0].numValue);
-	else
-		dbg.io().write("No breakpoint/watchpoint with id %u\n", args[0].numValue);
+	SetEnabled(dbg, args, false);
 }
 
 void CmdEnable(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.empty() || !args[0].isNumber())
+	SetEnabled(dbg, args, true);
+}
+
+/* Read command lines up to "end": the script's next lines, or typed ones */
+static bool ReadCommandList(Debugger &dbg, std::vector<std::string> &out)
+{
+	auto isEnd = [](const std::string &s)
 	{
-		dbg.io().write("Usage: enable <id>\n");
-		return;
+		const size_t b = s.find_first_not_of(" \t\r");
+		const size_t e = s.find_last_not_of(" \t\r");
+		return b != std::string::npos && s.compare(b, e - b + 1, "end") == 0;
+	};
+
+	std::string line;
+	if (dbg.inScript())
+	{
+		while (dbg.readScriptLine(line))
+		{
+			if (isEnd(line)) return true;
+			out.push_back(line);
+		}
+		return false;
 	}
-	if (dbg.enableById(args[0].numValue, true))
-		dbg.io().write("Enabled %u\n", args[0].numValue);
-	else
-		dbg.io().write("No breakpoint/watchpoint with id %u\n", args[0].numValue);
+
+	dbg.io().write("One command per line; 'end' to finish.\n");
+	for (;;)
+	{
+		dbg.io().write("> ");
+		dbg.io().endResponse();
+		dbg.io().flush();
+		if (!dbg.io().readLine(line)) return false;
+		if (isEnd(line)) return true;
+		out.push_back(line);
+	}
 }
 
 void CmdCommands(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.empty() || !args[0].isNumber())
+	/* Without a number: the latest one */
+	uint32_t id = 0;
+	if (args.empty() || args[0].isEnd())
 	{
-		dbg.io().write("Usage: commands <id>\n");
+		if (!dbg.breakpoints().empty()) id = dbg.breakpoints().back().id;
+		if (!dbg.watchpoints().empty()) id = std::max(id, dbg.watchpoints().back().id);
+	}
+	else if (!ParseId(dbg, args, "commands [<id>]", id))
+		return;
+
+	std::vector<std::string> *target = nullptr;
+	for (auto &bp : dbg.breakpoints())
+		if (bp.id == id) target = &bp.commands;
+	for (auto &wp : dbg.watchpoints())
+		if (wp.id == id) target = &wp.commands;
+	if (!target)
+	{
+		dbg.error("no breakpoint or watchpoint %u", id);
 		return;
 	}
 
-	uint32_t id = args[0].numValue;
-
-	/* Find the breakpoint */
-	bool found = false;
-	for (auto &bp : const_cast<std::vector<Debugger::Breakpoint> &>(dbg.breakpoints()))
+	std::vector<std::string> cmds;
+	if (!ReadCommandList(dbg, cmds))
 	{
-		if (bp.id == id)
-		{
-			bp.commands.clear();
-			auto isEnd = [](const std::string &s)
-			{
-				size_t b = s.find_first_not_of(" \t\r");
-				size_t e = s.find_last_not_of(" \t\r");
-				return b != std::string::npos && s.compare(b, e - b + 1, "end") == 0;
-			};
-
-			if (dbg.inScript())
-			{
-				// In a script, the command list is the script's next lines (#5)
-				std::string line;
-				bool ended = false;
-				while (dbg.readScriptLine(line))
-				{
-					if (isEnd(line))
-					{
-						ended = true;
-						break;
-					}
-					bp.commands.push_back(line);
-				}
-				if (!ended) dbg.io().write("Warning: 'commands %u' has no 'end'\n", id);
-				dbg.io().write("Breakpoint %u: %zu command(s)\n", id, bp.commands.size());
-			}
-			else
-			{
-				dbg.io().write("Enter commands for breakpoint %u, one per line.\n", id);
-				dbg.io().write("Type 'end' to finish.\n");
-
-				char buf[1024];
-				while (dbg.io().readLine(buf, sizeof(buf)))
-				{
-					size_t len = std::strlen(buf);
-					if (len > 0 && buf[len - 1] == '\n') buf[len - 1] = '\0';
-					if (isEnd(buf)) break;
-					bp.commands.push_back(buf);
-				}
-			}
-			found = true;
-			break;
-		}
+		dbg.error("'commands %u' has no 'end'", id);
+		return;
 	}
-
-	if (!found) dbg.io().write("No breakpoint with id %u\n", id);
+	*target = std::move(cmds);
+	dbg.io().write("Breakpoint %u: %zu command(s)\n", id, target->size());
 }
 
 void CmdIgnore(Debugger &dbg, const std::vector<Token> &args)
 {
 	if (args.size() < 2 || !args[0].isNumber() || !args[1].isNumber())
 	{
-		dbg.io().write("Usage: ignore <breakpoint-id> <count>\n");
+		dbg.usage("ignore <id> <count>");
 		return;
 	}
+	if (!ExpectEnd(dbg, args, 2)) return;
 
-	uint32_t id = args[0].numValue;
-	uint32_t count = args[1].numValue;
-
+	const uint32_t id = args[0].numValue;
+	uint32_t *target = nullptr;
 	for (auto &bp : dbg.breakpoints())
+		if (bp.id == id) target = &bp.ignoreCount;
+	for (auto &wp : dbg.watchpoints())
+		if (wp.id == id) target = &wp.ignoreCount;
+	if (!target)
 	{
-		if (bp.id == id)
-		{
-			bp.ignoreCount = count;
-			dbg.io().write("Will ignore next %u crossings of breakpoint %u.\n", count, id);
-			return;
-		}
+		dbg.error("no breakpoint or watchpoint %u", id);
+		return;
 	}
-	dbg.io().write("No breakpoint %u.\n", id);
+	*target = args[1].numValue;
+	dbg.io().write("Will ignore the next %u hits of %u.\n", *target, id);
 }
 
 void CmdTbreak(Debugger &dbg, const std::vector<Token> &args)
 {
-	// Create a regular breakpoint, then mark it temporary
+	/* Create a regular breakpoint, then mark it temporary.  Count breakpoints
+	   already are, and aren't in the list. */
+	const size_t before = dbg.breakpoints().size();
 	CmdBreak(dbg, args);
-	// The breakpoint just created is the last one in the vector
-	auto &bps = dbg.breakpoints();
-	if (!bps.empty()) bps.back().temporary = true;
+	if (dbg.breakpoints().size() > before) dbg.breakpoints().back().temporary = true;
 }
 
 void CmdShowtext(Debugger &dbg, const std::vector<Token> &args)
@@ -508,16 +444,10 @@ void CmdShowtext(Debugger &dbg, const std::vector<Token> &args)
 		dbg.io().write("showtext %s\n", now ? "on" : "off");
 		return;
 	}
-	if (args[0].isWord("on"))
-		ScriptShowTextSet(true);
-	else if (args[0].isWord("off"))
-		ScriptShowTextSet(false);
-	else
-	{
-		dbg.io().write("Usage: showtext [on|off]\n");
-		return;
-	}
-	dbg.io().write("showtext %s\n", ScriptShowTextGet() ? "on" : "off");
+	bool on;
+	if (!ParseOnOff(dbg, args, 0, on)) return;
+	ScriptShowTextSet(on);
+	dbg.io().write("showtext %s\n", on ? "on" : "off");
 	if (ScriptShowTextGet() && g_trapDefs.size() == 0)
 		dbg.io().write("Warning: no trap definitions loaded, no text will be captured "
 					   "(data directory not found; use --datadir=DIR)\n");
@@ -525,17 +455,17 @@ void CmdShowtext(Debugger &dbg, const std::vector<Token> &args)
 
 void CmdScreenshot(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.empty() || args[0].isEnd())
+	std::string name = JoinTokens(args, 0);
+	if (name.empty())
 	{
-		dbg.io().write("Usage: screenshot <filename>\n");
+		dbg.usage("guest screenshot <filename>");
 		return;
 	}
-	std::string name = args[0].text;
 	if (name.find('.') == std::string::npos) name += ".png";
 	// Relative names go next to the running script (#8)
-	std::string path = dbg.scriptRelative(name).string();
+	const std::string path = dbg.scriptRelative(name).string();
 	if (SaveScreenshot(path))
 		dbg.io().write("Screenshot saved: %s\n", path.c_str());
 	else
-		dbg.io().write("Error: failed to save screenshot to '%s'\n", path.c_str());
+		dbg.error("cannot save the screenshot to '%s'", path.c_str());
 }

@@ -2,3 +2,4 @@
 #include "platform/version.h"
 
 const char *const kMaxivmacVersion = "@GIT_VERSION@";
+const char *const kShippedInitVersion = "@INIT_VERSION@";

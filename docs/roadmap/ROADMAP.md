@@ -4,7 +4,11 @@ This document captures every decision made during the v1.0 release
 planning session (May 2026). It is the single source of truth for what
 ships, what doesn't, and why.
 
-See [ROADMAP_PLAN.md](ROADMAP_PLAN.md) for the phased execution plan.
+See [ANALYSIS.md, section 9](../ANALYSIS.md#9-roadmap) for the order of work.
+
+**Changed on 25 December 2026:** v1.0 is for macOS only, as an app that also
+starts on a Mac without Homebrew. Windows, Linux and CI come later, so the
+sections about them below describe the longer-term plan.
 See [../GLOSSARY.md](../GLOSSARY.md) for terminology.
 
 ---
@@ -43,9 +47,14 @@ See [../GLOSSARY.md](../GLOSSARY.md) for terminology.
 | System 7.0.1 | Shipped on bundled boot disk | Freely distributed by Apple |
 | System 7.5.x | Not bundled | Legally murky; deferred |
 
+The shared drive should work on 6.0.x, 7.0, 7.1 and 7.5, whether or not we
+bundle that System.
+
 - English (US) only.
 - Bundled boot disks ship with the INIT pre-installed.
-- ROM validated by MD5 at startup. ROMs ship with the app.
+- ROM validated by MD5 at startup. ROMs ship with the app. They and the
+  System disks will be removed if someone asks; legal doubts don't shape the
+  design.
 
 ### INIT
 
@@ -173,8 +182,8 @@ Do it early to avoid conflicts with later work.
 | Platform | Arch | Distribution | Priority |
 |----------|------|-------------|----------|
 | macOS | arm64 + x86_64 | Homebrew tap | v1.0 |
-| Windows | x86_64 + arm64 | ZIP download | v1.0 |
-| Linux | x86_64 | git clone + cmake | v1.0 |
+| Windows | x86_64 + arm64 | ZIP download | After v1.0 |
+| Linux | x86_64 | git clone + cmake | After v1.0 |
 
 - No notarization. No signed .app bundles. Homebrew builds from
   source and bypasses Gatekeeper.

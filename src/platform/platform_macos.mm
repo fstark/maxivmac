@@ -5,6 +5,10 @@
 	changeCount (increments on every clipboard mutation; one integer
 	read, no data copying).
 
+	platformPasteboardWrite — replaces the system pasteboard's contents
+	with text, a PNG image, or both.  platformPasteboardWriteTo does the
+	same for any pasteboard, so that tests can leave the user's alone.
+
 	platformRemoveMenuKeyEquivalents — strips the Cmd+Q and Cmd+W key
 	equivalents from the SDL-generated macOS menu bar so those combos
 	flow through SDL as normal keyboard events and are forwarded to the
@@ -16,6 +20,25 @@
 extern "C" long platformPasteboardChangeCount()
 {
 	return [[NSPasteboard generalPasteboard] changeCount];
+}
+
+void platformPasteboardWriteTo(NSPasteboard *board, const char *utf8, const void *png,
+							   size_t pngLen)
+{
+	@autoreleasepool {
+		[board clearContents];
+		NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
+		NSString *text = utf8 ? [NSString stringWithUTF8String:utf8] : nil;
+		if (text) [item setString:text forType:NSPasteboardTypeString];
+		if (pngLen > 0)
+			[item setData:[NSData dataWithBytes:png length:pngLen] forType:NSPasteboardTypePNG];
+		if (item.types.count > 0) [board writeObjects:@[ item ]];
+	}
+}
+
+extern "C" void platformPasteboardWrite(const char *utf8, const void *png, size_t pngLen)
+{
+	platformPasteboardWriteTo([NSPasteboard generalPasteboard], utf8, png, pngLen);
 }
 
 extern "C" void platformRemoveMenuKeyEquivalents()

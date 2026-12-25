@@ -23,7 +23,8 @@ namespace fs = std::filesystem;
 
 int DriveManager::mount(const std::filesystem::path &hostDir)
 {
-	if (!fs::is_directory(hostDir)) return -1;
+	std::error_code ec;
+	if (!fs::is_directory(hostDir, ec)) return -1;
 
 	// Find first empty slot.
 	int slot = -1;
@@ -58,7 +59,7 @@ int DriveManager::mount(const std::filesystem::path &hostDir)
 			auto perVol = hostDir / ".maxivmac";
 			auto bw = perVol / "icon-bw.png";
 			auto col = perVol / "icon-color.png";
-			if (!fs::is_regular_file(bw) || !fs::is_regular_file(col))
+			if (!fs::is_regular_file(bw, ec) || !fs::is_regular_file(col, ec))
 			{
 				bw = DataPath("defaults/floppy-bw.png");
 				col = DataPath("defaults/floppy-color.png");
@@ -103,6 +104,8 @@ bool DriveManager::unmount(int slot)
 	s.vol->closeAllForks();
 	s.vol.reset();
 	s.volumeName.clear();
+	std::erase_if(wdTable_, [slot](const auto &wd) { return wd.second.slot == slot; });
+	rootWD_[slot] = 0;
 
 	// Remove from pending queue if present.
 	std::erase(pendingMounts_, slot);
@@ -258,9 +261,18 @@ std::string DriveManager::deduplicateName(std::string_view baseName) const
 
 uint32_t DriveManager::openWD(int slot, uint32_t dirID, uint32_t procID)
 {
-	uint32_t wdRef = nextWD_++;
-	wdTable_[wdRef] = {slot, dirID, procID};
-	return wdRef;
+	/* Same folder and owner: same refnum, as HFS does (IM IV-158) */
+	for (const auto &[ref, wd] : wdTable_)
+		if (wd.slot == slot && wd.dirID == dirID && wd.procID == procID) return ref;
+
+	/* Numbers of closed WDs come round again only after all others */
+	for (uint32_t tries = kFirstWDRef; tries <= kLastWDRef; ++tries)
+	{
+		uint32_t ref = nextWD_;
+		nextWD_ = (ref == kLastWDRef) ? kFirstWDRef : ref + 1;
+		if (wdTable_.try_emplace(ref, WDEntry{slot, dirID, procID}).second) return ref;
+	}
+	return 0;
 }
 
 uint32_t DriveManager::wdToDirID(uint32_t wdRef) const
@@ -283,6 +295,8 @@ int DriveManager::wdToSlot(uint32_t wdRef) const
 
 void DriveManager::closeWD(uint32_t wdRef)
 {
+	/* A drive's root WD lives as long as the drive */
+	if (std::find(std::begin(rootWD_), std::end(rootWD_), wdRef) != std::end(rootWD_)) return;
 	wdTable_.erase(wdRef);
 }
 

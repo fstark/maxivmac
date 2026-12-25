@@ -19,6 +19,9 @@ The emulator has a built-in debugger with a client-server model:
 - **Modes**: one-shot (`debug "cmd"`), interactive (`debug`),
   script (`debug --script=file.dbg`).
 
+- **Running guest**: `debug "continue &"` leaves it running.  Later clients can
+  inspect it, click, type and take screenshots; `debug "interrupt"` stops it.
+
 ## Typical Workflow
 
 ### 1. Launch emulator with debug server
@@ -173,7 +176,7 @@ trap trace shows `→ Open(pb:$807C799C)` at a nearby instruction count.
 
 ```
 x/16bx $0356          # VCB queue header
-x/s $7E9748           # Pascal string at address
+x/p $7E9748           # Pascal string at address
 x/4lx sp              # Stack longwords
 x/10i pc              # Disassemble 10 instructions at PC
 find $400000 $500000 "README"   # Search for ASCII in ROM/RAM

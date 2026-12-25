@@ -1,0 +1,28 @@
+# Text and image together, and images of the same size, through the Scrapbook.
+set default-timeout 60s
+wait text "Special"
+wait for 16s
+guest drag 24 10 60 172
+wait for 48s
+guest clipboard set "" "clip-a.png"
+wait for 24s
+guest key cmd-V
+wait for 40s
+guest clipboard set "CAPTION" "clip-b.png"
+wait for 24s
+guest key cmd-V
+wait for 40s
+guest clipboard set "between"
+wait for 24s
+guest key cmd-C
+wait for 40s
+guest clipboard
+guest clipboard save "back-b.png"
+# Scroll to the previous image
+guest click %%NEXT%%
+wait for 40s
+guest key cmd-C
+wait for 40s
+guest clipboard
+guest clipboard save "back-a.png"
+exit 0

@@ -80,12 +80,19 @@ Place test files in `shared/` before launching. Suggested contents:
 
 ---
 
+### 1.12 Shared volume — cases that failed before
+- [ ] Copy an application to the shared volume, restart the Mac: it keeps its resources and still opens
+- [ ] Keep a file open for a few seconds, change something else in its folder from the host, then save: the save works
+- [ ] Open a folder with more than 100 files: all are listed
+
+---
+
 ## Session 2 — Clipboard (same launch)
 
 **Goal:** Test bidirectional clipboard between host and guest.  
 Keep the same session running from Session 1.
 
-### 2.1 Host → Guest (via ClipSync INIT)
+### 2.1 Host → Guest (via the maxivmac INIT)
 - [ ] On the **host**, copy a short string to the clipboard (e.g. "hello from host")
 - [ ] In the **guest**, open TeachText, Cmd-V — the host string appears
 - [ ] Characters with Mac Roman equivalents (é, ü, ©) survive round-trip
@@ -102,7 +109,14 @@ Keep the same session running from Session 1.
 - [ ] On the host, copy an empty selection (or clear the clipboard)
 - [ ] Guest paste should produce nothing (no crash, no stale data)
 
-### 2.5 Private-scrap apps
+### 2.5 Images
+- [ ] Copy an image on the host, paste it in the guest's Scrapbook
+- [ ] Copy a Scrapbook picture in the guest, paste it in a host application
+- [ ] Copy text and an image together in the guest: a host text editor pastes
+      the text, an image editor the image
+- [ ] MacPaint lasso copy: the surroundings are transparent on the host
+
+### 2.6 Private-scrap apps
 - [ ] If a private-scrap app (e.g. ResEdit) is open, clipboard sync may
       only update after switching to Finder and back — verify this works
       rather than silently failing

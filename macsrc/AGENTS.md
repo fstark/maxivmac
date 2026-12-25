@@ -15,6 +15,7 @@ drive management via a single jGNEFilter.
 |----------|---------------|
 | `init.c` | INIT entry point, jGNEFilter, trap stub generation, boot-time init |
 | `clip.c` | Clipboard sync: export Mac scrap to host, import host scrap to Mac |
+| `pict.c` | Clipboard images: PICT export and import |
 | `drive.c` | Shared drive trap handlers, FCB/VCB/DQE management, mount logic |
 | `comm.c` | Extension discovery, register access helpers, debug logging |
 | `defs.h` | Shared definitions, constants, `Globals` struct, prototypes |

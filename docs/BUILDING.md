@@ -14,7 +14,6 @@ src/platform/    — Platform backend (ImGui + SDL3 for windowing/audio)
   common/        — Shared platform code: event queue, keyboard map, disk I/O
 src/config/      — Build configuration headers and Mac file format
 src/util/        — Utilities (MacRoman encoding, etc.)
-src/resources/   — Application icon resources
 ```
 
 ## Quick Start (macOS)
@@ -36,11 +35,12 @@ The binary is at `bld/macos/maxivmac`. To clean, remove the `bld/` directory.
 
 ## Running
 
-The emulator requires a ROM file and at least one disk image:
+Without a machine, the launcher opens.  To start one directly, give a model (its ROM is
+found automatically) and a disk image, or a `.mac` file:
 
 ```bash
-# Mac II (default)
-./bld/macos/maxivmac --rom=MacII.ROM disk.hfs
+# Mac II
+./bld/macos/maxivmac --model=MacII disk.hfs
 
 # Mac Plus
 ./bld/macos/maxivmac --model=MacPlus disk.img
@@ -88,7 +88,7 @@ same time (not on Windows).
 
 | Flag | Description |
 |------|-------------|
-| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512Ke`, `MacPlusKanji`, `Twig43`, `Twiggy` (default: `MacII`) |
+| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512Ke`, `MacPlusKanji`, `Twig43`, `Twiggy`.  Without it, or a `.mac` file, the launcher opens (an error with `--headless`) |
 | `--rom=PATH` | Path to ROM file (auto-detected from model if omitted) |
 | `--romdir=DIR` | Directory to search for ROM files |
 | `--ram=SIZE` | RAM size: `1M`, `2M`, `4M`, `8M` (default: model-specific) |
@@ -97,13 +97,18 @@ same time (not on Windows).
 | `--scale=N` | Window scale factor (default: 2) |
 | `--fullscreen` | Start in fullscreen mode |
 | `--headless` | Run without GUI (for testing/automation) |
+| `--unthrottled` | With `--headless`: don't wait for real time. Implies `--speed=0`, so the Mac gets the right CPU time per tick, only sooner |
 | `--silent` | Disable audio output |
+| `--disk-cost=LATENCYms,RATE` | Make each disk read or write take time, e.g. `5ms,250`: 5 ms, then 250 KB/s (default: none). `off` lets a script set it later |
+| `--audio-out=PATH` | Write what the Mac plays to a WAV file, even with `--silent` |
+| `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command` |
 | `--shared=PATH` | Mount host directory as shared drive (repeatable) |
 | `--serial-a=MODE` | Modem port backend: `loopback`, `file:tx=PATH[,rx=PATH]`, `pty`, `slip` |
 | `--serial-b=MODE` | Printer port backend (same modes as `--serial-a`) |
 | `--slip-redir=SPEC` | Port forward: `tcp:hostport:guestip:guestport` |
 | `--debugger` | Start with debugger prompt (paused at first instruction) |
 | `--dbg-script=FILE` | Execute `.dbg` script at debugger startup (repeatable) |
+| `--time-limit=SECONDS` | Exit with status 124 after this much real time, even if the emulator is stuck |
 | `--debugserver[=PATH]` | Start debug server on Unix socket |
 | `--trace-traps` | Enable A-line trap tracing to stderr |
 | `--diag=LIST` | Enable diagnostic traces (comma-separated: `extfs`, `guest`, `sd`, …) |
@@ -159,7 +164,6 @@ cmake --build bld
 | Option | Default | Description |
 |--------|---------|-------------|
 | `MINIVMAC_ABNORMAL_REPORTS` | `0` | Enable abnormal-condition reports |
-| `MINIVMAC_LOCALTALK` | `0` | Enable LocalTalk emulation |
 | `MAXIVMAC_COVERAGE` | `OFF` | Clang source-based coverage instrumentation (use `macos-coverage` preset) |
 | `MAXIVMAC_SANITIZE` | `OFF` | AddressSanitizer + UBSan (use `macos-asan` preset) |
 

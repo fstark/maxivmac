@@ -569,8 +569,10 @@ static OSErr TrapGetVolInfo(char *pb, Globals *g, short isHFS)
 		{
 			unsigned char *name = (unsigned char *)nameAddr;
 			short nameLen = name[0];
-			/* Strip trailing colon */
-			if (nameLen > 0 && name[nameLen] == ':') nameLen--;
+			/* The volume's name is what comes before the first colon: this can
+			   be the path of a file */
+			for (i = 1; i <= nameLen; i++)
+				if (name[i] == ':') nameLen = i - 1;
 			for (i = 0; i < g->driveCount; i++)
 			{
 				if (g->vcb[i] != NULL)

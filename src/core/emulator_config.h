@@ -12,6 +12,15 @@
 #pragma once
 #include <cstdint>
 
+// The key that opens the overlay.  It never reaches the guest.
+enum class OverlayKey : uint8_t
+{
+	Ctrl, // either Control key
+	RightCtrl,
+	RightOption,
+	RightCommand
+};
+
 struct EmulatorConfig
 {
 	// Display
@@ -21,6 +30,9 @@ struct EmulatorConfig
 
 	// Audio
 	bool soundEnabled = true; // audio output
+
+	// Input
+	OverlayKey overlayKey = OverlayKey::Ctrl;
 
 	// Speed
 	int speed = 4; // shift count: 0=1x, 1=2x, 2=4x, 3=8x, 4=16x, 5=32x

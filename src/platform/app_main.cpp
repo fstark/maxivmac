@@ -11,12 +11,19 @@
 #include "config/mac_file.h"
 #include "core/config_loader.h"
 #include "core/main.h"
+#include "debugger/cmd_script.h"
 
 int main(int argc, char **argv)
 {
 	ProgramEarlyInit(argc, argv);
 	const LaunchConfig &lc = GetLaunchConfig();
 	if (lc.help) return 0;
+
+	if (lc.headless && !lc.modelExplicit && lc.macFilePath.empty())
+	{
+		fprintf(stderr, "Error: --headless needs a machine: give --model=MODEL or a .mac file\n");
+		return 1;
+	}
 
 	/* Pick backend based on runtime flags */
 	ImGuiBackend imguiBackend;
@@ -132,6 +139,7 @@ int main(int argc, char **argv)
 	}
 
 	backend.runLoop();
+	CheckScriptQuit();
 
 	shell.shutdown();
 	ProgramCleanup();

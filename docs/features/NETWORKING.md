@@ -48,8 +48,7 @@ inside an emulator where the serial link is lossless.
 
 AppleTalk is a proprietary Layer 2–7 stack. It cannot route IP traffic.
 EtherTalk can *coexist* with TCP/IP on the same wire but adds nothing for
-internet access. The existing `EmLocalTalk` code in the SCC device is
-irrelevant for TCP/IP and will not be reused.
+internet access.
 
 ### Why Not a Emulated NuBus Ethernet Card?
 
@@ -160,7 +159,7 @@ link inside an emulator, SLIP is the correct choice.
 
 The `SerialBackend` interface, SCC device wiring, and general-purpose
 backends (loopback, file, PTY, device passthrough) are defined in
-`SERIAL.md` and implemented via `SERIAL_PLAN.md`.  The networking
+`SERIAL.md`.  The networking
 feature builds on top of that infrastructure — the `SlipBackend` is
 just another serial backend.
 
@@ -227,7 +226,7 @@ The `--serial-a=MODE` / `--serial-b=MODE` mechanism is defined in
 ### Prerequisite — Serial Port Subsystem
 
 The serial backend interface, SCC wiring, and base backends (loopback,
-file, PTY) are implemented first via **`SERIAL_PLAN.md`**.  The
+file, PTY) come first; see **`SERIAL.md`**.  The
 networking plan resumes from Milestone 1 below, which assumes a working
 `SerialBackend` infrastructure and `--serial-a=MODE` CLI.
 
@@ -329,7 +328,6 @@ trades "clean external dependency" for "vendored code."
 2. **SCC interrupt timing.** MacTCP's SLIP driver expects interrupts when
    bytes arrive. The receive path must correctly trigger SCC interrupts per
    the configured `RxIntMode` (first-char, all-chars, or special-condition).
-   The existing `EmLocalTalk` code already does this, so the pattern exists.
 
 3. **MTU.** SLIP has no built-in MTU negotiation. MacTCP defaults to 1006
    bytes for SLIP. libslirp's default MTU is 1500. This is fine — libslirp
@@ -358,4 +356,3 @@ trades "clean external dependency" for "vendored code."
 - Basilisk II slirp integration — https://github.com/cebix/macemu (ether_slirp.cpp)
 - Basilisk II setup guide — "Set Ethernet Interface to slirp, TCP/IP control panel to Ethernet and DHCP"
 - Existing maxivmac SCC code — src/devices/scc.cpp
-- Existing maxivmac networking notes — docs/TODO_NETWORKING.md

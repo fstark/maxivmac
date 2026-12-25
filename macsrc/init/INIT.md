@@ -11,7 +11,8 @@ A jGNEFilter handles all periodic tasks.
 | File | Responsibility |
 |------|---------------|
 | `init.c` | INIT entry (`main`), jGNEFilter (`FilterEntry`), dynamic 68k trap stub generation, boot sequence |
-| `clip.c` | Clipboard sync: `ExportMacToHost`, `ImportHostToMac`, `SyncClipboard` (throttled to every 30 ticks) |
+| `clip.c` | Clipboard sync: `SyncClipboard`, text import and export |
+| `pict.c` | Clipboard images: PICT import and export |
 | `drive.c` | Shared drive File Manager trap handlers, FCB management, VCB/DQE allocation, dispatch tables, `MountNewDrive` |
 | `comm.c` | Extension discovery (`find_reg_base`), register I/O (`reg_set`/`reg_get`/`reg_command`/`reg_result`), debug logging, host KV store access, utility functions |
 | `defs.h` | All constants (low-memory addresses, PB/FCB offsets, error codes, command codes), `Globals` struct, prototypes |
@@ -34,11 +35,15 @@ typedef struct {
     long    volTotalBytes;
     short   ejected;
     long    lastClipTicks;     /* throttle clipboard checks */
+    short   lastScrapCnt;      /* ScrapCount at the last check */
+    long    frontTicks;        /* when the front application last asked for an event */
+    short   frontApp;          /* its CurApRefNum */
     short   initVRefNum;       /* INIT file location */
     long    initDirID;
     Str63   initFileName;
     long    oldFilter;         /* previous jGNEFilter to chain */
     long    lastPollTick;
+    long    lastCmdTick;
 } Globals;
 ```
 
@@ -61,21 +66,20 @@ typedef struct {
 `FilterEntry` in `init.c`, called on every `GetNextEvent`:
 
 1. Save registers, `SetUpA4()`, retrieve `Globals *g`
-2. `SyncClipboard(g)` — clipboard sync (internally throttled to every 30 ticks / ~0.5s)
+2. `SyncClipboard(g, event, gotEvent)` — clipboard sync, every 30 ticks and before each event
 3. `PollMounts(g)` — check for new host-shared volumes, post `diskEvt` if found
-4. `PollGuestCmd(g)` — check for host commands: `_Launch` (cmd 1), `ExitToShell` (cmd 2), `ShutDwnPower` (cmd 3)
+4. `PollGuestCmd(g)` — in the front application, check for host commands: launch (cmd 1, `LaunchApp`), `ExitToShell` (cmd 2), `ShutDwnPower` (cmd 3)
 5. `RestoreA4()`, restore registers, chain to `g->oldFilter`
 
 Mount polling and guest commands run at most once per tick.
 
+`LaunchApp` starts an application next to the current one when `Gestalt` says the system can: with an `FSSpec` on System 7, by name (Tech Note 126) under MultiFinder. Otherwise it uses the old `_Launch`, which replaces the current application. Failures go to the host with command $0221. Run `macsrc/tests/launch.sh` after any change.
+
 ## Clipboard Sync
 
-`SyncClipboard` in `clip.c` — bidirectional, per-application:
+`SyncClipboard` in `clip.c` imports a host copy the front application hasn't seen, or exports its scrap when `ScrapCount` changed. Text and image travel together: `ClipBegin`, the exports, `ClipCommit`. Per-application state is kept on the host, keyed by `CurApRefNum`: `* 2` for the host sequence number, `* 2 + 1` for `ScrapCount`.
 
-- **Host → Mac**: Compares the host clipboard sequence number (`ClipSeqNo` $105) against a per-app last-seen value stored on the host via KV ($106/$107). On mismatch, calls `ImportHostToMac` which does `ClipGetLen` ($104) + `ClipImport` ($102) + `ZeroScrap` + `PutScrap`.
-- **Mac → Host**: Compares the Mac `ScrapCount` low-memory global against a per-app last-seen value. On mismatch, calls `ExportMacToHost` which does `GetScrap('TEXT')` + `ClipExport` ($101).
-
-Per-app state keying: `appId * 2` for host→mac seq, `appId * 2 + 1` for mac→host scrapCount. This handles MultiFinder's per-partition scrap isolation.
+Why it works this way, and what MultiFinder does with scraps: `docs/features/CLIPBOARD.md`. Run `macsrc/tests/clipboard.sh` after any change.
 
 ## Trap Patching
 
@@ -91,5 +95,5 @@ Handlers return `kPassThrough` (1) to fall through to ROM for calls not targetin
 
 `maxivmac INIT.π` — single code resource project:
 - Resource type `INIT`, ID 128
-- One segment containing all four `.c` files
+- One segment containing all five `.c` files
 - Built inside the emulator using the `build.hfs` disk image (see `../AGENTS.md`)

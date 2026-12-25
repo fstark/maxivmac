@@ -44,7 +44,6 @@ endif()
 
 # Debug
 set(MINIVMAC_ABNORMAL_REPORTS "0" CACHE STRING "Enable abnormal reports (1/0)")
-set(MINIVMAC_LOCALTALK "0" CACHE STRING "Enable LocalTalk (1/0)")
 
 # ---------------------------------------------------------------------------
 # Source files
@@ -74,6 +73,8 @@ set(MINIVMAC_SOURCES
     # Utility
     src/util/macroman.cpp
     src/util/exe_path.cpp
+    src/util/wav_writer.cpp
+    src/util/time_limit.cpp
 
     # Storage
     src/storage/appledouble.cpp
@@ -101,6 +102,7 @@ set(MINIVMAC_SOURCES
     src/debugger/dbg_io.cpp
     src/debugger/dbg_client.cpp
     src/debugger/cmd_parser.cpp
+    src/debugger/cmd_util.cpp
     src/debugger/cmd_exec.cpp
     src/debugger/cmd_break.cpp
     src/debugger/cmd_memory.cpp
@@ -109,6 +111,7 @@ set(MINIVMAC_SOURCES
     src/debugger/cmd_info.cpp
     src/debugger/cmd_help.cpp
     src/debugger/cmd_drive.cpp
+    src/debugger/cmd_clipboard.cpp
     src/debugger/cmd_guest.cpp
     src/debugger/symbols.cpp
     src/debugger/expr.cpp
@@ -135,6 +138,7 @@ set(MINIVMAC_SOURCES
     src/devices/rom.cpp
     src/devices/scsi.cpp
     src/devices/sony.cpp
+    src/devices/disk_cost.cpp
     src/devices/screen.cpp
     src/devices/video.cpp
     src/devices/mouse.cpp
@@ -171,6 +175,7 @@ set(MINIVMAC_SOURCES
     src/platform/imgui_overlay.cpp
     src/platform/lomem_globals.cpp
     src/platform/host_pasteboard.cpp
+    src/platform/system_clipboard.cpp
     src/platform/stb_impl.cpp
 
     # Platform — Headless backend
@@ -251,7 +256,6 @@ add_dependencies(maxivmac generate_version)
 # Build-time definitions: optional feature toggles
 target_compile_definitions(maxivmac PRIVATE
     "WantAbnormalReports=${MINIVMAC_ABNORMAL_REPORTS}"
-    "EmLocalTalk=${MINIVMAC_LOCALTALK}"
     "HAVE_SDL=1"
 )
 
@@ -402,6 +406,8 @@ add_executable(tests
     test/test_debugger.cpp
     test/test_appledouble.cpp
     test/test_host_volume.cpp
+    test/test_extfs.cpp
+    src/core/extn_extfs.cpp
     test/test_stubs.cpp
     test/test_resource_fork.cpp
     test/test_event_queue.cpp
@@ -448,14 +454,51 @@ add_executable(tests
     test/test_guest_dialog.cpp
     test/test_clip_pict.cpp
     src/core/pict_convert.cpp
+    test/test_clipboard.cpp
+    src/core/extn_clip.cpp
+    src/core/extn_clip_pict.cpp
+    src/platform/host_pasteboard.cpp
+    test/test_disk_cost.cpp
+    src/devices/disk_cost.cpp
+    test/test_wav_writer.cpp
+    src/util/wav_writer.cpp
     test/test_stb_image_impl.cpp
 )
 target_include_directories(tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/libs/stb" "${CMAKE_SOURCE_DIR}/tools/icon_extract")
 target_compile_options(tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(MAXIVMAC_SANITIZE)
+    target_compile_options(tests PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(tests PRIVATE
+        -fsanitize=address,undefined)
+endif()
 set_source_files_properties(test/test_stb_image_impl.cpp PROPERTIES
     COMPILE_FLAGS "-Wno-error"
 )
 add_test(NAME tests COMMAND tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+
+# The CPU core on its own, separate because "tests" replaces it with stubs
+add_executable(cpu_tests
+    test/test_main.cpp
+    test/test_cpu.cpp
+    src/cpu/m68k.cpp
+    src/cpu/m68k_tables.cpp
+    src/cpu/trap_counter.cpp
+    src/cpu/trap_defs.cpp
+    src/cpu/trap_tracer.cpp
+    src/core/state_recorder.cpp
+    src/lang/type_registry.cpp
+    src/util/macroman.cpp
+)
+target_include_directories(cpu_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs")
+target_compile_options(cpu_tests PRIVATE -UNDEBUG -Wno-write-strings)
+if(MAXIVMAC_SANITIZE)
+    target_compile_options(cpu_tests PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(cpu_tests PRIVATE
+        -fsanitize=address,undefined)
+endif()
+add_test(NAME cpu_tests COMMAND cpu_tests)
 
 # Shell-driven tests that boot the emulator (need data/roms and extras/disks)
 if(UNIX)
@@ -465,7 +508,11 @@ if(UNIX)
     add_test(NAME script_tests
         COMMAND sh "${CMAKE_SOURCE_DIR}/test/run_script_tests.sh" $<TARGET_FILE:maxivmac>
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-    set_tests_properties(debugger_smoke script_tests PROPERTIES TIMEOUT 600)
+    add_test(NAME golden
+        COMMAND ${CMAKE_COMMAND} -E env EMU=$<TARGET_FILE:maxivmac>
+            sh "${CMAKE_SOURCE_DIR}/test/verify.sh"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(debugger_smoke script_tests golden PROPERTIES TIMEOUT 600)
 endif()
 
 # ---------------------------------------------------------------------------

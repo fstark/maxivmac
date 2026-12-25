@@ -7,9 +7,14 @@
 
 #include "debugger/dbg_io.h"
 
+#include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
 
 #ifndef _WIN32
 #include <glob.h>
@@ -38,17 +43,28 @@ static std::string FindSocket()
 		std::fprintf(stderr, "No debug server found.\n");
 		return {};
 	}
-	if (g.gl_pathc == 1)
+	/* An emulator that was killed leaves its socket behind */
+	std::vector<std::string> alive;
+	for (size_t i = 0; i < g.gl_pathc; ++i)
 	{
-		std::string result = g.gl_pathv[0];
-		globfree(&g);
-		return result;
+		int pid = 0;
+		if (std::sscanf(g.gl_pathv[i], "/tmp/maxivmac-dbg-%d.sock", &pid) == 1 &&
+			kill(pid, 0) != 0 && errno == ESRCH)
+			unlink(g.gl_pathv[i]);
+		else
+			alive.push_back(g.gl_pathv[i]);
+	}
+	globfree(&g);
+	if (alive.size() == 1) return alive[0];
+	if (alive.empty())
+	{
+		std::fprintf(stderr, "No debug server found.\n");
+		return {};
 	}
 	std::fprintf(stderr, "Multiple debug servers found:\n");
-	for (size_t i = 0; i < g.gl_pathc; ++i)
-		std::fprintf(stderr, "  %s\n", g.gl_pathv[i]);
+	for (auto &path : alive)
+		std::fprintf(stderr, "  %s\n", path.c_str());
 	std::fprintf(stderr, "Use --socket=PATH to select one.\n");
-	globfree(&g);
 	return {};
 }
 
@@ -78,19 +94,91 @@ static int ConnectToSocket(const std::string &path)
 
 /* ── Receive response until EOT ─────────────────────── */
 
-static bool RecvResponse(int fd)
+enum class Response
 {
+	Ok,
+	Failed, // the command reported an error
+	Closed, // the emulator has gone
+};
+
+static volatile std::sig_atomic_t s_ctrlC = 0;
+
+static void OnCtrlC(int)
+{
+	s_ctrlC = 1;
+}
+
+/* Ctrl-C while waiting for an answer stops the guest; a second one, the client */
+static Response RecvResponse(int fd)
+{
+	struct sigaction sa = {}, saved = {};
+	sa.sa_handler = OnCtrlC;
+	sa.sa_flags = static_cast<int>(SA_RESETHAND); /* and no SA_RESTART: recv returns */
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGINT, &sa, &saved);
+	struct Restore
+	{
+		struct sigaction &old;
+		~Restore() { sigaction(SIGINT, &old, nullptr); }
+	} restore{saved};
+
 	char buf[4096];
+	bool failed = false;
 	for (;;)
 	{
-		ssize_t n = recv(fd, buf, sizeof(buf), 0);
-		if (n <= 0) return false;
+		const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+		if (s_ctrlC)
+		{
+			s_ctrlC = 0;
+			static constexpr char kInterrupt[] = "interrupt\n";
+			(void)send(fd, kInterrupt, sizeof(kInterrupt) - 1, 0);
+		}
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) return Response::Closed;
 		for (ssize_t i = 0; i < n; ++i)
 		{
-			if (buf[i] == '\x04') return true;
-			std::putchar(buf[i]);
+			if (buf[i] == '\x04') return failed ? Response::Failed : Response::Ok;
+			if (buf[i] == '\x15')
+				failed = true;
+			else
+				std::putchar(buf[i]);
 		}
 	}
+}
+
+/* Send a command line and show the answer.  Closed: it was to quit, and did. */
+static Response RunCommand(int fd, std::string line)
+{
+	const size_t start = line.find_first_not_of(" \t\r");
+	if (start == std::string::npos || line[start] == '#') return Response::Ok;
+
+	line += '\n';
+	const bool sent = send(fd, line.data(), line.size(), 0) >= 0;
+	const Response r = sent ? RecvResponse(fd) : Response::Closed;
+	std::fflush(stdout);
+	if (r != Response::Closed) return r;
+
+	/* Quitting is what these are for */
+	const std::string word = line.substr(start, line.find_first_of(" \t\r\n", start) - start);
+	if (word == "quit" || word == "q" || word == "exit") return Response::Closed;
+	std::fprintf(stderr, "The emulator closed the connection.\n");
+	return Response::Failed;
+}
+
+/* Split "cmd1; cmd2", but not inside quotes */
+static std::vector<std::string> SplitCommands(const std::string &text)
+{
+	std::vector<std::string> out(1);
+	bool quoted = false;
+	for (char c : text)
+	{
+		if (c == '"') quoted = !quoted;
+		if (c == ';' && !quoted)
+			out.emplace_back();
+		else
+			out.back() += c;
+	}
+	return out;
 }
 
 /* ── Entry point ────────────────────────────────────── */
@@ -118,7 +206,8 @@ int DebugClientMain(int argc, char *argv[])
 				"Usage: maxivmac debug [--socket=PATH] [--script=FILE] [\"cmd1; cmd2; ...\"]\n"
 				"  No command: interactive mode\n"
 				"  With command: one-shot mode (semicolons separate commands)\n"
-				"  --script=FILE: read commands from file\n");
+				"  --script=FILE: read commands from file\n"
+				"Stops at the first command that fails, with exit status 1.\n");
 			return 0;
 		}
 		else
@@ -127,77 +216,40 @@ int DebugClientMain(int argc, char *argv[])
 		}
 	}
 
+	std::signal(SIGPIPE, SIG_IGN); /* a closed connection is reported by send */
+
 	if (socketPath.empty()) socketPath = FindSocket();
 	if (socketPath.empty()) return 1;
 
 	int fd = ConnectToSocket(socketPath);
 	if (fd < 0) return 1;
 
-	if (scriptPath)
+	/* A script or one-shot commands: stop at the first that fails */
+	if (scriptPath || command)
 	{
-		/* Script mode: consume initial prompt, then send each line from file */
-		RecvResponse(fd);
-		FILE *f = std::fopen(scriptPath, "r");
-		if (!f)
+		std::vector<std::string> lines;
+		if (scriptPath)
 		{
-			std::perror(scriptPath);
-			close(fd);
-			return 1;
-		}
-
-		char line[4096];
-		while (std::fgets(line, sizeof(line), f))
-		{
-			size_t len = std::strlen(line);
-			if (len == 0) continue;
-			if (line[0] == '#') continue; /* skip comments */
-
-			if (line[len - 1] != '\n')
+			std::ifstream in(scriptPath);
+			if (!in)
 			{
-				line[len] = '\n';
-				line[len + 1] = '\0';
-				++len;
+				std::perror(scriptPath);
+				close(fd);
+				return 1;
 			}
-
-			send(fd, line, len, 0);
-			if (!RecvResponse(fd)) break;
+			for (std::string line; std::getline(in, line);)
+				lines.push_back(line);
 		}
-		std::fclose(f);
+		else
+			lines = SplitCommands(command);
+
+		Response r = RecvResponse(fd); /* the prompt, or a refusal */
+		if (r == Response::Closed) r = Response::Failed;
+		for (size_t i = 0; r == Response::Ok && i < lines.size(); ++i)
+			r = RunCommand(fd, lines[i]);
 		std::fflush(stdout);
 		close(fd);
-		return 0;
-	}
-
-	if (command)
-	{
-		/* One-shot mode: consume initial prompt, split on ';' */
-		RecvResponse(fd);
-
-		std::string cmdStr(command);
-		size_t start = 0;
-		while (start < cmdStr.size())
-		{
-			size_t end = cmdStr.find(';', start);
-			if (end == std::string::npos) end = cmdStr.size();
-
-			/* Trim whitespace */
-			size_t s = start, e = end;
-			while (s < e && cmdStr[s] == ' ')
-				++s;
-			while (e > s && cmdStr[e - 1] == ' ')
-				--e;
-
-			if (s < e)
-			{
-				std::string msg = cmdStr.substr(s, e - s) + "\n";
-				send(fd, msg.data(), msg.size(), 0);
-				if (!RecvResponse(fd)) break;
-			}
-			start = end + 1;
-		}
-		std::fflush(stdout);
-		close(fd);
-		return 0;
+		return r == Response::Failed ? 1 : 0;
 	}
 
 	/* Interactive mode */
@@ -205,7 +257,8 @@ int DebugClientMain(int argc, char *argv[])
 	for (;;)
 	{
 		/* Read prompt from server (part of EOT-terminated response from prev cmd) */
-		if (!RecvResponse(fd)) break;
+		if (RecvResponse(fd) == Response::Closed) break;
+		std::fflush(stdout);
 
 		if (!std::fgets(line, sizeof(line), stdin)) break;
 

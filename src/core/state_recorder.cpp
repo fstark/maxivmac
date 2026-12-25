@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cinttypes>
+#include <type_traits>
 
 StateRecorder g_recorder;
 
@@ -329,6 +330,12 @@ bool StateRecorder::init(const Config &cfg)
 			return false;
 		}
 		snapshotCount_ = static_cast<uint32_t>(dataSize / sizeof(CpuSnapshot));
+		if (snapshotCount_ == 0)
+		{
+			std::fprintf(stderr, "StateRecorder: '%s' has no snapshots\n", cfg.goldenPath.c_str());
+			std::fclose(f);
+			return false;
+		}
 
 		// Load all snapshots into memory
 		std::fseek(f, sizeof(GoldenHeader), SEEK_SET);
@@ -424,11 +431,10 @@ static void dumpMismatch(FILE *out, uint32_t snapIdx, const CpuSnapshot &expecte
 void StateRecorder::cpuSlow(uint32_t instructionCount, uint32_t pc, uint16_t sr,
 							const uint32_t d[8], const uint32_t a[8])
 {
-	CpuSnapshot snap;
+	CpuSnapshot snap = {};
 	snap.instructionCount = static_cast<uint64_t>(instructionCount);
 	snap.pc = pc;
 	snap.sr = sr;
-	snap.pad = 0;
 	std::memcpy(snap.d, d, sizeof(snap.d));
 	std::memcpy(snap.a, a, sizeof(snap.a));
 	snap.ioCrc = ioCrc_;
@@ -470,7 +476,7 @@ void StateRecorder::cpuSlow(uint32_t instructionCount, uint32_t pc, uint16_t sr,
 
 		if (textLog_ >= TextLog::CpuOnly) dumpCpuSnapshot(out, snap);
 
-		if (!cpuOk)
+		if (!cpuOk || !ioOk)
 		{
 			dumpMismatch(out, snapshotIndex_, expected, snap);
 			if (onMismatch_ == OnMismatch::ExitNonZero)
@@ -478,13 +484,6 @@ void StateRecorder::cpuSlow(uint32_t instructionCount, uint32_t pc, uint16_t sr,
 				finish();
 				std::exit(1);
 			}
-		}
-		else if (!ioOk)
-		{
-			std::fprintf(out,
-						 "IO_CRC warning at snapshot #%u (insn %" PRIu64 "): "
-						 "expected %08X, actual %08X\n",
-						 snapshotIndex_, snap.instructionCount, expected.ioCrc, snap.ioCrc);
 		}
 
 		ioCrc_ = 0;
@@ -527,14 +526,20 @@ void StateRecorder::cpuSlow(uint32_t instructionCount, uint32_t pc, uint16_t sr,
 void StateRecorder::ioSlow(uint32_t instructionCount, uint32_t address, uint32_t data, bool write,
 						   bool byteSize, const char *deviceName)
 {
-	struct
+	// Hashed as raw bytes, so it must not contain implicit padding.
+	struct IoRecord
 	{
 		uint32_t ic;
 		uint32_t addr;
 		uint32_t data;
 		uint8_t dir;
 		uint8_t bs;
-	} rec;
+		uint16_t pad;
+	};
+	static_assert(std::has_unique_object_representations_v<IoRecord>,
+				  "IoRecord must have no implicit padding");
+
+	IoRecord rec = {};
 	rec.ic = instructionCount;
 	rec.addr = address;
 	rec.data = data;

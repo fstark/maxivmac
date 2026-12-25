@@ -58,7 +58,19 @@ extern ATTEntryPtr FindATTel(uint32_t addr);
 // the slow path where memoryHook() can inspect them.
 extern void m68k_InvalidateMATC();
 
-/* --- Debug register accessors (read-only snapshots) --- */
+/* --- Debug accessors --- */
+
+// Read a byte of RAM or ROM without side effects.  False if a device, or
+// nothing, is at the address.
+extern bool m68k_peekByte(uint32_t addr, uint8_t &out);
+
+// Change registers from the debugger.  n: 0-7 = D0-D7, 8-15 = A0-A7.
+extern void m68k_setReg(int n, uint32_t value);
+extern void m68k_setPC_public(uint32_t pc);
+extern void m68k_setSR_public(uint16_t sr);
+
+// The debugger wrote to memory: fetch the current instruction again.
+extern void m68k_refetch();
 
 // Copy D0-D7 into d[8] and A0-A7 into a[8].
 extern void m68k_getRegs(uint32_t *d, uint32_t *a);

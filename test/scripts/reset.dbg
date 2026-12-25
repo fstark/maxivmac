@@ -1,0 +1,14 @@
+# guest reset leaves the disks in, and mouse and keyboard work after it.
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest reset
+wait text "Welcome to Macintosh"
+wait text "Trash"
+wait for 2s
+guest drag 20 10 40 28
+wait text "Total Memory" 20s
+guest key cmd-W
+guest key cmd-O
+wait text "System Folder" 20s
+exit 0

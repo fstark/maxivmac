@@ -1,9 +1,11 @@
 /*
 	Serial Communications Controller EMulated DEVice
 
-	additions for LocalTalk networking support
-		Copyright 2011-2012, Michael Fort
-		enabled with "EmLocalTalk"
+	Based on a version with additions for LocalTalk networking support,
+		Copyright 2011-2012, Michael Fort.
+		The LocalTalk code itself was removed from maxivmac; it can be
+		found in the original sources (branch origin/reference,
+		src/SCCEMDEV.c and src/LTOVR*.h).
 
 	-- original description: --
 
@@ -38,313 +40,9 @@ static std::unique_ptr<SerialBackend> s_serialBackend[2];
 	REPORT_ABNORMAL_ID unused 0x074D - 0x07FF
 */
 
-#define SCC_dolog 0
-#define SCC_TrackMore 0
-
 #include "core/diag.h"
 
 #define SER_LOG(fmt, ...) DIAG(SER, fmt "\n", ##__VA_ARGS__)
-
-#if EmLocalTalk
-
-static bool s_ctsPacketPending = false;
-static uint8_t s_ctsPacketRxDA;
-static uint8_t s_ctsPacketRxSA;
-
-static bool s_isFindingNode = false;
-
-/*
-	Function used when all the tx data is sent to the SCC as indicated
-	by resetting the TX underrun/EOM latch.  If the transmit packet is
-	a unicast RTS LAPD packet, we fake the corresponding CTS LAPD
-	packet.  This is okay because it is only a collision avoidance
-	mechanism and the Ethernet device itself and BPF automatically
-	handle collision detection and retransmission.  Besides this is
-	what a standard AppleTalk (LocalTalk to EtherTalk) bridge does.
-*/
-static void LT_TransmitPacket1()
-{
-	/* Check for LLAP RTS/CTS packets, which we won't send */
-#if SCC_dolog
-	dbglog_WriteNote("SCC sending packet to UDP");
-	dbglog_StartLine();
-	dbglog_writelnNum("LT_TxBuffSz", g_ltTxBuffSz);
-#endif
-
-	if (g_ltTxBuffSz < 3)
-	{
-		REPORT_ABNORMAL_ID(AbnormalID::kSCC_packet_too_small_in, "packet too small in "
-																 "in LT_TransmitPacket1");
-	}
-	else
-	{
-		uint8_t type = g_ltTxBuffer[2];
-
-#if SCC_dolog
-		dbglog_StartLine();
-		dbglog_writelnNum("dst", g_ltTxBuffer[0]);
-		dbglog_StartLine();
-		dbglog_writelnNum("src", g_ltTxBuffer[1]);
-		dbglog_StartLine();
-		dbglog_writelnNum("type", type);
-#endif
-
-		if (type < 0x80)
-		{
-			/* data packet */
-#if LT_MayHaveEcho
-			s_isFindingNode = false;
-#endif
-			LT_TransmitPacket();
-		}
-		else
-		{
-			/* control packet */
-
-			if (3 != g_ltTxBuffSz)
-			{
-				REPORT_ABNORMAL_ID(AbnormalID::kSCC_unexpected_size_of_control_packet_in,
-								   "unexpected size of control packet in "
-								   "in LT_TransmitPacket1");
-			}
-
-			if (0x81 == type)
-			{
-#if SCC_dolog
-				dbglog_WriteNote("SCC LLAP packet lapENQ");
-#endif
-#if LT_MayHaveEcho
-				s_isFindingNode = true;
-#endif
-				LT_TransmitPacket();
-			}
-			else if (0x82 == type)
-			{
-#if SCC_dolog
-				dbglog_WriteNote("SCC LLAP packet lapACK");
-#endif
-				LT_TransmitPacket();
-			}
-			else if (0x84 == type)
-			{
-				/* lapRTS - Request to send*/
-				if (0xFF == g_ltTxBuffer[0])
-				{
-#if SCC_dolog
-					dbglog_WriteNote("SCC LLAP packet ignore broadcast lapRTS");
-#endif
-				}
-				else if (s_ctsPacketPending)
-				{
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_Already_CTSpacketPending,
-									   "Already s_ctsPacketPending "
-									   "in LT_TransmitPacket1");
-				}
-				else
-				{
-#if SCC_dolog
-					dbglog_WriteNote("SCC LLAP packet lapRTS");
-#endif
-					s_ctsPacketRxDA = g_ltTxBuffer[1]; /* rx da = tx sa */
-					s_ctsPacketRxSA = g_ltTxBuffer[0]; /* rx sa = tx da */
-					s_ctsPacketPending = true;
-				}
-			}
-			else if (0x85 == type)
-			{
-				/* ignore lapCTS - Clear To Send */
-#if SCC_dolog
-				dbglog_WriteNote("SCC LLAP packet lapCTS");
-#endif
-			}
-			else
-			{
-#if SCC_dolog
-				dbglog_WriteNote("SCC LLAP packet unknown");
-#endif
-
-				LT_TransmitPacket();
-			}
-		}
-	}
-}
-
-static uint8_t MyCTSBuffer[4];
-
-static void GetCTSpacket()
-{
-	/* Get a single buffer worth of packets at a time */
-	uint8_t *device_buffer = MyCTSBuffer;
-
-#if SCC_dolog
-	dbglog_WriteNote("SCC receiving CTS packet");
-#endif
-	/* Create the fake response from the other node */
-	device_buffer[0] = s_ctsPacketRxDA;
-	device_buffer[1] = s_ctsPacketRxSA;
-	device_buffer[2] = 0x85; /* llap cts */
-
-	/* Start the receiver */
-	g_ltRxBuffer = device_buffer;
-	g_ltRxBuffSz = 3;
-
-	s_ctsPacketPending = false;
-}
-
-/* LLAP/SDLC address */
-static uint8_t my_node_address = 0;
-
-static bool s_ltAddrSrchMd = false;
-
-static void GetNextPacketForMe()
-{
-	uint8_t dst;
-	uint8_t src;
-	uint8_t type;
-
-	for (;;)
-	{
-		LT_ReceivePacket();
-
-		if (nullptr == g_ltRxBuffer)
-		{
-			break;
-		}
-
-		/* Is this packet destined for me? */
-		dst = g_ltRxBuffer[0];
-		src = g_ltRxBuffer[1];
-		type = g_ltRxBuffer[2];
-
-#if SCC_dolog
-		dbglog_StartLine();
-		dbglog_writeln("SCC receiving packet from UDP");
-		dbglog_writelnNum("LT_RxBuffSz", g_ltRxBuffSz);
-		dbglog_writelnNum("dst", dst);
-		dbglog_writelnNum("src", src);
-		dbglog_writelnNum("type", type);
-#endif
-
-		if ((dst != my_node_address) && (dst != 0xFF) && s_ltAddrSrchMd)
-		{
-#if SCC_dolog
-			dbglog_WriteNote("SCC ignore packet not for me");
-#endif
-			g_ltRxBuffer = nullptr;
-			continue;
-		}
-#if LT_MayHaveEcho
-		if (g_certainlyNotMyPacket)
-		{
-#if SCC_dolog
-			dbglog_WriteNote("CertainlyNotMyPacket");
-#endif
-		}
-		else if (src != my_node_address)
-		{
-			/* we definitely did not send it, so ok */
-		}
-		else
-			/*
-				we should ignore packets "from" myself except ACK packets,
-				which tell me that we've got an address collision,
-				and ENQ packets which tell me I might be about to
-			*/
-			if (0x81 == type)
-			{
-				if (!s_isFindingNode)
-				{
-					/* pass it on for lapACK reply */
-#if SCC_dolog
-					dbglog_WriteNote("received lapENQ to us");
-#endif
-				}
-				else
-				{
-					/* probably this is ourself, ignore */
-#if SCC_dolog
-					dbglog_WriteNote("received lapENQ probably from us");
-#endif
-					g_ltRxBuffer = nullptr;
-					continue;
-				}
-			}
-			else if (0x82 == type)
-			{
-				if (!s_isFindingNode)
-				{
-#if SCC_dolog
-					dbglog_WriteNote("received lapACK probably from us");
-#endif
-					g_ltRxBuffer = nullptr;
-					continue;
-				}
-				else
-				{
-					/* lapACK, pass it on handle collision */
-#if SCC_dolog
-					dbglog_WriteNote("received lapACK to us");
-#endif
-				}
-			}
-			else
-			{
-#if SCC_dolog
-				dbglog_WriteNote("SCC ignore packet from myself");
-#endif
-				g_ltRxBuffer = nullptr;
-				continue;
-			}
-#else
-		{
-			/*
-				checking for own packets isn't needed, because of
-				packetIsOneISent check. if someone else is masquerading
-				as our address, it probably is more accurate emulation
-				to accept the packet.
-			*/
-
-			/* ok */
-		}
-#endif
-		break;
-	}
-}
-
-static void LT_ReceivePacket1()
-{
-	if (s_ctsPacketPending)
-	{
-		GetCTSpacket();
-	}
-	else
-	{
-		GetNextPacketForMe();
-	}
-}
-
-static void LT_AddrSrchMdSet(bool v)
-{
-#if SCC_dolog
-	dbglog_StartLine();
-	dbglog_writelnNum("LT_AddrSrchMdSet", v);
-#endif
-	s_ltAddrSrchMd = v;
-}
-
-static void LT_NodeAddressSet(uint8_t v)
-{
-#if SCC_dolog
-	dbglog_StartLine();
-	dbglog_writelnNum("LT_NodeAddressSet", v);
-#endif
-	if (0 != v)
-	{
-		my_node_address = v;
-	}
-}
-
-#endif /* EmLocalTalk */
 
 /* Just to make things a little easier */
 
@@ -369,102 +67,12 @@ struct Channel_Ty
 	uint8_t RxBuff;
 	/*
 		TxBufferEmpty: true when the transmit buffer is empty.
-		Without EmLocalTalk or a serial backend this is always
-		true, but the field must exist unconditionally now.
+		Without a serial backend this is always true.
 	*/
 	bool TxBufferEmpty;
-#if EmLocalTalk || SCC_TrackMore
-	bool ExtIE;
-#endif
-#if SCC_TrackMore
-	bool WaitRqstEnbl;
-#endif
-#if SCC_TrackMore
-	bool WaitRqstSlct;
-#endif
-#if SCC_TrackMore
-	bool WaitRqstRT;
-#endif
-#if SCC_TrackMore
-	bool PrtySpclCond;
-#endif
-#if SCC_TrackMore
-	bool PrtyEnable;
-#endif
-#if SCC_TrackMore
-	bool PrtyEven;
-#endif
-#if SCC_TrackMore
-	bool RxCRCEnbl;
-#endif
-#if SCC_TrackMore
-	bool TxCRCEnbl;
-#endif
-#if SCC_TrackMore
-	bool RTSctrl;
-#endif
-#if SCC_TrackMore
-	bool SndBrkCtrl;
-#endif
-#if SCC_TrackMore
-	bool DTRctrl;
-#endif
-#if EmLocalTalk || SCC_TrackMore
-	bool AddrSrchMd;
-#endif
-#if SCC_TrackMore
-	bool SyncChrLdInhb;
-#endif
-#if SCC_TrackMore
-	uint8_t ClockRate;
-#endif
-#if SCC_TrackMore
-	uint8_t DataEncoding;
-#endif
-#if SCC_TrackMore
-	uint8_t TRxCsrc;
-#endif
-#if SCC_TrackMore
-	uint8_t TClkSlct;
-#endif
-#if SCC_TrackMore
-	uint8_t RClkSlct;
-#endif
-#if SCC_TrackMore
-	uint8_t RBitsPerChar;
-#endif
-#if SCC_TrackMore
-	uint8_t TBitsPerChar;
-#endif
 	uint8_t RxIntMode;
 	bool FirstChar;
-#if EmLocalTalk || SCC_TrackMore
-	uint8_t SyncMode;
-#endif
-#if SCC_TrackMore
-	uint8_t StopBits;
-#endif
 	bool RxChrAvail;
-#if EmLocalTalk
-	/* EndOfFrame only used by LocalTalk framing */
-	bool EndOfFrame;
-#endif
-#if SCC_TrackMore /* don't care about CTS_IE */
-	bool CTS_IE;
-#endif
-#if SCC_TrackMore
-	bool CRCPreset;
-#endif
-#if SCC_TrackMore
-	bool BRGEnbl;
-#endif
-#if SCC_TrackMore /* don't care about BreakAbortIE */
-	bool BreakAbortIE;
-#endif
-#if SCC_TrackMore /* don't care about Baud */
-	uint8_t BaudLo;
-	uint8_t BaudHi;
-#endif
 };
 
 struct SCC_Ty
@@ -474,18 +82,9 @@ struct SCC_Ty
 	int PointerBits;
 	uint8_t InterruptVector;
 	bool MIE; /* master interrupt enable */
-#if SCC_TrackMore
-	bool NoVectorSlct;
-#endif
 };
 
 static SCC_Ty s_scc;
-
-
-#if EmLocalTalk
-static int rx_data_offset = 0;
-/* when data pending, this is used */
-#endif
 
 bool SCCDevice::interruptsEnabled()
 {
@@ -520,19 +119,11 @@ static void CheckSCCInterruptFlag()
 		}
 	}
 
-	/* --- Channel B receive interrupts (LocalTalk or serial backend) --- */
+	/* --- Channel B receive interrupts (serial backend) --- */
 	bool ReceiveBInterrupt = false;
-	bool RxSpclBInterrupt = false
-#if EmLocalTalk
-							| s_scc.a[1].EndOfFrame
-#endif
-		;
+	bool RxSpclBInterrupt = false;
 
-	if (s_serialBackend[1]
-#if EmLocalTalk
-		|| true /* LocalTalk also uses these fields on ch B */
-#endif
-	)
+	if (s_serialBackend[1])
 	{
 		switch (s_scc.a[1].RxIntMode)
 		{
@@ -589,14 +180,6 @@ static void CheckSCCInterruptFlag()
 	NewSCCInterruptRequest = (s_scc.SCC_Interrupt_Type != 0) ? 1 : 0;
 	if (NewSCCInterruptRequest != SCCInterruptRequest)
 	{
-#if SCC_dolog
-		dbglog_WriteSetBool("SCCInterruptRequest change", NewSCCInterruptRequest);
-
-		dbglog_StartLine();
-		dbglog_writeCStr("s_scc.SCC_Interrupt_Type <- ");
-		dbglog_writeHex(s_scc.SCC_Interrupt_Type);
-		dbglog_writeReturn();
-#endif
 		g_wires.set(Wire_SCCInterruptRequest, NewSCCInterruptRequest);
 	}
 }
@@ -606,22 +189,6 @@ static void SCC_InitChannel(int chan)
 	/* anything not done by ResetChannel */
 
 	s_scc.a[chan].SyncHunt = true;
-#if SCC_TrackMore /* don't care about Baud */
-	s_scc.a[chan].BaudLo = 0;
-	s_scc.a[chan].BaudHi = 0;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].BRGEnbl = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].TRxCsrc = 0;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].TClkSlct = 1;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].RClkSlct = 0;
-#endif
 }
 
 /* Clear all per-channel register state to post-reset defaults. */
@@ -632,96 +199,13 @@ static void SCC_ResetChannel(int chan)
 	s_scc.a[chan].RxChrAvail = false;
 	s_scc.a[chan].TxBufferEmpty = true;
 	s_scc.a[chan].TxUnderrun = true;
-/* RR 1 */
-#if EmLocalTalk
-	/* otherwise EndOfFrame always false */
-	s_scc.a[chan].EndOfFrame = false;
-#endif
-/* RR 3 */
-#if EmLocalTalk || SCC_TrackMore
-	s_scc.a[chan].ExtIE = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].RxCRCEnbl = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].TxCRCEnbl = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].RTSctrl = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].SndBrkCtrl = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].DTRctrl = false;
-#endif
-#if EmLocalTalk || SCC_TrackMore
-	s_scc.a[chan].AddrSrchMd = false;
-	if (0 != chan)
-	{
-		LT_AddrSrchMdSet(false);
-	}
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].SyncChrLdInhb = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].WaitRqstEnbl = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].WaitRqstSlct = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].WaitRqstRT = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].PrtySpclCond = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].PrtyEnable = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].PrtyEven = false;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].ClockRate = 0;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].DataEncoding = 0;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].RBitsPerChar = 0;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].TBitsPerChar = 0;
-#endif
 	s_scc.a[chan].RxIntMode = 0;
 	s_scc.a[chan].FirstChar = false;
-#if EmLocalTalk || SCC_TrackMore
-	s_scc.a[chan].SyncMode = 0;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].StopBits = 0;
-#endif
-#if SCC_TrackMore
-	s_scc.NoVectorSlct = false;
-#endif
 	s_scc.a[chan].TxIP = false;
 
 	s_scc.a[chan].TxEnable = false;
 	s_scc.a[chan].RxEnable = false;
 	s_scc.a[chan].TxIE = false;
-
-#if SCC_TrackMore /* don't care about CTS_IE */
-	s_scc.a[chan].CTS_IE = true;
-#endif
-#if SCC_TrackMore
-	s_scc.a[chan].CRCPreset = false;
-#endif
-#if SCC_TrackMore /* don't care about BreakAbortIE */
-	s_scc.a[chan].BreakAbortIE = true;
-#endif
 
 	s_scc.PointerBits = 0;
 }
@@ -746,144 +230,6 @@ void SCCDevice::reset()
 	SCC_ResetChannel(0);
 }
 
-
-#if EmLocalTalk
-
-static void SCC_TxBuffPut(uint8_t Data)
-{
-	/* Buffer the data in the transmit buffer */
-	if (g_ltTxBuffSz < LT_TxBfMxSz)
-	{
-		g_ltTxBuffer[g_ltTxBuffSz] = Data;
-		++g_ltTxBuffSz;
-	}
-}
-
-/*
-	This function is called once all the normal packet bytes have been
-	received.
-*/
-static void rx_complete()
-{
-	if (s_scc.a[1].EndOfFrame)
-	{
-		REPORT_ABNORMAL_ID(AbnormalID::kSCC_EndOfFrame_true_in_rx_complete,
-						   "EndOfFrame true in rx_complete");
-	}
-	if (!s_scc.a[1].RxChrAvail)
-	{
-		REPORT_ABNORMAL_ID(AbnormalID::kSCC_RxChrAvail_false_in_rx_complete,
-						   "RxChrAvail false in rx_complete");
-	}
-	if (s_scc.a[1].SyncHunt)
-	{
-		REPORT_ABNORMAL_ID(AbnormalID::kSCC_SyncHunt_true_in_rx_complete,
-						   "SyncHunt true in rx_complete");
-	}
-
-	/*
-		Need to wait for rx_eof_pending (end of frame) to clear before
-		preparing the next packet for receive.
-	*/
-	g_ltRxBuffer = nullptr;
-
-	s_scc.a[1].EndOfFrame = true;
-}
-
-static void SCC_RxBuffAdvance()
-{
-	uint8_t value;
-
-	/*
-		From the manual:
-		"If status is checked, it must be done before the data is read,
-		because the act of reading the data pops both the data and
-		error FIFOs."
-	*/
-
-	if (nullptr == g_ltRxBuffer)
-	{
-		value = 0x7E;
-		s_scc.a[1].RxChrAvail = false;
-	}
-	else
-	{
-		if (rx_data_offset < g_ltRxBuffSz)
-		{
-			value = g_ltRxBuffer[rx_data_offset];
-		}
-		else
-		{
-			uint32_t i = rx_data_offset - g_ltRxBuffSz;
-
-			/* if i==0 in first byte of CRC, have not got EOF yet */
-			if (i == 1)
-			{
-				rx_complete();
-			}
-
-			value = 0;
-		}
-		++rx_data_offset;
-	}
-
-	s_scc.a[1].RxBuff = value;
-}
-
-/*
-	External function, called periodically, to poll for any new LTOE
-	packets. Any new packets are queued into the packet receipt queue.
-*/
-void SCCDevice::localTalkTick()
-{
-	if (s_scc.a[1].RxEnable && (!s_scc.a[1].RxChrAvail))
-	{
-		if (nullptr != g_ltRxBuffer)
-		{
-#if SCC_dolog
-			dbglog_WriteNote("SCC recover abandoned packet");
-#endif
-		}
-		else
-		{
-			LT_ReceivePacket1();
-		}
-
-		if (nullptr != g_ltRxBuffer)
-		{
-			rx_data_offset = 0;
-			s_scc.a[1].EndOfFrame = false;
-			s_scc.a[1].RxChrAvail = true;
-			s_scc.a[1].SyncHunt = false;
-
-			SCC_RxBuffAdvance();
-			/* We can update the rx interrupt if enabled */
-			CheckSCCInterruptFlag();
-		}
-	}
-}
-
-#endif
-
-
-#if SCC_dolog
-static void SCC_DbgLogChanStartLine(int chan)
-{
-	dbglog_StartLine();
-	dbglog_writeCStr("SCC chan(");
-	if (chan)
-	{
-		dbglog_writeCStr("B");
-	}
-	else
-	{
-		dbglog_writeCStr("A");
-	}
-	/* dbglog_writeHex(chan); */
-	dbglog_writeCStr(")");
-}
-#endif
-
 static uint8_t SCC_GetRR0(int chan)
 {
 	/* happens on boot always */
@@ -901,17 +247,9 @@ static uint8_t SCC_GetRR1(int chan)
 	/* happens in MacCheck */
 
 	uint8_t value;
-#if !EmLocalTalk
 	UNUSED(chan);
-#endif
 
-	value = (1 << 2) | (1 << 1) |
-			(1 << 0)
-#if EmLocalTalk
-			/* otherwise EndOfFrame always false */
-			| (s_scc.a[chan].EndOfFrame ? (1 << 7) : 0)
-#endif
-		;
+	value = (1 << 2) | (1 << 1) | (1 << 0);
 
 	return value;
 }
@@ -982,7 +320,6 @@ static uint8_t SCC_GetRR3(int chan)
 	UNUSED(chan);
 	REPORT_ABNORMAL_ID(AbnormalID::kSCC_RR_3, "RR 3");
 
-
 	return value;
 }
 
@@ -1012,22 +349,6 @@ static uint8_t SCC_GetRR8(int chan)
 			CheckSCCInterruptFlag();
 		}
 		else
-#if EmLocalTalk
-			if (0 != chan)
-		{
-			/*
-				Check the receive state, handling a complete rx
-				if necessary
-			*/
-			value = s_scc.a[1].RxBuff;
-			s_scc.a[1].FirstChar = false;
-			SCC_RxBuffAdvance();
-		}
-		else
-		{
-			value = 0x7E;
-		}
-#else
 			/* Rx Enable */
 			if (!g_rig->config().isSEOrLater())
 			{
@@ -1035,8 +356,7 @@ static uint8_t SCC_GetRR8(int chan)
 								   "read rr8 when RxEnable");
 			}
 
-			/* Input 1 byte from Modem Port/Printer into Data */
-#endif
+		/* Input 1 byte from Modem Port/Printer into Data */
 	}
 	else
 	{
@@ -1053,7 +373,6 @@ static uint8_t SCC_GetRR10(int chan)
 	uint8_t value = 0;
 	UNUSED(chan);
 
-
 	return value;
 }
 
@@ -1061,14 +380,8 @@ static uint8_t SCC_GetRR12(int chan)
 {
 	uint8_t value = 0;
 
-#if !SCC_TrackMore
 	UNUSED(chan);
-#endif
 	REPORT_ABNORMAL_ID(AbnormalID::kSCC_RR_12, "RR 12");
-
-#if SCC_TrackMore /* don't care about Baud */
-	value = s_scc.a[chan].BaudLo;
-#endif
 
 	return value;
 }
@@ -1077,14 +390,8 @@ static uint8_t SCC_GetRR13(int chan)
 {
 	uint8_t value = 0;
 
-#if !SCC_TrackMore
 	UNUSED(chan);
-#endif
 	REPORT_ABNORMAL_ID(AbnormalID::kSCC_RR_13, "RR 13");
-
-#if SCC_TrackMore /* don't care about Baud */
-	value = s_scc.a[chan].BaudHi;
-#endif
 
 	return value;
 }
@@ -1096,38 +403,8 @@ static uint8_t SCC_GetRR15(int chan)
 	UNUSED(chan);
 	REPORT_ABNORMAL_ID(AbnormalID::kSCC_RR_15, "RR 15");
 
-
 	return value;
 }
-
-#if SCC_dolog
-static void SCC_DbgLogChanCmnd(int chan, char *s)
-{
-	SCC_DbgLogChanStartLine(chan);
-	dbglog_writeCStr(" ");
-	dbglog_writeCStr(s);
-	dbglog_writeReturn();
-}
-#endif
-
-#if SCC_dolog
-static void SCC_DbgLogChanChngBit(int chan, char *s, bool v)
-{
-	SCC_DbgLogChanStartLine(chan);
-	dbglog_writeCStr(" ");
-	dbglog_writeCStr(s);
-	dbglog_writeCStr(" <- ");
-	if (v)
-	{
-		dbglog_writeCStr("1");
-	}
-	else
-	{
-		dbglog_writeCStr("0");
-	}
-	dbglog_writeReturn();
-}
-#endif
 
 static void SCC_PutWR0(uint8_t Data, int chan)
 /*
@@ -1141,26 +418,10 @@ static void SCC_PutWR0(uint8_t Data, int chan)
 			REPORT_ABNORMAL_ID(AbnormalID::kSCC_Reset_Rx_CRC_Checker, "Reset Rx CRC Checker");
 			break;
 		case 2:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "Reset Tx CRC Generator");
-#endif
 			/* happens on boot with appletalk on */
 			break;
 		case 3:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "Reset Tx Underrun/EOM Latch");
-#endif
 			/* happens on boot with appletalk on */
-#if EmLocalTalk
-			/*
-				This is the indication we are done transmitting
-				data for the current packet.
-			*/
-			if (0 != chan)
-			{
-				LT_TransmitPacket1();
-			}
-#endif
 			break;
 		case 0:
 		default:
@@ -1174,50 +435,26 @@ static void SCC_PutWR0(uint8_t Data, int chan)
 			s_scc.PointerBits |= 8;
 			break;
 		case 2:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "Reset Ext/Status Ints");
-#endif
 			/* happens on boot always */
 			s_scc.a[chan].SyncHunt = false;
 			break;
 		case 3:
 			REPORT_ABNORMAL_ID(AbnormalID::kSCC_Send_Abort_SDLC, "Send Abort (SDLC)");
-#if EmLocalTalk
-			s_scc.a[chan].TxBufferEmpty = true;
-#endif
 			break;
 		case 4:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "Enable Int on next Rx char");
-#endif
-#if EmLocalTalk || SCC_TrackMore
-			s_scc.a[chan].FirstChar = true;
-#endif
 			/* happens in MacCheck */
 			break;
 		case 5:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "Reset Tx Int Pending");
-#endif
 			/* happens in MacCheck */
 			/* happens in Print to ImageWriter */
 			s_scc.a[chan].TxIP = false;
 			CheckSCCInterruptFlag();
 			break;
 		case 6:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "Error Reset");
-#endif
 			/* happens on boot with appletalk on */
-#if EmLocalTalk
-			s_scc.a[chan].EndOfFrame = false;
-#endif
 			break;
 		case 7:
 			/* happens in "Network Watch" program (Cayman Systems) */
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "Reset Highest IUS");
-#endif
 			break;
 		case 0:
 		default:
@@ -1231,53 +468,16 @@ static void SCC_PutWR1(uint8_t Data, int chan)
 	"Transmit/Receive interrupt and data transfer mode definition"
 */
 {
-#if EmLocalTalk || SCC_TrackMore
-	{
-		bool NewExtIE = (Data & (1 << 0)) != 0;
-		if (s_scc.a[chan].ExtIE != NewExtIE)
-		{
-			s_scc.a[chan].ExtIE = NewExtIE;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "EXT INT Enable", NewExtIE);
-#endif
-			/*
-				set to 1 on start up, set to 0 in MacCheck
-				and in Print to ImageWriter
-			*/
-		}
-	}
-#endif
-
 	{
 		bool NewTxIE = (Data & (1 << 1)) != 0;
 		if (s_scc.a[chan].TxIE != NewTxIE)
 		{
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Tx Int Enable", NewTxIE);
-#endif
 			/* happens in MacCheck */
 			/* happens in Print to ImageWriter */
 			s_scc.a[chan].TxIE = NewTxIE;
 			CheckSCCInterruptFlag();
 		}
 	}
-
-#if SCC_TrackMore
-	{
-		bool NewPrtySpclCond = (Data & (1 << 2)) != 0;
-		if (s_scc.a[chan].PrtySpclCond != NewPrtySpclCond)
-		{
-			s_scc.a[chan].PrtySpclCond = NewPrtySpclCond;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Parity is special condition", NewPrtySpclCond);
-#endif
-			/*
-				set to 1 in MacCheck
-				and in Print to ImageWriter
-			*/
-		}
-	}
-#endif
 
 	{
 		uint8_t NewRxIntMode = (Data >> 3) & 3;
@@ -1288,24 +488,13 @@ static void SCC_PutWR1(uint8_t Data, int chan)
 			switch (NewRxIntMode)
 			{
 				case 0:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Rx INT Disable");
-#endif
 					/* happens on boot always */
 					break;
 				case 1:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Rx INT on 1st char"
-											 " or special condition");
-#endif
 					s_scc.a[chan].FirstChar = true;
 					/* happens on boot with appletalk on */
 					break;
 				case 2:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "INT on all Rx char"
-											 " or special condition");
-#endif
 					/* happens in MacCheck */
 					/* happens in Print to ImageWriter */
 					break;
@@ -1316,48 +505,6 @@ static void SCC_PutWR1(uint8_t Data, int chan)
 			}
 		}
 	}
-
-#if SCC_TrackMore
-	{
-		bool NewWaitRqstRT = (Data & (1 << 5)) != 0;
-		if (s_scc.a[chan].WaitRqstRT != NewWaitRqstRT)
-		{
-			s_scc.a[chan].WaitRqstRT = NewWaitRqstRT;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Wait/DMA request on receive/transmit", NewWaitRqstRT);
-#endif
-			/* happens in MacCheck */
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewWaitRqstSlct = (Data & (1 << 6)) != 0;
-		if (s_scc.a[chan].WaitRqstSlct != NewWaitRqstSlct)
-		{
-			s_scc.a[chan].WaitRqstSlct = NewWaitRqstSlct;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Wait/DMA request function", NewWaitRqstSlct);
-#endif
-			/* happens in MacCheck */
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewWaitRqstEnbl = (Data & (1 << 7)) != 0;
-		if (s_scc.a[chan].WaitRqstEnbl != NewWaitRqstEnbl)
-		{
-			s_scc.a[chan].WaitRqstEnbl = NewWaitRqstEnbl;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Wait/DMA request enable", NewWaitRqstEnbl);
-#endif
-			/* happens in MacCheck */
-		}
-	}
-#endif
 }
 
 static void SCC_PutWR2(uint8_t Data, int chan)
@@ -1371,18 +518,10 @@ static void SCC_PutWR2(uint8_t Data, int chan)
 
 	/* happens on boot always */
 
-#if !SCC_dolog
 	UNUSED(chan);
-#endif
 
 	if (s_scc.InterruptVector != Data)
 	{
-#if SCC_dolog
-		SCC_DbgLogChanStartLine(chan);
-		dbglog_writeCStr(" InterruptVector <- ");
-		dbglog_writeHex(Data);
-		dbglog_writeReturn();
-#endif
 		s_scc.InterruptVector = Data;
 	}
 	if ((Data & (1 << 0)) != 0)
@@ -1422,40 +561,6 @@ static void SCC_PutWR2(uint8_t Data, int chan)
 static void SCC_PutWR3(uint8_t Data, int chan)
 /* "Receive parameters and control" */
 {
-#if SCC_TrackMore
-	{
-		uint8_t NewRBitsPerChar = (Data >> 6) & 3;
-		if (s_scc.a[chan].RBitsPerChar != NewRBitsPerChar)
-		{
-			s_scc.a[chan].RBitsPerChar = NewRBitsPerChar;
-
-			switch (NewRBitsPerChar)
-			{
-				case 0:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Rx Bits/Character <- 5");
-#endif
-					break;
-				case 1:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Rx Bits/Character <- 7");
-#endif
-					break;
-				case 2:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Rx Bits/Character <- 6");
-#endif
-					break;
-				case 3:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Rx Bits/Character <- 8");
-#endif
-					break;
-			}
-		}
-	}
-#endif
-
 	if ((Data & (1 << 5)) != 0)
 	{ /* Auto Enables */
 		/*
@@ -1467,9 +572,6 @@ static void SCC_PutWR3(uint8_t Data, int chan)
 
 	if ((Data & (1 << 4)) != 0)
 	{ /* Enter Hunt Mode */
-#if SCC_dolog
-		SCC_DbgLogChanCmnd(chan, "Enter Hunt Mode");
-#endif
 		/* happens on boot with appletalk on */
 		if (!(s_scc.a[chan].SyncHunt))
 		{
@@ -1477,90 +579,13 @@ static void SCC_PutWR3(uint8_t Data, int chan)
 		}
 	}
 
-#if SCC_TrackMore
-	{
-		bool NewRxCRCEnbl = (Data & (1 << 3)) != 0;
-		if (s_scc.a[chan].RxCRCEnbl != NewRxCRCEnbl)
-		{
-			s_scc.a[chan].RxCRCEnbl = NewRxCRCEnbl;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Rx CRC Enable", NewRxCRCEnbl);
-#endif
-			/* happens on boot with appletalk on */
-		}
-	}
-#endif
-
-#if EmLocalTalk || SCC_TrackMore
-	{
-		bool NewAddrSrchMd = (Data & (1 << 2)) != 0;
-		if (s_scc.a[chan].AddrSrchMd != NewAddrSrchMd)
-		{
-			s_scc.a[chan].AddrSrchMd = NewAddrSrchMd;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Addr Search Mode (SDLC)", NewAddrSrchMd);
-#endif
-			/* happens on boot with appletalk on */
-			if (0 != chan)
-			{
-				LT_AddrSrchMdSet(NewAddrSrchMd);
-			}
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewSyncChrLdInhb = (Data & (1 << 1)) != 0;
-		if (s_scc.a[chan].SyncChrLdInhb != NewSyncChrLdInhb)
-		{
-			s_scc.a[chan].SyncChrLdInhb = NewSyncChrLdInhb;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Sync Char Load Inhibit", NewSyncChrLdInhb);
-#endif
-			/* happens on boot with appletalk on */
-		}
-	}
-#endif
-
 	{
 		bool NewRxEnable = (Data & (1 << 0)) != 0;
 		if (s_scc.a[chan].RxEnable != NewRxEnable)
 		{
 			s_scc.a[chan].RxEnable = NewRxEnable;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Rx Enable", NewRxEnable);
-#endif
 			/* true on boot with appletalk on */
 			/* true on Print to ImageWriter */
-
-#if EmLocalTalk
-			if (!NewRxEnable)
-			{
-#if SCC_dolog
-				if ((0 != chan) && (nullptr != g_ltRxBuffer))
-				{
-					dbglog_WriteNote("SCC abandon packet");
-				}
-#endif
-
-				/*
-					Go back into the idle state if we were
-					waiting for EOF
-				*/
-				s_scc.a[chan].EndOfFrame = false;
-				s_scc.a[chan].RxChrAvail = false;
-				s_scc.a[chan].SyncHunt = true;
-			}
-			else
-			{
-				/* look for a packet */
-				if (0 != chan)
-				{
-					g_rig->findDevice<SCCDevice>()->localTalkTick();
-				}
-			}
-#endif
 		}
 	}
 }
@@ -1568,138 +593,8 @@ static void SCC_PutWR3(uint8_t Data, int chan)
 static void SCC_PutWR4(uint8_t Data, int chan)
 /* "Transmit/Receive miscellaneous parameters and modes" */
 {
-#if !(EmLocalTalk || SCC_TrackMore)
 	UNUSED(Data);
 	UNUSED(chan);
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewPrtyEnable = (Data & (1 << 0)) != 0;
-		if (s_scc.a[chan].PrtyEnable != NewPrtyEnable)
-		{
-			s_scc.a[chan].PrtyEnable = NewPrtyEnable;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Parity Enable", NewPrtyEnable);
-#endif
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewPrtyEven = (Data & (1 << 1)) != 0;
-		if (s_scc.a[chan].PrtyEven != NewPrtyEven)
-		{
-			s_scc.a[chan].PrtyEven = NewPrtyEven;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Parity Enable", NewPrtyEven);
-#endif
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		uint8_t NewStopBits = (Data >> 2) & 3;
-		if (s_scc.a[chan].StopBits != NewStopBits)
-		{
-			s_scc.a[chan].StopBits = NewStopBits;
-
-			/* SCC_SetStopBits(chan, NewStopBits); */
-			switch (NewStopBits)
-			{
-				case 0:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Sync Modes Enable");
-#endif
-					break;
-				case 1:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "1 Stop Bit");
-#endif
-					break;
-				case 2:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "1 1/2 Stop Bits");
-#endif
-					break;
-				case 3:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "2 Stop Bits");
-#endif
-					break;
-			}
-		}
-	}
-#endif
-
-#if EmLocalTalk || SCC_TrackMore
-	{
-		uint8_t NewSyncMode = (Data >> 4) & 3;
-		if (s_scc.a[chan].SyncMode != NewSyncMode)
-		{
-			s_scc.a[chan].SyncMode = NewSyncMode;
-
-			switch (NewSyncMode)
-			{
-				case 0:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "8 bit sync char");
-#endif
-					/* happens on boot always */
-					break;
-				case 1:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_16_bit_sync_char, "16 bit sync char");
-					break;
-				case 2:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "SDLC MODE");
-#endif
-					/* happens on boot with appletalk on */
-#if EmLocalTalk
-					s_scc.a[chan].TxBufferEmpty = true;
-#endif
-					break;
-				case 3:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_External_sync_mode, "External sync mode");
-					break;
-			}
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		uint8_t NewClockRate = (Data >> 6) & 3;
-		if (s_scc.a[chan].ClockRate != NewClockRate)
-		{
-			s_scc.a[chan].ClockRate = NewClockRate;
-
-			switch (NewClockRate)
-			{
-				case 0:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Clock Rate <- X1");
-#endif
-					/* happens on boot with appletalk on */
-					break;
-				case 1:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Clock Rate <- X16");
-#endif
-					/* happens on boot always */
-					break;
-				case 2:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_Clock_Rate_X32, "Clock Rate <- X32");
-					break;
-				case 3:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_Clock_Rate_X64, "Clock Rate <- X64");
-					break;
-			}
-		}
-	}
-#endif
 }
 
 static void SCC_PutWR5(uint8_t Data, int chan)
@@ -1707,38 +602,6 @@ static void SCC_PutWR5(uint8_t Data, int chan)
 {
 	/* happens on boot with appletalk on */
 	/* happens in Print to ImageWriter */
-
-#if SCC_TrackMore
-	{
-		bool NewTxCRCEnbl = (Data & (1 << 0)) != 0;
-		if (s_scc.a[chan].TxCRCEnbl != NewTxCRCEnbl)
-		{
-			s_scc.a[chan].TxCRCEnbl = NewTxCRCEnbl;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Tx CRC Enable", NewTxCRCEnbl);
-#endif
-			/* both values on boot with appletalk on */
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewRTSctrl = (Data & (1 << 1)) != 0;
-		if (s_scc.a[chan].RTSctrl != NewRTSctrl)
-		{
-			s_scc.a[chan].RTSctrl = NewRTSctrl;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "RTS Control", NewRTSctrl);
-#endif
-			/* both values on boot with appletalk on */
-			/*
-				value of Request To Send output pin, when
-				Auto Enable is off
-			*/
-		}
-	}
-#endif
 
 	if ((Data & (1 << 2)) != 0)
 	{ /* SDLC/CRC-16 */
@@ -1750,94 +613,11 @@ static void SCC_PutWR5(uint8_t Data, int chan)
 		if (s_scc.a[chan].TxEnable != NewTxEnable)
 		{
 			s_scc.a[chan].TxEnable = NewTxEnable;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Tx Enable", NewTxEnable);
-#endif
 
-			if (NewTxEnable)
-			{
-				/* happens on boot with appletalk on */
-				/* happens in Print to ImageWriter */
-#if EmLocalTalk
-				if (0 != chan)
-				{
-					g_ltTxBuffSz = 0;
-				}
-#endif
-			}
-			else
-			{
-#if EmLocalTalk
-				s_scc.a[chan].TxBufferEmpty = true;
-#endif
-			}
+			/* set on boot with appletalk on */
+			/* set in Print to ImageWriter */
 		}
 	}
-
-#if SCC_TrackMore
-	{
-		bool NewSndBrkCtrl = (Data & (1 << 4)) != 0;
-		if (s_scc.a[chan].SndBrkCtrl != NewSndBrkCtrl)
-		{
-			s_scc.a[chan].SndBrkCtrl = NewSndBrkCtrl;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Send Break Control", NewSndBrkCtrl);
-#endif
-			/* true in Print to LaserWriter 300 */
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		uint8_t NewTBitsPerChar = (Data >> 5) & 3;
-		if (s_scc.a[chan].TBitsPerChar != NewTBitsPerChar)
-		{
-			s_scc.a[chan].TBitsPerChar = NewTBitsPerChar;
-
-			switch (NewTBitsPerChar)
-			{
-				case 0:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_Tx_Bits_Character_5,
-									   "Tx Bits/Character <- 5");
-					break;
-				case 1:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_Tx_Bits_Character_7,
-									   "Tx Bits/Character <- 7");
-					break;
-				case 2:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_Tx_Bits_Character_6,
-									   "Tx Bits/Character <- 6");
-					break;
-				case 3:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Tx Bits/Character <- 8");
-#endif
-					/* happens on boot with appletalk on */
-					/* happens in Print to ImageWriter */
-					break;
-			}
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewDTRctrl = (Data & (1 << 7)) != 0;
-		if (s_scc.a[chan].DTRctrl != NewDTRctrl)
-		{
-			s_scc.a[chan].DTRctrl = NewDTRctrl;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "Data Terminal Ready Control", NewDTRctrl);
-#endif
-			/* zero happens in MacCheck */
-			/*
-				value of Data Terminal Ready output pin,
-				when WR14 D2 = 0 (DTR/request function)
-			*/
-		}
-	}
-#endif
 }
 
 static void SCC_PutWR6(uint8_t Data, int chan)
@@ -1845,26 +625,8 @@ static void SCC_PutWR6(uint8_t Data, int chan)
 {
 	/* happens on boot with appletalk on */
 
-#if !(EmLocalTalk || SCC_dolog)
 	UNUSED(Data);
-#endif
-#if !SCC_dolog
 	UNUSED(chan);
-#endif
-
-#if SCC_dolog
-	SCC_DbgLogChanStartLine(chan);
-	dbglog_writeCStr(" Sync Char <- ");
-	dbglog_writeHex(Data);
-	dbglog_writeReturn();
-#endif
-
-#if EmLocalTalk
-	if (0 != chan)
-	{
-		LT_NodeAddressSet(Data);
-	}
-#endif
 }
 
 static void SCC_PutWR7(uint8_t Data, int chan)
@@ -1872,25 +634,8 @@ static void SCC_PutWR7(uint8_t Data, int chan)
 {
 	/* happens on boot with appletalk on */
 
-#if !SCC_TrackMore
 	UNUSED(Data);
 	UNUSED(chan);
-#endif
-
-#if SCC_TrackMore
-	if (2 == s_scc.a[chan].SyncMode)
-	{
-		if (0x7E != Data)
-		{
-			REPORT_ABNORMAL_ID(AbnormalID::kSCC_unexpect_flag_character_for_SDLC,
-							   "unexpect flag character for SDLC");
-		}
-	}
-	else
-	{
-		REPORT_ABNORMAL_ID(AbnormalID::kSCC_WR7_and_not_SDLC, "WR7 and not SDLC");
-	}
-#endif
 }
 
 static void SCC_PutWR8(uint8_t Data, int chan)
@@ -1898,23 +643,6 @@ static void SCC_PutWR8(uint8_t Data, int chan)
 {
 	/* happens on boot with appletalk on */
 	/* happens in Print to ImageWriter */
-
-#if !(EmLocalTalk || SCC_dolog)
-	/* Data always consumed when a serial backend is attached,
-	   but suppress the warning for the no-backend-no-LocalTalk path. */
-	(void)Data;
-#endif
-
-#if SCC_dolog
-	SCC_DbgLogChanStartLine(chan);
-	dbglog_writeCStr(" Transmit Buffer");
-	dbglog_writeCStr(" <- ");
-	dbglog_writeHex(Data);
-	dbglog_writeCStr(" '");
-	dbglog_writeMacChar(Data);
-	dbglog_writeCStr("'");
-	dbglog_writeReturn();
-#endif
 
 	if (s_scc.a[chan].TxEnable)
 	{ /* Tx Enable */
@@ -1929,14 +657,7 @@ static void SCC_PutWR8(uint8_t Data, int chan)
 		else
 		{
 			/* happens on boot with appletalk on */
-#if EmLocalTalk
-			if (0 != chan)
-			{
-				SCC_TxBuffPut(Data);
-			}
-#else
 			s_scc.a[chan].TxUnderrun = true; /* underrun ? */
-#endif
 		}
 
 		s_scc.a[chan].TxIP = true;
@@ -1964,20 +685,6 @@ static void SCC_PutWR9(uint8_t Data, int chan)
 		REPORT_ABNORMAL_ID(AbnormalID::kSCC_VIS, "VIS");
 	}
 
-#if SCC_TrackMore
-	{
-		bool NewNoVectorSlct = (Data & (1 << 1)) != 0;
-		if (s_scc.NoVectorSlct != NewNoVectorSlct)
-		{
-			s_scc.NoVectorSlct = NewNoVectorSlct;
-#if SCC_dolog
-			dbglog_WriteSetBool("SCC No Vector select", NewNoVectorSlct);
-#endif
-			/* has both values on boot always */
-		}
-	}
-#endif
-
 	if ((Data & (1 << 2)) != 0)
 	{ /* DLC */
 		REPORT_ABNORMAL_ID(AbnormalID::kSCC_DLC, "DLC");
@@ -1989,9 +696,6 @@ static void SCC_PutWR9(uint8_t Data, int chan)
 		if (s_scc.MIE != NewMIE)
 		{
 			s_scc.MIE = NewMIE;
-#if SCC_dolog
-			dbglog_WriteSetBool("SCC Master Interrupt Enable", NewMIE);
-#endif
 			CheckSCCInterruptFlag();
 		}
 	}
@@ -2008,25 +712,16 @@ static void SCC_PutWR9(uint8_t Data, int chan)
 	switch ((Data >> 6) & 3)
 	{
 		case 1:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(1, "Channel Reset");
-#endif
 			/* happens on boot always */
 			SCC_ResetChannel(1);
 			CheckSCCInterruptFlag();
 			break;
 		case 2:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(0, "Channel Reset");
-#endif
 			/* happens on boot always */
 			SCC_ResetChannel(0);
 			CheckSCCInterruptFlag();
 			break;
 		case 3:
-#if SCC_dolog
-			dbglog_WriteNote("SCC Force Hardware Reset");
-#endif
 			if (!g_rig->config().isSEOrLater())
 			{
 				REPORT_ABNORMAL_ID(AbnormalID::kSCC_SCC_Reset, "SCC_Reset");
@@ -2046,9 +741,7 @@ static void SCC_PutWR10(uint8_t Data, int chan)
 	/* happens on boot with appletalk on */
 	/* happens in Print to ImageWriter */
 
-#if !SCC_TrackMore
 	UNUSED(chan);
-#endif
 
 	if ((Data & (1 << 0)) != 0)
 	{ /* 6 bit/8 bit sync */
@@ -2070,55 +763,6 @@ static void SCC_PutWR10(uint8_t Data, int chan)
 	{ /* go active on poll */
 		REPORT_ABNORMAL_ID(AbnormalID::kSCC_go_active_on_poll, "go active on poll");
 	}
-
-#if SCC_TrackMore
-	{
-		uint8_t NewDataEncoding = (Data >> 5) & 3;
-		if (s_scc.a[chan].DataEncoding != NewDataEncoding)
-		{
-			s_scc.a[chan].DataEncoding = NewDataEncoding;
-
-			switch (NewDataEncoding)
-			{
-				case 0:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Data Encoding <- NRZ");
-#endif
-					/* happens in MacCheck */
-					/* happens in Print to ImageWriter */
-					break;
-				case 1:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_Data_Encoding_NRZI,
-									   "Data Encoding <- NRZI");
-					break;
-				case 2:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_Data_Encoding_FM1, "Data Encoding <- FM1");
-					break;
-				case 3:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "Data Encoding <- FM0");
-#endif
-					/* happens on boot with appletalk on */
-					break;
-			}
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewCRCPreset = (Data & (1 << 7)) != 0;
-		if (s_scc.a[chan].CRCPreset != NewCRCPreset)
-		{
-			s_scc.a[chan].CRCPreset = NewCRCPreset;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "CRC preset I/O", NewCRCPreset);
-#endif
-			/* false happens in MacCheck */
-			/* true happens in Print to ImageWriter */
-		}
-	}
-#endif
 }
 
 static void SCC_PutWR11(uint8_t Data, int chan)
@@ -2128,122 +772,12 @@ static void SCC_PutWR11(uint8_t Data, int chan)
 	/* happens in Print to ImageWriter */
 	/* happens in MacCheck */
 
-#if !SCC_TrackMore
 	UNUSED(chan);
-#endif
-
-#if SCC_TrackMore
-	/* Transmit External Control Selection */
-	{
-		uint8_t NewTRxCsrc = Data & 3;
-		if (s_scc.a[chan].TRxCsrc != NewTRxCsrc)
-		{
-			s_scc.a[chan].TRxCsrc = NewTRxCsrc;
-
-			switch (NewTRxCsrc)
-			{
-				case 0:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "TRxC OUT = XTAL output");
-#endif
-					/* happens on boot with appletalk on */
-					/* happens in Print to ImageWriter */
-					/* happens in MacCheck */
-					break;
-				case 1:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_TRxC_OUT_transmit_clock,
-									   "TRxC OUT = transmit clock");
-					break;
-				case 2:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_TRxC_OUT_BR_generator_output,
-									   "TRxC OUT = BR generator output");
-					break;
-				case 3:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_TRxC_OUT_dpll_output,
-									   "TRxC OUT = dpll output");
-					break;
-			}
-		}
-	}
-#endif
 
 	if ((Data & (1 << 2)) != 0)
 	{
 		REPORT_ABNORMAL_ID(AbnormalID::kSCC_TRxC_O_I, "TRxC O/I");
 	}
-
-#if SCC_TrackMore
-	{
-		uint8_t NewTClkSlct = (Data >> 3) & 3;
-		if (s_scc.a[chan].TClkSlct != NewTClkSlct)
-		{
-			s_scc.a[chan].TClkSlct = NewTClkSlct;
-
-			switch (NewTClkSlct)
-			{
-				case 0:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_transmit_clock_RTxC_pin,
-									   "transmit clock = RTxC pin");
-					break;
-				case 1:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "transmit clock = TRxC pin");
-#endif
-					/* happens in Print to LaserWriter 300 */
-					break;
-				case 2:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "transmit clock = BR generator output");
-#endif
-					/* happens on boot with appletalk on */
-					/* happens in Print to ImageWriter */
-					/* happens in MacCheck */
-					break;
-				case 3:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_transmit_clock_dpll_output,
-									   "transmit clock = dpll output");
-					break;
-			}
-		}
-	}
-#endif
-
-#if SCC_TrackMore
-	{
-		uint8_t NewRClkSlct = (Data >> 5) & 3;
-		if (s_scc.a[chan].RClkSlct != NewRClkSlct)
-		{
-			s_scc.a[chan].RClkSlct = NewRClkSlct;
-
-			switch (NewRClkSlct)
-			{
-				case 0:
-					REPORT_ABNORMAL_ID(AbnormalID::kSCC_receive_clock_RTxC_pin,
-									   "receive clock = RTxC pin");
-					break;
-				case 1:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "receive clock = TRxC pin");
-#endif
-					/* happens in Print to LaserWriter 300 */
-					break;
-				case 2:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "receive clock = BR generator output");
-#endif
-					/* happens in MacCheck */
-					/* happens in Print to ImageWriter */
-					break;
-				case 3:
-#if SCC_dolog
-					SCC_DbgLogChanCmnd(chan, "receive clock = dpll output");
-#endif
-					/* happens on boot with appletalk on */
-					break;
-			}
-		}
-	}
-#endif
 
 	if ((Data & (1 << 7)) != 0)
 	{
@@ -2257,24 +791,8 @@ static void SCC_PutWR12(uint8_t Data, int chan)
 	/* happens on boot with appletalk on */
 	/* happens in Print to ImageWriter */
 
-#if !SCC_TrackMore
 	UNUSED(Data);
 	UNUSED(chan);
-#endif
-
-#if SCC_TrackMore /* don't care about Baud */
-	if (s_scc.a[chan].BaudLo != Data)
-	{
-		s_scc.a[chan].BaudLo = Data;
-
-#if SCC_dolog
-		SCC_DbgLogChanStartLine(chan);
-		dbglog_writeCStr(" BaudLo <- ");
-		dbglog_writeHex(Data);
-		dbglog_writeReturn();
-#endif
-	}
-#endif
 }
 
 static void SCC_PutWR13(uint8_t Data, int chan)
@@ -2283,24 +801,8 @@ static void SCC_PutWR13(uint8_t Data, int chan)
 	/* happens on boot with appletalk on */
 	/* happens in Print to ImageWriter */
 
-#if !SCC_TrackMore
 	UNUSED(Data);
 	UNUSED(chan);
-#endif
-
-#if SCC_TrackMore /* don't care about Baud */
-	if (s_scc.a[chan].BaudHi != Data)
-	{
-		s_scc.a[chan].BaudHi = Data;
-
-#if SCC_dolog
-		SCC_DbgLogChanStartLine(chan);
-		dbglog_writeCStr(" BaudHi <- ");
-		dbglog_writeHex(Data);
-		dbglog_writeReturn();
-#endif
-	}
-#endif
 }
 
 static void SCC_PutWR14(uint8_t Data, int chan)
@@ -2308,24 +810,7 @@ static void SCC_PutWR14(uint8_t Data, int chan)
 {
 	/* happens on boot with appletalk on */
 
-#if !(SCC_TrackMore || SCC_dolog)
 	UNUSED(chan);
-#endif
-
-#if SCC_TrackMore
-	{
-		bool NewBRGEnbl = (Data & (1 << 0)) != 0;
-		if (s_scc.a[chan].BRGEnbl != NewBRGEnbl)
-		{
-			s_scc.a[chan].BRGEnbl = NewBRGEnbl;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "BR generator enable", NewBRGEnbl);
-#endif
-			/* both values on boot with appletalk on */
-			/* true happens in Print to ImageWriter */
-		}
-	}
-#endif
 
 	if ((Data & (1 << 1)) != 0)
 	{ /* BR generator source */
@@ -2347,15 +832,9 @@ static void SCC_PutWR14(uint8_t Data, int chan)
 	switch ((Data >> 5) & 7)
 	{
 		case 1:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "enter search mode");
-#endif
 			/* happens on boot with appletalk on */
 			break;
 		case 2:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "reset missing clock");
-#endif
 			/* happens on boot with appletalk on */
 			/*
 				should clear Bit 6 and Bit 7 of RR[10], but
@@ -2379,9 +858,6 @@ static void SCC_PutWR14(uint8_t Data, int chan)
 			REPORT_ABNORMAL_ID(AbnormalID::kSCC_set_source_RTxC, "set source = RTxC");
 			break;
 		case 6:
-#if SCC_dolog
-			SCC_DbgLogChanCmnd(chan, "set FM mode");
-#endif
 			/* happens on boot with appletalk on */
 			break;
 		case 7:
@@ -2398,9 +874,7 @@ static void SCC_PutWR15(uint8_t Data, int chan)
 {
 	/* happens on boot always */
 
-#if !SCC_TrackMore
 	UNUSED(chan);
-#endif
 
 	if ((Data & (1 << 0)) != 0)
 	{ /* WR15 b0 should be 0 */
@@ -2429,40 +903,10 @@ static void SCC_PutWR15(uint8_t Data, int chan)
 		REPORT_ABNORMAL_ID(AbnormalID::kSCC_SYNC_HUNT_IE, "SYNC/HUNT IE");
 	}
 
-#if SCC_TrackMore /* don't care about CTS_IE */
-	{
-		bool NewCTS_IE = (Data & (1 << 5)) != 0;
-		if (s_scc.a[chan].CTS_IE != NewCTS_IE)
-		{
-			s_scc.a[chan].CTS_IE = NewCTS_IE;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "CTS IE", NewCTS_IE);
-#endif
-			/* happens in MacCheck */
-			/* happens in Print to ImageWriter */
-		}
-	}
-#endif
-
 	if ((Data & (1 << 6)) != 0)
 	{ /* Tx underrun/EOM IE */
 		REPORT_ABNORMAL_ID(AbnormalID::kSCC_Tx_underrun_EOM_IE, "Tx underrun/EOM IE");
 	}
-
-#if SCC_TrackMore
-	{
-		bool NewBreakAbortIE = (Data & (1 << 7)) != 0;
-		if (s_scc.a[chan].BreakAbortIE != NewBreakAbortIE)
-		{
-			s_scc.a[chan].BreakAbortIE = NewBreakAbortIE;
-#if SCC_dolog
-			SCC_DbgLogChanChngBit(chan, "BreakAbort IE", NewBreakAbortIE);
-#endif
-			/* happens in MacCheck */
-			/* happens in Print to ImageWriter */
-		}
-	}
-#endif
 }
 
 static uint8_t SCC_GetReg(int chan, uint8_t SCC_Reg)
@@ -2533,37 +977,11 @@ static uint8_t SCC_GetReg(int chan, uint8_t SCC_Reg)
 			break;
 	}
 
-#if EmLocalTalk
-	/*
-		Always check to see if interrupt state changed after
-		ANY register access
-	*/
-	CheckSCCInterruptFlag();
-#endif
-
-#if SCC_dolog
-	SCC_DbgLogChanStartLine(chan);
-	dbglog_writeCStr(" RR[");
-	dbglog_writeHex(SCC_Reg);
-	dbglog_writeCStr("] -> ");
-	dbglog_writeHex(value);
-	dbglog_writeReturn();
-#endif
-
 	return value;
 }
 
 static void SCC_PutReg(uint8_t Data, int chan, uint8_t SCC_Reg)
 {
-#if SCC_dolog && 0
-	SCC_DbgLogChanStartLine(chan);
-	dbglog_writeCStr(" WR[");
-	dbglog_writeHex(SCC_Reg);
-	dbglog_writeCStr("] <- ");
-	dbglog_writeHex(Data);
-	dbglog_writeReturn();
-#endif
-
 	switch (SCC_Reg)
 	{
 		case 0:
@@ -2619,34 +1037,10 @@ static void SCC_PutReg(uint8_t Data, int chan, uint8_t SCC_Reg)
 							   "unexpected SCC_Reg in SCC_PutReg");
 			break;
 	}
-
-#if EmLocalTalk
-	/*
-		Always check to see if interrupt state changed after ANY
-		register access
-	*/
-	CheckSCCInterruptFlag();
-#endif
 }
 
 uint32_t SCCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 {
-#if EmLocalTalk
-	/*
-		Determine channel, data, and access type from address.  The bus
-		for the 8350 is non-standard, so the Macintosh connects address
-		bus lines to various signals on the 8350 as shown below. The
-		68K will use the upper byte of the data bus for odd addresses,
-		and the 8350 is only wired to the upper byte, therefore use
-		only odd addresses or you risk resetting the 8350.
-
-		68k   8350
-		----- ------
-		a1    a/b
-		a2    d/c
-		a21   wr/rd
-	*/
-#endif
 	uint8_t SCC_Reg;
 	int chan = (~addr) & 1; /* 0=modem, 1=printer */
 	if (((addr >> 1) & 1) == 0)

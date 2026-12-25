@@ -184,26 +184,6 @@ extern void SoundEndWrite(uint16_t actL);
 
 /* 370 samples per tick = 22,254.54 per second */
 
-#if EmLocalTalk
-
-extern uint8_t g_ltNodeHint;
-
-#if LT_MayHaveEcho
-extern bool g_certainlyNotMyPacket;
-#endif
-
-#define LT_TxBfMxSz 1024
-extern uint8_t *g_ltTxBuffer;
-extern uint16_t g_ltTxBuffSz;
-
-extern void LT_TransmitPacket();
-
-extern uint8_t *g_ltRxBuffer;
-extern uint32_t g_ltRxBuffSz;
-
-extern void LT_ReceivePacket();
-
-#endif
 
 extern void WaitForNextTick();
 

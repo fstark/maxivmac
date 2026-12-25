@@ -1,0 +1,37 @@
+# Two applications under MultiFinder: a host copy must survive a switch, and
+# every copy in the guest must reach the host.
+set default-timeout 120s
+wait text "Special"
+wait for 16s
+guest launch "Macintosh:System Folder:MultiFinder"
+wait for 100s
+guest click 142 131
+wait for 12s
+guest key cmd-O
+wait text "Untitled"
+wait for 16s
+guest type "hello"
+wait for 24s
+guest key cmd-A
+wait for 16s
+guest key cmd-C
+wait for 48s
+guest clipboard
+guest clipboard set "HOST"
+wait for 24s
+# To the Finder and back
+guest click %%SWITCH%% 10
+wait for 40s
+guest click %%SWITCH%% 10
+wait for 40s
+guest clipboard
+guest key cmd-V
+wait for 24s
+guest type "x"
+wait for 16s
+guest key cmd-A
+wait for 16s
+guest key cmd-C
+wait for 48s
+guest clipboard
+exit 0

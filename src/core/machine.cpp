@@ -13,6 +13,7 @@
 #include "core/abnormal_ids.h"
 #include "debugger/bp_power.h"
 #include "platform/common/event_queue.h"
+#include "platform/common/param_buffers.h"
 #include "platform/host_pasteboard.h"
 
 /* Device headers for ATT Device* dispatch */
@@ -34,6 +35,7 @@
 #include "core/rig.h"
 
 #include <cstdio>
+#include <cstring>
 /*
 	REPORT_ABNORMAL_ID unused 0x111D - 0x11FF
 */
@@ -410,16 +412,21 @@ static void ExtnHostTextClipExchange_Access(uint32_t p)
 			PbufIndex pbufNo = get_vm_word(p + EXTN_DAT_PARAMS + 0);
 
 			result = CheckPbuf(pbufNo);
+			uint32_t size = 0;
+			if (tMacErr::noErr == result) result = PbufGetSize(pbufNo, &size);
 			if (tMacErr::noErr == result)
 			{
-				result = GetHostPasteboard().legacyExport(pbufNo);
+				GetHostPasteboard().setGuestText(
+					{static_cast<const char *>(g_pbufDat[pbufNo]), size});
 			}
 		}
 		break;
 		case kCmndHTCEImport:
 		{
-			PbufIndex pbufNo;
-			result = GetHostPasteboard().legacyImport(&pbufNo);
+			const std::string &text = GetHostPasteboard().textMacRoman();
+			PbufIndex pbufNo = NOT_A_PBUF;
+			result = PbufNew(static_cast<uint32_t>(text.size()), &pbufNo);
+			if (tMacErr::noErr == result) std::memcpy(g_pbufDat[pbufNo], text.data(), text.size());
 			put_vm_word(p + EXTN_DAT_PARAMS + 0, pbufNo);
 		}
 		break;

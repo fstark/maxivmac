@@ -14,7 +14,13 @@
 #include <cstdint>
 
 extern uint32_t g_trueEmulatedTime;
-extern uint32_t g_newMacDateInSeconds;
+
+// True when the guest clock shows the host's date and time, false when it
+// starts from a fixed date and counts ticks, which makes runs repeatable.
+extern bool g_clockFollowsHost;
+
+// The host's date and time, in Macintosh seconds.
+uint32_t HostMacSeconds();
 
 // Advance the next tick deadline by one tick interval.
 void IncrNextTime();
@@ -28,8 +34,8 @@ bool CheckDateTime();
 // Initialize timer state at startup.
 void StartUpTimeAdjust();
 
-// Initialize location data (fixed Mac epoch date).
-bool InitLocationDat();
+// Set the guest clock: to the host's time, or to a fixed date.
+bool InitLocationDat(bool fixedClock);
 
 // Return milliseconds until the next tick is due.
 uint32_t GetTimerDelay();

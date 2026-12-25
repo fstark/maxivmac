@@ -157,22 +157,13 @@ bool RTCDevice::init()
 
 	s_rtc.PARAMRAM[0 + GROUP1_BASE] = 168; /* valid */
 
-#if EmLocalTalk
-	s_rtc.PARAMRAM[2 + GROUP1_BASE] = g_ltNodeHint;
-	/* set to constant instead for testing collisions */
-#else
 	if (g_rig->config().isIIFamily())
 	{
 		s_rtc.PARAMRAM[2 + GROUP1_BASE] = 1;
 		/* node id hint for printer port (AppleTalk) */
 	}
-#endif
 
-#if EmLocalTalk
-	s_rtc.PARAMRAM[3 + GROUP1_BASE] = 0x21;
-#else
 	s_rtc.PARAMRAM[3 + GROUP1_BASE] = 0x22;
-#endif
 	/*
 		serial ports config bits: 4-7 A, 0-3 B
 			useFree   0 Use undefined
@@ -187,7 +178,7 @@ bool RTCDevice::init()
 	s_rtc.PARAMRAM[7 + GROUP1_BASE] = 10;  /* portB, low */
 	s_rtc.PARAMRAM[13 + GROUP1_BASE] = prb_fontLo;
 	s_rtc.PARAMRAM[14 + GROUP1_BASE] = prb_kbdPrintHi;
-	if (g_rig->config().isIIFamily() || EmLocalTalk)
+	if (g_rig->config().isIIFamily())
 	{
 		s_rtc.PARAMRAM[15 + GROUP1_BASE] = 1;
 		/*
@@ -297,24 +288,32 @@ bool RTCDevice::init()
 	return true;
 }
 
-// Advance the RTC seconds counter by the host-time delta.
+/*
+	Advance the clock by at most one second per tick, with its interrupt: the
+	guest counts interrupts to keep time, so after a pause or a host sleep it
+	catches up at 60 times normal speed instead of staying behind.
+*/
 void RTCDevice::interrupt()
 {
 	uint32_t Seconds = 0;
 	uint32_t NewRealDate = g_curMacDateInSeconds;
-	uint32_t DateDelta = NewRealDate - s_lastRealDate;
+	int32_t DateDelta = static_cast<int32_t>(NewRealDate - s_lastRealDate);
 
-	if (DateDelta != 0)
+	if (DateDelta < 0)
+	{
+		s_lastRealDate = NewRealDate; /* the host clock was set back: carry on from here */
+	}
+	else if (DateDelta > 0)
 	{
 		Seconds = (s_rtc.Seconds_1[3] << 24) + (s_rtc.Seconds_1[2] << 16) +
 				  (s_rtc.Seconds_1[1] << 8) + s_rtc.Seconds_1[0];
-		Seconds += DateDelta;
+		++Seconds;
 		s_rtc.Seconds_1[0] = Seconds & 0xFF;
 		s_rtc.Seconds_1[1] = (Seconds & 0xFF00) >> 8;
 		s_rtc.Seconds_1[2] = (Seconds & 0xFF0000) >> 16;
 		s_rtc.Seconds_1[3] = (Seconds & 0xFF000000) >> 24;
 
-		s_lastRealDate = NewRealDate;
+		++s_lastRealDate;
 
 		if (auto *via1 = rig_->findDevice<VIA1Device>()) via1->iCA2_PulseNtfy();
 	}

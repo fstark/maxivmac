@@ -19,8 +19,11 @@
 #include "platform/platform.h"
 #include "storage/host_volume.h"
 #include "storage/drive_manager.h"
+#include "util/macroman.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdlib>
@@ -50,6 +53,7 @@ static constexpr uint16_t kExtFSPollMount = 0x219;
 static constexpr uint16_t kExtFSGetVolName = 0x21A;
 static constexpr uint16_t kExtFSUnmount = 0x21B;
 static constexpr uint16_t kExtFSGuestCmd = 0x220;
+static constexpr uint16_t kExtFSLaunchFailed = 0x221;
 
 /* ── Guest command channel ─────────────────────────── */
 
@@ -88,6 +92,7 @@ using storage::kRfNumErr;
 using storage::kWPrErr;
 using storage::OSErr;
 
+static constexpr OSErr kTMWDOErr = -121;	 /* too many working directories open */
 static constexpr OSErr kNotOursErr = -9999;	 /* volume is not ours — internal sentinel */
 static constexpr uint16_t kNotOurs = 0xFFFE; /* returned to guest: "not our volume" */
 
@@ -448,8 +453,10 @@ static void pbWriteFileFields(PBRef pb, const storage::CatalogEntry *e, bool isH
 	pb[ioFlClpSiz] = 0;
 }
 
-/* Fill the directory-variant fields of a CInfoPBRec (IM IV-155). */
-static void pbWriteDirFields(PBRef pb, const storage::CatalogEntry *e, storage::HostVolume &vol)
+/* Fill the directory-variant fields of a CInfoPBRec (IM IV-155).
+   Takes a copy of the entry: counting the children may load them, which
+   moves the catalog in memory. */
+static void pbWriteDirFields(PBRef pb, const storage::CatalogEntry e, storage::HostVolume &vol)
 {
 	pb.zero(24, 4); /* ioFRefNum(2) + ioFVersNum(1) + filler1(1) */
 	pb[ioFlAttrib] = kFlAttribDir;
@@ -457,16 +464,16 @@ static void pbWriteDirFields(PBRef pb, const storage::CatalogEntry *e, storage::
 
 	/* DInfo + DXInfo — zero-initialized, filled if entry exists */
 	Blob16 dinfo{}, dxinfo{};
-	vol.getDirInfo(e->cnid, dinfo, dxinfo);
+	vol.getDirInfo(e.cnid, dinfo, dxinfo);
 	pb[ioDrUsrWds] = dinfo;
 	pb[ioDrFndrInfo] = dxinfo;
 
-	pb[ioDrNmFls] = vol.childCount(e->cnid);
-	pb[ioDrDirID] = e->cnid;
+	pb[ioDrNmFls] = vol.childCount(e.cnid);
+	pb[ioDrDirID] = e.cnid;
 	pb.zero(54, 18); /* filler3 — 9 reserved int16s */
-	pb[ioDrParID] = e->parentDirID;
-	pb[ioDrCrDat] = e->crDate;
-	pb[ioDrMdDat] = e->modDate;
+	pb[ioDrParID] = e.parentDirID;
+	pb[ioDrCrDat] = e.crDate;
+	pb[ioDrMdDat] = e.modDate;
 	pb[ioDrBkDat] = 0;
 }
 
@@ -474,7 +481,7 @@ static void pbWriteDirFields(PBRef pb, const storage::CatalogEntry *e, storage::
 static void pbWriteRootDir(PBRef pb, uint32_t nameAddr, storage::HostVolume &vol,
 						   std::string_view volName)
 {
-	uint32_t now = static_cast<uint32_t>(std::time(nullptr)) + classic::kMacEpochOffset;
+	uint32_t now = classic::MacFromUnixTime(std::time(nullptr));
 	pb.zero(24, 4); /* ioFRefNum(2) + ioFVersNum(1) + filler1(1) */
 	pb[ioFlAttrib] = kFlAttribDir;
 	pb[ioACUser] = 0;
@@ -499,6 +506,18 @@ static void pbWriteRootDir(PBRef pb, uint32_t nameAddr, storage::HostVolume &vol
 	pb[ioDrMdDat] = now;
 	pb[ioDrBkDat] = 0;
 	if (nameAddr) writePascalString(nameAddr, std::string(volName));
+}
+
+/* Is this the drive itself: its name in the root's parent, or "Name:"? */
+static bool namesRoot(uint32_t dirID, std::string_view name, std::string_view volumeName)
+{
+	if (name.ends_with(':'))
+		name.remove_suffix(1);
+	else if (dirID != kRootParentID)
+		return false;
+	return std::equal(name.begin(), name.end(), volumeName.begin(), volumeName.end(),
+					  [](unsigned char a, unsigned char b)
+					  { return std::tolower(a) == std::tolower(b); });
 }
 
 /*
@@ -542,6 +561,11 @@ static OSErr PbGetCatInfo(PBRef pb, bool isHFS)
 	{
 		/* By-name lookup */
 		std::string name = readPascalString(nameAddr);
+		if (namesRoot(dirID, name, s_drives.volumeName(slot)))
+		{
+			pbWriteRootDir(pb, nameAddr, *vol, s_drives.volumeName(slot));
+			return 0;
+		}
 		if (!name.empty())
 		{
 			e = vol->findByPath(dirID, name);
@@ -570,7 +594,7 @@ static OSErr PbGetCatInfo(PBRef pb, bool isHFS)
 	if (nameAddr) writePascalString(nameAddr, e->macName);
 
 	if (e->isDirectory)
-		pbWriteDirFields(pb, e, *vol);
+		pbWriteDirFields(pb, *e, *vol);
 	else
 		pbWriteFileFields(pb, e);
 
@@ -832,6 +856,7 @@ static OSErr PbOpenWD(PBRef pb)
 	DIAG(ExtFS, "PbOpenWD dir=%u proc=%u slot=%d\n", dirID, procID, slot);
 
 	uint32_t wdRef = s_drives.openWD(slot, dirID, procID);
+	if (wdRef == 0) return kTMWDOErr;
 	pb[ioVRefNum] = storage::EncodeGuestWDRef(wdRef);
 	return 0;
 }
@@ -891,68 +916,74 @@ static OSErr PbGetWDInfo(PBRef pb)
 	return 0;
 }
 
-/* PBSetVol / PBHSetVol — host-authoritative default directory. */
-static void PbSetVol(uint32_t regParam[], uint16_t &regResult)
+/*
+	PBSetVol / PBHSetVol (IM IV-133, IV-145) — host-authoritative default
+	directory.  The folder can come as:
+	  a path        "Vol:Folder:" or ":Folder"; a full path overrides ioVRefNum
+	  a volume name with ioVRefNum = 0
+	  ioVRefNum     a volume, or a working directory such as the one Standard
+					File returns; PBHSetVol may add a directory ID
+	Returns the slot in regParam[0].
+*/
+static OSErr setVol(PBRef pb, bool isHFS, uint32_t regParam[])
 {
-	PBRef pb{regParam[0]};
-	bool isHFS = regParam[1] != 0;
-
 	int16_t vRefNum = pb[ioVRefNum];
+	uint32_t dirID = isHFS ? static_cast<uint32_t>(pb[ioDrDirID]) : 0;
 	uint32_t nameAddr = pb[ioNamePtr];
+	std::string name = nameAddr ? readPascalString(nameAddr) : std::string{};
+	auto colon = name.find(':');
+	bool isPath = colon != std::string::npos;
 
 	int slot = -1;
-	if (vRefNum == 0 && nameAddr != 0)
+	uint32_t wdRef = 0; // the caller's own WD, if that is what it gave us
+	if (isPath && colon == 0)
 	{
-		std::string name = readPascalString(nameAddr);
-		slot = s_drives.slotFromName(name);
+		dirID = s_drives.resolveDir(vRefNum, dirID, slot);
+	}
+	else if (isPath || (vRefNum == 0 && nameAddr != 0))
+	{
+		slot = s_drives.slotFromName(std::string_view(name).substr(0, colon));
 	}
 	else
 	{
 		slot = s_drives.slotFromVRefNum(vRefNum);
 		if (slot < 0)
 		{
-			auto wdRef = storage::DecodeGuestWDRef(vRefNum);
-			int wdSlot = s_drives.wdToSlot(wdRef);
-			if (wdSlot >= 0) slot = wdSlot;
+			wdRef = storage::DecodeGuestWDRef(vRefNum);
+			slot = s_drives.wdToSlot(wdRef);
+		}
+	}
+	if (slot < 0) return kNotOursErr;
+
+	if (isPath)
+	{
+		/* "Vol:" is the root; "Vol:Folder:" and "Vol:Folder" are the same */
+		if (colon != 0) dirID = kRootDirID;
+		std::string path = name;
+		if (path.back() == ':') path.pop_back();
+		if (path.size() > colon)
+		{
+			auto *e = s_drives.volume(slot)->findByPath(dirID, path);
+			if (!e) return kFnfErr;
+			if (!e->isDirectory) return kDirNFErr;
+			dirID = e->cnid;
 		}
 	}
 
-	if (slot < 0)
-	{
-		regResult = kNotOurs;
-		return;
-	}
-
-	uint32_t wdRef;
-	if (isHFS)
-	{
-		uint32_t dirID = static_cast<uint32_t>(pb[ioDrDirID]);
-		if (dirID != 0 && dirID != kRootDirID)
-		{
-			wdRef = s_drives.openWD(slot, dirID, 0);
-		}
-		else if (vRefNum != 0)
-		{
-			auto decoded = storage::DecodeGuestWDRef(vRefNum);
-			if (s_drives.isOurWD(decoded))
-				wdRef = decoded;
-			else
-				wdRef = s_drives.rootWD(slot);
-		}
-		else
-		{
-			wdRef = s_drives.rootWD(slot);
-		}
-	}
-	else
-	{
+	if (dirID == kRootDirID || (dirID == 0 && wdRef == 0))
 		wdRef = s_drives.rootWD(slot);
-	}
+	else if (dirID != 0)
+		wdRef = s_drives.openWD(slot, dirID, 0);
+	if (wdRef == 0) return kTMWDOErr;
 
 	s_drives.setDefaultWD(wdRef);
-
 	regParam[0] = static_cast<uint32_t>(slot);
-	regResult = 0;
+	return kNoErr;
+}
+
+static void PbSetVol(uint32_t regParam[], uint16_t &regResult)
+{
+	regResult = translateResult(setVol(PBRef{regParam[0]}, regParam[1] != 0, regParam));
 }
 
 /* PBGetVol / PBHGetVol — host-authoritative current directory query. */
@@ -1028,6 +1059,17 @@ static void RegGetVol(uint32_t regParam[], uint16_t &regResult)
 	DIAG(ExtFS, "GetVol → %u files, %u dirs, %u bytes\n", files, dirs, bytes);
 }
 
+/* No guest has this much RAM, so a larger transfer is a mistake. */
+static constexpr uint32_t kMaxTransfer = 128 << 20;
+
+/* Fail a read or write.  The INIT takes register 0 as the byte count without
+   looking at the result, so it must not keep the file handle. */
+static void failTransfer(uint32_t regParam[], uint16_t &regResult, OSErr err)
+{
+	regParam[0] = 0;
+	regResult = static_cast<uint16_t>(err);
+}
+
 /* Read bytes from an open fork into guest RAM. */
 static void RegRead(uint32_t regParam[], uint16_t &regResult)
 {
@@ -1037,22 +1079,15 @@ static void RegRead(uint32_t regParam[], uint16_t &regResult)
 	uint32_t guestBuf = regParam[3];
 
 	auto [vol, local] = volumeFromHandle(handle);
-	if (!vol)
-	{
-		regResult = storage::kRfNumErr;
-		return;
-	}
+	if (!vol) return failTransfer(regParam, regResult, kRfNumErr);
+	if (count > kMaxTransfer) return failTransfer(regParam, regResult, kParamErr);
 
 	DIAG(ExtFS, "Read h=%u(s%d l%u) off=%u cnt=%u\n", handle, vol->slot(), local, offset, count);
 
 	std::vector<uint8_t> buf(count);
 	uint32_t got = 0;
 	auto err = vol->readFork(local, offset, buf, got);
-	if (err != kNoErr)
-	{
-		regResult = err;
-		return;
-	}
+	if (err != kNoErr) return failTransfer(regParam, regResult, err);
 
 	for (uint32_t i = 0; i < got; i++)
 		put_vm_byte(guestBuf + i, buf[i]);
@@ -1137,11 +1172,23 @@ static void RegFatal(uint32_t regParam[], uint16_t &regResult)
 	fflush(stderr);
 	if (g_debuggerActive)
 	{
-		Debugger::instance()->stop("GUEST FATAL: " + msg);
+		Debugger::instance()->guestFatal(msg);
 		regResult = 0;
 		return;
 	}
 	std::exit(EXIT_FAILURE);
+}
+
+/* The application of a `guest launch` could not be started. */
+static void RegLaunchFailed(uint32_t regParam[], uint16_t &regResult)
+{
+	const int err = static_cast<int16_t>(regParam[0]);
+	const std::string raw = readPascalString(regParam[1]);
+	const auto path = UTF8FromMacRoman({reinterpret_cast<const uint8_t *>(raw.data()), raw.size()});
+	const std::string msg = "cannot launch \"" + path + "\": error " + std::to_string(err);
+	DIAG(INIT, "%s\n", msg.c_str());
+	if (auto *dbg = Debugger::instance()) dbg->guestError(msg);
+	regResult = 0;
 }
 
 /* Write bytes from guest RAM into an open fork. */
@@ -1153,11 +1200,8 @@ static void RegWrite(uint32_t regParam[], uint16_t &regResult)
 	uint32_t guestBuf = regParam[3];
 
 	auto [vol, local] = volumeFromHandle(handle);
-	if (!vol)
-	{
-		regResult = storage::kRfNumErr;
-		return;
-	}
+	if (!vol) return failTransfer(regParam, regResult, kRfNumErr);
+	if (count > kMaxTransfer) return failTransfer(regParam, regResult, kParamErr);
 
 	DIAG(ExtFS, "Write h=%u(s%d l%u) off=%u cnt=%u\n", handle, vol->slot(), local, offset, count);
 
@@ -1167,11 +1211,7 @@ static void RegWrite(uint32_t regParam[], uint16_t &regResult)
 
 	uint32_t written = 0;
 	auto err = vol->writeFork(local, offset, data, written);
-	if (err != kNoErr)
-	{
-		regResult = err;
-		return;
-	}
+	if (err != kNoErr) return failTransfer(regParam, regResult, err);
 	regParam[0] = written;
 	DIAG(ExtFS, "  → wrote %u bytes\n", written);
 	regResult = 0;
@@ -1312,6 +1352,10 @@ void ExtnExtFSDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 			break;
 		}
 
+		case kExtFSLaunchFailed:
+			RegLaunchFailed(regParam, regResult);
+			break;
+
 		/* PB-based commands */
 		case kPB_GetCatInfo:
 			regResult = translateResult(PbGetCatInfo(PBRef{regParam[0]}, regParam[1] != 0));
@@ -1398,8 +1442,10 @@ void ExtnExtFSDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 int ExtFSMountDrive(const std::filesystem::path &hostDir)
 {
 	auto hostPath = path_str(hostDir);
+	std::error_code ec;
 	DIAG(ExtFS, "ExtFSMountDrive: path=\"%s\" exists=%d is_dir=%d\n", hostPath.c_str(),
-		 std::filesystem::exists(hostDir) ? 1 : 0, std::filesystem::is_directory(hostDir) ? 1 : 0);
+		 std::filesystem::exists(hostDir, ec) ? 1 : 0,
+		 std::filesystem::is_directory(hostDir, ec) ? 1 : 0);
 	int slot = s_drives.mount(hostDir);
 	if (slot < 0)
 		fprintf(stderr,

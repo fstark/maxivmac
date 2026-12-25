@@ -19,6 +19,10 @@
 #include "devices/sony.h"
 #include "core/rig.h"
 #include "core/abnormal_ids.h"
+#include "core/ict_scheduler.h"
+#include "platform/common/disk_io.h"
+#include "debugger/bp_power.h"
+#include "debugger/cmd_script.h"
 
 
 /*
@@ -552,11 +556,13 @@ static tMacErr Drive_Eject(DriveIndex driveNo)
 	{
 		s_sonyMountedMask &= ~((uint32_t)1 << driveNo);
 		Drive_UpdateChecksums(driveNo);
+		NoteGuestEject(driveNo);
 		result = vSonyEject(driveNo);
 		if (s_quitOnEject != 0)
 		{
 			if (!AnyDiskInserted())
 			{
+				CheckPowerOffBreakpoints();
 				g_forceMacOff = true;
 			}
 		}
@@ -586,19 +592,14 @@ static tMacErr Drive_EjectDelete(DriveIndex driveNo)
 	return result;
 }
 
-void SonyDevice::ejectAllDisks()
+/* The disks stay in their drives: the guest mounts them again as it boots. */
+void SonyDevice::unmountAllDisks()
 {
-	DriveIndex i;
-
-	s_sonyMountedMask = 0;
-	for (i = 0; i < NumDrives; ++i)
+	for (DriveIndex i = 0; i < NumDrives; ++i)
 	{
-		if (vSonyIsInserted(i))
-		{
-			Drive_UpdateChecksums(i);
-			(void)vSonyEject(i);
-		}
+		if (vSonyIsMounted(i)) Drive_UpdateChecksums(i);
 	}
+	s_sonyMountedMask = 0;
 }
 
 void SonyDevice::reset()
@@ -606,6 +607,8 @@ void SonyDevice::reset()
 	s_delayUntilNextInsert = 0;
 	s_quitOnEject = false;
 	s_mountCallBack = 0;
+	diskWait_.reset();
+	PutBackEjectedDisks();
 }
 
 /*
@@ -1568,6 +1571,20 @@ static constexpr int kCmndSonyOpenB = 6;
 static constexpr int kCmndSonyOpenC = 7;
 static constexpr int kCmndSonyMount = 8;
 
+uint16_t SonyDevice::primeWait(uint32_t p)
+{
+	const uint32_t request = get_vm_long(p + EXTN_DAT_PARAMS);
+	const DiskClock clock{
+		.now = g_ict.getCurrent(),
+		.perSecond = ScriptCyclesPerSecond(),
+		.perCpuCycle = static_cast<uint32_t>(kCycleScale * g_rig->config().clockMult),
+	};
+	const uint32_t step = diskWait_.poll(request, get_vm_long(request + kioReqCount), clock);
+	if (step == 0) return 0;
+	g_cpu.setCyclesRemaining(g_cpu.getCyclesRemaining() - static_cast<int32_t>(step));
+	return 1;
+}
+
 /*
 	Extension trap: dispatch the Sony replacement driver.
 	Handles Open (three phases), Prime, Control, Status,
@@ -1586,6 +1603,9 @@ void SonyDevice::extnSonyAccess(uint32_t p)
 		case kCmndSonyPrime:
 			result = Sony_Prime(p);
 			break;
+		case kCmndPrimeWait:
+			put_vm_word(p + EXTN_DAT_RESULT, primeWait(p));
+			return; /* not a tMacErr */
 		case kCmndSonyControl:
 			result = Sony_Control(p);
 			break;

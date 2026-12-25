@@ -58,7 +58,7 @@ on stdout.  Minimal tool set.
 **Key files to modify:**
 - `src/core/config_loader.h` / `.cpp` — add `--mcp` flag
 - `src/platform/headless_backend.h` / `.cpp` — add stdin polling to pump loop
-- `src/platform/headless_main.cpp` — wire up MCP mode
+- `src/platform/app_main.cpp` — wire up MCP mode
 
 **New files:**
 - `src/platform/mcp_server.h` / `.cpp` — MCP protocol + JSON-RPC dispatch
@@ -174,7 +174,7 @@ connects, sends `screenshot`, decodes result.
   (commands $100-$108)
 - `src/platform/headless_backend.h` / `.cpp` — headless pump loop, no-GUI
   rendering
-- `src/platform/headless_main.cpp` — headless entry point
+- `src/platform/app_main.cpp` — headless entry point
 - `src/core/config_loader.h` / `.cpp` — CLI argument parsing (`LaunchConfig`)
 - `src/core/state_recorder.hpp` — instruction counting, max-instructions limit
 - `src/platform/common/param_buffers.h` / `.cpp` — bulk data transfer

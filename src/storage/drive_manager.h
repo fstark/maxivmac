@@ -144,7 +144,7 @@ private:
 	std::vector<int> pendingMounts_;
 
 	std::unordered_map<uint32_t, WDEntry> wdTable_;
-	uint32_t nextWD_ = 1;
+	uint32_t nextWD_ = kFirstWDRef;
 	uint32_t defaultWD_ = 0;
 	std::array<uint32_t, kMaxDrives> rootWD_{};
 

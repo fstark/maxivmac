@@ -254,6 +254,41 @@ TEST_CASE("ParseMacFile: speed spec")
 	}
 }
 
+TEST_CASE("ParseMacFile: overlay key")
+{
+	MacFileEntry e;
+	std::string err;
+
+	SUBCASE("given")
+	{
+		REQUIRE(parse("name = T\nmodel = Plus\noverlay-key = right-option\n", e, err));
+		CHECK(e.overlayKey == OverlayKey::RightOption);
+		CHECK(LaunchConfigFromMacEntry(e, "").overlayKey == OverlayKey::RightOption);
+	}
+	SUBCASE("default")
+	{
+		REQUIRE(parse("name = T\nmodel = Plus\n", e, err));
+		CHECK_FALSE(e.overlayKey);
+		CHECK(BuildEmulatorConfig(LaunchConfigFromMacEntry(e, "")).overlayKey == OverlayKey::Ctrl);
+	}
+	SUBCASE("unknown")
+	{
+		CHECK_FALSE(parse("name = T\nmodel = Plus\noverlay-key = banana\n", e, err));
+	}
+}
+
+TEST_CASE("NeedsFixedClock: only for runs that must be repeatable, or don't follow real time")
+{
+	LaunchConfig lc;
+	CHECK_FALSE(NeedsFixedClock(lc));
+	SUBCASE("script") { lc.dbgScripts.push_back("a.dbg"); }
+	SUBCASE("record") { lc.recordPath = "a.golden"; }
+	SUBCASE("verify") { lc.verifyPath = "a.golden"; }
+	SUBCASE("trace") { lc.tracePath = "a.txt"; }
+	SUBCASE("unthrottled") { lc.unthrottled = true; }
+	CHECK(NeedsFixedClock(lc));
+}
+
 TEST_CASE("ParseMacFile: comments and blank lines")
 {
 	MacFileEntry e;

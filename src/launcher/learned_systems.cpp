@@ -58,8 +58,9 @@ LearnedSystems LoadLearnedSystems(std::string_view file)
 	{
 		const auto space = line.find(' ');
 		if (space != 4 || line.size() <= 5) continue;
+		const std::string digits = line.substr(0, 4); // end points into this
 		char *end = nullptr;
-		const unsigned long bcd = std::strtoul(line.substr(0, 4).c_str(), &end, 16);
+		const unsigned long bcd = std::strtoul(digits.c_str(), &end, 16);
 		if (*end != '\0' || bcd == 0) continue;
 		systems[line.substr(5)] = static_cast<uint16_t>(bcd);
 	}

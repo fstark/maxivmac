@@ -5,7 +5,7 @@
 #include "core/diag.h"
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
-#include "debugger/cmd_parser.h"
+#include "debugger/cmd_util.h"
 
 void CmdDiag(Debugger &dbg, const std::vector<Token> &args)
 {
@@ -24,12 +24,8 @@ void CmdDiag(Debugger &dbg, const std::vector<Token> &args)
 
 	if (target == "all")
 	{
-		if (args.size() < 2 || args[1].isEnd())
-		{
-			dbg.io().write("Usage: diag all <on|off>\n");
-			return;
-		}
-		bool on = (args[1].text == "on");
+		bool on;
+		if (!ParseOnOff(dbg, args, 1, on)) return;
 		Diag().setAll(on);
 		dbg.io().write("All diagnostics %s\n", on ? "enabled" : "disabled");
 		return;
@@ -38,12 +34,10 @@ void CmdDiag(Debugger &dbg, const std::vector<Token> &args)
 	DiagSubsystem s;
 	if (!DiagConfig::fromName(target.c_str(), s))
 	{
-		dbg.io().write("Unknown subsystem '%s'. Known:", target.c_str());
+		std::string known;
 		for (size_t i = 0; i < DiagConfig::count(); ++i)
-		{
-			dbg.io().write(" %s", DiagConfig::tag(static_cast<DiagSubsystem>(i)));
-		}
-		dbg.io().write("\n");
+			known += std::string(" ") + DiagConfig::tag(static_cast<DiagSubsystem>(i));
+		dbg.error("unknown subsystem '%s'. Known:%s", target.c_str(), known.c_str());
 		return;
 	}
 
@@ -53,7 +47,8 @@ void CmdDiag(Debugger &dbg, const std::vector<Token> &args)
 		return;
 	}
 
-	bool on = (args[1].text == "on");
+	bool on;
+	if (!ParseOnOff(dbg, args, 1, on)) return;
 	Diag().set(s, on);
 	dbg.io().write("%s %s\n", DiagConfig::tag(s), on ? "enabled" : "disabled");
 }

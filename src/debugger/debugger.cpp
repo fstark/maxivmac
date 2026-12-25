@@ -8,6 +8,8 @@
 #include "debugger/symbols.h"
 #include "debugger/expr.h"
 #include "debugger/script_suspend.h"
+#include "debugger/cmd_script.h"
+#include "debugger/cmd_util.h"
 #include "debugger/settings.h"
 
 #include "core/machine.h"
@@ -23,7 +25,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <unordered_map>
+#include <fstream>
 
 /* ── Forward declarations for command handlers ──────── */
 
@@ -62,6 +64,15 @@ void CmdGuest(Debugger &dbg, const std::vector<Token> &args);
 void CmdWait(Debugger &dbg, const std::vector<Token> &args);
 void CmdFail(Debugger &dbg, const std::vector<Token> &args);
 
+static void CmdInterrupt(Debugger &dbg, const std::vector<Token> &args)
+{
+	if (!ExpectEnd(dbg, args, 0)) return;
+	if (dbg.isStopped())
+		dbg.io().write("The guest is already stopped.\n");
+	else
+		dbg.stop("interrupted");
+}
+
 static void CmdDebugger(Debugger &dbg, const std::vector<Token> &)
 {
 	dbg.io().write("[script break — type 'continue' to resume]\n");
@@ -73,23 +84,26 @@ static void CmdDebugger(Debugger &dbg, const std::vector<Token> &)
 
 static CmdEntry s_commands[] = {
 	{"run", "r", CmdRun, "Resume execution (alias: continue, c)",
-	 "run | continue\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n",
+	 "run | continue [&]\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n"
+	 "  With &, a debug client gets the prompt back at once.\n",
 	 "Execution"},
 	{"continue", "c", CmdContinue, "Resume execution (alias: run, r)",
-	 "continue | run\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n",
+	 "continue | run [&]\n  Resume execution from current PC until next breakpoint or Ctrl-C.\n"
+	 "  With &, a debug client gets the prompt back at once.\n",
+	 "Execution"},
+	{"interrupt", "", CmdInterrupt, "Stop a guest running in the background",
+	 "interrupt\n  Stop the guest, after 'continue &' or when a client left it running.\n",
 	 "Execution"},
 	{"next", "n", CmdNext, "Execute N instructions, stepping over calls",
 	 "next [N]\n  Execute N instructions (default 1), stepping over JSR/BSR/A-line traps.\n",
 	 "Execution"},
 	{"step", "s", CmdStep, "Execute N instructions, stepping into calls",
-	 "step [N]\n  Execute N instructions (default 1), stepping into calls.\n",
-	 "Execution"},
+	 "step [N]\n  Execute N instructions (default 1), stepping into calls.\n", "Execution"},
 	{"finish", "fin", CmdFinish, "Run until current function/trap returns",
 	 "finish\n  Run until the current frame returns (SP >= saved SP and RTS/RTE/RTD).\n"
 	 "  Works with A-line trap calls: stops when the trap handler returns to caller.\n",
 	 "Execution"},
-	{"until", "u", CmdUntil, "Run until address",
-	 "until <addr>\n  Run until PC reaches <addr>.\n",
+	{"until", "u", CmdUntil, "Run until address", "until <addr>\n  Run until PC reaches <addr>.\n",
 	 "Execution"},
 	{"break", "b", CmdBreak, "Set breakpoint",
 	 "break <location> [if <cond>]\n  Set a breakpoint at address, trap name, or global name.\n"
@@ -99,14 +113,11 @@ static CmdEntry s_commands[] = {
 	 "tbreak <location> [if <cond>]\n  Set a one-shot breakpoint (deleted after first hit).\n",
 	 "Breakpoints"},
 	{"delete", "d", CmdDelete, "Delete breakpoint/watchpoint",
-	 "delete [id]\n  Delete breakpoint/watchpoint by ID.  No args = delete all.\n",
-	 "Breakpoints"},
+	 "delete [id]\n  Delete breakpoint/watchpoint by ID.  No args = delete all.\n", "Breakpoints"},
 	{"disable", "", CmdDisable, "Disable breakpoint/watchpoint",
-	 "disable <id>\n  Disable breakpoint or watchpoint without removing it.\n",
-	 "Breakpoints"},
+	 "disable <id>\n  Disable breakpoint or watchpoint without removing it.\n", "Breakpoints"},
 	{"enable", "", CmdEnable, "Enable breakpoint/watchpoint",
-	 "enable <id>\n  Re-enable a disabled breakpoint or watchpoint.\n",
-	 "Breakpoints"},
+	 "enable <id>\n  Re-enable a disabled breakpoint or watchpoint.\n", "Breakpoints"},
 	{"watch", "", CmdWatch, "Set write watchpoint",
 	 "watch <addr> [len] [if val <op> <value>]\n  Break on write to address range.\n",
 	 "Breakpoints"},
@@ -117,43 +128,47 @@ static CmdEntry s_commands[] = {
 	 "awatch <addr> [len] [if val <op> <value>]\n  Break on read or write to address range.\n",
 	 "Breakpoints"},
 	{"commands", "", CmdCommands, "Set auto-execute commands on breakpoint",
-	 "commands <id>\n  Enter commands to execute when breakpoint <id> fires.\n"
+	 "commands [<id>]\n  Enter commands to execute when breakpoint <id> fires (default: the "
+	 "latest).\n"
 	 "  Type 'end' to finish.  Use 'continue' to auto-resume.\n",
 	 "Breakpoints"},
 	{"ignore", "", CmdIgnore, "Skip next N breakpoint hits",
-	 "ignore <id> <count>\n  Skip the next <count> hits of breakpoint <id>.\n",
-	 "Breakpoints"},
+	 "ignore <id> <count>\n  Skip the next <count> hits of breakpoint <id>.\n", "Breakpoints"},
 	{"x", "", CmdExamine, "Examine memory",
 	 "x[/FMT] <addr>\n  FMT = [count][size][format]\n"
-	 "  size: b(byte) w(word) l(long)  format: x(hex) d(dec) s(string) i(insn)\n",
+	 "  size: b(byte) w(word) l(long)\n"
+	 "  format: x(hex) d(dec) s(C string) p(Pascal string) i(insn)\n"
+	 "x/t <addr> <TypeName> [variant]\n  Show a Mac OS structure.\n"
+	 "  Bytes with no memory behind them (devices) show as --.\n",
 	 "Memory"},
 	{"print", "p", CmdPrint, "Evaluate and print expression",
-	 "print <expr>\n  Evaluate expression and print result as hex.\n",
-	 "Memory"},
+	 "print <expr>\n  Evaluate expression and print result as hex.\n", "Memory"},
 	{"set", "", CmdSet, "Set register, memory, or setting",
-	 "set <target> = <value>\n  target: register name, or *<addr>[.w/.l] for memory.\n"
+	 "set <target> = <value>\n  target: register name, or *<addr>[.b/.w/.l] for memory (default: "
+	 "byte).\n"
 	 "set <setting> <value>\n  Set a debugger setting (e.g. set confirm on).\n",
 	 "Memory"},
 	{"show", "", CmdShow, "Show debugger settings",
-	 "show [<name>]\n  Show one or all debugger settings.\n",
-	 "Information"},
+	 "show [<name>]\n  Show one or all debugger settings.\n", "Information"},
 	{"find", "", CmdFind, "Search memory",
-	 "find <start> <end> <pattern>\n  Search memory for hex bytes, wildcards, or \"string\".\n",
+	 "find[/N] <start> <end> <pattern>\n  Search memory for hex bytes (4E56 ?? 0000) or a "
+	 "\"string\".\n"
+	 "  Stops after N matches (default 64).\n",
 	 "Memory"},
 	{"disas", "", CmdDisas, "Disassemble address range",
 	 "disas <start> [<end> | +<len>]\n  Disassemble instructions in range.\n"
 	 "  Default range: 64 bytes from start.\n",
 	 "Memory"},
 	{"trace", "", CmdTrace, "Control tracing",
-	 "trace <traps|insn|io> <on|off|names...>\n  Enable/disable trace output.\n",
-	 "Tracing"},
+	 "trace <traps|insn|io> <on|off|names...>\n  Enable/disable trace output.\n", "Tracing"},
 	{"diag", "", CmdDiag, "Control diagnostic traces",
 	 "diag [<subsystem> <on|off>]\n  Toggle subsystem traces. 'diag' lists all.\n"
 	 "  diag all on/off — toggle everything.\n",
 	 "Tracing"},
 	{"info", "i", CmdInfo, "Show info about debugger state",
-	 "info <break|reg|traps|globals|symbol|insn|via|scrap|console>\n  Show various debugger "
-	 "information.\n",
+	 "info <break|reg|traps|globals|symbol|insn|via|scrap|console|time>\n  Show various debugger "
+	 "information.\n"
+	 "  info time: CPU cycles since the start, Ticks, and cycles since the last info time.\n",
 	 "Information"},
 	{"log", "", CmdLog, "Show guest log / log to file",
 	 "log [N]\n  Show last N guest log lines (default 20).\n"
@@ -163,24 +178,18 @@ static CmdEntry s_commands[] = {
 	 "log file\n  Show current log file status.\n",
 	 "Information"},
 	{"backtrace", "bt", CmdBacktrace, "Heuristic stack backtrace",
-	 "backtrace\n  Scan stack for return addresses (heuristic, best-effort).\n",
-	 "Information"},
+	 "backtrace\n  Scan stack for return addresses (heuristic, best-effort).\n", "Information"},
 	{"help", "h", CmdHelp, "Show help",
-	 "help [command]\n  Show command list or detailed help for a command.\n",
-	 "Other"},
+	 "help [command]\n  Show command list or detailed help for a command.\n", "Other"},
 	{"source", "so", CmdSource, "Execute commands from a file",
-	 "source <path>\n  Read and execute debugger commands from a file.\n",
-	 "Scripting"},
-	{"quit", "q", CmdQuit, "Quit emulator",
-	 "quit\n  Exit the emulator immediately.\n",
-	 "Other"},
+	 "source <path>\n  Read and execute debugger commands from a file.\n", "Scripting"},
+	{"quit", "q", CmdQuit, "Quit emulator", "quit\n  Exit the emulator immediately.\n", "Other"},
 	{"exit", "", CmdExit, "Exit with optional code",
-	 "exit [code]\n  Exit the emulator with the given exit code (default 0).\n",
-	 "Scripting"},
+	 "exit [code]\n  Exit the emulator with the given exit code (default 0).\n", "Scripting"},
 	{"guest", "g", CmdGuest, "Guest interaction commands",
 	 "guest <subcommand> [args...]\n  Interact with the guest OS.\n"
 	 "  Subcommands: drive, showtext, screenshot, type, key,\n"
-	 "  clearkeys, launch, exittoshell, shutdown, click, dialog.\n"
+	 "  clearkeys, launch, exittoshell, shutdown, click, dialog, clipboard.\n"
 	 "  Use 'help guest <subcmd>' for detailed subcommand help.\n",
 	 "Guest"},
 	{"wait", "", CmdWait, "Wait for condition",
@@ -194,7 +203,8 @@ static CmdEntry s_commands[] = {
 	 "  (68K cycles x 64: 1M, 100k, 40000000).\n",
 	 "Scripting"},
 	{"fail", "", CmdFail, "Abort with error",
-	 "fail [\"message\"]\n  Print error, save screenshot, exit with code 1.\n",
+	 "fail [\"message\"]\n  Print error, save screenshot, and stop the script.  Unless there is a\n"
+	 "  prompt to return to, exit with code 1.\n",
 	 "Scripting"},
 
 	{"debugger", "", CmdDebugger, "Break from script to interactive prompt",
@@ -231,9 +241,11 @@ struct Debugger::Impl
 	/* Next/finish/until state */
 	bool finishing = false;
 	uint32_t finishSP = 0;
-	bool nexting = false;
+	bool nextInsn = false; /* `next` over a plain instruction: stop at the next one */
+	bool nexting = false;  /* `next` over a call: stop when it returns */
 	uint32_t nextSP = 0;
-	uint32_t nextRemaining = 0; /* steps remaining after a next-over-call */
+	uint32_t nextPC = 0;		/* address after the call */
+	uint32_t nextRemaining = 0; /* steps to go, with this one */
 	uint32_t untilAddr = 0;
 
 	/* Breakpoints */
@@ -260,9 +272,12 @@ struct Debugger::Impl
 	/* Last command (for empty-line repeat) */
 	std::string lastLine;
 
-	/* Pending script (scripting suspension/resumption) */
-	PendingScript pendingScript;
-	bool scriptBreak = false;
+	/* Suspended scripts.  The one to resume is last; a script that sourced it
+	   comes before it.  suspendBase: where executeCommands inserts. */
+	std::vector<PendingScript> pending;
+	size_t suspendBase = 0;
+	bool scriptBreak = false;	  /* the current line was `debugger` */
+	bool promptRequested = false; /* ... and the scripts must wait for `continue` */
 	bool scriptMode = false;
 
 	/* Script being run by executeCommands (null outside a script) */
@@ -272,9 +287,22 @@ struct Debugger::Impl
 	std::string scriptDir;
 	bool inBpCommands = false;
 
+	/* The command being run called error(); and AbortScript has dealt with it */
+	bool failed = false;
+	bool aborted = false;
+
+	/* Address of the current instruction, for watchpoints; and whether memory is
+	   being read by the debugger rather than by the guest */
+	uint32_t currentPC = 0;
+	bool ownAccess = true;
+
 	/* I/O transport */
 	std::unique_ptr<DbgIO> io;
 	bool clientConnected = false;
+	bool answerDue = false;	 /* the client has sent a command and is waiting */
+	bool liveWait = false;	 /* its command waits, and the guest was running: run on after it */
+	bool background = false; /* the command was `continue &` */
+	bool resumed = false;	 /* the last line made the guest run, or wait */
 };
 
 /* ── Singleton ──────────────────────────────────────── */
@@ -325,6 +353,7 @@ void Debugger::create(DbgIO *io)
 	std::signal(SIGINT, SignalHandler);
 
 	auto &out = *s_instance->impl_->io;
+	out.idle = CheckScriptSignals;
 	out.write("maxivmac debugger — type 'help' for commands\n");
 }
 
@@ -333,6 +362,30 @@ void Debugger::create(DbgIO *io)
 DbgIO &Debugger::io()
 {
 	return *impl_->io;
+}
+
+/* ── Errors ─────────────────────────────────────────── */
+
+void Debugger::error(const char *fmt, ...)
+{
+	impl_->failed = true;
+	impl_->io->write("Error: ");
+	std::va_list ap;
+	va_start(ap, fmt);
+	impl_->io->vwrite(fmt, ap);
+	va_end(ap);
+	impl_->io->write("\n");
+}
+
+void Debugger::usage(const char *text)
+{
+	impl_->failed = true;
+	impl_->io->write("Usage: %s\n", text);
+}
+
+void Debugger::setFailed()
+{
+	impl_->failed = true;
 }
 
 /* ── State queries ──────────────────────────────────── */
@@ -351,11 +404,25 @@ void Debugger::stop(std::string_view reason)
 {
 	impl_->state = DbgState::Stopped;
 	impl_->finishing = false;
+	impl_->nextInsn = false;
 	impl_->nexting = false;
 	impl_->nextRemaining = 0;
 	impl_->untilAddr = 0;
 	if (!reason.empty())
 		impl_->io->write("[%.*s]\n", static_cast<int>(reason.size()), reason.data());
+}
+
+void Debugger::guestError(const std::string &msg)
+{
+	if (impl_->scriptMode) AbortScript(*this, "FAIL", 0, msg);
+	stop("Error: " + msg);
+	setFailed();
+}
+
+void Debugger::guestFatal(const std::string &msg)
+{
+	if (impl_->scriptMode) AbortScript(*this, "GUEST FATAL", 0, msg);
+	stop("GUEST FATAL: " + msg);
 }
 
 void Debugger::requestScriptBreak()
@@ -375,45 +442,47 @@ bool Debugger::scriptMode() const
 
 bool Debugger::hasPendingScript() const
 {
-	return !impl_->pendingScript.exhausted();
+	return !impl_->pending.empty();
 }
 
 int Debugger::pendingScriptLinesRemaining() const
 {
-	if (impl_->pendingScript.exhausted()) return 0;
-	return static_cast<int>(impl_->pendingScript.lines.size()) - impl_->pendingScript.nextLine;
+	int n = 0;
+	for (auto &ps : impl_->pending)
+		n += static_cast<int>(ps.lines.size()) - ps.nextLine;
+	return n;
 }
 
 void Debugger::setRunning()
 {
 	impl_->state = DbgState::Running;
+	impl_->resumed = true;
+}
+
+void Debugger::runInBackground()
+{
+	impl_->background = true;
+	setRunning();
 }
 
 void Debugger::setStepping(uint32_t n)
 {
 	impl_->stepsRemaining = n;
 	impl_->state = DbgState::Stepping;
+	impl_->resumed = true;
 }
 
 void Debugger::setFinishing(uint32_t savedSP)
 {
 	impl_->finishing = true;
 	impl_->finishSP = savedSP;
-	impl_->state = DbgState::Running;
-}
-
-void Debugger::setNexting(uint32_t savedSP, uint32_t count)
-{
-	impl_->nexting = true;
-	impl_->nextSP = savedSP;
-	impl_->nextRemaining = count;
-	impl_->state = DbgState::Running;
+	setRunning();
 }
 
 void Debugger::setUntil(uint32_t addr)
 {
 	impl_->untilAddr = addr;
-	impl_->state = DbgState::Running;
+	setRunning();
 }
 
 uint32_t Debugger::setInsnBreak(InstructionCount insnNumber, bool scriptOwned)
@@ -492,18 +561,18 @@ uint32_t Debugger::addBreakpoint(Breakpoint bp)
 	return impl_->breakpoints.back().id;
 }
 
-uint32_t Debugger::addWatchpoint(uint32_t addr, uint32_t len, char mode, bool hasValCond,
-								 uint8_t valCondOp, uint32_t valCondValue)
+static void ReadContents(const Debugger::Watchpoint &wp, std::vector<uint8_t> &out)
 {
-	Watchpoint wp;
+	out.assign(wp.length, 0);
+	for (uint32_t i = 0; i < wp.length; ++i)
+		(void)m68k_peekByte(wp.address + i, out[i]);
+}
+
+uint32_t Debugger::addWatchpoint(Watchpoint wp)
+{
 	wp.id = impl_->nextBpId++;
 	wp.enabled = true;
-	wp.address = addr;
-	wp.length = len;
-	wp.mode = mode;
-	wp.hasValCond = hasValCond;
-	wp.valCondOp = valCondOp;
-	wp.valCondValue = valCondValue;
+	ReadContents(wp, wp.contents);
 	impl_->watchpoints.push_back(std::move(wp));
 	RecalcWatchpointFlag(impl_->watchpoints);
 	return impl_->watchpoints.back().id;
@@ -560,6 +629,7 @@ bool Debugger::enableById(uint32_t id, bool enable)
 		if (wp.id == id)
 		{
 			wp.enabled = enable;
+			ReadContents(wp, wp.contents);
 			RecalcWatchpointFlag(impl_->watchpoints);
 			return true;
 		}
@@ -607,9 +677,61 @@ std::vector<Debugger::Breakpoint> &Debugger::breakpoints()
 	return impl_->breakpoints;
 }
 
-const std::vector<Debugger::Watchpoint> &Debugger::watchpoints() const
+std::vector<Debugger::Watchpoint> &Debugger::watchpoints()
 {
 	return impl_->watchpoints;
+}
+
+bool Debugger::shouldFire(Breakpoint &bp)
+{
+	if (!bp.enabled) return false;
+	if (!bp.condition.empty())
+	{
+		std::string err;
+		if (!ExprCheck(bp.condition, LiveContext(), err)) return false;
+	}
+	if (bp.ignoreCount > 0)
+	{
+		--bp.ignoreCount;
+		return false;
+	}
+	return true;
+}
+
+bool Debugger::fire(uint32_t id)
+{
+	bool scriptOwned = false;
+	bool temporary = false;
+	std::vector<std::string> cmds;
+	for (auto &bp : impl_->breakpoints)
+		if (bp.id == id)
+		{
+			scriptOwned = bp.scriptOwned;
+			temporary = bp.temporary;
+			cmds = bp.commands;
+		}
+	for (auto &wp : impl_->watchpoints)
+		if (wp.id == id) cmds = wp.commands;
+	if (temporary) deleteById(id);
+
+	stop("");
+
+	/* The commands decide whether to resume */
+	if (!cmds.empty() && runBreakpointCommands(cmds)) return true;
+	return scriptOwned && waitOver();
+}
+
+/* What a script or a client was waiting for has happened */
+bool Debugger::waitOver()
+{
+	if (tryResumeScript()) return true;
+	if (!impl_->liveWait || impl_->promptRequested) return false;
+
+	/* The client asked while the guest was running: leave it running */
+	impl_->liveWait = false;
+	impl_->state = DbgState::Running;
+	if (impl_->answerDue) answerRunning();
+	return true;
 }
 
 /* ── Trace flags ────────────────────────────────────── */
@@ -717,9 +839,45 @@ int Debugger::commandTableSize() const
 	return kNumCommands;
 }
 
-/* ── Command execution for breakpoint auto-commands ─── */
+/* ── Running command lines ──────────────────────────── */
 
-void Debugger::executeCommands(const std::vector<std::string> &cmds, int firstLine)
+/* False for a blank line or a comment */
+static bool HasCommand(std::string_view line)
+{
+	const auto p = line.find_first_not_of(" \t\r");
+	return p != std::string_view::npos && line[p] != '#';
+}
+
+/* Run one line.  False if it failed. */
+bool Debugger::runLine(std::string_view line)
+{
+	impl_->failed = false;
+	impl_->aborted = false;
+	impl_->resumed = false;
+
+	if (!HasCommand(line)) return true;
+
+	auto tokens = Tokenize(line);
+	// A comment after the command: "wait for 5s  # settle", but not "break #100"
+	for (size_t i = 1; i + 1 < tokens.size(); ++i)
+		if (tokens[i].isOperator("#") && !tokens[i].glued &&
+			(tokens[i + 1].isEnd() || !tokens[i + 1].glued))
+		{
+			tokens.erase(tokens.begin() + static_cast<std::ptrdiff_t>(i), tokens.end() - 1);
+			break;
+		}
+	auto *entry = DispatchCommand(tokens[0].text, s_commands, kNumCommands, impl_->io.get());
+	if (!entry)
+	{
+		impl_->failed = true;
+		return false;
+	}
+	std::vector<Token> args(tokens.begin() + 1, tokens.end());
+	entry->handler(*this, args);
+	return !impl_->failed;
+}
+
+bool Debugger::executeCommands(const std::vector<std::string> &cmds, int firstLine)
 {
 	/* Nesting (`source` inside a script): save the outer script's cursor */
 	const auto *savedLines = impl_->runLines;
@@ -731,103 +889,134 @@ void Debugger::executeCommands(const std::vector<std::string> &cmds, int firstLi
 		impl_->runIdx = savedIdx;
 		impl_->runFirstLine = savedFirst;
 	};
+	if (!savedLines) impl_->suspendBase = impl_->pending.size();
 	impl_->runLines = &cmds;
 	impl_->runFirstLine = firstLine;
 
 	for (impl_->runIdx = 0; impl_->runIdx < cmds.size(); ++impl_->runIdx)
 	{
-		size_t i = impl_->runIdx; // commands may advance runIdx (readScriptLine)
-		auto &line = cmds[i];
-		if (auto p = line.find_first_not_of(" \t"); p != std::string::npos && line[p] == '#')
-			continue;
-
-		auto tokens = Tokenize(line);
-		if (tokens.empty() || tokens[0].isEnd()) continue;
-
-		auto *entry = DispatchCommand(tokens[0].text, s_commands, kNumCommands, impl_->io.get());
-		if (entry)
+		const size_t i = impl_->runIdx; // commands may advance runIdx (readScriptLine)
+		if (!runLine(cmds[i]))
 		{
-			std::vector<Token> args(tokens.begin() + 1, tokens.end());
-			entry->handler(*this, args);
-			if (impl_->state != DbgState::Stopped || impl_->scriptBreak)
-			{
-				// Script suspended — save remaining lines for resumption
-				impl_->scriptBreak = false;
-				size_t next = impl_->runIdx + 1;
-				std::vector<std::string> keep = cmds; // cmds may alias pendingScript.lines
-				impl_->pendingScript.lines = std::move(keep);
-				impl_->pendingScript.nextLine = static_cast<int>(next);
-				impl_->pendingScript.firstLine = firstLine;
-				impl_->pendingScript.scriptDir = impl_->scriptDir;
-				restore();
-				return;
-			}
+			if (!impl_->aborted)
+				AbortScript(*this, "FAIL", firstLine ? firstLine + static_cast<int>(i) : 0,
+							cmds[i]);
+			restore();
+			return false;
+		}
+		if (impl_->resumed || impl_->scriptBreak)
+		{
+			// Suspended: keep the remaining lines.  A script that sourced this one
+			// does the same next, and goes before it.
+			const int next = static_cast<int>(impl_->runIdx) + 1;
+			if (std::any_of(cmds.begin() + next, cmds.end(), HasCommand))
+				impl_->pending.insert(impl_->pending.begin() +
+										  static_cast<std::ptrdiff_t>(impl_->suspendBase),
+									  PendingScript{cmds, next, firstLine, impl_->scriptDir});
+			restore();
+			if (impl_->scriptBreak) impl_->promptRequested = true;
+			if (!savedLines) impl_->scriptBreak = false;
+			return true;
 		}
 	}
 	restore();
 
-	// A nested `source` finished: the outer script carries on
-	if (savedLines) return;
-
-	// All lines executed — clear any pending state
-	impl_->pendingScript.clear();
-
-	// Script-mode auto-exit: if no pending waits, exit cleanly
-	if (impl_->scriptMode && impl_->state == DbgState::Stopped)
+	// Script-mode auto-exit: if nothing is left to run, exit cleanly
+	if (!savedLines && impl_->pending.empty() && impl_->scriptMode &&
+		impl_->state == DbgState::Stopped)
 	{
 		impl_->io->write("[script completed]\n");
 		std::exit(0);
 	}
+	return true;
 }
 
-bool Debugger::tryResumeScript(const Breakpoint *firedBp)
+bool Debugger::tryResumeScript()
 {
-	if (impl_->pendingScript.exhausted()) return false;
-
-	// firedBp==nullptr means the caller already confirmed scriptOwned
-	if (!firedBp || firedBp->scriptOwned)
+	impl_->promptRequested = false;
+	impl_->resumed = false;
+	while (!impl_->pending.empty())
 	{
-		// Condition met — resume the pending script from where it left off
-		auto &ps = impl_->pendingScript;
+		// Remaining lines only: they are copied, as running them may suspend again
+		PendingScript ps = std::move(impl_->pending.back());
+		impl_->pending.pop_back();
 		std::vector<std::string> remaining(ps.lines.begin() + ps.nextLine, ps.lines.end());
-		int firstLine = ps.firstLine ? ps.firstLine + ps.nextLine : 0;
 		impl_->scriptDir = ps.scriptDir;
-		ps.clear();
-		executeCommands(remaining, firstLine);
-		return (impl_->state != DbgState::Stopped);
+		if (!executeCommands(remaining, ps.firstLine ? ps.firstLine + ps.nextLine : 0)) break;
+		if (impl_->resumed) return true;
+		// Finished: carry on with the script that sourced it, unless `debugger`
+		// asked for the prompt or another script's `wait` is still to come
+		if (impl_->promptRequested || scriptWaitPending()) break;
 	}
-	// Non-scriptOwned breakpoint → drop to interactive prompt
-	// (pending script remains for potential future resumption)
 	return false;
+}
+
+void Debugger::dropScripts()
+{
+	impl_->pending.clear();
+	std::erase_if(impl_->breakpoints, [](const Breakpoint &bp) { return bp.scriptOwned; });
+	if (impl_->cycleBreakScriptOwned) deleteById(impl_->cycleBreakId);
+	if (impl_->insnBreakScriptOwned) deleteById(impl_->insnBreakId);
+	impl_->liveWait = false;
+	stop("");
+	impl_->failed = true;
+	impl_->aborted = true;
 }
 
 /* ── Source file ─────────────────────────────────────── */
 
-bool SourceFile(Debugger &dbg, std::string_view path)
+static bool LoadScript(Debugger &dbg, const std::filesystem::path &path,
+					   std::vector<std::string> &lines)
 {
-	std::string p(path);
-	std::FILE *f = std::fopen(p.c_str(), "r");
-	if (!f)
+	std::ifstream in(path);
+	if (!in)
 	{
-		dbg.io().write("source: cannot open '%s'\n", p.c_str());
+		dbg.error("cannot open the script '%s'", path.string().c_str());
 		return false;
 	}
-
-	std::vector<std::string> cmds;
-	char buf[1024];
-	while (std::fgets(buf, sizeof(buf), f))
-	{
-		size_t len = std::strlen(buf);
-		if (len > 0 && buf[len - 1] == '\n') buf[len - 1] = '\0';
-		cmds.emplace_back(buf);
-	}
-	std::fclose(f);
-
-	std::error_code ec;
-	auto abs = std::filesystem::absolute(std::filesystem::path(p), ec);
-	dbg.setScriptDir(ec ? std::string{} : abs.parent_path().string());
-	dbg.executeCommands(cmds, 1);
+	for (std::string line; std::getline(in, line);)
+		lines.push_back(line);
 	return true;
+}
+
+static std::string ScriptDirOf(const std::filesystem::path &path)
+{
+	std::error_code ec;
+	auto abs = std::filesystem::absolute(path, ec);
+	return ec ? std::string{} : abs.parent_path().string();
+}
+
+bool SourceFile(Debugger &dbg, std::string_view path)
+{
+	// In a script, relative to that script
+	const std::filesystem::path p =
+		dbg.inScript() ? dbg.scriptRelative(path) : std::filesystem::path(path);
+	std::vector<std::string> cmds;
+	if (!LoadScript(dbg, p, cmds)) return false;
+
+	const std::string savedDir = dbg.scriptRelative("").string();
+	dbg.setScriptDir(ScriptDirOf(p));
+	const bool ok = dbg.executeCommands(cmds, 1);
+	if (dbg.inScript()) dbg.setScriptDir(savedDir);
+	return ok;
+}
+
+void Debugger::runScripts(const std::vector<std::string> &paths)
+{
+	// Suspend them all before their first line, the first one on top
+	for (auto it = paths.rbegin(); it != paths.rend(); ++it)
+	{
+		PendingScript ps;
+		if (!LoadScript(*this, *it, ps.lines))
+		{
+			AbortScript(*this, "FAIL", 0, "no script to run");
+			return;
+		}
+		ps.firstLine = 1;
+		ps.scriptDir = ScriptDirOf(*it);
+		impl_->pending.push_back(std::move(ps));
+	}
+	tryResumeScript();
 }
 
 /* ── Script context ──────────────────────────────────── */
@@ -841,14 +1030,11 @@ bool Debugger::runBreakpointCommands(const std::vector<std::string> &cmds)
 
 	for (auto &line : cmds)
 	{
-		if (auto p = line.find_first_not_of(" \t"); p == std::string::npos || line[p] == '#')
-			continue;
-		auto tokens = Tokenize(line);
-		if (tokens.empty() || tokens[0].isEnd()) continue;
-		auto *entry = DispatchCommand(tokens[0].text, s_commands, kNumCommands, impl_->io.get());
-		if (!entry) continue;
-		std::vector<Token> args(tokens.begin() + 1, tokens.end());
-		entry->handler(*this, args);
+		if (!runLine(line))
+		{
+			if (!impl_->aborted) AbortScript(*this, "FAIL", 0, line);
+			break;
+		}
 		if (impl_->state != DbgState::Stopped) break; // like gdb: resuming ends the list
 	}
 
@@ -902,120 +1088,216 @@ bool Debugger::scriptWaitPending() const
 	return false;
 }
 
-/* ── Build ExprContext from live CPU state ───────────── */
-
-static ExprContext BuildExprContext()
-{
-	ExprContext ctx{};
-	m68k_getRegs(ctx.dregs, ctx.aregs);
-	ctx.pc = m68k_getPC_public();
-	ctx.sr = m68k_getSR_public();
-	ctx.readLong = [](uint32_t addr) -> uint32_t { return get_vm_long(addr); };
-	ctx.readWord = [](uint32_t addr) -> uint16_t { return get_vm_word(addr); };
-	ctx.readByte = [](uint32_t addr) -> uint8_t { return get_vm_byte(addr); };
-	return ctx;
-}
-
 /* ── Command loop ───────────────────────────────────── */
 
 void Debugger::commandLoop()
 {
-	char buf[1024];
+	std::string line;
 	auto &out = *impl_->io;
 
 	/* Script-mode auto-exit: if the script is exhausted and we've
 	   returned to the command loop, exit cleanly. */
-	if (impl_->scriptMode && impl_->pendingScript.exhausted())
+	if (impl_->scriptMode && impl_->pending.empty())
 	{
 		impl_->io->write("[script completed]\n");
 		std::exit(0);
 	}
 
 	/* For socket mode: ensure a client is connected */
-	if (out.isSocket() && !impl_->clientConnected)
+	auto accept = [&]()
 	{
-		if (!out.acceptClient()) return;
+		if (!out.acceptClient()) return false;
 		impl_->clientConnected = true;
-	}
+		impl_->answerDue = true;
+		impl_->failed = false; /* not this client's */
+		return true;
+	};
+	if (out.isSocket() && !impl_->clientConnected && !accept()) return;
+	impl_->liveWait = false;
 
 	while (impl_->state == DbgState::Stopped)
 	{
 		/* Show PC and current instruction */
 		{
 			uint32_t pc = m68k_getPC_public();
-			uint16_t opcode = get_vm_word(pc);
-			uint32_t disasmPC = pc;
-			auto disasm = Disassemble(disasmPC);
-			out.write("$%08X: %04X  %s\n", pc, opcode, disasm.c_str());
+			writeInstruction(pc);
 		}
 
 		out.write("(dbg) ");
-		out.endResponse();
+		/* A client that is at its prompt sees this with its next answer */
+		if (impl_->answerDue || !out.isSocket()) out.endResponse(!impl_->failed);
+		impl_->answerDue = false;
 		out.flush();
 
-		if (!out.readLine(buf, sizeof(buf)))
+		if (!out.readLine(line))
 		{
 			if (out.isSocket())
 			{
 				/* Client disconnected — wait for new client */
 				out.closeClient();
 				impl_->clientConnected = false;
-				if (!out.acceptClient()) return;
-				impl_->clientConnected = true;
+				if (!accept()) return;
 				continue;
 			}
 			out.write("\n");
+			if (impl_->scriptMode)
+			{
+				/* The script stopped here without expecting to */
+				AbortScript(*this, "FAIL", 0, "stopped before the end of the script");
+			}
 			std::exit(0);
 		}
 
-		/* Strip trailing newline */
-		size_t len = std::strlen(buf);
-		if (len > 0 && buf[len - 1] == '\n') buf[len - 1] = '\0';
-
-		std::string_view line(buf);
+		impl_->answerDue = true;
+		s_interrupted = 0; /* Ctrl-C at the prompt */
 
 		/* Empty line repeats last command */
 		if (line.empty())
-		{
 			line = impl_->lastLine;
-			if (line.empty()) continue;
-		}
 		else
-		{
-			impl_->lastLine = std::string(line);
-		}
+			impl_->lastLine = line;
 
-		auto tokens = Tokenize(line);
-		if (tokens.empty() || tokens[0].isEnd()) continue;
-
-		auto *entry = DispatchCommand(tokens[0].text, s_commands, kNumCommands, impl_->io.get());
-		if (entry)
+		runLine(line);
+		if (impl_->background)
 		{
-			std::vector<Token> args(tokens.begin() + 1, tokens.end());
-			entry->handler(*this, args);
+			impl_->background = false;
+			answerRunning();
 		}
 	}
 }
 
+/* Answer a client while the guest runs */
+void Debugger::answerRunning()
+{
+	impl_->io->write("[running]\n(dbg) ");
+	impl_->io->endResponse(!impl_->failed);
+	impl_->answerDue = false;
+}
+
+/*
+	The guest stays paused while a command runs, and goes on afterwards.  A
+	command that waits is answered when the wait is over.  Once the guest has
+	stopped, commandLoop takes over, at the next instruction.
+*/
+void Debugger::pollClient()
+{
+	auto &io = *impl_->io;
+	if (!io.isSocket() || impl_->state == DbgState::Stopped) return;
+
+	impl_->ownAccess = true;
+	if (!impl_->clientConnected && io.pollClient() == DbgIO::Poll::Ready)
+	{
+		impl_->clientConnected = true;
+		impl_->failed = false;
+		answerRunning();
+	}
+
+	std::string line;
+	while (impl_->clientConnected && impl_->state != DbgState::Stopped)
+	{
+		const auto got = io.pollLine(line);
+		if (got == DbgIO::Poll::Nothing) break;
+		if (got == DbgIO::Poll::Closed)
+		{
+			io.closeClient();
+			impl_->clientConnected = false;
+			impl_->answerDue = false;
+			break;
+		}
+		if (impl_->answerDue)
+		{
+			/* It is waiting for the guest: all it can do is to give up */
+			if (line == "interrupt") stop("interrupted");
+			continue;
+		}
+
+		impl_->answerDue = true;
+		runLine(line);
+		if (impl_->state == DbgState::Stopped) break;
+		if (impl_->resumed && !impl_->background)
+			impl_->liveWait = scriptWaitPending();
+		else
+			answerRunning();
+		impl_->background = false;
+	}
+	impl_->ownAccess = false;
+}
+
 /* ── CPU hooks ──────────────────────────────────────── */
+
+/* "$00400E2A: 4E75  RTS" */
+void Debugger::writeInstruction(uint32_t pc)
+{
+	uint32_t opcode = 0;
+	(void)PeekMem(pc, 2, opcode);
+	uint32_t disasmPC = pc;
+	auto disasm = Disassemble(disasmPC);
+	impl_->io->write("$%08X: %04X  %s\n", pc, opcode, disasm.c_str());
+}
+
+static bool IsCall(uint32_t pc)
+{
+	uint32_t opcode = 0;
+	(void)PeekMem(pc, 2, opcode);
+	return (opcode & 0xFF00) == 0x6100 || /* BSR */
+		   (opcode & 0xFFC0) == 0x4E80 || /* JSR */
+		   (opcode & 0xF000) == 0xA000;	  /* A-line trap */
+}
+
+void Debugger::next(uint32_t count)
+{
+	const uint32_t pc = m68k_getPC_public();
+	if (!IsCall(pc))
+	{
+		impl_->nextRemaining = count;
+		impl_->nexting = false;
+		impl_->nextInsn = true;
+		impl_->state = DbgState::Running;
+		return;
+	}
+	uint32_t d[8], a[8];
+	m68k_getRegs(d, a);
+	uint32_t after = pc;
+	(void)Disassemble(after);
+	impl_->nextRemaining = count;
+	impl_->nextInsn = false;
+	impl_->nexting = true;
+	impl_->nextSP = a[7];
+	impl_->nextPC = after;
+	impl_->state = DbgState::Running;
+}
 
 bool Debugger::instructionHook(uint32_t pc)
 {
+	impl_->ownAccess = true;
+	const bool stopped = checkInstruction(pc);
+	impl_->currentPC = m68k_getPC_public();
+	impl_->ownAccess = false;
+	return stopped;
+}
+
+bool Debugger::checkInstruction(uint32_t pc)
+{
+	/* Prompt, unless a breakpoint's commands or a script resumed the CPU */
+	auto prompt = [this]()
+	{
+		if (impl_->state == DbgState::Stopped) commandLoop();
+		return true;
+	};
+
 	/* SIGINT check */
 	if (s_interrupted)
 	{
 		s_interrupted = 0;
 		stop("interrupted");
-		commandLoop();
-		return true;
+		return prompt();
 	}
 
+	/* Watchpoints hit by the previous instruction */
+	if (g_watchpointActive && checkWatchpoints()) return prompt();
+
 	/* Already stopped → enter command loop */
-	if (impl_->state == DbgState::Stopped)
-	{
-		commandLoop();
-		return true;
-	}
+	if (impl_->state == DbgState::Stopped) return prompt();
 
 	/* Stepping mode */
 	if (impl_->state == DbgState::Stepping)
@@ -1023,24 +1305,16 @@ bool Debugger::instructionHook(uint32_t pc)
 		if (--impl_->stepsRemaining == 0)
 		{
 			stop("step completed");
-			commandLoop();
-			return true;
+			return prompt();
 		}
-		/* Show each intermediate instruction */
-		{
-			uint16_t opcode = get_vm_word(pc);
-			uint32_t disasmPC = pc;
-			auto disasm = Disassemble(disasmPC);
-			impl_->io->write("$%08X: %04X  %s\n", pc, opcode, disasm.c_str());
-		}
+		writeInstruction(pc);
 	}
 
 	/* Until check */
 	if (impl_->untilAddr != 0 && pc == impl_->untilAddr)
 	{
 		stop("until reached");
-		commandLoop();
-		return true;
+		return prompt();
 	}
 
 	/* Finish check: SP >= saved SP and RTS/RTD/RTE */
@@ -1048,137 +1322,75 @@ bool Debugger::instructionHook(uint32_t pc)
 	{
 		uint32_t d[8], a[8];
 		m68k_getRegs(d, a);
-		uint32_t sp = a[7];
-		if (sp >= impl_->finishSP)
+		if (a[7] >= impl_->finishSP)
 		{
-			uint16_t opcode = get_vm_word(pc);
+			uint32_t opcode = 0;
+			(void)PeekMem(pc, 2, opcode);
 			if (opcode == 0x4E75 || opcode == 0x4E74 || opcode == 0x4E73)
 			{
 				stop("finish completed");
-				commandLoop();
-				return true;
+				return prompt();
 			}
 		}
 	}
 
-	/* Next check: SP >= saved SP */
-	if (impl_->nexting)
+	/* Next check.  A routine may drop its arguments before it returns, so the
+	   stack alone isn't enough.  Some callers put data after the call: accept
+	   an address a little further. */
+	if (impl_->nextInsn || impl_->nexting)
 	{
 		uint32_t d[8], a[8];
 		m68k_getRegs(d, a);
-		uint32_t sp = a[7];
-		if (sp >= impl_->nextSP)
+		if (impl_->nextInsn || (a[7] >= impl_->nextSP && pc - impl_->nextPC < 64))
 		{
-			impl_->nexting = false;
-			/* If there are remaining steps from a 'next N', keep stepping */
-			if (impl_->nextRemaining > 1)
+			if (impl_->nextRemaining <= 1)
 			{
-				uint16_t opcode = get_vm_word(pc);
-				uint32_t disasmPC = pc;
-				auto disasm = Disassemble(disasmPC);
-				impl_->io->write("$%08X: %04X  %s\n", pc, opcode, disasm.c_str());
-				impl_->nextRemaining--;
-				/* Check if this instruction is also a call */
-				bool isCall = false;
-				if ((opcode & 0xFF00) == 0x6100) isCall = true;
-				if ((opcode & 0xFFC0) == 0x4E80) isCall = true;
-				if ((opcode & 0xF000) == 0xA000) isCall = true;
-				if (isCall)
-				{
-					impl_->nexting = true;
-					impl_->nextSP = sp;
-				}
-				else
-				{
-					setStepping(impl_->nextRemaining);
-					impl_->nextRemaining = 0;
-				}
-				return true;
+				stop("next completed");
+				return prompt();
 			}
-			stop("next completed");
-			commandLoop();
-			return true;
+			writeInstruction(pc);
+			next(impl_->nextRemaining - 1);
 		}
 	}
 
 	/* Instruction-count breakpoint */
 	if (impl_->insnBreakCount != 0 && g_instructionCount >= impl_->insnBreakCount)
 	{
-		uint32_t id = impl_->insnBreakId;
-		InstructionCount target = impl_->insnBreakCount;
-		bool wasScriptOwned = impl_->insnBreakScriptOwned;
-		impl_->insnBreakCount = 0; /* one-shot */
-		impl_->insnBreakScriptOwned = false;
-		impl_->io->write("Breakpoint %u at instruction #%" PRIu64 "\n", id, target);
+		const bool wasScriptOwned = impl_->insnBreakScriptOwned;
+		impl_->io->write("Breakpoint %u at instruction #%" PRIu64 "\n", impl_->insnBreakId,
+						 impl_->insnBreakCount);
+		deleteById(impl_->insnBreakId); /* one-shot */
 		stop("");
-		if (wasScriptOwned && tryResumeScript(nullptr)) return true;
-		commandLoop();
-		return true;
+		if (wasScriptOwned) waitOver();
+		return prompt();
 	}
 
 	/* Cycle-count breakpoint */
 	if (impl_->cycleBreakCount != 0 && g_ict.getCurrent() >= impl_->cycleBreakCount)
 	{
-		uint32_t id = impl_->cycleBreakId;
-		ScaledCycleCount target = impl_->cycleBreakCount;
-		bool wasScriptOwned = impl_->cycleBreakScriptOwned;
-		impl_->cycleBreakCount = 0; /* one-shot */
-		impl_->cycleBreakScriptOwned = false;
-		impl_->io->write("Breakpoint %u at cycle %" PRIu64 "\n", id, target);
+		const bool wasScriptOwned = impl_->cycleBreakScriptOwned;
+		impl_->io->write("Breakpoint %u at cycle %" PRIu64 "\n", impl_->cycleBreakId,
+						 impl_->cycleBreakCount);
+		deleteById(impl_->cycleBreakId); /* one-shot */
 		stop("");
-		if (wasScriptOwned && tryResumeScript(nullptr)) return true;
-		commandLoop();
-		return true;
+		if (wasScriptOwned) waitOver();
+		return prompt();
 	}
 
-	/* Breakpoint check */
-	auto *bp = lookupByAddr(pc);
-	if (bp)
+	/* Address breakpoints */
+	for (auto &bp : impl_->breakpoints)
 	{
-		/* Evaluate condition if present */
-		if (!bp->condition.empty())
-		{
-			auto ctx = BuildExprContext();
-			std::string err;
-			if (!ExprCheck(bp->condition, ctx, err))
-			{
-				return false; /* condition not met */
-			}
-		}
-
-		/* Ignore count — decrement and skip if still positive */
-		auto *mutableBp = const_cast<Breakpoint *>(bp);
-		if (mutableBp->ignoreCount > 0)
-		{
-			--mutableBp->ignoreCount;
-			return false;
-		}
-
-		impl_->io->write("Breakpoint %u at $%08X\n", bp->id, pc);
-
-		/* Temporary breakpoints are one-shot — delete after firing */
-		bool wasTemporary = bp->temporary;
-		bool wasScriptOwned = bp->scriptOwned;
-		uint32_t bpId = bp->id;
-		std::vector<std::string> cmds = bp->commands;
-		if (wasTemporary) deleteById(bpId);
-
-		stop("");
-
-		/* Auto-execute commands; they decide whether to resume */
-		if (!cmds.empty() && runBreakpointCommands(cmds)) return true;
-
-		// If a scriptOwned BP fired, try resuming the pending script
-		if (wasScriptOwned && tryResumeScript(nullptr)) return true;
-
-		commandLoop();
-		return true;
+		if (bp.kind != Breakpoint::Kind::Address || bp.address != pc || !shouldFire(bp)) continue;
+		impl_->io->write("Breakpoint %u at $%08X\n", bp.id, pc);
+		fire(bp.id);
+		return prompt();
 	}
 
 	/* Instruction tracing */
 	if (impl_->trInsn)
 	{
-		uint16_t opcode = get_vm_word(pc);
+		uint32_t opcode = 0;
+		(void)PeekMem(pc, 2, opcode);
 		uint32_t disasmPC = pc;
 		auto disasm = Disassemble(disasmPC);
 		uint32_t d[8], a[8];
@@ -1192,134 +1404,141 @@ bool Debugger::instructionHook(uint32_t pc)
 	return false;
 }
 
+/* If the CPU is still stopped afterwards, the next instructionHook prompts. */
 bool Debugger::trapHook(uint16_t trapWord)
 {
-	/* Trap breakpoint check */
-	auto *bp = lookupByTrap(trapWord);
+	impl_->ownAccess = true;
 
-	/* Check for subtrap breakpoints on dispatch traps */
-	if (!bp && g_trapDefs.isDispatch(trapWord))
+	/* The selector of a dispatch trap, if it is in a register */
+	uint16_t selector = 0;
+	if (g_trapDefs.isDispatch(trapWord))
 	{
 		auto *info = g_trapDefs.dispatchInfo(trapWord);
-		if (info)
+		const int idx = info ? static_cast<int>(info->selectorParam.loc) - 1 : -1;
+		if (idx >= 0 && idx < 16) /* else it is on the stack: not supported here (DBG-10) */
 		{
-			/* Read selector from current CPU state */
-			int idx = static_cast<int>(info->selectorParam.loc) - 1;
-			uint32_t dregs[8], aregs[8];
-			m68k_getRegs(dregs, aregs);
-			uint16_t selector = 0;
-			if (idx < 8)
-				selector = static_cast<uint16_t>(dregs[idx]);
-			else
-				selector = static_cast<uint16_t>(aregs[idx - 8]);
-			bp = lookupBySubtrap(trapWord, selector);
+			uint32_t regs[16];
+			m68k_getRegs(regs, regs + 8);
+			selector = static_cast<uint16_t>(regs[idx]);
 		}
 	}
 
-	if (bp)
+	bool stopped = false;
+	for (auto &bp : impl_->breakpoints)
 	{
-		/* Evaluate condition if present */
-		if (!bp->condition.empty())
-		{
-			auto ctx = BuildExprContext();
-			std::string err;
-			if (!ExprCheck(bp->condition, ctx, err))
-			{
-				return false;
-			}
-		}
+		if (bp.kind != Breakpoint::Kind::Trap || bp.trapWord != trapWord) continue;
+		if (bp.subtrapSelector != 0 && bp.subtrapSelector != selector) continue;
+		if (!shouldFire(bp)) continue;
 
-		/* Ignore count — decrement and skip if still positive */
-		auto *mutableBp = const_cast<Breakpoint *>(bp);
-		if (mutableBp->ignoreCount > 0)
-		{
-			--mutableBp->ignoreCount;
-			return false;
-		}
-
-		if (bp->subtrapSelector != 0)
-			impl_->io->write("Breakpoint %u on subtrap %s ($%04X sel $%02X)\n", bp->id,
-							 SymbolsSubtrapName(bp->trapWord, bp->subtrapSelector), trapWord,
-							 bp->subtrapSelector);
+		if (bp.subtrapSelector != 0)
+			impl_->io->write("Breakpoint %u on subtrap %s ($%04X sel $%02X)\n", bp.id,
+							 SymbolsSubtrapName(bp.trapWord, bp.subtrapSelector), trapWord,
+							 bp.subtrapSelector);
 		else
-			impl_->io->write("Breakpoint %u on trap %s ($%04X)\n", bp->id,
-							 SymbolsTrapName(trapWord), trapWord);
-
-		/* Temporary breakpoints are one-shot — delete after firing */
-		bool wasTemporary = bp->temporary;
-		bool wasScriptOwned = bp->scriptOwned;
-		uint32_t bpId = bp->id;
-		std::vector<std::string> cmds = bp->commands;
-		if (wasTemporary) deleteById(bpId);
-
-		stop("");
-
-		/* Auto-execute commands; they decide whether to resume */
-		if (!cmds.empty() && runBreakpointCommands(cmds)) return true;
-
-		// If a scriptOwned BP fired, try resuming the pending script
-		if (wasScriptOwned && tryResumeScript(nullptr)) return true;
-
-		return true; /* instructionHook will enter command loop */
+			impl_->io->write("Breakpoint %u on trap %s ($%04X)\n", bp.id, SymbolsTrapName(trapWord),
+							 trapWord);
+		fire(bp.id);
+		stopped = true;
+		break;
 	}
 
+	/* Text in the trap's parameters: may fire text breakpoints */
+	g_tracer.captureTextParams(trapWord);
+
+	impl_->ownAccess = false;
+	return stopped;
+}
+
+/* ── Watchpoints ────────────────────────────────────── */
+
+/* Called in the middle of an instruction, which may access the memory in several
+   parts: only take note.  checkWatchpoints reports after the instruction. */
+void Debugger::memoryHook(uint32_t addr, uint32_t size, char direction)
+{
+	if (impl_->ownAccess) return;
+	for (auto &wp : impl_->watchpoints)
+	{
+		if (!wp.enabled || (wp.mode != 'A' && wp.mode != direction)) continue;
+		if (addr >= wp.address + wp.length || addr + size <= wp.address) continue;
+		if (wp.pending != 'W') wp.pending = direction;
+	}
+}
+
+static bool ValCondMet(const Debugger::Watchpoint &wp, uint32_t val)
+{
+	switch (wp.valCondOp)
+	{
+		case 0:
+			return val == wp.valCondValue;
+		case 1:
+			return val != wp.valCondValue;
+		case 2:
+			return val < wp.valCondValue;
+		case 3:
+			return val > wp.valCondValue;
+		case 4:
+			return val <= wp.valCondValue;
+		case 5:
+			return val >= wp.valCondValue;
+		case 6:
+			return (val & wp.valCondValue) != 0;
+	}
 	return false;
 }
 
-bool Debugger::memoryHook(uint32_t addr, uint32_t size, char direction, uint32_t oldVal,
-						  uint32_t newVal)
+/* "$0002", or the first bytes of something longer than a long */
+static std::string DescribeContents(const std::vector<uint8_t> &bytes)
 {
+	static constexpr size_t kMaxShown = 16;
+	const bool isNumber = bytes.size() == 1 || bytes.size() == 2 || bytes.size() == 4;
+	std::string out = isNumber ? "$" : "";
+	char buf[8];
+	for (size_t i = 0; i < bytes.size() && i < kMaxShown; ++i)
+	{
+		std::snprintf(buf, sizeof(buf), isNumber || i == 0 ? "%02X" : " %02X", bytes[i]);
+		out += buf;
+	}
+	return bytes.size() > kMaxShown ? out + " ..." : out;
+}
+
+bool Debugger::checkWatchpoints()
+{
+	uint32_t hit = 0;
 	for (auto &wp : impl_->watchpoints)
 	{
-		if (!wp.enabled) continue;
+		if (!wp.pending) continue;
+		const char direction = wp.pending;
+		wp.pending = 0;
 
-		/* Check direction match */
-		if (wp.mode == 'W' && direction != 'W') continue;
-		if (wp.mode == 'R' && direction != 'R') continue;
-		/* 'A' matches both */
+		const std::vector<uint8_t> before = std::move(wp.contents);
+		ReadContents(wp, wp.contents);
 
-		/* Check range overlap */
-		uint32_t wpEnd = wp.address + wp.length;
-		uint32_t accEnd = addr + size;
-		if (addr >= wpEnd || accEnd <= wp.address) continue;
-
-		/* Check value condition */
 		if (wp.hasValCond)
 		{
-			uint32_t val = (direction == 'W') ? newVal : oldVal;
-			bool match = false;
-			switch (wp.valCondOp)
-			{
-				case 0:
-					match = (val == wp.valCondValue);
-					break;
-				case 1:
-					match = (val != wp.valCondValue);
-					break;
-				case 2:
-					match = (val < wp.valCondValue);
-					break;
-				case 3:
-					match = (val > wp.valCondValue);
-					break;
-				case 4:
-					match = (val <= wp.valCondValue);
-					break;
-				case 5:
-					match = (val >= wp.valCondValue);
-					break;
-				case 6:
-					match = (val & wp.valCondValue) != 0;
-					break;
-			}
-			if (!match) continue;
+			uint32_t val = 0;
+			for (uint8_t b : wp.contents)
+				val = (val << 8) | b;
+			if (!ValCondMet(wp, val)) continue;
+		}
+		if (wp.ignoreCount > 0)
+		{
+			--wp.ignoreCount;
+			continue;
 		}
 
-		const char *dirStr = (direction == 'W') ? "write" : "read";
-		impl_->io->write("Watchpoint %u hit: %s at $%08X (old=$%08X new=$%08X)\n", wp.id, dirStr,
-						 addr, oldVal, newVal);
-		stop("");
-		return true;
+		auto sym = SymbolsAtAddress(wp.address);
+		impl_->io->write("Watchpoint %u: %s $%08X", wp.id,
+						 direction == 'W' ? "write to" : "read of", wp.address);
+		if (!sym.empty()) impl_->io->write(" (%.*s)", static_cast<int>(sym.size()), sym.data());
+		impl_->io->write(" by the instruction at $%08X\n", impl_->currentPC);
+		if (direction == 'W')
+			impl_->io->write("  old value: %s\n  new value: %s\n", DescribeContents(before).c_str(),
+							 DescribeContents(wp.contents).c_str());
+		else
+			impl_->io->write("  value: %s\n", DescribeContents(wp.contents).c_str());
+		if (hit == 0) hit = wp.id;
 	}
-	return false;
+	if (hit == 0) return false;
+	fire(hit);
+	return true;
 }
