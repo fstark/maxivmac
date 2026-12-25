@@ -15,7 +15,6 @@
 #include "platform/ui_math.h"
 #include "config/mac_file.h"
 #include "core/config_loader.h"
-#include "core/extn_extfs.h"
 #include "core/main.h"
 #include "platform/common/disk_io.h"
 #include "platform/gl_texture.h"
@@ -429,18 +428,6 @@ void ImGuiBackend::drawWindowedState()
 			return;
 		}
 		if (shell_->tickIsDue() && !shell_->shouldQuit()) shell_->runOneTick();
-	}
-
-	/* Periodic shared-drive catalog refresh (~every 2 seconds at 60 fps).
-	   Host-driven, not guest-driven — keeps the door open for future
-	   filesystem-notification triggers. */
-	{
-		static int s_refreshCounter = 0;
-		if (++s_refreshCounter >= 120)
-		{
-			s_refreshCounter = 0;
-			ExtFS_RefreshCatalogs();
-		}
 	}
 
 	/* Upload emulator framebuffer to GL texture */

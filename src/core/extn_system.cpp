@@ -5,6 +5,7 @@
 
 #include "core/extn_system.h"
 #include "core/extn_clip.h"
+#include "core/extn_extfs.h"
 #include "core/diag.h"
 #include "platform/version.h"
 
@@ -75,6 +76,7 @@ void ExtnSystemDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 		{
 			s_initInfo.reset();
 			ExtnClipReset();
+			ExtFS_GuestRestarted();
 
 			int apiVer = static_cast<int>(regParam[0]);
 			std::string version = readGuestPascalStr(regParam[1]);

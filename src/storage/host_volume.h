@@ -52,6 +52,7 @@ inline constexpr OSErr kRfNumErr = -51;	 /* bad refnum */
 inline constexpr OSErr kPermErr = -54;	 /* can't open a locked file for writing */
 inline constexpr OSErr kWrPermErr = -61; /* opened for reading only */
 inline constexpr OSErr kDirNFErr = -120; /* directory not found */
+inline constexpr OSErr kBadMovErr = -122; /* can't move a folder into itself */
 
 // HFS keeps fork lengths in a signed 32-bit integer.
 inline constexpr uint32_t kMaxForkSize = 0x7FFFFFFF;
@@ -145,11 +146,11 @@ struct CnidKeyHash
 	std::size_t operator()(const CnidKey &k) const;
 };
 
-// Reverse-lookup value: stores identity and hostPath for a CNID.
+// Reverse-lookup value: stores identity and host location for a CNID.
 struct CnidValue
 {
 	CnidKey key;		  // (parentDirID, macName) that owns this CNID
-	std::string hostPath; // absolute host path at creation time
+	std::string hostPath; // the last component is valid, the folders may have moved
 };
 
 // Bidirectional identity map: (parentDirID, macName) ↔ CNID.
@@ -172,11 +173,17 @@ public:
 	void updateKey(uint32_t cnid, uint32_t newParentDirID, std::string_view newMacName,
 				   std::string_view newHostPath);
 
-	// Update hostPath only (used after parent dir move/rename to
-	// fix descendant paths).
+	// Update hostPath only (the host may rename a file to a name that is the
+	// same for the Mac).
 	void updateHostPath(uint32_t cnid, std::string_view newHostPath);
 
-	void clear();			   // mount-time reset
+	// Where a CNID is now: the host names of its folders, from the root down.
+	// Moving or renaming a folder thus moves everything in it.  Empty if unknown.
+	std::string hostPathOf(uint32_t cnid) const;
+
+	// Mount-time reset, with the root folder as CNID 2
+	void clear();
+	void setRoot(std::string_view name, std::string_view hostPath);
 	uint32_t nextCnid() const; // next CNID that will be assigned
 
 	// Directory scan tracking: prevents re-running directory_iterator
@@ -263,11 +270,17 @@ public:
 	// Find a child of parentDirID with the given Mac name (case-insensitive).
 	const CatalogEntry *findByName(uint32_t parentDirID, std::string_view macName);
 
-	// Find a catalog entry by an HFS path string (e.g. "Volume:dir:file").
-	// If the path contains no colon, behaves identically to findByName(startDirID, path).
-	// A leading colon makes the path relative to startDirID.
-	// Otherwise the first component is the volume name (skipped) and walking
-	// begins from the root directory.
+	// Split an HFS path (IM II-81) into the folder it leads to and the name in it.
+	//   "file"               in startDirID
+	//   ":dir:file"          from startDirID on; each further colon goes up a level
+	//   "Volume:dir:file"    from the root on (the volume's name is not checked)
+	// A path to a folder may end with a colon.  outName is empty if the path leads
+	// to the folder outDirID itself, as "Volume:" does.  Whether the name exists is
+	// not checked.  Returns kDirNFErr if a folder on the way does not exist.
+	OSErr resolvePath(uint32_t startDirID, std::string_view hfsPath, uint32_t &outDirID,
+					  std::string &outName);
+
+	// Find a catalog entry by its HFS path.  Returns nullptr for the root.
 	const CatalogEntry *findByPath(uint32_t startDirID, std::string_view hfsPath);
 
 	// Return the nth child (1-based) of a directory.  Used for catalog iteration.
@@ -375,6 +388,11 @@ public:
 	// Called periodically to sync with host filesystem changes.
 	void invalidateAll();
 
+	// True if files came, went or got another name in a folder the guest has
+	// read, since the last call.  Hidden files don't count: the drive writes
+	// them itself.
+	bool foldersChanged();
+
 	/* ── Catalog consistency ──────────────────────── */
 
 	// Verify every catalog entry: host path exists, isDirectory matches
@@ -406,6 +424,15 @@ private:
 	appledouble::TypeMap typeMap_; // per-volume extension→type mapping
 	CnidTable cnidTable_;		   // CNID identity table — maps (parentDirID, macName) ↔ CNID
 
+	// What the folders the guest has read held at the last foldersChanged()
+	struct FolderState
+	{
+		std::filesystem::file_time_type time;
+		std::vector<std::string> names;
+	};
+	std::unordered_map<uint32_t, FolderState> folders_;
+	static FolderState ReadFolderState(const std::filesystem::path &dir);
+
 	// Per-open-fork state.  Data forks hold a FILE*; resource forks
 	// have fp == nullptr (I/O goes through AppleDouble helpers).
 	// hostPath and isText are copied from CatalogEntry at open time
@@ -422,7 +449,10 @@ private:
 		std::string lineEnding = "\n"; // of a text file, for what the guest writes
 	};
 	std::unordered_map<uint32_t, OpenFork> openForks_; // handle → OpenFork
-	uint32_t nextHandle_ = 1;						   // monotonic handle allocator
+
+	// Never used twice, by any volume: the guest may still hold the handle of a
+	// file on a drive that is gone, and must not reach another file with it
+	static inline uint32_t nextHandle_ = 1;
 
 	// Files created by the guest since the mount.  When their type changes to
 	// or from TEXT, the contents are converted so that it reads what it wrote.

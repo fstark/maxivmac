@@ -10,6 +10,7 @@
 #include "cpu/disasm.h"
 #include "debugger/debugger.h"
 #include "storage/drive_constants.h"
+#include "storage/host_volume.h"
 
 #include <filesystem>
 #include <fstream>
@@ -313,4 +314,131 @@ TEST_CASE("ExtFS: a file left open by a restarted Mac can be deleted")
 	ExtFS_GuestRestarted();
 	CHECK(call(kDelete, kPB, 1).err() == 0);
 	CHECK_FALSE(fs::exists(s.path / "doc"));
+}
+
+TEST_CASE("ExtFS: every call takes a partial path")
+{
+	Share share("Paths");
+	fs::create_directories(share.path / "dir/sub");
+	std::ofstream(share.path / "dir/old") << "x";
+	constexpr uint32_t kNewName = 0xB00;
+	auto putName = [](uint32_t addr, std::string_view s)
+	{
+		put_vm_byte(addr, static_cast<uint8_t>(s.size()));
+		for (uint32_t i = 0; i < s.size(); ++i)
+			put_vm_byte(addr + 1 + i, static_cast<uint8_t>(s[i]));
+	};
+
+	setPB(":dir:made", share.vRef(), kRootDir);
+	CHECK(call(kCreate, kPB, 1).err() == 0);
+	CHECK(fs::exists(share.path / "dir/made"));
+
+	setPB("Paths:dir:folder", share.vRef());
+	CHECK(call(0x23D, kPB, 1).err() == 0); // DirCreate
+	CHECK(fs::is_directory(share.path / "dir/folder"));
+
+	setPB(":dir:made", share.vRef());
+	putName(kNewName, "renamed");
+	put32(kPB + 28, kNewName);
+	CHECK(call(0x23A, kPB, 1).err() == 0); // Rename
+	CHECK(fs::exists(share.path / "dir/renamed"));
+
+	setPB(":dir:renamed", share.vRef());
+	putName(kNewName, ":dir:sub");
+	put32(kPB + 28, kNewName);
+	CHECK(call(0x23E, kPB, 1).err() == 0); // CatMove
+	CHECK(fs::exists(share.path / "dir/sub/renamed"));
+
+	setPB(":dir:sub:renamed", share.vRef());
+	CHECK(call(kDelete, kPB, 1).err() == 0);
+	CHECK_FALSE(fs::exists(share.path / "dir/sub/renamed"));
+
+	setPB(":nowhere:file", share.vRef());
+	CHECK(call(kCreate, kPB, 1).err() == storage::kDirNFErr);
+	CHECK(fs::exists(share.path / "dir/old"));
+}
+
+TEST_CASE("ExtFS: a full path says which volume it is about")
+{
+	Share one("One"), two("Two");
+	std::ofstream(one.path / "file") << "x";
+	std::ofstream(two.path / "file") << "longer";
+
+	setPB("two:file", 0); // no default volume of ours
+	CHECK(call(kGetCatInfo, kPB, 1).err() == 0);
+	CHECK(get_vm_long(kPB + 54) == 6);
+	setPB("Two:file", one.vRef());
+	CHECK(call(kGetCatInfo, kPB, 1).err() == 0);
+	CHECK(get_vm_long(kPB + 54) == 6);
+	setPB("Macintosh:file", one.vRef()); // the ROM's business
+	CHECK(call(kDelete, kPB, 1).code == kNotOurs);
+	CHECK(fs::exists(one.path / "file"));
+}
+
+TEST_CASE("ExtFS: MakeFSSpec")
+{
+	Share share("Specs");
+	fs::create_directory(share.path / "dir");
+	std::ofstream(share.path / "dir/File") << "x";
+	const uint32_t dir = dirIDOf("dir", share.vRef());
+	constexpr uint32_t kSpec = 0xB00;
+
+	struct
+	{
+		const char *path;
+		uint32_t dirID;
+		int16_t err;
+		uint32_t parID;
+		std::string name;
+	} cases[] = {
+		{"file", dir, 0, dir, "File"},
+		{":dir:file", 0, 0, dir, "File"},
+		{"specs:dir:new", 0, storage::kFnfErr, dir, "new"},
+		{"Specs:", 0, 0, 1, "Specs"},
+		{"", dir, 0, kRootDir, "dir"},
+		{nullptr, dir, 0, kRootDir, "dir"},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(c.name);
+		setPB(c.path, share.vRef(), c.dirID);
+		put32(kPB + 28, kSpec);
+		CHECK(call(0x248, kPB).err() == c.err);
+		CHECK(get16(kSpec) == share.vRef());
+		CHECK(get_vm_long(kSpec + 2) == c.parID);
+		std::string name;
+		for (uint32_t i = 1; i <= get_vm_byte(kSpec + 6); ++i)
+			name += static_cast<char>(get_vm_byte(kSpec + 6 + i));
+		CHECK(name == c.name);
+	}
+	setPB(":none:file", share.vRef());
+	CHECK(call(0x248, kPB).err() == storage::kDirNFErr);
+}
+
+TEST_CASE("ExtFS: host changes show up while the guest polls")
+{
+	constexpr uint32_t kTicks = 0x16A;
+	Share share("Fresh");
+	const uint32_t start = 1000000;
+	put32(kTicks, start);
+	call(0x219, 0); // PollMount
+	auto count = [&]
+	{
+		for (uint32_t i = 0; i < 128; ++i)
+			put_vm_byte(kPB + i, 0);
+		put16(kPB + 22, static_cast<uint16_t>(share.vRef()));
+		put16(kPB + 28, 0xFFFF);
+		put32(kPB + 48, kRootDir);
+		REQUIRE(call(kGetCatInfo, kPB, 1).err() == 0);
+		return get16(kPB + 52);
+	};
+	const int before = count();
+	std::ofstream(share.path / "new") << "x";
+	put32(kTicks, start + 60);
+	call(0x219, 0);
+	CHECK(count() == before);
+	put32(kTicks, start + 120);
+	call(0x219, 0);
+	CHECK(count() == before + 1);
+	put32(kTicks, 0);
 }

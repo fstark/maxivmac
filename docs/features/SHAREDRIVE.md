@@ -66,10 +66,13 @@ Every mounted drive is assigned a small integer **slot number**
   calling `_UnmountVol` / `_Eject`) unmounts that single drive and
   releases its resources.  Other shared drives remain mounted.
 - **Debugger command.**  `drive unmount <slot>` forces an unmount
-  from the host side — the volume disappears from the Mac desktop.
+  from the host side.  The Mac's volume is gone at once; the System 7
+  Finder can take a few minutes of its time to remove the icon.
 - **Resource cleanup.**  When a drive is unmounted, all open forks
-  are closed, the catalog is freed, and the drive slot becomes
-  available for reuse.
+  are closed and the catalog is freed.  The slot can be used again
+  once the Mac has let go of the volume.
+- **Restarting the Mac** brings back all its drives, also those that
+  were dragged to the Trash, but not those the host unmounted.
 
 ### Limits
 
@@ -94,7 +97,8 @@ Every mounted drive is assigned a small integer **slot number**
 ## Supported systems
 
 Tested on 25 December 2026 with `macsrc/tests/drive.py`, which opens, saves, copies,
-renames, moves and deletes files, makes aliases and ejects the drive:
+renames, moves and deletes files, makes aliases, ejects the drive, restarts the Mac,
+and changes files and drives on the host:
 
 | System | Mac Plus | Mac II |
 |--------|----------|--------|
@@ -106,6 +110,9 @@ renames, moves and deletes files, makes aliases and ejects the drive:
 - **System 7 needs an INIT that handles `PBHOpenDF` and `PBMakeFSSpec`.**  With an
   older one, files can't be copied from the drive (error -35) and aliases can't be
   made.  On 7.5.3, SimpleText can't open files either.
+- **Unmounting from the host and refreshing open windows need the INIT of the end of
+  December 2026.**  With an older one, the volume stays on the desktop, and new files
+  show up when the window is opened again.
 - On System 7 the window says "zero K in disk" and the drive has a plain icon.
 - System 7.5.3 on a Plus shows two alerts at start-up, from Foreign File Access and
   QuickTime.  They have nothing to do with the shared drive.
@@ -211,8 +218,10 @@ renames, moves and deletes files, makes aliases and ejects the drive:
   such characters are not shown.
 - **Files over 2 GB** are not shown.
 - **Files the host protects** can be opened, but not changed.
-- **Host changes appear after about 2 seconds**, but only in the GUI:
-  headless runs never refresh (SD-23 in [ANALYSIS.md](../ANALYSIS.md)).
+- **Host changes appear after about 2 seconds of the Mac's time.**  The Finder then
+  updates its open windows when it next looks, which can take a minute.  Only
+  new, missing and renamed files count: a file that just got longer shows its
+  old size until the window is opened again.
 - **No persistent file IDs.**  CNIDs are ephemeral — assigned by a
   monotonic counter starting at 16, re-assigned on each mount.
   Aliases pointing into the volume resolve by name only.
@@ -267,9 +276,7 @@ no resource fork, the sidecar is omitted (or removed).
 ┌──────────────────────────────────────────────────┐
 │  Emulator (C++)                                  │
 │                                                  │
-│  extn_extfs.cpp  — 31 command dispatcher         │
-│    Phase 1 ($200–$21A): granular commands        │
-│    Phase 2 ($220–$225): coarse resolve-and-act   │
+│  extn_extfs.cpp  — command dispatcher            │
 │                                                  │
 │  host_volume.cpp — in-memory catalog + fork I/O  │
 │    recursive host directory scan                 │
@@ -311,65 +318,22 @@ catalog.
 | `kAllocBlkSize` | 32 KB | Virtual allocation block size |
 | `kTotalAllocBlks` | 32000 | ≈ 1 GB virtual capacity |
 
-**Globals struct** (stored via `_NewPtr`, pointer at `$0B04`):
-
-```c
-typedef struct {
-    char *regBase;           // register block base address
-    Ptr   vcb;               // Volume Control Block
-    Ptr   dqe;               // drive queue element
-    long  volFileCount;      // cached file count
-    long  volTotalBytes;     // cached total bytes
-    long  savedA4;           // THINK C code-resource A4
-    short rootWDRefNum;      // permanent WD for root
-    short defaultWDRefNum;   // current WD (from SetVol)
-    short ejected;           // nonzero after _Eject
-} Globals;
-```
-
 **FCB usage:** the INIT repurposes the standard 94-byte FCB entry.
 `fcbHostHandle` (offset 34, normally `fcbBTCBPtr`) stores the opaque
 host file handle returned by the emulator.
 
 ### Host-side command table
 
-31 commands, split into two phases:
+The command codes are in `macsrc/init/defs.h`, and `ExtnExtFSDispatch` in
+`src/core/extn_extfs.cpp` handles them:
 
-| Code | Name | Purpose |
-|------|------|---------|
-| `$200` | Version | Check volume mounted (returns 1) |
-| `$201` | GetVol | Volume file count + total bytes |
-| `$202` | GetCatInfo | Catalog info by dirID + index |
-| `$203` | GetCatInfoName | Catalog info by dirID + name |
-| `$204` | Open | Open fork by CNID (data or resource) |
-| `$205` | Read | Read from open fork |
-| `$206` | Close | Close fork handle |
-| `$207` | GetFileInfo | Get Finder info (type/creator/dates) |
-| `$208` | ReadDir | File count in directory |
-| `$209` | ObjByName | Look up child by name → CNID |
-| `$20A` | GetWDInfo | Directory ID for a WD ref |
-| `$20B` | OpenWD | Create WD ref for dirID |
-| `$20C` | CloseWD | Close WD ref |
-| `$20D` | DbgLog | Guest debug logging |
-| `$20E` | GuestVars | Get/set guest globals pointer |
-| `$20F` | LogTrap | Structured trap logging |
-| `$210` | CreateFile | Create empty file → CNID |
-| `$211` | Write | Write to open fork |
-| `$212` | DeleteFile | Delete file or empty directory |
-| `$213` | SetFileInfo | Update type/creator/flags |
-| `$214` | Fatal | Guest fatal error |
-| `$215` | CreateDir | Create subdirectory → CNID |
-| `$216` | CatMove | Move file/dir to different parent |
-| `$217` | Rename | Rename file or directory |
-| `$218` | SetEOF | Truncate or extend fork |
-| `$219` | GetDirInfo | Get directory Finder info (32 bytes) |
-| `$21A` | SetDirInfo | Set directory Finder info |
-| `$220` | OpenByName | Open file by name (coarse) |
-| `$221` | GetCatInfoFull | Enhanced catalog info (coarse) |
-| `$222` | GetFileInfoByName | File info by name + vRefNum resolution |
-| `$223` | ResolveAndOpen | Resolve vRefNum/dirID, then open fork |
-| `$224` | GetCatInfoResolved | Catalog info with vRefNum resolution |
-| `$225` | FileOpByName | Multiplex: create/delete/rename/setFileInfo/setCatInfo |
+- **`$200`-`$21A`:** version, forks (open, read, write, close, set EOF), logging,
+  and the volume's size and name.
+- **`$219`, `$21C`, `$21D`:** the INIT polls for drives to mount, drives to remove,
+  and drives with new or missing files.  For the last, it gives the volume another
+  modification date, which makes the Finder read its open windows again.
+- **`$220`, `$221`:** commands from the host for the guest (`guest launch`).
+- **`$23x`, `$24x`:** File Manager calls passed on with their parameter block.
 
 ### Host-side catalog
 

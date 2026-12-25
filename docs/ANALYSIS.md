@@ -172,11 +172,11 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
-| SD-10 | **Renaming a folder empties its subfolders.** Paths are updated only for cached entries, and the cache is dropped about every 2 s (HV:553, HV:625). | Derive paths from the parent chain | R | S-M |
+| SD-10 | **Renaming a folder empties its subfolders.** Paths are updated only for cached entries, and the cache is dropped about every 2 s (HV:553, HV:625). | **Done.** Paths come from the parent chain. Moving a folder into itself is refused | R | S-M |
 | SD-11 | **Names sharing 31 characters collide.** One file is hidden, and edits can hit the wrong one (HV:1141). `APPLEDOUBLE.md` describes a `~N` scheme that was never built. | **Done.** Long names always get a tag made from the full name, as in Mac OS 9: `Minutes of the plannin#EE59.txt` | R | M |
 | SD-12 | **Two shared folders get mixed up.** Working directory 1 and drive slot 1 both encode to -32001 (`drive_constants.h`). `WD_DESIGN.md` says this cannot happen. Each `HSetVol` also uses up a new number (EX:932). | **Done.** Folders are numbered after the drives, and reused | C | M |
-| SD-13 | **Shared drives vanish after a guest restart.** Mounts are queued once and never again (`drive_manager.cpp:90, 217`). | On INIT start, close forks and queue mounts again | C | S |
-| SD-14 | **Partial paths fail** in Create, Delete, Rename, DirCreate and CatMove (EX:656-750). This probably explains "files end up at root". | One shared path resolver | C | S-M |
+| SD-13 | **Shared drives vanish after a guest restart.** Mounts are queued once and never again (`drive_manager.cpp:90, 217`). | **Done.** All drives come back, ejected ones too | C | S |
+| SD-14 | **Partial paths fail** in Create, Delete, Rename, DirCreate and CatMove (EX:656-750). This probably explains "files end up at root". | **Done.** One resolver for all calls, with `::` and full paths | C | S-M |
 | SD-15 | **Folder layout is lost** when a folder is renamed or moved: its sidecar stays behind (HV:520, HV:592). | **Done.** The sidecar moves too | C | S |
 | SD-16 | Read-only opens can still write. | **Done.** `wrPermErr`, also for files the host protects | C | S |
 | SD-17 | Symlinks inside a shared folder give the guest access outside it. | Containment check, or document it | C | S |
@@ -185,14 +185,14 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SD-20 | INIT: async calls never run their completion routine, and a full system heap makes the host exit (EX:1144). | Call `ioCompletion`; return an error | C | M |
 | SD-21 | **Flat `SetVol` ignores the folder it is given** and always selects the root (`extn_extfs.cpp:947`). Selecting the folder returned by a Standard File dialog is common on System 6, so this is a likely second cause of "files end up at root" (with SD-14). It also accepts only a bare volume name, not `Shared:Folder:`. | **Done.** Working directories and paths both work | C | S |
 | SD-22 | **System 7 File Manager calls were not handled:** `PBHOpenDF` ($1A), `PBMakeFSSpec` ($1B), file IDs ($14-$16), `PBExchangeFiles` ($17), `PBCatSearch` ($18). They fall through to the system, which finds no HFS volume behind ours. | `PBHOpenDF` and `PBMakeFSSpec` are done in the INIT source: without them System 7 could not copy a file from the drive (error -35), and 7.5.3 could not open one. File IDs, exchange and search still go to the system: the Finder and Find File do without them. See `SHAREDRIVE_DESIGN.md`, "Tested on each System" | C | M |
-| SD-23 | **Host changes never appear in headless runs.** Only the GUI loop calls `ExtFS_RefreshCatalogs` (`imgui_backend.cpp:434`). | Refresh from the guest poll, as first planned | C | S |
-| SD-24 | **Unmounting from the host leaves a ghost volume in the guest.** `drive unmount` frees only the host side. A reused slot shows the new folder under the old name (`drive.c:1080`). | Tell the INIT to eject the slot | C | S-M |
+| SD-23 | **Host changes never appear in headless runs.** Only the GUI loop calls `ExtFS_RefreshCatalogs` (`imgui_backend.cpp:434`). | **Done.** The guest poll refreshes, and open Finder windows follow | C | S |
+| SD-24 | **Unmounting from the host leaves a ghost volume in the guest.** `drive unmount` frees only the host side. A reused slot shows the new folder under the old name (`drive.c:1080`). | **Done.** The INIT polls for it, and the slot stays taken until then | C | S-M |
 | SD-25 | Small gaps: Read ignores newline mode (a host log line is enough), VCB file and folder counts stay 0, `ioVNxtCNID` is made up, and `FreeFCB` clears only one field. | Fill in the fields | C | S |
 | SD-26 | Text conversion depends only on type `TEXT` and can't be turned off for some files, such as C sources. | Per-type or per-folder setting, decided with SD-3 | C | S-M |
 | SD-27 | Host files of 4 GB or more show a wrapped size, so a copy made in the guest is silently cut short. | **Done.** Files over 2 GB are left out, with a log line | C | S |
 | SD-28 | **File dates were converted as UTC**, but a classic Mac works in local time. Harmless while its clock was wrong too; with the right time every file would be off by the time zone, and wrong dates written back to the host. | **Done.** One conversion, with the offset the guest clock uses (`classic/mac_time.h`) | C | S |
 | SD-29 | **The Finder reports that a shared drive "needs minor repairs"**, then that the desktop could not be completely rebuilt (System 6). At the end of a rebuild it looks up the drive by name in directory 1, the root's parent, and we answered "file not found". | **Done.** `GetCatInfo` finds the root by its name | C | S |
-| SD-30 | **Full paths without a volume reference are not recognised on System 7:** `PBGetCatInfo("shared:File")` with `ioVRefNum` 0 goes to the ROM, which answers -58. | Look at the volume name in the path before passing a call on | C | S |
+| SD-30 | **Full paths without a volume reference are not recognised on System 7:** `PBGetCatInfo("shared:File")` with `ioVRefNum` 0 goes to the ROM, which answers -58. | **Done**, also for `PBMakeFSSpec` | C | S |
 | SD-31 | **An open file could be deleted.** SimpleText tries to delete the document it is saving and counts on the refusal: Save As lost the document, without a message. | **Done.** `fBsyErr` (-47), as on HFS. Files left open are closed when the Mac restarts | R | S |
 | SD-32 | On System 7 the drive's window says "zero K in disk" and the desktop shows a plain icon instead of ours. | Fill in the volume's fields; see how System 7 asks for the icon | R | S |
 | CLP-1 | **The clipboard redesign was lost by accident.** It was finished on 2026-05-10 (`c98a49c`, `7a70d00`). Three hours later `18f46c8`, a logging change, overwrote `clip.c` with an older copy, and `0f455b5` dropped the host half. Causes CLP-2 to CLP-4. | **Done**, with a different guest side: the lost one let a background application overwrite a host copy under MultiFinder. See `CLIPBOARD.md`; `macsrc/tests/clipboard.sh` guards it | R (git) | M |
@@ -490,7 +490,7 @@ order takes priority over the phases below, which still list the items in detail
 7. [ ] Rework the shared drive. Decided: keep patching File Manager calls, without the
    File System Manager
    - [x] ~~Protect host files (SD-3, 5, 6, 7, 11, 16, 27)~~ done
-   - [ ] Make it reliable (SD-10, 13, 14, 23, 24, 30)
+   - [x] ~~Make it reliable (SD-10, 13, 14, 23, 24, 30)~~ done
    - [ ] Polish on System 7 (SD-32)
 8. [ ] Package the Mac app (PKG-1), with errors shown in the app (UI-3), and make the
    README images, which are all missing (`media/MEDIA_NEEDED.md`)

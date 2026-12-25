@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <ranges>
+#include <utility>
 
 /* Guest RAM access — needed for isDefaultOurs(). */
 extern uint16_t get_vm_word(uint32_t addr);
@@ -21,21 +23,18 @@ namespace fs = std::filesystem;
 
 /* ── Mount / unmount ──────────────────────────────── */
 
-int DriveManager::mount(const std::filesystem::path &hostDir)
+int DriveManager::mount(const std::filesystem::path &hostDir, int wantedSlot)
 {
 	std::error_code ec;
 	if (!fs::is_directory(hostDir, ec)) return -1;
 
 	// Find first empty slot.
+	auto isFree = [this](int i)
+	{ return !slots_[i].vol && std::ranges::find(pendingUnmounts_, i) == pendingUnmounts_.end(); };
 	int slot = -1;
-	for (int i = 0; i < kMaxDrives; ++i)
-	{
-		if (!slots_[i].vol.has_value())
-		{
-			slot = i;
-			break;
-		}
-	}
+	if (wantedSlot >= 0 && wantedSlot < kMaxDrives && isFree(wantedSlot)) slot = wantedSlot;
+	for (int i = 0; i < kMaxDrives && slot < 0; ++i)
+		if (isFree(i)) slot = i;
 	if (slot < 0) return -1;
 
 	auto &s = slots_[slot];
@@ -109,9 +108,45 @@ bool DriveManager::unmount(int slot)
 
 	// Remove from pending queue if present.
 	std::erase(pendingMounts_, slot);
+	if (s.guestKnows) pendingUnmounts_.push_back(slot);
+	s.guestKnows = false;
 
 	DIAG(ExtFS, "DriveManager: unmounted slot %d\n", slot);
 	return true;
+}
+
+bool DriveManager::eject(int slot)
+{
+	const fs::path hostDir = hostPath(slot); // a copy: unmount() frees it
+	if (hostDir.empty()) return false;
+	slots_[slot].guestKnows = false;
+	if (!unmount(slot)) return false;
+	ejected_.push_back({slot, hostDir});
+	return true;
+}
+
+void DriveManager::guestRestarted()
+{
+	pendingUnmounts_.clear();
+	for (const auto &e : std::exchange(ejected_, {}))
+	{
+		bool again = false; // mounted again by the user since
+		forEach([&](int, HostVolume &vol) { again |= vol.rootPath() == e.hostDir; });
+		if (!again) mount(e.hostDir, e.slot);
+	}
+
+	pendingMounts_.clear();
+	forEach(
+		[this](int slot, HostVolume &vol)
+		{
+			vol.closeAllForks();
+			slots_[slot].guestKnows = false;
+			queuePendingMount(slot);
+		});
+
+	std::erase_if(wdTable_, [this](const auto &wd)
+				  { return std::ranges::find(rootWD_, wd.first) == rootWD_.end(); });
+	defaultWD_ = pendingMounts_.empty() ? 0 : rootWD_[pendingMounts_.front()];
 }
 
 /* ── Lookup ───────────────────────────────────────── */
@@ -188,7 +223,19 @@ int DriveManager::openForkCount(int slot) const
 
 void DriveManager::invalidateAll()
 {
-	forEach([](int /*slot*/, HostVolume &vol) { vol.invalidateAll(); });
+	forEach(
+		[this](int slot, HostVolume &vol)
+		{
+			vol.invalidateAll();
+			if (vol.foldersChanged()) slots_[slot].changed = true;
+		});
+}
+
+int DriveManager::popChanged()
+{
+	for (int i = 0; i < kMaxDrives; ++i)
+		if (std::exchange(slots_[i].changed, false) && slots_[i].vol) return i;
+	return -1;
 }
 
 /* ── Fork handle encoding ─────────────────────────── */
@@ -222,6 +269,15 @@ int DriveManager::popPendingMount()
 	if (pendingMounts_.empty()) return -1;
 	int slot = pendingMounts_.front();
 	pendingMounts_.erase(pendingMounts_.begin());
+	slots_[slot].guestKnows = true;
+	return slot;
+}
+
+int DriveManager::popPendingUnmount()
+{
+	if (pendingUnmounts_.empty()) return -1;
+	int slot = pendingUnmounts_.front();
+	pendingUnmounts_.erase(pendingUnmounts_.begin());
 	return slot;
 }
 

@@ -2085,3 +2085,100 @@ TEST_CASE("HostVolume: a sidecar we can't read is left alone")
 	CHECK(vol.write(vol.open("file", 0, storage::ForkType::Resource), 0, "X") == storage::kIoErr);
 	CHECK(slurp(td.path / "._file") == "something else entirely");
 }
+
+/* ══════════════════════════════════════════════════════
+   Folders and paths
+   ══════════════════════════════════════════════════════ */
+
+TEST_CASE("HostVolume: renaming or moving a folder keeps what is in it")
+{
+	TempDir td;
+	fs::create_directories(td.path / "p/q/r");
+	fs::create_directory(td.path / "dest");
+	writeFile(td.path / "p/q/r/deep", "x");
+	Volume vol(td.path);
+	const uint32_t p = vol.cnid("p");
+	const uint32_t q = vol.findByName(p, "q")->cnid, r = vol.findByName(q, "r")->cnid;
+	const uint32_t deep = vol.findByName(r, "deep")->cnid;
+
+	vol.invalidateAll(); // as it happens every two seconds
+	CHECK(vol.rename(kRoot, "p", "P2") == storage::kNoErr);
+	CHECK(vol.childCount(r) == 1);
+	vol.invalidateAll();
+	CHECK(vol.move(kRoot, "P2", vol.cnid("dest")) == storage::kNoErr);
+	REQUIRE(vol.findByCNID(deep) != nullptr);
+	CHECK(vol.findByCNID(deep)->hostPath == (td.path / "dest/P2/q/r/deep").string());
+
+	CHECK(vol.move(vol.cnid("dest"), "P2", r) == storage::kBadMovErr);
+	CHECK(fs::exists(td.path / "dest/P2/q/r/deep"));
+}
+
+TEST_CASE("HostVolume: resolvePath")
+{
+	TempDir td;
+	fs::create_directories(td.path / "a/b");
+	writeFile(td.path / "a/file", "x");
+	Volume vol(td.path);
+	const uint32_t a = vol.cnid("a"), b = vol.findByName(a, "b")->cnid;
+
+	struct
+	{
+		uint32_t start;
+		const char *path;
+		uint32_t dir;
+		const char *name;
+		storage::OSErr err = storage::kNoErr;
+	} cases[] = {
+		{a, "file", a, "file"},
+		{kRoot, ":a:file", a, "file"},
+		{a, ":b:new", b, "new"},
+		{b, "Vol:a:file", a, "file"},
+		{b, "Vol:", kRoot, ""},
+		{kRoot, "Vol:a:", kRoot, "a"},
+		{b, "::file", a, "file"},
+		{b, ":::a", kRoot, "a"},
+		{kRoot, ":a:b::file", a, "file"},
+		{a, ":", a, ""},
+		{kRoot, "::x", 0, "", storage::kDirNFErr},
+		{kRoot, ":none:file", 0, "", storage::kDirNFErr},
+		{a, ":file:x", 0, "", storage::kDirNFErr},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(c.path);
+		uint32_t dir = 0;
+		std::string name;
+		CHECK(vol.resolvePath(c.start, c.path, dir, name) == c.err);
+		if (c.err != storage::kNoErr) continue;
+		CHECK(dir == c.dir);
+		CHECK(name == c.name);
+	}
+}
+
+TEST_CASE("HostVolume: foldersChanged")
+{
+	TempDir td;
+	fs::create_directory(td.path / "dir");
+	fs::create_directory(td.path / "unread");
+	writeFile(td.path / "dir/a", "x");
+	Volume vol(td.path);
+	const uint32_t dir = vol.cnid("dir");
+	CHECK(vol.childCount(dir) == 1);
+	CHECK_FALSE(vol.foldersChanged());
+
+	writeFile(td.path / "dir/b", "x");
+	vol.invalidateAll();
+	CHECK(vol.childCount(dir) == 2); // reading it doesn't hide the change
+	CHECK(vol.foldersChanged());
+	CHECK_FALSE(vol.foldersChanged());
+
+	writeFile(td.path / "dir/._b", "x"); // as we do ourselves
+	writeFile(td.path / "unread/c", "x");
+	CHECK_FALSE(vol.foldersChanged());
+
+	fs::rename(td.path / "dir/b", td.path / "dir/c");
+	CHECK(vol.foldersChanged());
+	fs::remove_all(td.path / "dir");
+	CHECK(vol.foldersChanged());
+	CHECK_FALSE(vol.foldersChanged());
+}

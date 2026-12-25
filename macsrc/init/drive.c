@@ -53,12 +53,14 @@ static Ptr GetFCB(short refNum)
 	return fcbBuf + refNum;
 }
 
-static Boolean IsOurVCB(Ptr vcb, Globals *g)
+/*
+	By what it says, not by our list: a file may still be open on a drive that
+	is gone, and its calls must not reach the ROM.  VCBs are never disposed of,
+	so the pointer in a file control block stays good.
+*/
+static Boolean IsOurVCB(Ptr vcb)
 {
-	short i;
-	for (i = 0; i < g->driveCount; i++)
-		if (g->vcb[i] == vcb) return true;
-	return false;
+	return vcb != NULL && *(short *)(vcb + 74) == kOurDrvrRefNum && *(short *)(vcb + 76) == 0x5344;
 }
 
 static Boolean IsOurFCB(short refNum)
@@ -74,14 +76,7 @@ static Boolean IsOurFCB(short refNum)
 		return false;
 	}
 	fcbVCB = *(Ptr *)(fcb + kFCBVPtr);
-	if (!IsOurVCB(fcbVCB, g))
-	{
-		extfs_log2(g->regBase, "IsOurFCB(%ld): VCBPtr=%lx NOT ours", (long)refNum, (long)fcbVCB);
-		extfs_log2(g->regBase, "  g->vcb[0]=%lx driveCount=%ld", (long)g->vcb[0],
-				   (long)g->driveCount);
-		return false;
-	}
-	return true;
+	return IsOurVCB(fcbVCB);
 }
 
 /* Resolve a vRefNum to one of our VCB pointers.
@@ -190,6 +185,7 @@ static OSErr TrapRead(char *pb, Globals *g, short isHFS)
 	}
 	{
 		short hitEof = 0;
+		OSErr err;
 		if (mark + reqCount > eof)
 		{
 			reqCount = eof - mark;
@@ -201,12 +197,14 @@ static OSErr TrapRead(char *pb, Globals *g, short isHFS)
 		reg_set(g->regBase, 2, (unsigned long)reqCount);
 		reg_set(g->regBase, 3, buffer);
 		reg_command(g->regBase, kCmdRead);
-		actual = reg_get(g->regBase, 0);
+		actual = reg_get(g->regBase, 0); /* 0 after an error */
+		err = host_err(g->regBase);
 
 		mark += actual;
 		*(long *)(fcb + kFCBCrPs) = mark;
 		*(long *)(pb + pb_ioActCount) = actual;
 		*(long *)(pb + pb_ioPosOffset) = mark;
+		if (err != kNoErr) return err;
 		if (actual < (unsigned long)reqCount) return kEofErr;
 		if (hitEof) return kEofErr;
 		return kNoErr;
@@ -223,6 +221,7 @@ static OSErr TrapWrite(char *pb, Globals *g, short isHFS)
 	Ptr fcb;
 	long mark, eof, handle;
 	unsigned long actual;
+	OSErr err;
 
 	fcb = GetFCB(refNum);
 	if (fcb == NULL) return kRfNumErr;
@@ -268,7 +267,8 @@ static OSErr TrapWrite(char *pb, Globals *g, short isHFS)
 	reg_set(g->regBase, 2, (unsigned long)reqCount);
 	reg_set(g->regBase, 3, buffer);
 	reg_command(g->regBase, kCmdWrite);
-	actual = reg_get(g->regBase, 0);
+	actual = reg_get(g->regBase, 0); /* 0 after an error */
+	err = host_err(g->regBase);
 
 	mark += actual;
 	if (mark > eof)
@@ -280,6 +280,7 @@ static OSErr TrapWrite(char *pb, Globals *g, short isHFS)
 	*(long *)(fcb + kFCBCrPs) = mark;
 	*(long *)(pb + pb_ioActCount) = actual;
 	*(long *)(pb + pb_ioPosOffset) = mark;
+	if (err != kNoErr) return err; /* the disk is full, or the file is protected */
 	return (actual < (unsigned long)reqCount) ? kIoErr : kNoErr;
 }
 
@@ -301,6 +302,7 @@ static OSErr TrapSetEOF(char *pb, Globals *g, short isHFS)
 	reg_set(g->regBase, 0, *(unsigned long *)(fcb + kFCBHostHandle));
 	reg_set(g->regBase, 1, (unsigned long)newEOF);
 	reg_command(g->regBase, kCmdSetEOF);
+	if (reg_result(g->regBase) != 0) return host_err(g->regBase);
 
 	*(long *)(fcb + kFCBEOF) = newEOF;
 	*(long *)(fcb + kFCBPLen) = newEOF;
@@ -550,7 +552,7 @@ static OSErr TrapGetVolInfo(char *pb, Globals *g, short isHFS)
 		short i;
 		for (i = 1; i < vidx && vcb != NULL; i++)
 			vcb = *(Ptr *)vcb;
-		if (vcb == NULL || !IsOurVCB(vcb, g)) return 1; /* not ours — pass through */
+		if (vcb == NULL || !IsOurVCB(vcb)) return 1; /* not ours — pass through */
 		v = vcb;
 	}
 	else if (vidx == 0)
@@ -700,9 +702,15 @@ static short VCBToSlot(Ptr vcb, Globals *g)
 	return -1;
 }
 
-/* Tear down a single shared-drive slot (dequeue DQE + VCB, notify host). */
-static void TearDownSlot(short slot, Globals *g)
+/*
+	Take a drive away from the Mac.  The VCB stays in memory: an open file or
+	another application's default volume may still point to it.
+*/
+void RemoveDrive(Globals *g, short slot)
 {
+	if (slot < 0 || slot >= kMaxDrives) return;
+	if (g->vcb[slot] != NULL && *(Ptr *)kDefVCBPtr == g->vcb[slot])
+		SetVol(NULL, *(short *)kBootDrive);
 	if (g->dqe[slot] != NULL)
 	{
 		Dequeue((QElemPtr)(g->dqe[slot] + 4), (QHdrPtr)kDrvQHdr);
@@ -713,17 +721,6 @@ static void TearDownSlot(short slot, Globals *g)
 		Dequeue((QElemPtr)g->vcb[slot], (QHdrPtr)kVCBQHdr);
 		g->vcb[slot] = NULL;
 	}
-	reg_set(g->regBase, 0, (unsigned long)slot);
-	reg_command(g->regBase, kCmdUnmount);
-}
-
-/* Check whether all slots have been torn down; if so, mark ejected. */
-static void CheckAllEjected(Globals *g)
-{
-	short i;
-	for (i = 0; i < g->driveCount; i++)
-		if (g->vcb[i] != NULL || g->dqe[i] != NULL) return;
-	g->ejected = 1;
 }
 
 static OSErr TrapUnmountVol(char *pb, Globals *g, short isHFS)
@@ -734,33 +731,20 @@ static OSErr TrapUnmountVol(char *pb, Globals *g, short isHFS)
 	if (vcb == NULL) return kPassThrough; /* not ours */
 	slot = VCBToSlot(vcb, g);
 	if (slot < 0) return kPassThrough;
-	TearDownSlot(slot, g);
-	CheckAllEjected(g);
+	RemoveDrive(g, slot);
+	reg_set(g->regBase, 0, (unsigned long)slot);
+	reg_command(g->regBase, kCmdUnmount);
 	return kNoErr;
 }
 
 static OSErr TrapEject(char *pb, Globals *g, short isHFS)
 {
 	short vRefNum = *(short *)(pb + pb_ioVRefNum);
-	Ptr vcb = FindVCB(vRefNum, g);
-	short slot;
-	if (vcb == NULL)
-	{
-		/* VCB may already be torn down by a preceding UnmountVol (System 7).
-		   Check if this is one of our drive numbers — if so, just succeed. */
-		short drv = vRefNum - kBaseDriveNum;
-		if (drv >= 0 && drv < g->driveCount)
-		{
-			CheckAllEjected(g);
-			return kNoErr;
-		}
-		return kPassThrough; /* not ours */
-	}
-	slot = VCBToSlot(vcb, g);
-	if (slot < 0) return kPassThrough;
-	TearDownSlot(slot, g);
-	CheckAllEjected(g);
-	return kNoErr;
+	short drv = vRefNum - kBaseDriveNum;
+
+	/* System 7 ejects a drive it has just unmounted: that is fine */
+	if (FindVCB(vRefNum, g) == NULL && drv >= 0 && drv < g->driveCount) return kNoErr;
+	return TrapUnmountVol(pb, g, isHFS);
 }
 
 static OSErr TrapFlushVol(char *pb, Globals *g, short isHFS)
@@ -881,58 +865,12 @@ static OSErr TrapSetVInfo(char *pb, Globals *g, short isHFS)
 	return kNoErr;
 }
 
-/* System 7: where a file is, or would be.  The error is fnfErr if only its folder
-   exists.  A full path without a volume is passed on. */
+/* System 7: where a file is, or would be */
 static OSErr TrapMakeFSSpec(char *pb, Globals *g, short isHFS)
 {
-	char ci[108];
-	unsigned char name[256];
-	unsigned char *from = *(unsigned char **)(pb + pb_ioNamePtr);
-	unsigned char *spec = *(unsigned char **)(pb + pb_ioMisc);
-	Ptr v = FindVCB(*(short *)(pb + pb_ioVRefNum), g);
-	short i, start, len = 0;
-	long dirID;
-	OSErr err;
-
-	if (v == NULL) return kPassThrough;
-	if (from != NULL) len = from[0];
-
-	/* The folder: real number, name and parent */
-	mem_zero(ci, 108);
-	name[0] = 0;
-	*(unsigned char **)(ci + pb_ioNamePtr) = name;
-	*(short *)(ci + pb_ioVRefNum) = *(short *)(pb + pb_ioVRefNum);
-	*(short *)(ci + pb_ioFDirIndex) = -1;
-	*(long *)(ci + pb_ioDirID) = *(long *)(pb + pb_ioDirID);
-	err = TrapGetCatInfo(ci, g, 1);
-	if (err != kNoErr) return err == kFnfErr ? -120 : err; /* dirNFErr */
-	dirID = *(long *)(ci + pb_ioDrDirID);
-
-	if (len != 0)
-	{
-		for (i = 0; i <= len; i++)
-			name[i] = from[i];
-		mem_zero(ci, 108);
-		*(unsigned char **)(ci + pb_ioNamePtr) = name;
-		*(short *)(ci + pb_ioVRefNum) = *(short *)(v + 78);
-		*(long *)(ci + pb_ioDirID) = dirID;
-		err = TrapGetCatInfo(ci, g, 1);
-		if (err != kNoErr && err != kFnfErr) return err;
-	}
-	*(short *)spec = *(short *)(v + 78);
-	*(long *)(spec + 2) = err == kNoErr ? *(long *)(ci + pb_ioFlParID) : dirID;
-	if (err == kFnfErr)
-		for (i = 0; i <= len; i++)
-			name[i] = from[i];
-	start = 0;
-	for (i = 1; i < name[0]; i++)
-		if (name[i] == ':') start = i;
-	len = name[0] - start;
-	if (len > 31) len = 31;
-	spec[6] = len;
-	for (i = 1; i <= len; i++)
-		spec[6 + i] = name[start + i];
-	return err;
+	reg_set(g->regBase, 0, (unsigned long)pb);
+	reg_command(g->regBase, kPB_MakeFSSpec);
+	return host_err_passthrough(g->regBase);
 }
 
 /* Desktop Manager stubs — System 7's Finder calls these via
@@ -1086,10 +1024,7 @@ short DispatchFlat(char *pb, short trapWord)
 
 	SetUpA4();
 	g = get_globals();
-	/* After all slots are torn down we stop intercepting traps — except
-	   Eject (0x17), which System 7 sends *after* UnmountVol has already
-	   cleared our VCBs.  We must still claim it to avoid nsDrvErr (-56). */
-	if (g == NULL || (g->ejected && trapNum != 0x17))
+	if (g == NULL)
 	{
 		RestoreA4();
 		return 1;
@@ -1107,7 +1042,7 @@ short DispatchHFS(char *pb, short selector)
 
 	SetUpA4();
 	g = get_globals();
-	if (g == NULL || g->ejected)
+	if (g == NULL)
 	{
 		RestoreA4();
 		return 1;

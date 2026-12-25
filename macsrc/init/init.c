@@ -241,6 +241,14 @@ static void InstallHFSPatch(char *regBase)
 
 static void PollMounts(Globals *g)
 {
+	/* Drives the host unmounted first: another may take the place of one */
+	reg_command(g->regBase, kExtFSPollUnmount);
+	if (reg_result(g->regBase) == 0)
+	{
+		unsigned long slot = reg_get(g->regBase, 0);
+		if (slot != 0xFFFFFFFFUL) RemoveDrive(g, (short)slot);
+	}
+
 	reg_command(g->regBase, kExtFSPollMount);
 	{
 		unsigned long slot = reg_get(g->regBase, 0);
@@ -251,6 +259,20 @@ static void PollMounts(Globals *g)
 			short driveNum = (short)reg_get(g->regBase, 2);
 			MountNewDrive(g, s, vRefNum, driveNum);
 			PostEvent(diskEvt, driveNum);
+		}
+	}
+
+	/* The Finder reads its open windows again when the volume has another date */
+	reg_command(g->regBase, kExtFSPollChange);
+	if (reg_result(g->regBase) == 0)
+	{
+		unsigned long slot = reg_get(g->regBase, 0);
+		if (slot < kMaxDrives && g->vcb[slot] != NULL)
+		{
+			unsigned long *date = (unsigned long *)(g->vcb[slot] + 14); /* vcbLsMod */
+			unsigned long now;
+			GetDateTime(&now);
+			*date = now == *date ? now + 1 : now;
 		}
 	}
 }

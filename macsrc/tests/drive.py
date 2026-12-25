@@ -6,7 +6,7 @@ Usage: macsrc/tests/drive.py [--init DIR] [--mac TEXT] [--only NAME[,NAME...]] [
   --mac   only the Macs whose name contains TEXT, such as MacII or 701
   --only  only these tests
 
-Takes about 2 minutes.  Needs hfsutils, bld/macos/maxivmac and bld/macos/ad2bin.
+Takes about 3 minutes.  Needs hfsutils, bld/macos/maxivmac and bld/macos/ad2bin.
 Each Mac boots once, then goes back to a checkpoint before each test.  Tests check
 the files on the host, or the text on the Mac's screen.  A System whose
 disk is missing is skipped: 7.1 is extras/disks/7.1.hfs, 7.5.3 data/disks/ii-753.hfs.
@@ -96,13 +96,7 @@ class Mac:
 
     # Mac side
     def boot(self):
-        script = 'set default-timeout 1500s\n'
-        if self.name == 'MacPlus-753':  # its extensions complain about a 68000
-            script += ('wait text "Continue"\nwait for 60s\nguest key Return\n'
-                       'wait text "QuickTime"\nwait for 100s\nguest key Return\nwait for 60s\n')
-        else:
-            script += 'wait text "Special"\n'
-        script += 'wait for 90s\n'
+        script = 'set default-timeout 1500s\n' + self.starting()
         if self.system == '710':  # a new disk: the Finder learns about TeachText when it shows it
             script += f'guest click icon "{self.volume}" double\nwait for 60s\nguest key cmd-W\nwait for 30s\n'
         script += 'guest click icon "shared" double\nwait for 120s\ncheckpoint "drive"\n'
@@ -117,6 +111,13 @@ class Mac:
             need(self.process.poll() is None, 'the emulator ended')
             time.sleep(0.05)
         self.do('wait script')
+
+    def starting(self):
+        """Commands to wait until the Mac shows its desktop"""
+        if self.name == 'MacPlus-753':  # its extensions complain about a 68000
+            return ('wait text "Continue"\nwait for 60s\nguest key Return\n'
+                    'wait text "QuickTime"\nwait for 100s\nguest key Return\nwait for 150s\n')
+        return 'wait text "Special"\nwait for 90s\n'
 
     def do(self, commands):
         r = subprocess.run([EMU, 'debug', f'--socket={self.socket}', commands], capture_output=True)
@@ -221,6 +222,53 @@ def eject(m):
     m.drag('shared', 'Trash', 300)
     need('"shared"' not in m.screen(), 'still on the desktop')
 
+def restart(m):
+    m.do('guest menu "Special" "Restart"')
+    m.do(m.starting().replace('\n', '; ').strip('; '))
+    m.see('"shared"')
+    m.do('guest click icon "shared" double; wait for 60s')
+    m.see('readme.txt')
+
+def restart_ejected(m):
+    """Like a hard disk, an ejected drive is back after a restart"""
+    eject(m)
+    m.do('guest menu "Special" "Restart"')
+    m.do(m.starting().replace('\n', '; ').strip('; '))
+    m.see('"shared"')
+
+def host_unmount(m):
+    m.do('guest drive unmount 0; wait for 200s')  # the Finder is in no hurry
+    need('"shared"' not in m.screen(), 'still on the desktop')
+    other = m.dir / 'other'
+    other.mkdir()
+    (other / 'elsewhere.txt').write_text('x')
+    m.do(f'guest drive mount {other}; wait for 100s; guest click icon "other" double; wait for 60s')
+    m.see('elsewhere.txt')
+
+def host_changes(m):
+    """The open window follows, and so does a folder opened later"""
+    (m.shared / 'fresh.txt').write_text('x')
+    (m.shared / 'data.bin').unlink()
+    (m.shared / 'Folder A/a.txt').unlink()
+    m.do('wait for 100s')
+    m.see('fresh.txt')
+    need('"data.bin"' not in m.screen(), 'a deleted file is still in the window')
+    m.do('guest click icon "Folder A" double; wait for 60s')
+    m.see('dos.txt')
+    need('"a.txt"' not in m.screen(), 'a deleted file is still in the folder')
+
+def rename_folder(m):
+    m.do('guest click icon "Folder A" double; wait for 60s; guest click icon "Inner" double; wait for 60s; '
+         'guest key cmd-W; wait for 30s; guest key cmd-W; wait for 30s')
+    if m.system == '608':
+        m.do('guest click 110 106; wait for 30s')  # its name isn't drawn again when the window closes
+    else:
+        m.select('Folder A')
+        m.do('guest key Return; wait for 40s')
+    m.do('guest type "Folder B"; guest key Return; wait for 40s; '
+         'guest click icon "Folder B" double; wait for 60s; guest click icon "Inner" double; wait for 60s')
+    m.see('deep.txt')
+
 def alias(m):
     if m.system == '608':
         return '-'
@@ -251,6 +299,18 @@ def save(m):
          'guest key cmd-S; wait for 60s')
     need((m.shared / 'accents.txt').read_bytes() == ('X' + ACCENTS).encode(), 'the host file is wrong')
 
+def save_protected(m):
+    """The host file can't be written: the Mac must say so"""
+    file = m.shared / 'accents.txt'
+    file.chmod(0o444)
+    m.do('guest click icon "accents.txt" double; wait for 100s; guest type "X"; wait for 10s')
+    if m.app == 'SimpleText':  # it knows when it opens the file
+        need(re.search('"Save" .*disabled', m.do('guest menu "File"')), 'Save is enabled')
+        return
+    m.do('guest key cmd-S; wait for 60s')
+    need(file.read_bytes() == ACCENTS.encode(), 'the host file changed')
+    need(re.search('locked|cannot|can’t|could not|couldn’t|error', m.screen()), 'no alert')
+
 def save_dos(m):
     """Line endings stay; a character the Mac doesn't have is saved as it shows"""
     m.do('guest click icon "Folder A" double; wait for 60s; guest click icon "dos.txt" double; wait for 100s; '
@@ -276,8 +336,9 @@ def save_as(m):
     need((m.shared / 'report').read_bytes() == ACCENTS.encode(), 'the host file is wrong')
 
 
-ALL = [folders, new_folder, duplicate, duplicate_text, rename, move, trash, copy_to_disk, comment, eject, alias,
-       open_document, open_dialog, save, save_dos, long_names, save_as]
+ALL = [folders, new_folder, duplicate, duplicate_text, rename, move, trash, copy_to_disk, comment, eject, restart,
+       restart_ejected, host_unmount, host_changes, rename_folder, alias,
+       open_document, open_dialog, save, save_protected, save_dos, long_names, save_as]
 
 
 def main():

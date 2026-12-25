@@ -120,6 +120,16 @@ void CnidTable::updateHostPath(uint32_t cnid, std::string_view newHostPath)
 	CACHE_LOG("updateHostPath: cnid=%u -> \"%s\"", cnid, std::string(newHostPath).c_str());
 }
 
+std::string CnidTable::hostPathOf(uint32_t cnid) const
+{
+	const CnidValue *val = reverse(cnid);
+	if (!val) return {};
+	if (cnid == HostVolume::kRootDirID) return val->hostPath;
+	const std::string parent = hostPathOf(val->key.parentDirID);
+	if (parent.empty()) return {};
+	return parent + "/" + fs::path(val->hostPath).filename().string();
+}
+
 void CnidTable::clear()
 {
 	CACHE_LOG("clear: dropping %zu entries", forward_.size());
@@ -127,6 +137,12 @@ void CnidTable::clear()
 	reverse_.clear();
 	scanned_.clear();
 	nextCnid_ = 16;
+}
+
+void CnidTable::setRoot(std::string_view name, std::string_view hostPath)
+{
+	reverse_[HostVolume::kRootDirID] =
+		CnidValue{{HostVolume::kRootParentID, std::string(name)}, std::string(hostPath)};
 }
 
 uint32_t CnidTable::nextCnid() const
@@ -176,7 +192,6 @@ bool HostVolume::mount(const std::filesystem::path &hostDir)
 	catalog_.clear();
 	openForks_.clear();
 	guestCreated_.clear();
-	nextHandle_ = 1;
 	textStats_ = {};
 
 	/* Load the global default mapping (once per process) */
@@ -193,7 +208,8 @@ bool HostVolume::mount(const std::filesystem::path &hostDir)
 
 	// Initialize CNID table.  Register root directory (CNID 2).
 	cnidTable_.clear();
-	cnidTable_.resolve(kRootParentID, rootPath_.filename().string(), rootPath_.string());
+	cnidTable_.setRoot(rootPath_.filename().string(), rootPath_.string());
+	folders_.clear();
 
 	// Scan root directory only — subdirectories are scanned lazily
 	// when the guest accesses them.
@@ -330,47 +346,52 @@ const CatalogEntry *HostVolume::findByName(uint32_t parentDirID, std::string_vie
 	return nullptr;
 }
 
+OSErr HostVolume::resolvePath(uint32_t startDirID, std::string_view hfsPath, uint32_t &outDirID,
+							  std::string &outName)
+{
+	outDirID = startDirID;
+	outName.clear();
+	const auto colon = hfsPath.find(':');
+	if (colon == std::string_view::npos)
+	{
+		outName = hfsPath;
+		return kNoErr;
+	}
+	if (colon != 0) outDirID = kRootDirID;
+
+	/* What is left holds names, each after a single colon.  An empty name means
+	   two colons in a row: up one level. */
+	std::string_view rest = hfsPath.substr(colon + 1);
+	while (!rest.empty())
+	{
+		const auto sep = rest.find(':');
+		const auto name = rest.substr(0, sep);
+		rest = (sep == std::string_view::npos) ? std::string_view{} : rest.substr(sep + 1);
+		if (name.empty())
+		{
+			const CnidValue *val = cnidTable_.reverse(outDirID);
+			if (!val || outDirID == kRootDirID) return kDirNFErr;
+			outDirID = val->key.parentDirID;
+			continue;
+		}
+		if (rest.empty())
+		{
+			outName = name;
+			return kNoErr;
+		}
+		const CatalogEntry *e = findByName(outDirID, name);
+		if (!e || !e->isDirectory) return kDirNFErr;
+		outDirID = e->cnid;
+	}
+	return kNoErr;
+}
+
 const CatalogEntry *HostVolume::findByPath(uint32_t startDirID, std::string_view hfsPath)
 {
-	/* No colon → plain name lookup in the given directory */
-	auto firstColon = hfsPath.find(':');
-	if (firstColon == std::string_view::npos) return findByName(startDirID, hfsPath);
-
-	uint32_t dir;
-	std::string_view rem;
-
-	if (hfsPath.front() == ':')
-	{
-		/* Relative path ":foo:bar" — walk from startDirID */
-		dir = startDirID;
-		rem = hfsPath.substr(1);
-	}
-	else
-	{
-		/* Absolute path "VolName:foo:bar" — skip the volume name, start at root */
-		dir = kRootDirID;
-		rem = hfsPath.substr(firstColon + 1);
-	}
-
-	while (!rem.empty())
-	{
-		auto sep = rem.find(':');
-		std::string_view component = (sep == std::string_view::npos) ? rem : rem.substr(0, sep);
-		bool last = (sep == std::string_view::npos);
-
-		if (!component.empty())
-		{
-			const CatalogEntry *e = findByName(dir, component);
-			if (!e) return nullptr;
-			if (last) return e;
-			if (!e->isDirectory) return nullptr;
-			dir = e->cnid;
-		}
-
-		if (last) break;
-		rem = rem.substr(sep + 1);
-	}
-	return nullptr;
+	uint32_t dirID;
+	std::string name;
+	if (resolvePath(startDirID, hfsPath, dirID, name) != kNoErr) return nullptr;
+	return name.empty() ? findByCNID(dirID) : findByName(dirID, name);
 }
 
 const CatalogEntry *HostVolume::nthChild(uint32_t parentDirID, int index)
@@ -570,6 +591,13 @@ OSErr HostVolume::move(uint32_t srcDirID, std::string_view macName, uint32_t dst
 	std::string newHostPath = dstPath + "/" + fs::path(oldHostPath).filename().string();
 
 	if (srcDirID == dstDirID) return kNoErr;
+	for (uint32_t dir = dstDirID; dir != kRootDirID;) // not into itself
+	{
+		if (dir == cnid) return kBadMovErr;
+		auto *val = cnidTable_.reverse(dir);
+		if (!val) return kDirNFErr;
+		dir = val->key.parentDirID;
+	}
 	if (findByName(dstDirID, macName)) return kDupFNErr; // may invalidate e
 	if (OSErr err = renameOnHost(oldHostPath, newHostPath, dstDirID)) return err;
 
@@ -593,24 +621,6 @@ OSErr HostVolume::move(uint32_t srcDirID, std::string_view macName, uint32_t dst
 	cnidTable_.updateKey(cnid, dstDirID, macName, newHostPath);
 	CACHE_LOG("move: cnid=%u \"%s\" dir=%u -> dir=%u", cnid, std::string(macName).c_str(), srcDirID,
 			  dstDirID);
-
-	// For directory moves, update all descendants' host paths in cnidTable.
-	if (isDir)
-	{
-		uint32_t descendantCount = 0;
-		for (const auto &entry : catalog_)
-		{
-			if (entry.hostPath.size() > newHostPath.size() &&
-				entry.hostPath.compare(0, newHostPath.size(), newHostPath) == 0 &&
-				entry.hostPath[newHostPath.size()] == '/')
-			{
-				cnidTable_.updateHostPath(entry.cnid, entry.hostPath);
-				++descendantCount;
-			}
-		}
-		if (descendantCount > 0)
-			CACHE_LOG("move: updated %u descendant hostPaths", descendantCount);
-	}
 
 	return kNoErr;
 }
@@ -656,24 +666,6 @@ OSErr HostVolume::rename(uint32_t dirID, std::string_view oldMacName, std::strin
 	cnidTable_.updateKey(cnid, dirID, newMacName, newHostPath);
 	CACHE_LOG("rename: cnid=%u \"%s\" -> \"%s\" in dir=%u", cnid, std::string(oldMacName).c_str(),
 			  std::string(newMacName).c_str(), dirID);
-
-	// For directory renames, update all descendants' host paths in cnidTable.
-	if (isDir)
-	{
-		uint32_t descendantCount = 0;
-		for (const auto &entry : catalog_)
-		{
-			if (entry.hostPath.size() > newHostPath.size() &&
-				entry.hostPath.compare(0, newHostPath.size(), newHostPath) == 0 &&
-				entry.hostPath[newHostPath.size()] == '/')
-			{
-				cnidTable_.updateHostPath(entry.cnid, entry.hostPath);
-				++descendantCount;
-			}
-		}
-		if (descendantCount > 0)
-			CACHE_LOG("rename: updated %u descendant hostPaths", descendantCount);
-	}
 
 	return kNoErr;
 }
@@ -1120,6 +1112,31 @@ void HostVolume::invalidateDir(uint32_t dirID)
 			  retained, catalog_.size());
 }
 
+bool HostVolume::foldersChanged()
+{
+	bool changed = false;
+	for (auto it = folders_.begin(); it != folders_.end();)
+	{
+		auto &[dirID, state] = *it;
+		const std::string hostPath = cnidTable_.hostPathOf(dirID);
+		std::error_code ec;
+		const auto time = fs::last_write_time(hostPath, ec);
+		if (ec) // the folder is gone, which its parent tells
+		{
+			it = folders_.erase(it);
+			continue;
+		}
+		if (time != state.time)
+		{
+			auto now = ReadFolderState(hostPath);
+			changed |= now.names != state.names;
+			state = std::move(now);
+		}
+		++it;
+	}
+	return changed;
+}
+
 void HostVolume::invalidateAll()
 {
 	// Collect CNIDs with open forks — these entries must survive eviction.
@@ -1203,6 +1220,20 @@ CatalogEntry HostVolume::buildCatalogEntry(const fs::directory_entry &entry, uin
 	return ce;
 }
 
+HostVolume::FolderState HostVolume::ReadFolderState(const fs::path &dir)
+{
+	FolderState state;
+	std::error_code ec;
+	state.time = fs::last_write_time(dir, ec); // first: a later change is seen next time
+	for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+	{
+		std::string name = it->path().filename().string();
+		if (!name.starts_with('.')) state.names.push_back(std::move(name));
+	}
+	std::ranges::sort(state.names);
+	return state;
+}
+
 /* Lazily populate catalog entries for children of dirID.
    Short-circuits when the directory was already scanned this invalidation
    cycle (tracked by cnidTable_.scanned_).  On the first call for a given
@@ -1215,16 +1246,7 @@ void HostVolume::ensureScanned(uint32_t dirID)
 	// Already scanned this invalidation cycle — nothing to do.
 	if (cnidTable_.isScanned(dirID)) return;
 
-	// Resolve the host path for this directory.
-	std::string hostPath;
-	if (dirID == kRootDirID)
-		hostPath = rootPath_.string();
-	else
-	{
-		auto *val = cnidTable_.reverse(dirID);
-		if (!val) return;
-		hostPath = val->hostPath;
-	}
+	const std::string hostPath = cnidTable_.hostPathOf(dirID);
 
 	// Bail if directory no longer exists on disk.
 	std::error_code ec;
@@ -1267,6 +1289,7 @@ void HostVolume::ensureScanned(uint32_t dirID)
 			*macName = appledouble::ShortMacName(name, wanted, salt);
 
 		uint32_t cnid = cnidTable_.resolve(dirID, *macName, entry.path().string());
+		cnidTable_.updateHostPath(cnid, entry.path().string());
 
 		// Already in catalog?  Update metadata in place.
 		CatalogEntry *existing = nullptr;
@@ -1328,6 +1351,7 @@ void HostVolume::ensureScanned(uint32_t dirID)
 
 	// Mark as scanned so subsequent calls this cycle short-circuit.
 	cnidTable_.markScanned(dirID);
+	if (!folders_.contains(dirID)) folders_[dirID] = ReadFolderState(hostPath);
 
 	CACHE_LOG("ensureScanned: dir=%u added=%u updated=%u pruned=%u total=%zu", dirID, added,
 			  updated, pruned, catalog_.size());
@@ -1361,9 +1385,7 @@ CatalogEntry *HostVolume::mutableFindByCNID(uint32_t cnid)
 
 std::string HostVolume::resolveParentPath(uint32_t parentDirID) const
 {
-	if (parentDirID == kRootDirID) return rootPath_.string();
-	auto *val = cnidTable_.reverse(parentDirID);
-	return val ? val->hostPath : std::string{};
+	return cnidTable_.hostPathOf(parentDirID);
 }
 
 void HostVolume::invalidateTextSize(CatalogEntry &entry)

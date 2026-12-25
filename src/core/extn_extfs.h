@@ -24,11 +24,12 @@ bool ExtFSUnmountDrive(int slot);
 void ExtFSDriveList(void (*printFn)(void *ctx, const char *line), void *ctx);
 
 // Invalidate all shared drive catalog caches so the next guest
-// access re-scans from the host filesystem.  Called from the
-// platform display loop (~every 2 seconds), not from guest code.
+// access re-scans from the host filesystem.  Happens by itself every
+// two seconds of guest time, while an application asks for events.
 void ExtFS_RefreshCatalogs();
 
-// Close the files the guest had open: it no longer knows about them.
+// The Mac starts again: close the files it had open, and offer it all drives,
+// ejected ones included.  Called at a reset and when the INIT starts.
 void ExtFS_GuestRestarted();
 
 // After a fork: stop sharing file positions with the other process.

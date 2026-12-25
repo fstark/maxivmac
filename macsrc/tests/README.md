@@ -23,4 +23,4 @@ We mount a test shared drive and open a file from within, checking that
 
 ## The shared drive
 
-`drive.py [--init DIR] [--mac TEXT] [--only NAMES]` does what people do with a shared drive (open, save, copy, rename, trash, aliases, eject) on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1 and 7.5.3, and checks the files on the host (about 2 minutes). 7.5.3 needs `data/disks/ii-753.hfs`. To add a System, add its disk to `SYSTEMS`.
+`drive.py [--init DIR] [--mac TEXT] [--only NAMES]` does what people do with a shared drive (open, save, copy, rename, trash, aliases, eject, restart, changes on the host) on a Plus and a Mac II with System 6.0.8, 7.0.1, 7.1 and 7.5.3, and checks the files on the host (about 3 minutes). 7.5.3 needs `data/disks/ii-753.hfs`. To add a System, add its disk to `SYSTEMS`.

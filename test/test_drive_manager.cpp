@@ -2,6 +2,7 @@
 #include "storage/drive_manager.h"
 
 #include <filesystem>
+#include <fstream>
 
 namespace fs = std::filesystem;
 
@@ -376,4 +377,77 @@ TEST_CASE("DriveManager: slotFromName")
 	auto name = dm.volumeName(0);
 	CHECK(dm.slotFromName(name) == 0);
 	CHECK(dm.slotFromName("nonexistent") == -1);
+}
+
+TEST_CASE("DriveManager: a slot is free only when the guest let go of the drive")
+{
+	TempDir td1("dm_u1"), td2("dm_u2");
+	storage::DriveManager dm;
+	const int slot = dm.mount(td1.path);
+
+	SUBCASE("which it never saw")
+	{
+		dm.unmount(slot);
+		CHECK(dm.popPendingUnmount() == -1);
+		CHECK(dm.mount(td2.path) == slot);
+	}
+	SUBCASE("which it has")
+	{
+		CHECK(dm.popPendingMount() == slot);
+		dm.unmount(slot);
+		CHECK(dm.mount(td2.path) != slot);
+		CHECK(dm.popPendingUnmount() == slot);
+		CHECK(dm.popPendingUnmount() == -1);
+		CHECK(dm.mount(td1.path) == slot);
+	}
+}
+
+TEST_CASE("DriveManager: a file handle is never used again")
+{
+	TempDir td1("dm_h1"), td2("dm_h2");
+	std::ofstream(td1.path / "f") << "x";
+	std::ofstream(td2.path / "f") << "x";
+	storage::DriveManager dm;
+	auto open = [&](int slot)
+	{
+		uint32_t size;
+		storage::OSErr err;
+		return dm.openFork(slot, dm.volume(slot)->findByName(2, "f")->cnid, storage::ForkType::Data,
+						   size, err);
+	};
+	const int slot = dm.mount(td1.path);
+	const uint32_t handle = open(slot);
+	dm.unmount(slot);
+	REQUIRE(dm.mount(td2.path) == slot);
+	CHECK(open(slot) != handle);
+}
+
+TEST_CASE("DriveManager: a restarted Mac gets all its drives again")
+{
+	TempDir td1("dm_r1"), td2("dm_r2"), td3("dm_r3");
+	storage::DriveManager dm;
+	dm.mount(td1.path);
+	dm.mount(td2.path);
+	dm.mount(td3.path);
+	while (dm.popPendingMount() >= 0)
+	{
+	}
+	const uint32_t wd = dm.openWD(0, 99, 0);
+
+	CHECK(dm.eject(1));	  // by the user, or because the Mac shuts down
+	CHECK(dm.unmount(2)); // on the host: this one is gone
+	CHECK(dm.mountedCount() == 1);
+	dm.guestRestarted();
+	CHECK(dm.popPendingUnmount() == -1);
+	CHECK(dm.popPendingMount() == 0);
+	CHECK(dm.popPendingMount() == 1);
+	CHECK(dm.popPendingMount() == -1);
+	CHECK(dm.hostPath(1) == td2.path);
+	CHECK_FALSE(dm.isOurWD(wd));
+	CHECK(dm.defaultWD() == dm.rootWD(0));
+
+	dm.eject(1);
+	dm.mount(td2.path); // back already
+	dm.guestRestarted();
+	CHECK(dm.mountedCount() == 2);
 }

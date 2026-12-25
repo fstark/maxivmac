@@ -42,13 +42,28 @@ inline constexpr uint32_t LocalHandle(uint32_t handle)
 class DriveManager
 {
 public:
-	// Mount hostDir in the next free slot.  Returns the slot index,
-	// or -1 if all slots are full or the path is invalid.
-	int mount(const std::filesystem::path &hostDir);
+	/*
+		A drive exists on both sides.  The guest learns about a new one from
+		popPendingMount().  If the host unmounts it, the guest is told by
+		popPendingUnmount(), and the slot stays taken until then: another
+		folder there would show up under the old name.
+	*/
 
-	// Unmount slot: close all open forks, free catalog, release slot.
+	// Mount hostDir in wantedSlot if it is free, or in the next free slot.
+	// Returns the slot index, or -1 if all slots are full or the path is
+	// invalid.
+	int mount(const std::filesystem::path &hostDir, int wantedSlot = -1);
+
+	// Unmount slot, for the host: close all open forks, free catalog.
 	// Returns false if the slot is empty or out of range.
 	bool unmount(int slot);
+
+	// The guest unmounted the slot itself: the user ejected it, or the Mac is
+	// shutting down.  Like a hard disk, it comes back when the Mac restarts.
+	bool eject(int slot);
+
+	// The Mac starts again: it has no file or drive open any more.
+	void guestRestarted();
 
 	// Look up by slot index.  Returns nullptr if slot empty/invalid.
 	HostVolume *volume(int slot);
@@ -87,9 +102,16 @@ public:
 	// guest discovery.  Returns the slot index, or -1 if none.
 	int popPendingMount();
 
+	// The same for a drive the host unmounted.  Its slot is free after this.
+	int popPendingUnmount();
+
 	// Invalidate all catalog caches.  Called periodically from the
 	// ExtFS poll path to sync with host filesystem changes.
 	void invalidateAll();
+
+	// A drive whose folders the host changed, as seen by invalidateAll().
+	// Returns the slot index, or -1 if none.
+	int popChanged();
 
 	// Open a fork on a specific slot, encoding the slot in the handle.
 	uint32_t openFork(int slot, uint32_t cnid, ForkType fork, uint32_t &outSize, OSErr &errOut,
@@ -139,9 +161,18 @@ private:
 	{
 		std::optional<HostVolume> vol;
 		std::string volumeName; // deduped Mac-visible name
+		bool guestKnows = false; // the guest has mounted it
+		bool changed = false;	 // the guest must look at it again
+	};
+	struct Ejected
+	{
+		int slot;
+		std::filesystem::path hostDir;
 	};
 	std::array<Slot, kMaxDrives> slots_;
 	std::vector<int> pendingMounts_;
+	std::vector<int> pendingUnmounts_;
+	std::vector<Ejected> ejected_; // to mount again when the Mac restarts
 
 	std::unordered_map<uint32_t, WDEntry> wdTable_;
 	uint32_t nextWD_ = kFirstWDRef;

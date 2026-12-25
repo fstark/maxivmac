@@ -45,6 +45,7 @@
 #define kDrvQHdr 0x0308
 #define kFCBSPtr 0x034E
 #define kDefVCBPtr 0x0352
+#define kBootDrive 0x0210
 #define kJGNEFilter 0x029A
 #define kCurApRefNum 0x0900
 #define kScrapCount 0x0968
@@ -240,10 +241,13 @@
 #define kPB_GetWDInfo 0x0244
 #define kPB_SetVol 0x0246
 #define kPB_GetVol 0x0247
+#define kPB_MakeFSSpec 0x0248
 
 #define kExtFSPollMount 0x0219
 #define kExtFSGetVolName 0x021A
 #define kCmdUnmount 0x021B
+#define kExtFSPollUnmount 0x021C
+#define kExtFSPollChange 0x021D
 #define kExtFSGuestCmd 0x0220
 #define kExtFSLaunchFailed 0x0221
 
@@ -313,7 +317,6 @@ typedef struct
 	short driveCount;
 	long volFileCount;
 	long volTotalBytes;
-	short ejected; /* nonzero after _Eject */
 
 	/* clip */
 	long lastClipTicks; /* throttle clipboard checks */
@@ -406,6 +409,7 @@ short DispatchFlat(char *pb, short trapWord);
 short DispatchHFS(char *pb, short selector);
 void InitTrapTables(void);
 void MountNewDrive(Globals *g, short slot, short vRefNum, short driveNum);
+void RemoveDrive(Globals *g, short slot);
 
 /* ---- Function prototypes — init.c ---- */
 
