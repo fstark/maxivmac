@@ -41,8 +41,6 @@ static uint16_t s_ascFifoInA = 0;
 static uint16_t s_ascFifoInB = 0;
 static bool s_ascPlaying = false;
 
-#define ASC_dolog 0
-
 static void ASC_RecalcStatus()
 {
 	if ((1 == s_soundReg801) && s_ascPlaying)
@@ -133,9 +131,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 						if (((uint16_t)(s_ascFifoInA - s_ascFifoOut)) >= 0x400)
 						{
 							s_soundReg804 |= 0x02;
-#if ASC_dolog
-							dbglog_WriteNote("ASC : setting full flag A");
-#endif
 						}
 						else
 						{
@@ -182,9 +177,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 						if (((uint16_t)(s_ascFifoInB - s_ascFifoOut)) >= 0x400)
 						{
 							s_soundReg804 |= 0x08;
-#if ASC_dolog
-							dbglog_WriteNote("ASC : setting full flag B");
-#endif
 						}
 						else
 						{
@@ -198,11 +190,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 						}
 					}
 				}
-#if ASC_dolog && 0
-				dbglog_writeCStr("ASC_InputIndex =");
-				dbglog_writeNum(ASC_InputIndex);
-				dbglog_writeReturn();
-#endif
 			}
 			else
 			{
@@ -213,12 +200,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 		{
 			Data = s_ascSampBuff[addr];
 		}
-
-#if ASC_dolog && 1
-		{
-			dbglog_AddrAccess("ASC_Access SampBuff", Data, WriteMem, addr);
-		}
-#endif
 	}
 	else if (addr < 0x810)
 	{
@@ -233,9 +214,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 				{
 					Data = 0;
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (VERSION)", Data, WriteMem, addr);
-#endif
 				break;
 			case 0x801: /* ENABLE */
 				if (WriteMem)
@@ -262,14 +240,10 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					Data = s_soundReg801;
 					/* happens in LodeRunner */
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (ENABLE)", Data, WriteMem, addr);
-#endif
 				break;
 			case 0x802: /* CONTROL */
 				if (WriteMem)
 				{
-#if 1
 					if (0 != s_soundReg801)
 					{
 						if (s_soundReg802 == Data)
@@ -291,7 +265,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 							}
 						}
 					}
-#endif
 					if (0 != (Data & ~2))
 					{
 						REPORT_ABNORMAL_ID(AbnormalID::kASC_unexpected_CONTROL_value,
@@ -305,9 +278,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					REPORT_ABNORMAL_ID(AbnormalID::kASC_reading_CONTROL_value,
 									   "ASC - reading CONTROL value");
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (CONTROL)", Data, WriteMem, addr);
-#endif
 				break;
 			case 0x803:
 				if (WriteMem)
@@ -343,9 +313,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 				{
 					Data = s_soundReg803;
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (FIFO MODE)", Data, WriteMem, addr);
-#endif
 				break;
 			case 0x804:
 				if (WriteMem)
@@ -360,9 +327,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 							this register.
 						*/
 					}
-#if ASC_dolog && 1
-					dbglog_AddrAccess("ASC_Access Control (FIFO IRQ STATUS)", Data, WriteMem, addr);
-#endif
 				}
 				else
 				{
@@ -375,12 +339,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 						full flag before first write, but
 						status was read previous.
 					*/
-#if ASC_dolog && 1
-					{
-						dbglog_AddrAccess("ASC_Access Control (FIFO IRQ STATUS)", Data, WriteMem,
-										  addr);
-					}
-#endif
 				}
 				break;
 			case 0x805:
@@ -395,9 +353,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					REPORT_ABNORMAL_ID(AbnormalID::kASC_reading_WAVE_CONTROL_register,
 									   "ASC - reading WAVE CONTROL register");
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (WAVE CONTROL)", Data, WriteMem, addr);
-#endif
 				break;
 			case 0x806: /* VOLUME */
 				if (WriteMem)
@@ -415,9 +370,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					REPORT_ABNORMAL_ID(AbnormalID::kASC_reading_volume_register,
 									   "ASC - reading volume register");
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (VOLUME)", Data, WriteMem, addr);
-#endif
 				break;
 			case 0x807: /* CLOCK RATE */
 				if (WriteMem)
@@ -435,9 +387,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					REPORT_ABNORMAL_ID(AbnormalID::kASC_reading_CLOCK_RATE,
 									   "ASC - reading CLOCK RATE");
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (CLOCK RATE)", Data, WriteMem, addr);
-#endif
 				break;
 			case 0x808: /* CONTROL */
 				if (WriteMem)
@@ -449,9 +398,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					/* happens on boot System 7.5.5 */
 					Data = 0;
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (CONTROL)", Data, WriteMem, addr);
-#endif
 				break;
 			case 0x80A: /* ? */
 				if (WriteMem)
@@ -466,9 +412,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					*/
 					Data = 0;
 				}
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (80A)", Data, WriteMem, addr);
-#endif
 				break;
 			default:
 				if (WriteMem)
@@ -479,9 +422,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					Data = 0;
 				}
 				REPORT_ABNORMAL_ID(AbnormalID::kASC_unknown_ASC_reg, "ASC - unknown ASC reg");
-#if ASC_dolog && 1
-				dbglog_AddrAccess("ASC_Access Control (?)", Data, WriteMem, addr);
-#endif
 				break;
 		}
 	}
@@ -501,16 +441,6 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 			{
 				Data = s_ascChanA[chan].freq[b];
 			}
-#if ASC_dolog && 1
-			dbglog_AddrAccess("ASC_Access Control (frequency)", Data, WriteMem, addr);
-#endif
-#if ASC_dolog && 0
-			dbglog_writeCStr("freq b=");
-			dbglog_writeNum(WriteMem);
-			dbglog_writeCStr(", chan=");
-			dbglog_writeNum(chan);
-			dbglog_writeReturn();
-#endif
 		}
 		else
 		{
@@ -523,22 +453,13 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 			{
 				Data = s_ascChanA[chan].phase[b];
 			}
-#if ASC_dolog && 1
-			dbglog_AddrAccess("ASC_Access Control (phase)", Data, WriteMem, addr);
-#endif
 		}
 	}
 	else if (addr < 0x838)
 	{
-#if ASC_dolog && 1
-		dbglog_AddrAccess("ASC_Access Control *** unknown reg", Data, WriteMem, addr);
-#endif
 	}
 	else
 	{
-#if ASC_dolog && 1
-		dbglog_AddrAccess("ASC_Access Control ? *** unknown reg", Data, WriteMem, addr);
-#endif
 
 		REPORT_ABNORMAL_ID(AbnormalID::kASC_unknown_ASC_reg_2, "unknown ASC reg");
 	}
@@ -597,18 +518,12 @@ void ASCDevice::subTick(int SubTick)
 							s_soundReg804 &= ~0x01;
 							s_soundReg804 &= ~0x04;
 							s_ascPlaying = true;
-#if ASC_dolog
-							dbglog_WriteNote("ASC : start stereo playing");
-#endif
 						}
 						else
 						{
 							if (((uint16_t)(s_ascFifoInB - s_ascFifoOut)) == 0)
 								if (((uint16_t)(s_ascFifoInA - s_ascFifoOut)) >= 370)
 								{
-#if ASC_dolog
-									dbglog_WriteNote("ASC : switch to mono");
-#endif
 									s_soundReg802 &= ~2;
 									/*
 										cludge to get Tetris to work,
@@ -638,18 +553,6 @@ void ASCDevice::subTick(int SubTick)
 
 						addr = s_ascSampBuff + (s_ascFifoOut & 0x3FF);
 
-#if ASC_dolog && 1
-						dbglog_StartLine();
-						dbglog_writeCStr("out sound ");
-						dbglog_writeCStr("[");
-						dbglog_writeHex(s_ascFifoOut);
-						dbglog_writeCStr("]");
-						dbglog_writeCStr(" = ");
-						dbglog_writeHex(*addr);
-						dbglog_writeCStr(" , ");
-						dbglog_writeHex(addr[0x400]);
-						dbglog_writeReturn();
-#endif
 
 						*p++ = ((addr[0] + addr[0x400]) << 8) >> 1;
 
@@ -668,9 +571,6 @@ void ASCDevice::subTick(int SubTick)
 					{
 						s_soundReg804 &= ~0x01;
 						s_ascPlaying = true;
-#if ASC_dolog
-						dbglog_WriteNote("ASC : start mono playing");
-#endif
 					}
 				}
 
@@ -689,18 +589,6 @@ void ASCDevice::subTick(int SubTick)
 
 						addr = s_ascSampBuff + (s_ascFifoOut & 0x3FF);
 
-#if ASC_dolog && 1
-						dbglog_StartLine();
-						dbglog_writeCStr("out sound ");
-						dbglog_writeCStr("[");
-						dbglog_writeHex(s_ascFifoOut);
-						dbglog_writeCStr("]");
-						dbglog_writeCStr(" = ");
-						dbglog_writeHex(*addr);
-						dbglog_writeCStr(", in buff: ");
-						dbglog_writeHex((uint16_t)(s_ascFifoInA - s_ascFifoOut));
-						dbglog_writeReturn();
-#endif
 
 						*p++ = (addr[0]) << 8;
 
@@ -727,17 +615,6 @@ void ASCDevice::subTick(int SubTick)
 			uint32_t phase1 = do_get_mem_long(s_ascChanA[1].phase);
 			uint32_t phase2 = do_get_mem_long(s_ascChanA[2].phase);
 			uint32_t phase3 = do_get_mem_long(s_ascChanA[3].phase);
-#if ASC_dolog && 1
-			dbglog_writeCStr("freq0=");
-			dbglog_writeNum(freq0);
-			dbglog_writeCStr(", freq1=");
-			dbglog_writeNum(freq1);
-			dbglog_writeCStr(", freq2=");
-			dbglog_writeNum(freq2);
-			dbglog_writeCStr(", freq3=");
-			dbglog_writeNum(freq3);
-			dbglog_writeReturn();
-#endif
 			for (i = 0; i < actL; i++)
 			{
 
@@ -747,35 +624,14 @@ void ASCDevice::subTick(int SubTick)
 				phase3 += freq3;
 
 
-#if 1
 				i0 = ((phase0 + 0x4000) >> 15) & 0x1FF;
 				i1 = ((phase1 + 0x4000) >> 15) & 0x1FF;
 				i2 = ((phase2 + 0x4000) >> 15) & 0x1FF;
 				i3 = ((phase3 + 0x4000) >> 15) & 0x1FF;
-#else
-				i0 = ((phase0 + 0x8000) >> 16) & 0x1FF;
-				i1 = ((phase1 + 0x8000) >> 16) & 0x1FF;
-				i2 = ((phase2 + 0x8000) >> 16) & 0x1FF;
-				i3 = ((phase3 + 0x8000) >> 16) & 0x1FF;
-#endif
 
 				v = s_ascSampBuff[i0] + s_ascSampBuff[0x0200 + i1] + s_ascSampBuff[0x0400 + i2] +
 					s_ascSampBuff[0x0600 + i3];
 
-#if ASC_dolog && 1
-				dbglog_StartLine();
-				dbglog_writeCStr("i0=");
-				dbglog_writeNum(i0);
-				dbglog_writeCStr(", i1=");
-				dbglog_writeNum(i1);
-				dbglog_writeCStr(", i2=");
-				dbglog_writeNum(i2);
-				dbglog_writeCStr(", i3=");
-				dbglog_writeNum(i3);
-				dbglog_writeCStr(", output sound v=");
-				dbglog_writeNum(v);
-				dbglog_writeReturn();
-#endif
 
 				*p++ = (v >> 2);
 			}
@@ -815,7 +671,6 @@ void ASCDevice::subTick(int SubTick)
 		n -= actL;
 	}
 
-#if 1
 	if ((1 == s_soundReg801) && s_ascPlaying)
 	{
 		if (((uint16_t)(s_ascFifoInA - s_ascFifoOut)) >= 0x200)
@@ -835,9 +690,6 @@ void ASCDevice::subTick(int SubTick)
 			}
 			else
 			{
-#if ASC_dolog
-				dbglog_WriteNote("setting half flag A");
-#endif
 				if (auto *via2 = rig_->findDevice<VIA2Device>()) via2->iCB1_PulseNtfy();
 				s_soundReg804 |= 0x01;
 			}
@@ -878,9 +730,6 @@ void ASCDevice::subTick(int SubTick)
 				}
 				else
 				{
-#if ASC_dolog
-					dbglog_WriteNote("setting half flag B");
-#endif
 					if (auto *via2 = rig_->findDevice<VIA2Device>()) via2->iCB1_PulseNtfy();
 					s_soundReg804 |= 0x04;
 				}
@@ -906,5 +755,4 @@ void ASCDevice::subTick(int SubTick)
 			}
 		}
 	}
-#endif
 }

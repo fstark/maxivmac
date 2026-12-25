@@ -14,7 +14,6 @@ src/platform/    — Platform backend (ImGui + SDL3 for windowing/audio)
   common/        — Shared platform code: event queue, keyboard map, disk I/O
 src/config/      — Build configuration headers and Mac file format
 src/util/        — Utilities (MacRoman encoding, etc.)
-src/resources/   — Application icon resources
 ```
 
 ## Quick Start (macOS)

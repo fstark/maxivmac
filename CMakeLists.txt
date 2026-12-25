@@ -44,7 +44,6 @@ endif()
 
 # Debug
 set(MINIVMAC_ABNORMAL_REPORTS "0" CACHE STRING "Enable abnormal reports (1/0)")
-set(MINIVMAC_LOCALTALK "0" CACHE STRING "Enable LocalTalk (1/0)")
 
 # ---------------------------------------------------------------------------
 # Source files
@@ -251,7 +250,6 @@ add_dependencies(maxivmac generate_version)
 # Build-time definitions: optional feature toggles
 target_compile_definitions(maxivmac PRIVATE
     "WantAbnormalReports=${MINIVMAC_ABNORMAL_REPORTS}"
-    "EmLocalTalk=${MINIVMAC_LOCALTALK}"
     "HAVE_SDL=1"
 )
 

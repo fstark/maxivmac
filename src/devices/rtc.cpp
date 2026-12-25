@@ -157,22 +157,13 @@ bool RTCDevice::init()
 
 	s_rtc.PARAMRAM[0 + GROUP1_BASE] = 168; /* valid */
 
-#if EmLocalTalk
-	s_rtc.PARAMRAM[2 + GROUP1_BASE] = g_ltNodeHint;
-	/* set to constant instead for testing collisions */
-#else
 	if (g_rig->config().isIIFamily())
 	{
 		s_rtc.PARAMRAM[2 + GROUP1_BASE] = 1;
 		/* node id hint for printer port (AppleTalk) */
 	}
-#endif
 
-#if EmLocalTalk
-	s_rtc.PARAMRAM[3 + GROUP1_BASE] = 0x21;
-#else
 	s_rtc.PARAMRAM[3 + GROUP1_BASE] = 0x22;
-#endif
 	/*
 		serial ports config bits: 4-7 A, 0-3 B
 			useFree   0 Use undefined
@@ -187,7 +178,7 @@ bool RTCDevice::init()
 	s_rtc.PARAMRAM[7 + GROUP1_BASE] = 10;  /* portB, low */
 	s_rtc.PARAMRAM[13 + GROUP1_BASE] = prb_fontLo;
 	s_rtc.PARAMRAM[14 + GROUP1_BASE] = prb_kbdPrintHi;
-	if (g_rig->config().isIIFamily() || EmLocalTalk)
+	if (g_rig->config().isIIFamily())
 	{
 		s_rtc.PARAMRAM[15 + GROUP1_BASE] = 1;
 		/*

@@ -9,8 +9,7 @@
 
 class SerialBackend;
 
-// Internal state remains as file-scope statics in scc.cpp for now
-// due to heavy conditional compilation (EmLocalTalk, SCC_TrackMore).
+// Internal state remains as file-scope statics in scc.cpp for now.
 class SCCDevice : public Device
 {
 public:
@@ -30,8 +29,4 @@ public:
 	// Poll attached backends and deliver received bytes into the SCC.
 	// Called once per 1/60s tick from SixtiethSecondNotify.
 	void serialTick();
-
-#ifdef EmLocalTalk
-	void localTalkTick();
-#endif
 };

@@ -177,9 +177,6 @@ static void SixtiethSecondNotify()
 	if (auto *d = g_rig->findDevice<SonyDevice>()) d->update();
 
 	if (auto *d = g_rig->findDevice<SCCDevice>()) d->serialTick();
-#if EmLocalTalk
-	if (auto *d = g_rig->findDevice<SCCDevice>()) d->localTalkTick();
-#endif
 	if (auto *d = g_rig->findDevice<RTCDevice>()) d->interrupt();
 	if (g_rig->config().emVidCard)
 		if (auto *d = g_rig->findDevice<VideoDevice>()) d->update();
@@ -245,8 +242,8 @@ bool InitEmulation()
 {
 	if (DataDir().empty())
 	{
-		std::fprintf(stderr,
-					 "Warning: maxivmac data directory not found (use --datadir=DIR). Looked in:\n");
+		std::fprintf(
+			stderr, "Warning: maxivmac data directory not found (use --datadir=DIR). Looked in:\n");
 		for (auto &c : DataDirCandidates(""))
 			std::fprintf(stderr, "  %s\n", c.c_str());
 		std::fprintf(stderr, "Trap names, low-memory globals and guest text capture are "

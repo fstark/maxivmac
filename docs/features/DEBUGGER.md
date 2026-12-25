@@ -33,7 +33,7 @@ Without `--debugger`, the emulator runs normally — zero overhead.
 
 ```
 maxivmac --debugger --dbg-script=shared.dbg disk.hfs
-maxivmac --debugserver --dbg-script=debug_create.dbg disk.hfs
+maxivmac --debugserver --dbg-script=trace.dbg disk.hfs
 ```
 
 `--dbg-script=FILE` loads FILE and executes every line as a debugger

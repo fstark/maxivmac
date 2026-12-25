@@ -44,10 +44,6 @@ extern uint32_t g_pbufSize[NumPbufs];
 extern uint32_t g_theKeys[4];
 extern bool g_mouseButtonState;
 
-#if EmLocalTalk
-extern uint32_t g_entropyPool[2];
-extern uint32_t g_ltMyStamp;
-#endif
 
 /* --- function prototypes --- */
 /* NOTE: Functions already declared in platform/platform.h are NOT
@@ -82,9 +78,4 @@ bool dbglog_ReserveAlloc();
 #define dbglog_close dbglog_close0
 #define dbglog_open dbglog_open0
 #define dbglog_write dbglog_write0
-#endif
-
-#if EmLocalTalk
-void EntropyPoolAddPtr(uint8_t *p, uint32_t n);
-void LT_PickStampNodeHint();
 #endif

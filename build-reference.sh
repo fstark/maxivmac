@@ -10,7 +10,7 @@ if [ ! -x ./setup_t ]; then
 fi
 
 # Copy Mac II ROM into reference directory
-cp "$ROOT/extras/roms/MacII.ROM" "$ROOT/reference/MacII.ROM"
+cp "$ROOT/data/roms/MacII.ROM" "$ROOT/reference/MacII.ROM"
 
 # Generate Xcode project for Mac II
 ./setup_t -maintainer "egon.rath@gmail.com" \
