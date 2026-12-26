@@ -34,7 +34,8 @@ jobs:
           libgl-dev libgles-dev libegl-dev \
           libwayland-dev libxkbcommon-dev wayland-protocols \
           libasound2-dev libpulse-dev libpipewire-0.3-dev \
-          libdbus-1-dev libdecor-0-dev
+          libdbus-1-dev libdecor-0-dev \
+          dosfstools exfatprogs
 
     - name: Build SDL3 from source
       run: |
@@ -54,6 +55,10 @@ jobs:
 
     - name: Unit tests
       run: ctest --test-dir bld/linux --output-on-failure
+
+    - name: USB stick tests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: sh test/run_usb_tests.sh bld/linux/tests
 
     - name: Golden tests
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}

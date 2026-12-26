@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <random>
@@ -688,7 +689,11 @@ TEST_CASE("COW: changes are not applied to a copy of a missing image")
 		CHECK(message.find(path.filename().string()) != std::string::npos);
 
 		/* The user's way out */
-		fs::remove(path);
+		CHECK(disk.recover().error().leftover == path);
+		const Bytes before = ReadWhole(copy);
+		REQUIRE(CowFile::discardLeftover(copy, path));
+		CHECK(disk.cowCount() == 0);
+		CHECK(ReadWhole(copy) == before);
 		CHECK(disk.open()->flush());
 	}
 }
@@ -727,6 +732,114 @@ TEST_CASE("COW: a renamed image is known from its copies")
 	const Bytes copy = ReadWhole(old);
 	disk.checkRecovers();
 	CHECK(ReadWhole(old) == copy);
+}
+
+TEST_CASE("COW: only changes left for another file can be discarded")
+{
+	Disk disk;
+	const fs::path copy = disk.folder.path / "copy.img";
+	const fs::path away = disk.folder.path / "away.img";
+	CopyWithDate(disk.image, copy);
+	{
+		auto cow = disk.open();
+		disk.makeChanges(*cow);
+		CHECK(CowFile::discardLeftover(copy, cow->path()).error().kind == Kind::InUse);
+	}
+	const fs::path path = fs::directory_iterator(disk.cows)->path();
+	const auto isKept = [&](const fs::path &image)
+	{
+		const auto result = CowFile::discardLeftover(image, path);
+		return !result && result.error().kind == Kind::NotAllowed && disk.cowCount() == 1;
+	};
+	CHECK(isKept(disk.image)); // its own image
+	CHECK(isKept(copy));	   // that image is still there
+
+	/* It came back between the question and the answer */
+	fs::rename(disk.image, away);
+	CHECK(CowFile::recover(copy, disk.cows).error().leftover == path);
+	fs::rename(away, disk.image);
+	CHECK(isKept(copy));
+
+	/* Changed, but still the same file: the user must look into it */
+	Patch(disk.image, 9 * kPiece, {1, 2, 3});
+	const auto changed = disk.recover();
+	REQUIRE_FALSE(changed);
+	CHECK(changed.error().leftover.empty());
+	CHECK(isKept(disk.image));
+
+	/* Replaced, even by an image of another size */
+	fs::rename(disk.image, away);
+	WriteWhole(disk.image, Pattern(kPiece, 9));
+	CHECK(disk.recover().error().leftover == path);
+	REQUIRE(CowFile::discardLeftover(disk.image, path));
+	CHECK(ReadWhole(disk.image) == Pattern(kPiece, 9));
+	CHECK(disk.cowCount() == 0);
+	CHECK(CowFile::discardLeftover(disk.image, path)); // nothing left is fine
+}
+
+/* ── USB sticks ───────────────────────────────────────── */
+
+namespace
+{
+
+/* Takes out the disk that has the temporary folder, and puts it back.  False
+   if we can't here: see run_usb_tests.sh. */
+bool Remount()
+{
+	const char *command = std::getenv("MAXIVMAC_TEST_REMOUNT");
+	if (command == nullptr) return false;
+	REQUIRE(std::system(command) == 0);
+	return true;
+}
+
+} // namespace
+
+TEST_CASE("COW: USB stick taken out after a crash")
+{
+	Disk disk;
+	disk.crash();
+	if (!Remount()) return;
+	disk.checkRecovers();
+}
+
+TEST_CASE("COW: USB stick with images copied together")
+{
+	/* FAT counts in steps of 10 ms or 2 s: everything but the contents is the same */
+	Disk disk;
+	const fs::path other = disk.folder.path / "other.img";
+	const Bytes contents = Pattern(kDiskSize, 9);
+	WriteWhole(other, contents);
+	fs::last_write_time(other, fs::last_write_time(disk.image));
+	disk.crash();
+	if (!Remount()) return;
+
+	fs::remove(disk.image);
+	const auto result = CowFile::recover(other, disk.cows);
+	REQUIRE(result);
+	CHECK(result->flushed == 0);
+	CHECK(result->leftAlone.size() == 1);
+	CHECK(ReadWhole(other) == contents);
+}
+
+TEST_CASE("COW: USB stick with a renamed image")
+{
+	/* Recognised or refused, depending on the system, but never lost */
+	Disk disk;
+	const fs::path path = disk.crash();
+	if (!Remount()) return;
+	const Bytes before = ReadWhole(disk.image);
+	const fs::path renamed = disk.folder.path / "renamed.img";
+	fs::rename(disk.image, renamed);
+	disk.image = renamed;
+	const auto result = disk.recover();
+	if (result)
+		CHECK(disk.imageIsRight());
+	else
+	{
+		CHECK(result.error().leftover == path);
+		CHECK(ReadWhole(renamed) == before);
+		CHECK(disk.cowCount() == 1);
+	}
 }
 
 /* ── Hosts that refuse ────────────────────────────────── */

@@ -43,6 +43,9 @@ struct CowError
 	Kind kind = Kind::Failed;
 	std::string message; // for the user; names the files
 	std::error_code code;
+	// The changes in this COW file were left for another image, so the user can be
+	// offered to discard them: discardLeftover()
+	std::filesystem::path leftover{};
 };
 
 template <typename T> using CowResult = std::expected<T, CowError>;
@@ -74,6 +77,11 @@ public:
 	// any image.  After an error, the image must not be used: it would lose them.
 	static CowResult<Recovery> recover(const std::filesystem::path &image,
 									   const std::filesystem::path &folder);
+
+	// What the user chose after an error with a "leftover" for this image.  Refused if
+	// the changes are for this image after all, or if their own image is back.
+	static CowResult<void> discardLeftover(const std::filesystem::path &image,
+										   const std::filesystem::path &leftover);
 
 	~CowFile();
 	CowFile(const CowFile &) = delete;
@@ -112,6 +120,7 @@ private:
 													  CowHeader header);
 	static CowResult<std::unique_ptr<CowFile>> load(const std::filesystem::path &path,
 													bool asOriginal);
+	static CowResult<std::unique_ptr<CowFile>> lockLeftover(const std::filesystem::path &path);
 	static CowResult<bool> flushLeftover(const std::filesystem::path &path,
 										 const std::filesystem::path &image);
 	CowResult<void> loadTable();
@@ -119,6 +128,7 @@ private:
 	CowResult<void> attachCowFile();
 	void attach(std::shared_ptr<CowFile> original);
 	bool isSameFile() const;
+	std::unexpected<CowError> refuseOtherFile() const;
 	CowResult<void> checkImage() const;
 
 	uint64_t pieceCount() const;

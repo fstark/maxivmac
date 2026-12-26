@@ -12,6 +12,9 @@
 #ifdef __APPLE__
 #include <sys/attr.h>
 #endif
+#ifdef __linux__
+#include <sys/vfs.h>
+#endif
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -268,6 +271,19 @@ std::array<uint8_t, 16> VolumeOf(int fd)
 }
 #endif
 
+#ifdef __linux__
+/* There, FAT and exFAT make up the file numbers each time the disk is mounted */
+bool IsOnFat(int fd)
+{
+	constexpr uint32_t kFat = 0x4d44;
+	constexpr uint32_t kExFat = 0x2011bab0;
+	struct statfs info{};
+	if (fstatfs(fd, &info) != 0) return false;
+	const auto type = static_cast<uint32_t>(info.f_type);
+	return type == kFat || type == kExFat;
+}
+#endif
+
 int OpenRetrying(const fs::path &path, int flags)
 {
 	int fd;
@@ -415,6 +431,14 @@ std::expected<FileID, std::error_code> HostFile::id() const
 	struct statx more{};
 	if (statx(fd, "", AT_EMPTY_PATH, STATX_BTIME, &more) == 0 && (more.stx_mask & STATX_BTIME) != 0)
 		id.created = int64_t{more.stx_btime.tv_sec} * 1'000'000'000 + more.stx_btime.tv_nsec;
+#endif
+#ifdef __linux__
+	if (IsOnFat(fd))
+	{
+		constexpr int64_t kStep = 10'000'000; // all that the disk keeps of the time
+		id.number = 0;
+		id.created -= id.created % kStep;
+	}
 #endif
 	return id;
 }
