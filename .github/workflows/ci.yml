@@ -114,6 +114,7 @@ jobs:
           ${{ matrix.pkg-prefix }}-ninja
           ${{ matrix.pkg-prefix }}-sdl3
           git
+          diffutils
 
     - name: Checkout
       uses: actions/checkout@v4

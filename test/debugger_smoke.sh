@@ -172,8 +172,10 @@ check "help mentions console" "help info
 quit" "console"
 
 # Tests 29-30: PC is the address of the instruction about to run (DBG-1)
-START=$(xxd -s 4 -l 4 -p -u "$ROM")     # reset vector
-OPCODE=$(xxd -s $((0x$START & 0xFFFF)) -l 2 -p -u "$ROM")
+# hex OFFSET LENGTH: bytes of the ROM
+hex() { od -An -v -tx1 -j "$1" -N "$2" "$ROM" | tr -d ' \n' | tr a-f A-F; }
+START=$(hex 4 4)     # reset vector
+OPCODE=$(hex $((0x$START & 0xFFFF)) 2)
 check "PC at the first instruction" "quit" "\$$START: $OPCODE"
 check "info reg PC" "info reg
 quit" "PC=$START"
