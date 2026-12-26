@@ -573,7 +573,7 @@ static void StartRecorder()
 		rc.mode = RecorderMode::Record;
 		rc.goldenPath = s_launchConfig.recordPath;
 	}
-	else if (!s_launchConfig.verifyPath.empty())
+	if (!s_launchConfig.verifyPath.empty())
 	{
 		rc.mode = RecorderMode::Verify;
 		rc.goldenPath = s_launchConfig.verifyPath;
@@ -584,7 +584,7 @@ static void StartRecorder()
 		rc.textLog = TextLog::CpuAndIo;
 		rc.textPath = s_launchConfig.tracePath;
 	}
-	else if (!s_launchConfig.traceCpuPath.empty())
+	if (!s_launchConfig.traceCpuPath.empty())
 	{
 		rc.textLog = TextLog::CpuOnly;
 		rc.textPath = s_launchConfig.traceCpuPath;

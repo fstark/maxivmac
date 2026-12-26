@@ -804,6 +804,19 @@ t_record_speed() {
 }
 run record_speed t_record_speed
 
+t_record_refused() {
+	begin "$1" short
+	rec MacPlus --trace=a.txt --trace-cpu=b.txt
+	expect_rc 1
+	expect_out 'trace and --trace-cpu are mutually exclusive'
+	rec MacPlus --record=a.golden --verify=b.golden
+	expect_rc 1
+	expect_out 'record and --verify are mutually exclusive'
+	expect_no_file "$T/cwd/a.golden"
+	end
+}
+run record_refused t_record_refused
+
 # ── Report ─────────────────────────────────────────────────────────────
 
 wait

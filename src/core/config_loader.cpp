@@ -615,6 +615,18 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		std::exit(1);
 	}
 
+	if (!lc.recordPath.empty() && !lc.verifyPath.empty())
+	{
+		std::fprintf(stderr, "Error: --record and --verify are mutually exclusive\n");
+		std::exit(1);
+	}
+
+	if (!lc.tracePath.empty() && !lc.traceCpuPath.empty())
+	{
+		std::fprintf(stderr, "Error: --trace and --trace-cpu are mutually exclusive\n");
+		std::exit(1);
+	}
+
 	if (lc.unthrottled && !lc.headless)
 	{
 		std::fprintf(stderr, "Error: --unthrottled needs --headless\n");
