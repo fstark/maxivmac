@@ -50,17 +50,10 @@ What we get:
 
 The setting is per disk. Flush is the default, and behaves like a normal disk.
 
-*(proposed)* In a `.mac` file, a second key, in the same list as `disk`, so the
-order of the lines still decides which disk starts the Mac:
-
-```
-disk         = @disks/plus-608.hfs     # flush
-disk-discard = @disks/demo.hfs         # discard
-```
-
-A path can contain spaces and commas, so an option after the path would be
-ambiguous. Older versions stop on the unknown key, which is better than writing to
-an image that was meant to stay intact.
+It is an attribute of the mounted disk, not another kind of disk. How a `.mac` file
+says so is left open: today, a `disk` line holds only a path, with no place for
+attributes, and a new key for each one would not scale. That is a question for the
+`.mac` format, not for this design.
 
 *(proposed)* On the command line, `--discard-disks` makes every disk of that run
 discard, whatever the `.mac` file says.
@@ -77,6 +70,17 @@ discard, whatever the `.mac` file says.
 puts the hard disks back. An eject alone therefore can't mean "discard".
 *(proposed)* A discard disk keeps its changes until that Mac is closed, even if the
 user ejects it and puts it back.
+
+### Changing it during a run
+
+The mode is a field in the COW file's header, so it can change while the Mac runs. It
+applies to everything written since the disk was mounted, or since its last flush.
+*(proposed)* The details:
+
+- **Flush to discard:** always possible. The lock on the image becomes a shared one.
+- **Discard to flush:** needs the exclusive lock and an image we can write to. It is
+  refused, with the reason, if another emulator uses the image, or if it is a shipped
+  disk used directly.
 
 ### Images we can't write to
 
@@ -264,7 +268,8 @@ Each step leaves the emulator working:
 1. The library, with unit tests.
 2. Every disk through it, in flush mode, with recovery, `std::exit()` and Windows locks.
 3. Disk Copy checksums at flush.
-4. Discard: the `.mac` key, the option, shipped disks without a copy.
+4. Discard: the command-line option, changing the mode during a run, shipped disks
+   without a copy. The `.mac` setting follows once its syntax is decided.
 5. `checkpoint` on top of it; `s_changes` goes away.
 
 ### Tests
@@ -275,6 +280,7 @@ Each step leaves the emulator working:
 - Change, replace, move or delete the original between two runs.
 - Two emulators in discard mode on one image, which stays identical.
 - Restart in discard mode keeps the changes.
+- Change the mode during a run, both ways, and when it must be refused.
 - Data folder full, image not writable.
 - Disk speed before and after.
 
