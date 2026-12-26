@@ -196,12 +196,26 @@ bool DeleteIfDisposable(const fs::path &path)
 
 enum class Owner
 {
-	ThisImage,
+	ThisImage, // or one that we can't tell from it: checkImage() decides
 	OtherImage,
 	MissingImage
 };
 
-/* Whose changes are they?  By path, or by contents if the image was moved. */
+bool IsFile(const fs::path &path, const FileID &id)
+{
+	const auto file = HostFile::open(path, HostFile::Access::ReadOnly, HostFile::Lock::None);
+	return file && file->id() == id;
+}
+
+/* Could it be the image of these changes, or a copy of it? */
+bool LooksLikeOriginal(const HostFile &image, const CowHeader &header)
+{
+	if (image.size() != header.diskSize) return false;
+	return image.modified() == header.originalDate ||
+		   (header.originalChecksum && ChecksumOf(image) == header.originalChecksum);
+}
+
+/* Whose changes are they? */
 Owner OwnerOf(const CowHeader &header, const fs::path &image)
 {
 	/* Never flushed, see openOn() */
@@ -209,13 +223,13 @@ Owner OwnerOf(const CowHeader &header, const fs::path &image)
 
 	std::error_code ec;
 	const fs::path recorded = PathFromUtf8(header.originalPath);
-	if (fs::exists(recorded, ec))
-		return fs::equivalent(recorded, image, ec) ? Owner::ThisImage : Owner::OtherImage;
-
-	if (!header.originalChecksum) return Owner::MissingImage;
+	if (fs::equivalent(recorded, image, ec)) return Owner::ThisImage;
 	const auto file = HostFile::open(image, HostFile::Access::ReadOnly, HostFile::Lock::None);
-	if (!file || file->size() != header.diskSize) return Owner::MissingImage;
-	return ChecksumOf(*file) == header.originalChecksum ? Owner::ThisImage : Owner::MissingImage;
+	if (file && file->id() == header.originalFile) return Owner::ThisImage; // it was renamed
+	/* While the original is there, a copy of it is just another image */
+	if (IsFile(recorded, header.originalFile)) return Owner::OtherImage;
+	if (file && LooksLikeOriginal(*file, header)) return Owner::ThisImage;
+	return fs::exists(recorded, ec) ? Owner::OtherImage : Owner::MissingImage;
 }
 
 CowError ErrorForMissingImage(const FoundFile &found)
@@ -315,8 +329,10 @@ CowResult<std::unique_ptr<CowFile>> CowFile::open(const fs::path &image, const f
 
 	const auto size = opened->file.size();
 	const auto date = opened->file.modified();
+	const auto id = opened->file.id();
 	if (!size) return Fail(Kind::Failed, "Cannot read " + Quoted(fullPath), size.error());
 	if (!date) return Fail(Kind::Failed, "Cannot read " + Quoted(fullPath), date.error());
+	if (!id) return Fail(Kind::Failed, "Cannot read " + Quoted(fullPath), id.error());
 
 	CowHeader header;
 	/* Several emulators can use a read-only image.  Its COW file stays empty, and
@@ -325,6 +341,7 @@ CowResult<std::unique_ptr<CowFile>> CowFile::open(const fs::path &image, const f
 	header.mode = isReadOnly ? CowMode::Discard : mode;
 	header.diskSize = *size;
 	header.originalPath = Utf8FromPath(fullPath);
+	header.originalFile = *id;
 	header.originalDate = *date;
 	auto cow = create(folder, std::move(header));
 	if (!cow) return cow;
@@ -442,6 +459,15 @@ void CowFile::attach(std::shared_ptr<CowFile> original)
 	++original_->basedOnThis_;
 }
 
+/* The very same one, perhaps renamed.  Where there is no creation time, the number
+   may have been given to a copy, so only the original path counts. */
+bool CowFile::isSameFile() const
+{
+	std::error_code ec;
+	if (fs::equivalent(PathFromUtf8(header_.originalPath), image_->path(), ec)) return true;
+	return header_.originalFile.created != 0 && image_->id() == header_.originalFile;
+}
+
 /* Is it still the image that the changes were made for? */
 CowResult<void> CowFile::checkImage() const
 {
@@ -452,6 +478,12 @@ CowResult<void> CowFile::checkImage() const
 											   " was made from it");
 	};
 	if (image_->size() != size()) return changed();
+	if (!isSameFile())
+		return Fail(Kind::OriginalChanged,
+					"The disk image " + Quoted(image_->path()) +
+						" is not the file that the changes in " + Quoted(path_) +
+						" were made for, so they are not applied. To use it without them, "
+						"delete that second file");
 	/* An interrupted flush has changed the date and the contents */
 	if (header_.state == State::Flushing) return {};
 	if (image_->modified() == header_.originalDate) return {};

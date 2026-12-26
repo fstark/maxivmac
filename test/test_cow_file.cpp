@@ -18,6 +18,7 @@
 #include <random>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -611,6 +612,76 @@ TEST_CASE("COW: an image changed under a running Mac is not written")
 	CHECK(ReadWhole(disk.image) == changed);
 	CHECK(disk.cowCount() == 1);
 #endif
+}
+
+/* ── Not the same file ────────────────────────────────── */
+
+namespace
+{
+
+/* A copy, with the date of the original as cp -p and our own copies keep it */
+void CopyWithDate(const fs::path &from, const fs::path &to)
+{
+	/* Some file systems count creation times in steps of a few milliseconds */
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	const auto date = fs::last_write_time(from);
+	fs::copy_file(from, to);
+	fs::last_write_time(to, date);
+}
+
+} // namespace
+
+TEST_CASE("COW: changes are not applied to a copy of a missing image")
+{
+	/* Every user's disk starts as a copy of a shipped one */
+	for (const bool withChecksum : {false, true})
+	{
+		CAPTURE(withChecksum);
+		Disk disk;
+		const fs::path original = disk.image;
+		const fs::path copy = disk.folder.path / "template.img";
+		CopyWithDate(disk.image, copy);
+		/* Only one thing in common: the date, or the contents */
+		if (withChecksum) Disk::age(copy);
+		const fs::path path = disk.crash(withChecksum);
+
+		/* While the original is there, the copy is just another image */
+		const auto result = CowFile::recover(copy, disk.cows);
+		REQUIRE(result);
+		CHECK(result->flushed == 0);
+		CHECK(result->leftAlone.empty());
+		CHECK(CowFile::open(copy, disk.cows, CowMode::Discard).value()->discard());
+
+		fs::remove(original);
+		disk.image = copy;
+		disk.checkRefuses(Kind::OriginalChanged);
+		const std::string message = disk.recover().error().message;
+		CAPTURE(message);
+		CHECK(message.find("template.img") != std::string::npos);
+		CHECK(message.find(path.filename().string()) != std::string::npos);
+
+		/* The user's way out */
+		fs::remove(path);
+		CHECK(disk.open()->flush());
+	}
+}
+
+TEST_CASE("COW: a renamed image is known from its copies")
+{
+	Disk disk;
+	disk.crash();
+	/* Even half-written, and with a copy at its old place */
+	{
+		const auto interruption = Interruption::killAt(3); // state, sync, one run
+		CHECK_THROWS_AS((void)disk.recover(), Killed);
+	}
+	const fs::path old = disk.image;
+	disk.image = disk.folder.path / "renamed.img";
+	fs::rename(old, disk.image);
+	CopyWithDate(disk.image, old);
+	const Bytes copy = ReadWhole(old);
+	disk.checkRecovers();
+	CHECK(ReadWhole(old) == copy);
 }
 
 /* ── Hosts that refuse ────────────────────────────────── */

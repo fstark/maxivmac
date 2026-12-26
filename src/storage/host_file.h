@@ -5,6 +5,7 @@
    threads can read one file. */
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -14,6 +15,17 @@
 
 namespace storage
 {
+
+// Which file it is, whatever its name.  A file that is renamed keeps it, a copy
+// doesn't get it.
+struct FileID
+{
+	std::array<uint8_t, 16> volume{}; // zeros where nothing lasting tells it
+	uint64_t number = 0;			  // may be given again once the file is deleted
+	int64_t created = 0;			  // nanoseconds since 1970; 0 where it isn't known
+
+	bool operator==(const FileID &) const = default;
+};
 
 class HostFile
 {
@@ -55,6 +67,7 @@ public:
 	std::expected<uint64_t, std::error_code> size() const;
 	// When it was last modified, in nanoseconds since 1970
 	std::expected<int64_t, std::error_code> modified() const;
+	std::expected<FileID, std::error_code> id() const;
 
 	// False if a lock was asked for on a disk that doesn't have them
 	bool isLocked() const { return isLocked_; }

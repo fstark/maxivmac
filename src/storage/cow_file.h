@@ -36,8 +36,8 @@ struct CowError
 		InUse,	// by another program
 		Damaged,
 		OriginalMissing,
-		OriginalChanged,
-		NeedsRecovery, // changes are left from before: recover() first
+		OriginalChanged, // or another file, perhaps a copy
+		NeedsRecovery,	 // changes are left from before: recover() first
 		NotAllowed
 	};
 	Kind kind = Kind::Failed;
@@ -118,6 +118,7 @@ private:
 	CowResult<void> attachImage(const std::filesystem::path &image, bool asOriginal);
 	CowResult<void> attachCowFile();
 	void attach(std::shared_ptr<CowFile> original);
+	bool isSameFile() const;
 	CowResult<void> checkImage() const;
 
 	uint64_t pieceCount() const;

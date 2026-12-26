@@ -16,6 +16,9 @@
 		 76  original: length of its path
 		 80  original: ID, 16 bytes
 		 96  checksum of the header, computed with zeros here, 16 bytes
+		112  original: which file it is: volume, 16 bytes
+		128  original: file number, 64 bits
+		136  original: creation time, 64 bits
 		256  original: path
 
 	What changes after the creation is in the first 512 bytes, which a disk
@@ -52,6 +55,9 @@ constexpr size_t kHasChecksumAt = 72;
 constexpr size_t kPathLengthAt = 76;
 constexpr size_t kOriginalIDAt = 80;
 constexpr size_t kHeaderChecksumAt = 96;
+constexpr size_t kFileVolumeAt = 112;
+constexpr size_t kFileNumberAt = 128;
+constexpr size_t kFileCreatedAt = 136;
 constexpr size_t kPathAt = 256;
 constexpr size_t kMaxPathLength = CowHeader::kSize - kPathAt;
 
@@ -103,6 +109,9 @@ CowHeader::Bytes CowHeader::encode() const
 	Put(&bytes[kHasChecksumAt], uint32_t{originalChecksum.has_value()});
 	Put(&bytes[kPathLengthAt], static_cast<uint32_t>(originalPath.size()));
 	std::ranges::copy(originalID, &bytes[kOriginalIDAt]);
+	std::ranges::copy(originalFile.volume, &bytes[kFileVolumeAt]);
+	Put(&bytes[kFileNumberAt], originalFile.number);
+	Put(&bytes[kFileCreatedAt], originalFile.created);
 	std::ranges::copy(originalPath, &bytes[kPathAt]);
 	std::ranges::copy(HeaderChecksum(bytes), &bytes[kHeaderChecksumAt]);
 	return bytes;
@@ -124,6 +133,10 @@ CowHeader CowHeader::decode(const Bytes &bytes)
 					header.originalChecksum->begin());
 	}
 	std::copy_n(&bytes[kOriginalIDAt], header.originalID.size(), header.originalID.begin());
+	FileID &file = header.originalFile;
+	std::copy_n(&bytes[kFileVolumeAt], file.volume.size(), file.volume.begin());
+	file.number = Get<uint64_t>(&bytes[kFileNumberAt]);
+	file.created = Get<int64_t>(&bytes[kFileCreatedAt]);
 	const size_t length = std::min<size_t>(Get<uint32_t>(&bytes[kPathLengthAt]), kMaxPathLength);
 	header.originalPath.assign(bytes.begin() + kPathAt, bytes.begin() + kPathAt + length);
 	return header;

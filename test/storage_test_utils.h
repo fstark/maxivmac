@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <ios>
 #include <iterator>
 #include <string>
@@ -153,6 +154,18 @@ public:
 				return op == storage::HostFileOp::Delete
 						   ? std::make_error_code(std::errc::permission_denied)
 						   : std::error_code{};
+			});
+	}
+
+	/* Something that happens once, just before the first such operation */
+	static Interruption before(storage::HostFileOp when, std::function<void()> action)
+	{
+		return Interruption(
+			[when, action = std::move(action),
+			 isDone = false](storage::HostFileOp op, const std::filesystem::path &) mutable
+			{
+				if (op == when && !std::exchange(isDone, true)) action();
+				return std::error_code{};
 			});
 	}
 

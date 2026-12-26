@@ -124,7 +124,7 @@ The header, in little-endian:
 | Disk size | In bytes. It never changes, and is also the size of the original |
 | Kind of original | Image or COW file |
 | Original: path | Where to find it |
-| Original: date, checksum | For an image |
+| Original: file, date, checksum | For an image. The file is its number on the host, its creation time and its volume |
 | Original: ID | For a COW file |
 | Checksum of the header | Refuse a damaged one |
 
@@ -183,8 +183,8 @@ the header. That is what the *flushing* state is for: in that state, only the si
 checked. The limit is that we can't notice if someone replaces the image by another
 one of the same size between the interruption and the next mount.
 
-**If the image is moved after an interrupted flush**, we can't recognise it, and it is
-mounted half-written. We accept this: the message says that an image is missing, and which
+**If the image is moved to another volume after an interrupted flush**, we can't recognise
+it, and it is mounted half-written. We accept this: the message says that an image is missing, and which
 file has its changes.
 
 **If another program changes the image while the Mac runs**, despite the lock, the flush is
@@ -202,9 +202,17 @@ When an image is mounted, in either mode, we first look for a COW file left behi
    message names both files. To go on without the changes, the user deletes the COW file.
    *(proposed)* Mounting anyway would create a second set of changes for the same image.
 
-A flush file is found by the path of its image. *(proposed)* If there is nothing at
-that path any more, an image with the same size and checksum is accepted, in case it
-was moved. A flush file is never deleted because its image is missing: it may be
+A flush file is found by the path of its image, or by which file it is on the host, so an
+image that was renamed or moved on the same volume is still recognised. Changes are never
+applied to a copy, even an identical one: every user's disk starts as a copy of a shipped one.
+
+If the original is gone and an image looks like it (same size, and same date or checksum),
+we can't know if it was moved from another volume or is just a copy. **It is not mounted**,
+and the message names both files. There is no way to force it: to go on without the changes,
+the user deletes the COW file. While the original is still there, its copies are mounted
+normally. Where the host has no creation times, only the path is trusted.
+
+A flush file is never deleted because its image is missing: it may be
 the only copy of someone's work.
 
 **If the header of a COW file is damaged**, we can't tell which image it is for. The disk is

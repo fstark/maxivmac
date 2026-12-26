@@ -51,6 +51,7 @@ struct CowHeader
 	OriginalKind originalKind = OriginalKind::Image;
 	std::string originalPath; // UTF-8
 	// For an image.  Its size is the disk's
+	FileID originalFile;
 	int64_t originalDate = 0; // nanoseconds since 1970
 	std::optional<Checksum> originalChecksum;
 	// For a COW file

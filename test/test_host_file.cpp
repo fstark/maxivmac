@@ -109,6 +109,25 @@ TEST_CASE("Host file: modification date")
 	CHECK(date - dateOf() == 10'000'000'000);
 }
 
+TEST_CASE("Host file: which file it is")
+{
+	TempFolder folder("maxivmac_host_file");
+	const auto idOf = [&](const char *name)
+	{ return HostFile::open(folder.path / name, Access::ReadOnly, Lock::None)->id().value(); };
+	WriteWhole(folder.path / "file", Pattern(10, 1));
+	const storage::FileID id = idOf("file");
+	CHECK(id.created > 1'700'000'000'000'000'000); // 2023: the systems of our CI all have it
+	WriteWhole(folder.path / "file", Pattern(20, 2));
+	CHECK(idOf("file") == id);
+	fs::copy_file(folder.path / "file", folder.path / "copy");
+	CHECK_FALSE(idOf("copy") == id);
+	fs::rename(folder.path / "file", folder.path / "renamed");
+	CHECK(idOf("renamed") == id);
+#ifdef __APPLE__ // where a copy can keep the creation time
+	CHECK(id.volume != storage::FileID{}.volume);
+#endif
+}
+
 TEST_CASE("Host file: positions above 4 GB")
 {
 	TempFolder folder("maxivmac_host_file");

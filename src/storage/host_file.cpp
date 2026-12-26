@@ -9,6 +9,9 @@
 #include <cstddef>
 #include <utility>
 
+#ifdef __APPLE__
+#include <sys/attr.h>
+#endif
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -97,6 +100,14 @@ OVERLAPPED PositionAt(uint64_t offset)
 	return position;
 }
 
+/* Windows counts in 100 ns since 1601 */
+int64_t NanosecondsFrom(const FILETIME &time)
+{
+	constexpr int64_t kFrom1601To1970 = 116444736000000000;
+	const uint64_t ticks = (uint64_t{time.dwHighDateTime} << 32) | time.dwLowDateTime;
+	return (static_cast<int64_t>(ticks) - kFrom1601To1970) * 100;
+}
+
 } // namespace
 
 /* The sharing mode is the lock: it says what the others may do meanwhile */
@@ -181,13 +192,23 @@ std::expected<uint64_t, std::error_code> HostFile::size() const
 
 std::expected<int64_t, std::error_code> HostFile::modified() const
 {
-	/* Windows counts in 100 ns since 1601 */
-	constexpr int64_t kFrom1601To1970 = 116444736000000000;
 	FILETIME time{};
 	if (!GetFileTime(HandleFrom(handle_), nullptr, nullptr, &time))
 		return std::unexpected(LastError());
-	const uint64_t ticks = (uint64_t{time.dwHighDateTime} << 32) | time.dwLowDateTime;
-	return (static_cast<int64_t>(ticks) - kFrom1601To1970) * 100;
+	return NanosecondsFrom(time);
+}
+
+std::expected<FileID, std::error_code> HostFile::id() const
+{
+	BY_HANDLE_FILE_INFORMATION info{};
+	if (!GetFileInformationByHandle(HandleFrom(handle_), &info))
+		return std::unexpected(LastError());
+	FileID id;
+	for (size_t i = 0; i < sizeof info.dwVolumeSerialNumber; ++i)
+		id.volume[i] = static_cast<uint8_t>(info.dwVolumeSerialNumber >> (8 * i));
+	id.number = (uint64_t{info.nFileIndexHigh} << 32) | info.nFileIndexLow;
+	id.created = NanosecondsFrom(info.ftCreationTime);
+	return id;
 }
 
 std::error_code DeleteHostFile(const fs::path &path)
@@ -219,6 +240,29 @@ int DescriptorFrom(intptr_t handle)
 {
 	return static_cast<int>(handle);
 }
+
+int64_t NanosecondsFrom(const timespec &time)
+{
+	return int64_t{time.tv_sec} * 1'000'000'000 + time.tv_nsec;
+}
+
+#ifdef __APPLE__
+/* Copies can keep the creation time there.  st_dev can change when the computer
+   starts again, the UUID can't. */
+std::array<uint8_t, 16> VolumeOf(int fd)
+{
+	attrlist wanted{};
+	wanted.bitmapcount = ATTR_BIT_MAP_COUNT;
+	wanted.volattr = ATTR_VOL_INFO | ATTR_VOL_UUID;
+	struct
+	{
+		uint32_t length;
+		std::array<uint8_t, 16> uuid;
+	} found{};
+	const bool ok = fgetattrlist(fd, &wanted, &found, sizeof found, 0) == 0;
+	return ok && found.length == sizeof found ? found.uuid : std::array<uint8_t, 16>{};
+}
+#endif
 
 int OpenRetrying(const fs::path &path, int flags)
 {
@@ -338,7 +382,27 @@ std::expected<int64_t, std::error_code> HostFile::modified() const
 #else
 	const timespec &time = info.st_mtim;
 #endif
-	return int64_t{time.tv_sec} * 1'000'000'000 + time.tv_nsec;
+	return NanosecondsFrom(time);
+}
+
+std::expected<FileID, std::error_code> HostFile::id() const
+{
+	const int fd = DescriptorFrom(handle_);
+	struct stat info{};
+	if (fstat(fd, &info) != 0) return std::unexpected(LastError());
+	FileID id;
+	id.number = info.st_ino;
+#if defined(__APPLE__)
+	id.created = NanosecondsFrom(info.st_birthtimespec);
+	id.volume = VolumeOf(fd);
+#elif defined(__linux__) && defined(STATX_BTIME)
+	/* Without the volume: st_dev can change when the computer starts again.  The
+	   creation time is enough, as no program can choose it here. */
+	struct statx more{};
+	if (statx(fd, "", AT_EMPTY_PATH, STATX_BTIME, &more) == 0 && (more.stx_mask & STATX_BTIME) != 0)
+		id.created = int64_t{more.stx_btime.tv_sec} * 1'000'000'000 + more.stx_btime.tv_nsec;
+#endif
+	return id;
 }
 
 std::error_code DeleteHostFile(const fs::path &path)
