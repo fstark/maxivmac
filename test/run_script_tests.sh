@@ -804,6 +804,9 @@ run no_disk t_no_start 3 "cannot open disk image 'nope.hfs': No such file" \
 	"--model=MacPlus disk.hfs nope.hfs"
 run no_disks t_no_start 3 "The disk image 'nope2.hfs' can't be opened" \
 	"--model=MacPlus nope.hfs disk.hfs nope2.hfs" # not only the first
+mkdir -p "$WORK/folder"
+run folder_disk t_no_start 3 "The disk image '$WORK/folder' can't be opened" \
+	"--model=MacPlus $WORK/folder"
 printf 'name = X\nmodel = Plus\ndisk = %s\n' "$WORK/nope.hfs" >"$WORK/no-disk.mac"
 run no_disk_mac t_no_start 3 "The disk image '$WORK/nope.hfs' can't be opened: No such file" \
 	"--datadir=$DIR/data $WORK/no-disk.mac"

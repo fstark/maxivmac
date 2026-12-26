@@ -412,8 +412,11 @@ bool Sony_Insert1(char *drivepath, bool silentfail)
 {
 	bool locked = false;
 	/* printf("Sony_Insert1 %s\n", drivepath); */
-	FILE *refnum = fopen(drivepath, "rb+");
-	if (nullptr == refnum)
+	/* Some systems open a folder as if it were an empty file */
+	std::error_code ec;
+	const bool isFolder = std::filesystem::is_directory(drivepath, ec);
+	FILE *refnum = isFolder ? nullptr : fopen(drivepath, "rb+");
+	if (nullptr == refnum && !isFolder)
 	{
 		locked = true;
 		refnum = fopen(drivepath, "rb");
@@ -422,7 +425,7 @@ bool Sony_Insert1(char *drivepath, bool silentfail)
 	{
 		if (!silentfail)
 		{
-			const std::string reason = std::strerror(errno);
+			const std::string reason = std::strerror(isFolder ? EISDIR : errno);
 			fprintf(stderr, "Error: cannot open disk image '%s': %s\n", drivepath, reason.c_str());
 			NoteProblem(std::string("The disk image '") + drivepath +
 						"' can't be opened: " + reason + ".");
