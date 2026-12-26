@@ -43,11 +43,13 @@ constexpr intptr_t kClosed = -1;
 /* Far below what a system call takes at once */
 constexpr size_t kMaxTransfer = size_t{1} << 30;
 
-thread_local HostFileHook s_hook;
+/* A pointer, because files are still written after the objects of the main thread are
+   gone: disks are flushed by an atexit() function */
+thread_local HostFileHook *s_hook = nullptr;
 
 std::error_code CallHook(HostFileOp op, const fs::path &path)
 {
-	return s_hook ? s_hook(op, path) : std::error_code{};
+	return s_hook != nullptr ? (*s_hook)(op, path) : std::error_code{};
 }
 
 std::error_code InUseError()
@@ -498,7 +500,7 @@ bool IsInUse(std::error_code ec)
 
 void SetHostFileHook(HostFileHook hook)
 {
-	s_hook = std::move(hook);
+	delete std::exchange(s_hook, hook ? new HostFileHook(std::move(hook)) : nullptr);
 }
 
 } // namespace storage
