@@ -451,6 +451,7 @@ uint16_t TypeRegistry::stackSize(std::string_view typeName) const
 	uint16_t sz = sizeOf(typeName);
 	if (sz == 0) return 2; /* unknown -> assume word */
 	if (sz == 1) return 2; /* byte/Boolean pushed as word on 68K stack */
+	if (sz > 4) return 4;  /* a Rect or a larger record is passed by address */
 	return sz;
 }
 

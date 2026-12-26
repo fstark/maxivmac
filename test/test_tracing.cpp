@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 /* ── Stub control (defined in test_stubs.cpp) ──────────── */
 
@@ -611,6 +612,10 @@ TEST_CASE("TypeRegistry stackSize")
 	CHECK(tr.stackSize("Str255") == 4);
 	CHECK(tr.stackSize("Str63") == 4);
 	CHECK(tr.stackSize("Str31") == 4);
+
+	/* A record is passed by value up to 4 bytes, by address above */
+	CHECK(tr.stackSize("Point") == 4);
+	CHECK(tr.stackSize("Rect") == 4);
 
 	/* unknown type defaults to 2 */
 	CHECK(tr.stackSize("NoSuchType") == 2);
@@ -1284,4 +1289,26 @@ TEST_CASE("Tracer shows VAR parameters at exit")
 	tracer.checkReturn(0x1002);
 	CHECK(io.captured.find("what:3") != std::string::npos);
 	CHECK(io.captured.find("gotEvent:true") != std::string::npos);
+}
+
+/* ── What `wait text` sees ──────────────────────────── */
+
+extern std::vector<std::string> g_capturedText;
+
+TEST_CASE("Text capture finds the text below a Rect on the stack")
+{
+	memset(g_ram, 0, 4096);
+	g_capturedText.clear();
+	TrapTracer tracer(actualDefs());
+	setStack(0x100);
+
+	/* PROCEDURE TextBox(text: Ptr; length: LONGINT; box: Rect; just: INTEGER) */
+	put_be16(0x100, 0);
+	put_be32(0x102, 0x300);
+	put_be32(0x106, 5);
+	put_be32(0x10A, 0x200);
+	memcpy(g_ram + 0x200, "Hello, world", 12);
+	tracer.captureTextParams(0xA9CE);
+	REQUIRE(g_capturedText.size() == 1);
+	CHECK(g_capturedText[0] == "Hello");
 }

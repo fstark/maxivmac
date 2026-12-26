@@ -835,8 +835,6 @@ uint32_t TrapTracer::readParamRaw(const ParamDef &p, uint32_t sp, int &stackOffs
 			return get_vm_word(addr);
 		case 4:
 			return get_vm_long(addr);
-		case 8:
-			return get_vm_long(addr); /* Rect: return address of first word */
 		default:
 			return get_vm_word(addr);
 	}
