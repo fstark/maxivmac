@@ -6,7 +6,7 @@
 #         (or EMU=path/to/maxivmac test/run_script_tests.sh)
 # Exit:   0 if every test passes.  KEEP=1 keeps the work directory.
 #
-# The tests run in parallel, JOBS at a time (default: half the CPUs).
+# The tests run in parallel, JOBS at a time (default: one per CPU).
 # Each test copies its script into its own directory under a temporary work
 # directory and runs the emulator from a different current directory, with
 # a fresh copy of extras/disks/6.0.8.hfs (System 6.0.8).  Needs the ROMs in
@@ -51,24 +51,35 @@ else
 fi
 
 CPUS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
-JOBS="${JOBS:-$(((CPUS + 1) / 2))}"
-NAMES=""  # tests started, in order
-RUNNING=0 # tests started in the current batch
+JOBS="${JOBS:-$CPUS}"
+NAMES=""  # tests started or skipped, in order
+STARTED=0 # tests started
+ENDED=0   # and those that ended
 T=""      # current test directory
 OK=1      # current test still passing
 
 # run NAME FUNCTION [args...]: start a test in the background, in its own
-# subshell.  FUNCTION calls begin and end; its report goes to NAME.log.
+# subshell, once fewer than JOBS are running.  FUNCTION calls begin and end; its
+# report goes to NAME.log.  NAME.done says that it ended, whatever the way.
 run() {
 	name="$1"
 	shift
+	count_ended
+	while [ $((STARTED - ENDED)) -ge "$JOBS" ]; do
+		sleep 0.05
+		count_ended
+	done
 	NAMES="$NAMES $name"
-	("$@" "$name") >"$WORK/$name.log" 2>&1 &
-	RUNNING=$((RUNNING + 1))
-	if [ $RUNNING -ge "$JOBS" ]; then
-		wait
-		RUNNING=0
-	fi
+	STARTED=$((STARTED + 1))
+	(
+		trap ': >"$WORK/$name.done"' EXIT
+		"$@" "$name"
+	) >"$WORK/$name.log" 2>&1 &
+}
+
+count_ended() {
+	set -- "$WORK"/*.done
+	if [ -e "$1" ]; then ENDED=$#; else ENDED=0; fi
 }
 
 # not_on_windows REASON NAME FUNCTION [args...]: the same, except on Windows
