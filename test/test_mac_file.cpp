@@ -556,7 +556,7 @@ TEST_CASE("ResolveMacDisk: installed app copies its disk once, then keeps the us
 	CHECK(DataDirIsInstalled(fx.data.string()));
 
 	std::string mine = ResolveMacDisk(fx.data.string(), "@disks/sys.hfs");
-	CHECK(mine == (fx.user / "disks" / "sys.hfs").string());
+	CHECK(fs::path(mine) == fx.user / "disks" / "sys.hfs");
 	CHECK(UserDiskFixture::read(mine) == "pristine");
 	CHECK_FALSE(fs::exists(mine + ".partial"));
 
