@@ -290,6 +290,7 @@ Each step leaves the emulator working:
 
 A snapshot can freeze the current COW file and start a new one on top, as `checkpoint`
 would. Going back means dropping the newer file.
+The rest of the feature is described in [SNAPSHOTS.md](SNAPSHOTS.md).
 
 ### Flushing under a snapshot
 
