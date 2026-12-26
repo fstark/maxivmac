@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <random>
@@ -727,6 +728,50 @@ TEST_CASE("COW: a renamed image is known from its copies")
 	const Bytes copy = ReadWhole(old);
 	disk.checkRecovers();
 	CHECK(ReadWhole(old) == copy);
+}
+
+/* ── USB sticks ───────────────────────────────────────── */
+
+namespace
+{
+
+/* Takes out the disk that has the temporary folder, and puts it back.  False
+   if we can't here: see run_usb_tests.sh. */
+bool Remount()
+{
+	const char *command = std::getenv("MAXIVMAC_TEST_REMOUNT");
+	if (command == nullptr) return false;
+	REQUIRE(std::system(command) == 0);
+	return true;
+}
+
+} // namespace
+
+TEST_CASE("COW: USB stick taken out after a crash")
+{
+	Disk disk;
+	disk.crash();
+	if (!Remount()) return;
+	disk.checkRecovers();
+}
+
+TEST_CASE("COW: USB stick with images copied together")
+{
+	/* FAT counts in steps of 10 ms or 2 s: everything but the contents is the same */
+	Disk disk;
+	const fs::path other = disk.folder.path / "other.img";
+	const Bytes contents = Pattern(kDiskSize, 9);
+	WriteWhole(other, contents);
+	fs::last_write_time(other, fs::last_write_time(disk.image));
+	disk.crash();
+	if (!Remount()) return;
+
+	fs::remove(disk.image);
+	const auto result = CowFile::recover(other, disk.cows);
+	REQUIRE(result);
+	CHECK(result->flushed == 0);
+	CHECK(result->leftAlone.size() == 1);
+	CHECK(ReadWhole(other) == contents);
 }
 
 /* ── Hosts that refuse ────────────────────────────────── */
