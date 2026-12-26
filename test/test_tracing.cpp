@@ -1291,6 +1291,36 @@ TEST_CASE("Tracer shows VAR parameters at exit")
 	CHECK(io.captured.find("gotEvent:true") != std::string::npos);
 }
 
+TEST_CASE("Tracer reads parameters as Apple's headers declare them")
+{
+	memset(g_ram, 0, 4096);
+	TrapTracer tracer(actualDefs());
+	CaptureIO io;
+	tracer.setIO(&io);
+	tracer.enable(true);
+	tracer.addAllTraps();
+	setStack(0x100);
+
+	/* PROCEDURE TESetSelect(selStart, selEnd: LONGINT; hTE: TEHandle) */
+	put_be32(0x100, 0x200);
+	put_be32(0x104, 7);
+	put_be32(0x108, 3);
+	tracer.enter(0xA9D1);
+	CHECK(io.captured.find("selStart:3, selEnd:7") != std::string::npos);
+	tracer.checkReturn(0x1002);
+
+	/* PROCEDURE GetFNum(name: Str255; VAR familyID: INTEGER) */
+	put_be32(0x100, 0x200);
+	put_be32(0x104, 0x300);
+	memcpy(g_ram + 0x300, "\006Geneva", 7);
+	tracer.enter(0xA900);
+	CHECK(io.captured.find("\"Geneva\"") != std::string::npos);
+	io.captured.clear();
+	put_be16(0x200, 3);
+	tracer.checkReturn(0x1002);
+	CHECK(io.captured.find("fontNum:3") != std::string::npos);
+}
+
 /* ── What `wait text` sees ──────────────────────────── */
 
 extern std::vector<std::string> g_capturedText;
