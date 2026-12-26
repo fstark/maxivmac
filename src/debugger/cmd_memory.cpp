@@ -20,6 +20,7 @@
 #include "platform/platform.h"
 #include "util/macroman.h"
 
+#include <cctype>
 #include <cstdio>
 
 /* Text at addr, up to maxLen bytes; stops at a zero byte if zeroEnds */
