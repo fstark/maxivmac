@@ -116,7 +116,8 @@ System 6.0.8, so the bus has run real Mac code, not only unit tests.
    the old stub is in its own file there, and the tests cover more limits (`b0ef315`).
 3. Write `ScsiDisk`, and boot a Plus from an `imgutil` image. Create and attach it in
    `emulator_shell.cpp`; their version is in `717c36d`.
-4. Do the Mac II next: it is one of our two main models, and nobody has done it.
+4. Do the Mac II next: it is one of our two main models. No fork of Mini vMac that we know
+   of has done it, but Snow and MAME have: see [SCSI.md](features/SCSI.md#mac-ii).
 5. CD-ROM last.
 
 Keep the authorship when picking: the commits credit Matthew Deaves, and the chip file
