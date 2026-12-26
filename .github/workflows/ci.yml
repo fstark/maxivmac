@@ -26,6 +26,8 @@ jobs:
   build-linux:
     if: ${{ vars.CI_ENABLED != 'false' && vars.CI_LINUX_ENABLED != 'false' }}
     runs-on: ubuntu-24.04
+    env:
+      SDL3_VERSION: 3.2.14
     steps:
     - name: Checkout
       uses: actions/checkout@v4
@@ -44,16 +46,29 @@ jobs:
           libasound2-dev libpulse-dev libpipewire-0.3-dev \
           libdbus-1-dev libdecor-0-dev
 
+    - name: System version
+      id: system
+      run: . /etc/os-release && echo "id=$ID-$VERSION_ID-$(uname -m)" >>"$GITHUB_OUTPUT"
+
+    # This file is in the key because the packages above and the options below matter too
+    - name: SDL3 cache
+      id: sdl3
+      uses: actions/cache@v6
+      with:
+        path: ~/sdl3
+        key: sdl3-${{ env.SDL3_VERSION }}-${{ steps.system.outputs.id }}-${{ hashFiles('.github/workflows/ci.yml') }}
+
     - name: Build SDL3 from source
+      if: steps.sdl3.outputs.cache-hit != 'true'
       env:
         CCACHE_DISABLE: 1
       run: |
-        git clone --depth 1 --branch release-3.2.14 https://github.com/libsdl-org/SDL.git /tmp/SDL3
+        git clone --depth 1 --branch "release-$SDL3_VERSION" https://github.com/libsdl-org/SDL.git /tmp/SDL3
         cmake -S /tmp/SDL3 -B /tmp/SDL3/build -G Ninja \
           -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_INSTALL_PREFIX=/usr/local
+          -DCMAKE_INSTALL_PREFIX="$HOME/sdl3"
         cmake --build /tmp/SDL3/build
-        sudo cmake --install /tmp/SDL3/build
+        cmake --install /tmp/SDL3/build
 
     - name: Compiler version
       id: compiler
@@ -67,7 +82,7 @@ jobs:
         restore-keys: ccache-linux-${{ steps.compiler.outputs.id }}-
 
     - name: Configure
-      run: cmake --preset linux
+      run: cmake --preset linux -DCMAKE_PREFIX_PATH="$HOME/sdl3"
 
     - name: Build
       id: build
