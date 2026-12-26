@@ -3,6 +3,7 @@
 */
 
 #include "util/time_limit.h"
+#include "util/exit_status.h"
 
 #include <atomic>
 #include <chrono>
@@ -26,7 +27,7 @@ static std::atomic<bool> s_reported = false;
 static void EndAfter(std::chrono::seconds delay)
 {
 	std::this_thread::sleep_for(delay);
-	std::_Exit(kTimeLimitStatus);
+	std::_Exit(kExitTimeLimit);
 }
 
 static void Watch()

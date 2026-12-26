@@ -193,7 +193,8 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	dbg.setRunning();
 }
 
-void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &message)
+void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &message,
+				 ExitStatus status)
 {
 	if (line > 0)
 		dbg.io().write("%s (line %d): %s\n", kind, line, message.c_str());
@@ -206,7 +207,7 @@ void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &m
 	const auto path = std::filesystem::absolute(dbg.scriptRelative(name));
 	if (SaveScreenshot(path)) dbg.io().write("Screenshot saved: %s\n", path.string().c_str());
 
-	if (dbg.scriptMode()) std::exit(1);
+	if (dbg.scriptMode()) std::exit(status);
 	dbg.dropScripts();
 }
 
@@ -228,7 +229,7 @@ void CheckScriptTimeouts()
 		const int line = bp.scriptLine;
 		const std::string what = "wait (bp " + std::to_string(bp.id) + ") expired after " +
 								 DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond());
-		AbortScript(*dbg, "TIMEOUT", line, what);
+		AbortScript(*dbg, "TIMEOUT", line, what, kExitWaitExpired);
 		return;
 	}
 }
@@ -294,7 +295,7 @@ static std::string WaitingAt(Debugger &dbg)
 
 void CheckScriptSignals()
 {
-	if (CheckpointKeeperGone()) std::exit(1);
+	if (CheckpointKeeperGone()) std::exit(kExitFailed);
 	if (!s_sigUsr1 && !s_sigTerm) return;
 	auto *dbg = Debugger::instance();
 	if (!dbg) return;
@@ -334,7 +335,7 @@ void CheckTimeLimit()
 				 path.string();
 	}
 	ReportTimeLimit(detail.c_str());
-	std::exit(kTimeLimitStatus);
+	std::exit(kExitTimeLimit);
 }
 
 /* ── Keyboard: type, key, keydown, keyup (#37) ─────── */

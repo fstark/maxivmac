@@ -549,7 +549,8 @@ after the last argument, a file that can't be read.
   screenshot in `<script-dir>/fail-N.png`.  A `wait` that times out, `fail`, a
   fatal error in the guest, and an emulator that quits before the script's end
   do the same.
-- **With `--dbg-script` alone**, the emulator then exits with status 1.
+- **With `--dbg-script` alone**, the emulator then exits with status 1, or 4 if a `wait`
+  timed out.  See "Exit status" in [SCRIPTING.md](SCRIPTING.md#invocation).
 - **At a prompt** (`--debugger`, `--debugserver`), it stops the guest, drops the
   rest of the script and returns to the prompt.
 - **`maxivmac debug`** stops at the first command that fails, with status 1.

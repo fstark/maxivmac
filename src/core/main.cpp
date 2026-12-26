@@ -31,6 +31,7 @@
 #include "platform/common/tick_timer.h"
 #include "platform/sdl_sound.h"
 #include "platform/version.h"
+#include "util/exit_status.h"
 #include "util/time_limit.h"
 #include "core/rig.h"
 #include "core/machine_config.h"
@@ -619,7 +620,7 @@ static void StartRecorder()
 	if (!g_recorder.init(rc))
 	{
 		std::fprintf(stderr, "StateRecorder init failed, aborting.\n");
-		std::exit(1);
+		std::exit(kExitCannotStart);
 	}
 }
 
@@ -634,7 +635,7 @@ static void CreateMachine()
 		if (!StateRecorder::readHeader(s_launchConfig.verifyPath, golden))
 		{
 			std::fprintf(stderr, "Cannot read golden file header, aborting.\n");
-			std::exit(1);
+			std::exit(kExitCannotStart);
 		}
 		UseGoldenModel(golden);
 	}
@@ -710,7 +711,7 @@ static void ApplyDiagFlags(const std::string &flags)
 		else
 		{
 			fprintf(stderr, "Error: unknown diag subsystem '%s'\n", name.c_str());
-			std::exit(1);
+			std::exit(kExitBadOption);
 		}
 		pos = comma + 1;
 	}
@@ -740,7 +741,7 @@ void ProgramEarlyInit(int argc, char *argv[])
 	if (s_launchConfig.modelExplicit && !s_launchConfig.macFilePath.empty())
 	{
 		fprintf(stderr, "Error: --model and a .mac file cannot be used together\n");
-		std::exit(1);
+		std::exit(kExitBadOption);
 	}
 
 	if (s_launchConfig.showVersion)
@@ -774,14 +775,14 @@ void ProgramEarlyInit(int argc, char *argv[])
 		auto path = s_launchConfig.debugServerPath;
 		if (path == "auto") path = "/tmp/maxivmac-dbg-" + std::to_string(getpid()) + ".sock";
 		int listenFd = CreateListenSocket(path);
-		if (listenFd < 0) std::exit(1);
+		if (listenFd < 0) std::exit(kExitCannotStart);
 		std::fprintf(stderr, "debugserver: listening on %s\n", path.c_str());
 		Debugger::create(CreateSocketIO(listenFd).release());
 		g_runInBackground = true; /* the client's window is in front, not ours */
 		g_debuggerActive = true;
 #else
 		std::fprintf(stderr, "Debug server is not supported on Windows.\n");
-		std::exit(1);
+		std::exit(kExitBadOption);
 #endif
 	}
 

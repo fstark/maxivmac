@@ -185,7 +185,7 @@ public:
 	void runScripts(const std::vector<std::string> &paths);
 
 	// Give up the running and suspended scripts, after a failure.  In script
-	// mode the emulator exits with status 1.  See AbortScript.
+	// mode the emulator exits with an error status.  See AbortScript.
 	void dropScripts();
 
 	// Run a breakpoint's auto-commands.  The caller has already stopped the

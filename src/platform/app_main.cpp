@@ -12,6 +12,7 @@
 #include "core/config_loader.h"
 #include "core/main.h"
 #include "debugger/cmd_script.h"
+#include "util/exit_status.h"
 
 /* Take the machine from the .mac file of the command line */
 static bool UseMacFile(const LaunchConfig &lc)
@@ -43,7 +44,7 @@ int main(int argc, char **argv)
 	if (lc.headless && !lc.modelExplicit && lc.macFilePath.empty())
 	{
 		fprintf(stderr, "Error: --headless needs a machine: give --model=MODEL or a .mac file\n");
-		return 1;
+		return kExitBadOption;
 	}
 
 	/* Pick backend based on runtime flags */
@@ -60,13 +61,13 @@ int main(int argc, char **argv)
 		if (!lc.macFilePath.empty() && !UseMacFile(lc))
 		{
 			ProgramCleanup();
-			return 1;
+			return kExitCannotStart;
 		}
 		if (!shell.init(argc, argv))
 		{
 			shell.shutdown();
 			ProgramCleanup();
-			return 1;
+			return kExitCannotStart;
 		}
 	}
 	else if (lc.modelExplicit)
@@ -76,7 +77,7 @@ int main(int argc, char **argv)
 		{
 			shell.shutdown();
 			ProgramCleanup();
-			return 1;
+			return kExitCannotStart;
 		}
 		imguiBackend.setUIState(UIState::Windowed);
 	}
@@ -86,13 +87,13 @@ int main(int argc, char **argv)
 		if (!UseMacFile(lc))
 		{
 			ProgramCleanup();
-			return 1;
+			return kExitCannotStart;
 		}
 		if (!shell.init(argc, argv))
 		{
 			shell.shutdown();
 			ProgramCleanup();
-			return 1;
+			return kExitCannotStart;
 		}
 		imguiBackend.setUIState(UIState::Windowed);
 	}
@@ -103,7 +104,7 @@ int main(int argc, char **argv)
 		{
 			shell.shutdown();
 			ProgramCleanup();
-			return 1;
+			return kExitCannotStart;
 		}
 
 		std::string dataDir = ResolveDataDir("");
@@ -114,7 +115,7 @@ int main(int argc, char **argv)
 				fprintf(stderr, "  %s\n", c.c_str());
 			shell.shutdown();
 			ProgramCleanup();
-			return 1;
+			return kExitCannotStart;
 		}
 
 		auto entries = ScanMacDirectory(dataDir + "/macs");
@@ -125,7 +126,7 @@ int main(int argc, char **argv)
 		{
 			shell.shutdown();
 			ProgramCleanup();
-			return 1;
+			return kExitCannotStart;
 		}
 		imguiBackend.setUIState(UIState::Launcher);
 	}
