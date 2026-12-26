@@ -20,7 +20,7 @@ performs the actual I/O against disk-image files on the host file system.
 | [../../src/core/machine.h](../core/machine.h) | Extension IDs, `EXTN_DAT_*` layout, `kcom_callcheck` |
 | [../../src/core/machine.cpp](../core/machine.cpp) | `extnAccess()` — MMIO dispatch that routes to `SonyDevice` |
 | [../../src/platform/common/disk_io.h](../platform/common/disk_io.h) | Platform-side file I/O declarations |
-| [../../src/platform/common/disk_io.cpp](../platform/common/disk_io.cpp) | `vSonyTransfer`, `vSonyEject`, `vSonyGetSize` — host `FILE *` ops |
+| [../../src/platform/common/disk_io.cpp](../platform/common/disk_io.cpp) | `vSonyTransfer`, `vSonyEject`, `vSonyGetSize` — host files, see [COW.md](../../docs/features/COW.md) |
 | [../../src/cpu/m68k.cpp](../cpu/m68k.cpp) | `DiskInsertedPsuedoException()` — CPU-level pseudo-interrupt for mounts |
 
 ---
@@ -226,7 +226,7 @@ ROM loads → Sony patcher replaces .Sony DRVR in ROM image
 
 ```
 User drops disk image file
-  → Sony_Insert1() opens FILE*, calls DiskInsertNotify()
+  → Sony_Insert1() opens a CowFile, calls DiskInsertNotify()
     → sets bit in g_sonyInsertedMask
 
 SonyDevice::update() runs every 1/60s tick:
@@ -270,8 +270,7 @@ Sony_Prime() (host):
     → calls vSonyTransferVM():
       → get_real_address0(): translates guest address → host pointer
       → calls vSonyTransfer() (platform I/O):
-        → fseek(g_drives[driveNo], offset, SEEK_SET)
-        → fread(buffer, 1, count, g_drives[driveNo])
+        → CowFile::read(offset, buffer)
   → if tag buffer set: calls Sony_PrimeTags() for 12-byte/block metadata
   → updates dCtlPosition, ioActCount, ioResult, DskErr ($0142)
 ```
@@ -299,7 +298,7 @@ Finder / application calls _Eject
         → Drive_Eject():
           → clears MountedMask bit
           → Drive_UpdateChecksums(): recalculates DC42 checksums if applicable
-          → vSonyEject(): fclose(g_drives[driveNo]), free(name)
+          → vSonyEject(): CowFile::flush() writes the changes to the image
           → if s_quitOnEject && no disks left: g_forceMacOff = true
 ```
 
@@ -335,7 +334,7 @@ the whole file is treated as raw block data.
 
 | Variable | Type | Scope | Purpose |
 |----------|------|-------|---------|
-| `g_drives[i]` | `FILE *` | disk_io.cpp | Open file handle |
+| `s_disks[i]` | `Disk` | disk_io.cpp | Open image and its changes |
 | `g_driveNames[i]` | `char *` | disk_io.cpp | Host file path |
 | `g_sonyInsertedMask` | `uint32_t` | platform.h | Bit per inserted drive |
 | `g_sonyWritableMask` | `uint32_t` | platform.h | Bit per writable drive |

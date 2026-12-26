@@ -53,7 +53,7 @@ return to (`--debugger`, `--debugserver`) the script stops there instead.  See
 | 3 | The emulator could not start: a ROM, a disk or another file can't be used, or an option doesn't suit this Mac |
 | 4 | A `wait` timed out |
 | 124 | `--time-limit` was reached |
-| 143 | Stopped by `SIGTERM` |
+| 143 | Stopped by `SIGTERM` (129: `SIGHUP`, 130: `SIGINT`) |
 
 `exit 10` in a script gives its own, up to 255.
 
@@ -109,7 +109,8 @@ kill -TERM <pid>   # saves <script-dir>/killed.png, flushes, exits 143
 ```
 
 Both print the line the script is waiting at.  A second `SIGTERM`
-terminates at once.
+terminates at once.  The disk images are then brought up to date the next time
+they are mounted, as after a crash ([COW.md](COW.md)).
 
 **Time limit.** `--time-limit=60` ends the emulator after 60 s of real time,
 whatever it is doing, so that a test can't leave one running with its disks
@@ -337,8 +338,8 @@ latest.  Restoring one drops the checkpoints taken after it.
 
 - **What goes back:** the Mac, its disks, and the debugger's own state, such as
   breakpoints and settings.  Only the position in the script doesn't.
-- **Disk images are no longer written** from the first `checkpoint` on.  Changes
-  stay in memory and are lost when the emulator exits.
+- **Disk images don't get what the Mac writes** from the first `checkpoint` on.
+  Those changes stay in memory and are lost when the emulator exits.
 - **Shared folders are not part of it.**  Files the guest changes there stay
   changed.
 - Needs `--headless`.  A checkpoint lasts as long as the emulator runs: it is a

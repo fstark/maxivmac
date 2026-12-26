@@ -80,9 +80,13 @@ on APFS), `$XDG_DATA_HOME/maxivmac` or `~/.local/share/maxivmac`
 machine.  Disks given by path, and everything when running from a
 checkout, are used in place.
 
-Mounted disk images are locked (`flock`) while the emulator runs, so
-another emulator or a tool such as hfsutils can't modify them at the
-same time (not on Windows).
+What the Mac writes is kept in a file of its own, in the `cow` folder of
+the user data folder, and goes to the disk image when the disk is ejected
+or the emulator ends.  After a crash, the image is brought up to date the
+next time it is mounted.  See [COW.md](features/COW.md).
+
+Mounted disk images are locked while the emulator runs, so another
+emulator or a tool such as hfsutils can't modify them at the same time.
 
 ### Command-Line Options
 

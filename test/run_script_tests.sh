@@ -869,7 +869,7 @@ run disk_lock t_disk_lock
 # written: how many sectors disk_write.dbg wrote to $T/cwd/disk.hfs.  Fails if one is
 # missing before the last.
 written() {
-	od -An -v -tx1 -j 1048576 -N 16777216 "$T/cwd/disk.hfs" | awk '
+	od -An -v -tx1 -j 1048576 -N 8388608 "$T/cwd/disk.hfs" | awk '
 		NR % 512 != 1 { next }
 		$5 $6 $7 $8 == "57524954" {
 			if ($1 $2 $3 $4 != sprintf("%08x", ++n) || ended) bad = 1
@@ -923,7 +923,7 @@ run disk_killed t_disk_killed
 t_disk_exit() {
 	begin "$4" disk_write
 	printf "$2" >>"$T/disk_write.dbg"
-	emu MacPlus disk_write --disk-cost=off $3
+	emu MacPlus disk_write --disk-cost=off --unthrottled $3
 	expect_rc "$1"
 	expect_flushed
 	end
@@ -932,8 +932,20 @@ run disk_exit-exit t_disk_exit 7 'exit 7\n' ''
 run disk_exit-end t_disk_exit 0 '' ''
 run disk_exit-error t_disk_exit 1 'bogus\n' ''
 run disk_exit-timeout t_disk_exit 4 'wait text "Nowhere" 1s\n' ''
-run disk_exit-time_limit t_disk_exit 124 'wait for 100000s\n' '--unthrottled --time-limit=6'
+run disk_exit-time_limit t_disk_exit 124 'wait for 100000s\n' '--time-limit=6'
 run disk_exit-prompt t_disk_exit 0 'debugger\n' '--debugger'
+
+t_disk_verify() {
+	begin disk_verify short
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
+		--verify="$DIR/test/MacPlus.golden" disk.hfs </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	cmp -s "$DISK" "$T/cwd/disk.hfs" && fail "the image was not written"
+	[ -z "$(cow_files)" ] || fail "changes left"
+	end
+}
+run disk_verify t_disk_verify
 
 # Blocked at a prompt when the time is over
 t_disk_blocked() {

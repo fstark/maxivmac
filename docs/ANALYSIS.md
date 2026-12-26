@@ -237,7 +237,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-10 | Serial: the PTY is not in raw mode, there is no baud pacing, the network is polled at 60 Hz, and buffers are unbounded. | See section 6 | C | M |
 | DEV-11 | Video: palette changes ignore the first and last entries, `SetGamma` does nothing, and host-derived widths can give invalid row sizes (`video.cpp:246, 856, 922`). | Complete the calls; round widths to 32 | C | S-M |
 | DEV-12 | Partitioned images: only the first HFS partition is mounted, and sizes overflow from 2 GB (`sony.cpp:391`). | Unsigned maths; check against the file size | C | M |
-| DEV-13 | Disk writes are not flushed or synced, and `fclose` errors are ignored (`disk_io.cpp:49, 116`). | Flush periodically; report errors | C | S |
+| DEV-13 | Disk writes were not flushed or synced, and `fclose` errors were ignored. | **Partly done** with [COW files](features/COW.md): errors are reported, and killing the emulator loses nothing. A power cut on the host can still lose recent changes | C | S |
 | DEV-14 | **The PowerBook 100 never boots.** The ROM loops forever at `$905402`, waiting for ADB start-up to finish (the Mac SE ROM has the same code, see section 8); `pmu.cpp` has no ADB command. Past that, it would have no disk: the `.Sony` patch is skipped for this model (`rom.cpp:441`), and IWM and SCSI are stubs. *Inherited.* | Hide the model. To support it: PMU ADB commands, then a `.Sony` patch for its ROM | R | S to hide, L to support |
 | DEV-15 | **`MacII.ROM` is the IIx ROM.** Its checksum is `97221136`; the reference setup lists that for the IIx, accepts it for the II, and gives `9779D2C4` as the II's first choice. So the ROM needed for [#16](https://github.com/fstark/maxivmac/issues/16) is already here, and no original Mac II ROM is. | Name it correctly; decide which ROM the II should use | R | S |
 | DEV-16 | SE FDHD: the ROM's own disk driver answers status calls 6 (format list) and 10 (MFM status). The replacement returns `statusErr` for both (`sony.cpp:1391`). | Answer both calls | C | S |
@@ -248,7 +248,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 
 | Device | State | Missing |
 |---|---|---|
-| Sony (patched driver) | Good | Format, NDIF/MOOF images, several partitions, locking on Windows |
+| Sony (patched driver) | Good | Format, NDIF/MOOF images, several partitions |
 | Classic sound | Good | Alternate buffer (DEV-9) |
 | VIA 1 and 2 | Good | Pulse counting, some shift modes |
 | Video | Fair | Gamma, full palettes, second card |
@@ -319,7 +319,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
-| TST-1 | **CI is off.** The repository variable `CI_ENABLED` has been `false` since 1 June 2026. The `commit-msg` hook in `.githooks/` also adds `[skip ci]` to every commit when it is installed. Linux and Windows are therefore unverified. | **Done.** On since 26 December 2026: Linux, macOS, Windows x64 and ARM ([#61](https://github.com/fstark/maxivmac/pull/61)). It found three bugs. macOS runs on `master` only. Don't install the hook. On Windows, the tests of checkpoints, signals, disk locks and the debug server are skipped: the emulator can't do them there | R | S |
+| TST-1 | **CI is off.** The repository variable `CI_ENABLED` has been `false` since 1 June 2026. The `commit-msg` hook in `.githooks/` also adds `[skip ci]` to every commit when it is installed. Linux and Windows are therefore unverified. | **Done.** On since 26 December 2026: Linux, macOS, Windows x64 and ARM ([#61](https://github.com/fstark/maxivmac/pull/61)). It found three bugs. macOS runs on `master` only. Don't install the hook. On Windows, the tests of checkpoints, signals and the debug server are skipped: the emulator can't do them there | R | S |
 | TST-2 | **Golden tests ignore device I/O.** A mismatch prints a warning and still passes (`state_recorder.cpp:483`). The checksum also covers 2 bytes of uninitialised padding in `rec` (`:526`): `-Os` gives 0 warnings, `-O2` and `-O3` give 658 to 801 on the same code. | Zero the padding, record again, then make it fatal | R | S |
 | TST-3 | **Hardly any CPU tests, and none for the FPU or disassembler.** `test/test_cpu.cpp` runs the CPU core on its own, and so far covers shifts, X, `BFFFO` and `CMP2`/`CHK2`. | Run public 68000 test vectors (such as github.com/TomHarte/ProcessorTests, JSON), with the same setup | C | M |
 | TST-4 | **No device tests:** VIA, SCC, Sony, RTC, ADB, ASC, video, interrupt and timer logic. | Start with RTC, VIA and Sony | C | M-L |

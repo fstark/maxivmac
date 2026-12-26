@@ -92,8 +92,6 @@ Bundle into a **`DiskManager`** class.
 | `g_sonyNewDiskWanted` | `bool` | osglu_common.cpp | **NEEDS WORK** | |
 | `g_sonyNewDiskSize` | `uint32_t` | osglu_common.cpp | **NEEDS WORK** | |
 | `g_sonyNewDiskName` | `PbufIndex` | osglu_common.cpp | **NEEDS WORK** | |
-| `g_drives[]` | `FILE*` | disk_io.cpp | **NEEDS WORK** | File handles |
-| `g_driveNames[]` | `char*` | disk_io.cpp | **NEEDS WORK** | Disk image paths |
 | `g_diskIconAddr` | `uint32_t` | machine.cpp | **NEEDS WORK** | Set by ROM patching, read by Sony driver; narrow scope but cross-module |
 | `g_pbufAllocatedMask` | `uint32_t` | osglu_common.cpp | **NEEDS WORK** | Parameter buffer pool — could be standalone or part of DiskManager |
 | `g_pbufSize[]` | `uint32_t[]` | osglu_common.cpp | **NEEDS WORK** | Same |
