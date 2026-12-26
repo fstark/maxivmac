@@ -125,7 +125,7 @@ The header, in little-endian:
 | Disk size | In bytes. It never changes, and is also the size of the original |
 | Kind of original | Image or COW file |
 | Original: path | Where to find it |
-| Original: file, date, checksum | For an image. The file is its number on the host, its creation time and its volume |
+| Original: file, date, checksum | For an image. The file is its number on the host, its creation time and its volume, see section 5 |
 | Original: ID | For a COW file |
 | Checksum of the header | Refuse a damaged one |
 
@@ -215,7 +215,12 @@ If the original is gone and an image looks like it (same size, and same date or 
 we can't know if it was moved from another volume or is just a copy. **It is not mounted**,
 and the message names both files. There is no way to force it: to go on without the changes,
 the user deletes the COW file. While the original is still there, its copies are mounted
-normally. Where the host has no creation times, only the path is trusted.
+normally.
+
+Not every disk has lasting file numbers. On Linux, FAT and exFAT make them up each time the
+disk is mounted, so there we rely on the creation time. Files copied together can have the
+same one, so it only confirms an image at its own path: one that was renamed on a USB stick
+is not recognised, and is refused. The same goes for disks without creation times.
 
 A flush file is never deleted because its image is missing: it may be
 the only copy of someone's work.

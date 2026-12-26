@@ -209,8 +209,9 @@ bool IsFile(const fs::path &path, const FileID &id)
 bool LooksLikeOriginal(const HostFile &image, const CowHeader &header)
 {
 	if (image.size() != header.diskSize) return false;
-	return image.modified() == header.originalDate ||
-		   (header.originalChecksum && ChecksumOf(image) == header.originalChecksum);
+	/* Not the date if we can do better: FAT counts in steps of 2 s */
+	if (header.originalChecksum) return ChecksumOf(image) == header.originalChecksum;
+	return image.modified() == header.originalDate;
 }
 
 /* Whose changes are they? */
@@ -223,7 +224,8 @@ Owner OwnerOf(const CowHeader &header, const fs::path &image)
 	const fs::path recorded = PathFromUtf8(header.originalPath);
 	if (fs::equivalent(recorded, image, ec)) return Owner::ThisImage;
 	const auto file = HostFile::open(image, HostFile::Access::ReadOnly, HostFile::Lock::None);
-	if (file && file->id() == header.originalFile) return Owner::ThisImage; // it was renamed
+	if (file && header.originalFile.isUnique() && file->id() == header.originalFile)
+		return Owner::ThisImage; // it was renamed
 	/* While the original is there, a copy of it is just another image */
 	if (IsFile(recorded, header.originalFile)) return Owner::OtherImage;
 	if (file && LooksLikeOriginal(*file, header)) return Owner::ThisImage;
@@ -473,13 +475,13 @@ void CowFile::attach(std::shared_ptr<CowFile> original)
 	++original_->basedOnThis_;
 }
 
-/* The very same one, perhaps renamed.  Where there is no creation time, the number
-   may have been given to a copy, so the path must be the same too. */
+/* The very same one, perhaps renamed.  Where a number and a creation time are not
+   both known, a copy can have the same, so the path must be the same too. */
 bool CowFile::isSameFile() const
 {
 	if (image_->id() != header_.originalFile) return false;
 	std::error_code ec;
-	return header_.originalFile.created != 0 ||
+	return header_.originalFile.isUnique() ||
 		   fs::equivalent(PathFromUtf8(header_.originalPath), image_->path(), ec);
 }
 

@@ -21,10 +21,14 @@ namespace storage
 struct FileID
 {
 	std::array<uint8_t, 16> volume{}; // zeros where nothing lasting tells it
-	uint64_t number = 0;			  // may be given again once the file is deleted
+	uint64_t number = 0;			  // may be given again once the file is deleted;
+									  // 0 where it doesn't last
 	int64_t created = 0;			  // nanoseconds since 1970; 0 where it isn't known
 
 	bool operator==(const FileID &) const = default;
+	// Enough to recognise a file under another name.  One of the two isn't: files
+	// copied together to a FAT disk have the same creation time.
+	bool isUnique() const { return number != 0 && created != 0; }
 };
 
 class HostFile
