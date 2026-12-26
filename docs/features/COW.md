@@ -1,0 +1,335 @@
+# Copy-on-write disks
+
+Design for keeping what the Mac writes apart from its disk images.
+
+**Status:** design only, nothing is implemented. Points marked *(proposed)* were
+not discussed yet; the others are decided.
+
+---
+
+## 1. What it does
+
+While a Mac runs, its disk images are never written. Every change goes to a
+separate file, the **COW file**. When the disk is closed, the changes are either
+written to the image (**flush**) or thrown away (**discard**).
+
+This applies to every disk, always. There is no direct path to the image to
+choose instead, so the code that protects the images is the code that runs every day.
+
+What we get:
+
+- An image is never half-written because the Mac or the emulator crashed.
+- A Mac can be shipped so that it always starts the same: kiosks, demos, tests.
+- Several emulators can run from one image at the same time, in discard mode.
+- A base for snapshots, which need to go back to earlier disk contents.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| **Image** | The disk file on the host |
+| **Changes** | What the Mac wrote, kept apart from the image |
+| **COW file** | The file that holds the changes of one mounted disk |
+| **Original** | What a COW file is based on: an image, or another COW file |
+| **Flush** | Write the changes to the image |
+| **Discard** | Throw the changes away |
+| **Locked disk** | A disk the Mac sees as read-only. Not the same as discard: there, the Mac can write |
+| **Snapshot** | The whole Mac at one moment: CPU, memory, devices, disk contents. A separate feature, see section 9 |
+
+### Not in this design
+
+- **Keep:** leaving the image alone but finding the changes again next time. It
+  isn't clear what a user should expect after killing the emulator.
+- **Snapshots**, and **collapsing** a chain of COW files into one. The format
+  allows both.
+- **Shared folders.** They are host files, not images.
+
+---
+
+## 2. Flush or discard
+
+The setting is per disk. Flush is the default, and behaves like a normal disk.
+
+It is an attribute of the mounted disk, not another kind of disk. How a `.mac` file
+says so is left open: today, a `disk` line holds only a path, with no place for
+attributes, and a new key for each one would not scale. That is a question for the
+`.mac` format, not for this design.
+
+*(proposed)* On the command line, `--discard-disks` makes every disk of that run
+discard, whatever the `.mac` file says.
+
+| Event | Flush | Discard |
+|---|---|---|
+| The Mac ejects the disk | Flush | Keep the changes: the disk may come back |
+| The Mac shuts down | Flush | Discard |
+| The Mac restarts | Flush, then mount again | Keep the changes |
+| The emulator quits, Mac still running | Flush, as if the plug was pulled | Discard |
+| The emulator crashes or is killed | Flush at the next mount | Delete at the next start |
+
+**Restart:** a Mac ejects all its disks to restart, and `PutBackEjectedDisks()`
+puts the hard disks back. An eject alone therefore can't mean "discard".
+*(proposed)* A discard disk keeps its changes until that Mac is closed, even if the
+user ejects it and puts it back.
+
+### Changing it during a run
+
+The mode is a field in the COW file's header, so it can change while the Mac runs. It
+applies to everything written since the disk was mounted, or since its last flush.
+*(proposed)* The details:
+
+- **Flush to discard:** always possible. The lock on the image becomes a shared one.
+- **Discard to flush:** needs the exclusive lock and an image we can write to. It is
+  refused, with the reason, if another emulator uses the image, or if it is a shipped
+  disk used directly.
+
+### Images we can't write to
+
+| | Flush | Discard |
+|---|---|---|
+| The Mac sees | A locked disk, as today | A normal disk |
+
+### Shipped disks (`@disks/…`)
+
+- **Flush:** as today, the user gets their own copy in the data folder the first time.
+- **Discard:** no copy. The shipped image is used directly.
+
+---
+
+## 3. The COW file
+
+One file per mounted disk, with a unique name, in a `cow` folder in the user's data
+folder (`UserDataDir()`). It is not beside the image: that folder may be read-only,
+and several emulators may use the same image.
+
+```
+header    4 KB
+table     one 32-bit entry per 4 KB piece of the disk
+pieces    the changed pieces, in the order they were first written
+```
+
+An entry is 0 if the piece is unchanged, otherwise the number of its place among
+the pieces, counted from 1. A 400 MB disk has about 100,000 entries, so a 400 KB
+table. The file then grows only with what the Mac changes. A flat table is enough:
+it is small, simple, and found with one division.
+
+The header, in little-endian:
+
+| Field | Use |
+|---|---|
+| Magic, format version | Refuse a file we don't understand |
+| ID | Random, 128 bits. COW files based on this one refer to it |
+| Mode | Flush or discard |
+| State | Open or flushing, see section 5 |
+| Disk size | In bytes. It never changes |
+| Kind of original | Image or COW file |
+| Original: path | Where to find it |
+| Original: size, date, checksum | For an image |
+| Original: ID | For a COW file |
+
+### Read and write
+
+- **Read:** if the piece is in the table, read it from the COW file. Otherwise ask
+  the original, which may be another COW file and does the same.
+- **Write:** the first write to a piece copies the rest of that piece from the
+  original, adds the piece at the end of the file, then sets the table entry. Later
+  writes to the same piece replace it in place.
+
+The table is also kept in memory. Its entries are written to the file straight away,
+after the piece they point to, so killing the emulator loses nothing. A power cut on
+the host can still lose or damage recent changes, as today (DEV-13).
+
+If the data folder is full, the Mac gets a write error. At worst, a COW file needs
+as much room as the image, plus the table.
+
+---
+
+## 4. Is it still the same original?
+
+Changes applied to the wrong image destroy it. This matters only when a COW file is
+used again after the emulator stopped, so only for flush.
+
+- Size and modification date are recorded when the disk is mounted.
+- The checksum is computed once, in the background, when the first change is written.
+  The image can't change meanwhile: we hold its lock.
+- On reuse, the same size and date are enough. If the date differs, the checksum
+  decides, so a copied or moved image is still accepted.
+
+*(proposed)* Use MD5, which the project already has (`src/core/md5.h`). We guard
+against mistakes, not attacks. Measured on one Mac, with the file already in memory:
+0.2 s for 104 MB, 0.8 s for 409 MB.
+
+An original that is a COW file is identified by its ID, not by a checksum. If A is
+later collapsed into B, the result keeps B's ID and has the same contents, so what is
+based on B stays valid.
+
+---
+
+## 5. Flush
+
+1. Update the checksums in the header of a Disk Copy 4.2 image (DEV-6). They go
+   through the COW file, like any other change.
+2. Set the state to *flushing*, and sync the COW file to disk.
+3. Write each changed piece to the image. Sync the image, and check for errors.
+4. Delete the COW file.
+
+If a flush fails or is interrupted, the COW file is still there and still complete,
+so the flush is simply done again.
+
+**An interrupted flush changes the image**, so its date and checksum no longer match
+the header. That is what the *flushing* state is for: in that state, only the size is
+checked. The limit is that we can't notice if someone replaces the image by another
+one of the same size between the interruption and the next mount.
+
+### After a crash
+
+When an image is mounted, in either mode, we first look for a COW file left behind for it:
+
+1. Files whose lock is held belong to a running emulator, and are ignored.
+2. Discard files are deleted.
+3. A flush file for this image is flushed, and then the image is mounted.
+4. If the image changed since, nothing is applied and **the disk is not mounted**. The
+   message names both files. To go on without the changes, the user deletes the COW file.
+   *(proposed)* Mounting anyway would create a second set of changes for the same image.
+
+A flush file is found by the path of its image. *(proposed)* If there is nothing at
+that path any more, an image with the same size and checksum is accepted, in case it
+was moved. A flush file is never deleted because its image is missing: it may be
+the only copy of someone's work.
+
+The search covers one user on one computer, since that is where the data folder is.
+
+### Every way out must flush
+
+Scripts, `--verify`, time limits and the debugger leave through `std::exit()`, without
+going through `UnInitDrives()`. That is harmless today because the image already has
+the changes. *(proposed)* Flush from one function, called by `UnInitDrives()` and
+registered with `std::atexit()`.
+
+---
+
+## 6. Locks
+
+| | Lock on the image | Effect |
+|---|---|---|
+| **Flush** | Exclusive, from mount to the end of the flush | Nobody else uses it, as today |
+| **Discard** | Shared | Many can use it, nobody can change it |
+
+Each emulator also holds an exclusive lock on its own COW files. That is how the
+others know they are in use.
+
+The locks are advisory: they stop programs that check them, such as hfsutils and us.
+Windows has none today, and needs them, or a running emulator's COW file could be taken
+for one left behind. *(proposed)* Open the files there with a sharing mode that denies
+the others.
+
+---
+
+## 7. What changes for users
+
+- **After a crash, the image is out of date** until it is mounted again. Host tools such
+  as hfsutils see the disk as it was before the run.
+- **Copying an image while the Mac runs** gives the disk as it was at mount, which is
+  consistent. Today it can be anything.
+- **Quitting takes longer** after large changes, since they are copied to the image.
+- **Free space is needed in the data folder**, even if the image is on another volume.
+
+---
+
+## 8. In the code
+
+*(proposed)* A library, `src/storage/cow_file.{h,cpp}`, that knows nothing about the
+Mac: open, read, write, flush, discard, recover. `disk_io.cpp` uses it for every disk,
+and the disk driver keeps calling `vSonyTransfer()`. A SCSI disk would use the same
+library, and get the same behaviour.
+
+- **Disk Copy checksums** are computed in `sony.cpp` for a mounted drive. Flushing after
+  a crash happens before any Mac exists, so this code must work on a disk alone.
+- **`vSonyEjectDelete()`** deletes the image and its COW file. In discard mode, it only
+  forgets the changes.
+- **New disks** made by the Mac (`MakeNewDisk`) are ordinary flush disks.
+
+### `checkpoint`
+
+`checkpoint` has its own copy-on-write today: changed blocks in memory (`s_changes` in
+`disk_io.cpp`). It should use this layer instead. A checkpoint is a forked process, and
+two processes can't add to the same file, so at each checkpoint:
+
+1. The current COW file is frozen: nobody writes to it again.
+2. Each side that goes on starts a new COW file, with the frozen one as original.
+
+As today, disk changes after the first `checkpoint` are not written to the image.
+What the Mac wrote before it is: the image has it today, so the first frozen file must
+still be flushed at the end.
+
+### Steps
+
+Each step leaves the emulator working:
+
+1. The library, with unit tests.
+2. Every disk through it, in flush mode, with recovery, `std::exit()` and Windows locks.
+3. Disk Copy checksums at flush.
+4. Discard: the command-line option, changing the mode during a run, shipped disks
+   without a copy. The `.mac` setting follows once its syntax is decided.
+5. `checkpoint` on top of it; `s_changes` goes away.
+
+### Tests
+
+- The goldens must not change: the Mac sees the same disks.
+- Kill the emulator, start again: the changes are in the image.
+- Interrupt a flush at each stage, then redo it.
+- Change, replace, move or delete the original between two runs.
+- Two emulators in discard mode on one image, which stays identical.
+- Restart in discard mode keeps the changes.
+- Change the mode during a run, both ways, and when it must be refused.
+- Data folder full, image not writable.
+- Disk speed before and after.
+
+---
+
+## 9. Later: snapshots
+
+A snapshot can freeze the current COW file and start a new one on top, as `checkpoint`
+would. Going back means dropping the newer file.
+
+### Flushing under a snapshot
+
+A snapshot holds only the pieces that had changed when it was taken. For the others, it
+relies on the image, and a flush changes the image:
+
+| | Image | Snapshot holds | Going back gives |
+|---|---|---|---|
+| Piece 1 changes, then a snapshot is taken | `1 2 3` | `1'` | `1' 2 3` |
+| Piece 2 changes, then a plain flush | `1' 2' 3` | `1'` | `1' 2' 3`: wrong |
+| The same, but the old piece 2 is saved first | `1' 2' 3` | `1' 2` | `1' 2 3` |
+
+So before a flush overwrites a piece of the image, it copies the old one into every COW
+file based **directly** on that image, unless that file already has its own version. Files
+further up read through those, so they stay right too.
+
+- **Who depends on what:** each header names its original, so the headers in the `cow`
+  folder give the whole tree, including the snapshots of other Macs.
+- **Order:** save the old pieces and sync them, write the image, record its new date and
+  checksum in the files based on it, then delete the flushed file. If this is interrupted,
+  it can be done again: pieces already saved are not saved twice.
+- **Cost:** only the space of the pieces that the flush changes.
+- **Limit:** snapshots of another user, or on another computer, can't be found. The image
+  no longer matches what they recorded, so they are refused rather than wrong.
+
+The file format doesn't change. This is needed only once snapshots outlive the emulator:
+those of `checkpoint` don't.
+
+"Snapshot" already names the pictures on the launcher's icons
+(`src/launcher/snapshots.h`). One of the two will need another name.
+
+---
+
+## 10. Prior art
+
+The idea comes from the copy-on-write images in
+[ZuluSCSI, PR 690](https://github.com/ZuluSCSI/ZuluSCSI-firmware/pull/690). What differs:
+
+| | ZuluSCSI | Here |
+|---|---|---|
+| Changes | A file as large as the image | Grows with the changes |
+| Map of changes | In memory, lost at power off | In the file, so a crash can be recovered |
+| At the end | Always discarded | Flushed or discarded |
