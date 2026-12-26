@@ -3,7 +3,7 @@
 set -e
 
 MAXIVMAC="${1:-./bld/macos/maxivmac}"
-case "$MAXIVMAC" in /*) ;; *) MAXIVMAC="$PWD/$MAXIVMAC" ;; esac
+case "$MAXIVMAC" in /* | [A-Za-z]:*) ;; *) MAXIVMAC="$PWD/$MAXIVMAC" ;; esac
 ROM=""
 
 # Find a ROM file and determine model
@@ -284,6 +284,12 @@ fi
 echo "All debugger smoke tests passed."
 
 # --- Debug Server Tests ---
+
+case "$(uname -s)" in *_NT*)
+    echo "SKIP: debug server tests (there is none on Windows)"
+    exit 0
+    ;;
+esac
 
 echo ""
 echo "Debug server tests (ROM: $ROM)"

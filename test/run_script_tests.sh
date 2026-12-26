@@ -10,16 +10,26 @@
 # Each test copies its script into its own directory under a temporary work
 # directory and runs the emulator from a different current directory, with
 # a fresh copy of extras/disks/6.0.8.hfs (System 6.0.8).  Needs the ROMs in
-# data/roms/.  POSIX (signals and disk locking are not tested on Windows).
+# data/roms/.  On Windows it needs the shell of MSYS2, and skips the tests of what
+# the emulator can't do there.
 
 set -u
 
-DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# native PATH: as the emulator understands it, even inside a file.  On Windows, D:/a/b.
+WINDOWS=0
+native() { printf '%s\n' "$1"; }
+case "$(uname -s)" in *_NT*)
+	WINDOWS=1
+	native() { cygpath -m "$1"; }
+	;;
+esac
+
+DIR="$(native "$(cd "$(dirname "$0")/.." && pwd)")"
 EMU="${1:-${EMU:-$DIR/bld/macos/maxivmac}}"
 DISK="$DIR/extras/disks/6.0.8.hfs"
 SCRIPTS="$DIR/test/scripts"
 
-case "$EMU" in /*) ;; *) EMU="$(pwd)/$EMU" ;; esac
+case "$EMU" in /* | [A-Za-z]:*) ;; *) EMU="$(pwd)/$EMU" ;; esac
 if [ ! -x "$EMU" ]; then
 	echo "ERROR: emulator not found at $EMU"
 	exit 1
@@ -29,7 +39,7 @@ if [ ! -f "$DISK" ] || [ ! -f "$DIR/data/roms/MacPlus.ROM" ]; then
 	exit 0
 fi
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-script-tests.XXXXXX")"
+WORK="$(native "$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-script-tests.XXXXXX")")"
 if [ "${KEEP:-0}" = 1 ]; then
 	echo "Work directory: $WORK"
 else
@@ -54,6 +64,19 @@ run() {
 	if [ $RUNNING -ge "$JOBS" ]; then
 		wait
 		RUNNING=0
+	fi
+}
+
+# not_on_windows REASON NAME FUNCTION [args...]: the same, except on Windows
+not_on_windows() {
+	reason="$1"
+	shift
+	if [ $WINDOWS = 0 ]; then
+		run "$@"
+	else
+		NAMES="$NAMES $1"
+		printf '%-28s SKIP (%s)\n' "$1" "$reason" >"$WORK/$1.log"
+		: >"$WORK/$1.skipped"
 	fi
 }
 
@@ -322,7 +345,7 @@ t_checkpoint() {
 	[ "$sum" = "$(cksum <"$T/cwd/disk.hfs")" ] || fail "the disk image was written"
 	end
 }
-run checkpoint t_checkpoint
+not_on_windows 'no checkpoints' checkpoint t_checkpoint
 
 # Clients of a server whose script took a checkpoint
 t_checkpoint_server() {
@@ -355,7 +378,7 @@ t_checkpoint_server() {
 	expect_no_file "$T/s"
 	end
 }
-run checkpoint_server t_checkpoint_server
+not_on_windows 'no checkpoints' checkpoint_server t_checkpoint_server
 
 # Signals reach the emulator that runs, and nothing is left behind
 t_checkpoint_signals() {
@@ -383,7 +406,7 @@ t_checkpoint_signals() {
 	kill -0 "$orphan" 2>/dev/null && fail "the emulator outlived its keeper"
 	end
 }
-run checkpoint_signals t_checkpoint_signals
+not_on_windows 'no checkpoints' checkpoint_signals t_checkpoint_signals
 
 run error-restore t_error 2 'no checkpoint yet' 'restore'
 run error-menu t_error 2 'no menu "Fiel"' 'guest menu "Fiel" "Open"'
@@ -680,7 +703,7 @@ t_signals() {
 	expect_file "$T/killed.png"
 	end
 }
-run signals t_signals
+not_on_windows 'no signals' signals t_signals
 
 # ── Time limit (#42) ───────────────────────────────────────────────────
 
@@ -757,7 +780,7 @@ t_checkpoint_time_limit() {
 	expect_out "checkpoints don't work with --audio-out"
 	end
 }
-run checkpoint_time_limit t_checkpoint_time_limit
+not_on_windows 'no checkpoints' checkpoint_time_limit t_checkpoint_time_limit
 
 # ── What was asked for can't be used: say so, and don't start ──────────
 
@@ -829,7 +852,7 @@ t_disk_lock() {
 	wait $BG
 	end
 }
-run disk_lock t_disk_lock
+not_on_windows 'disks are not locked' disk_lock t_disk_lock
 
 # ── Address errors (#48) ───────────────────────────────────────────────
 
@@ -939,15 +962,18 @@ run record_refused t_record_refused
 wait
 PASS=0
 FAIL=0
+SKIP=0
 for name in $NAMES; do
 	cat "$WORK/$name.log"
 	if [ -f "$WORK/$name.ok" ]; then
 		PASS=$((PASS + 1))
+	elif [ -f "$WORK/$name.skipped" ]; then
+		SKIP=$((SKIP + 1))
 	else
 		FAIL=$((FAIL + 1))
 	fi
 done
 
 echo ""
-echo "Script tests: $PASS passed, $FAIL failed"
+echo "Script tests: $PASS passed, $FAIL failed, $SKIP skipped"
 [ $FAIL = 0 ] && [ $PASS -gt 0 ]
