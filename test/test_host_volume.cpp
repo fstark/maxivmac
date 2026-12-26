@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include "classic/mac_codes.h"
 #include "storage/host_volume.h"
+#include "storage_test_utils.h"
 
 #include <filesystem>
 #include <fstream>
@@ -34,6 +35,12 @@ void writeFile(const fs::path &p, std::string_view content)
 {
 	std::ofstream f(p, std::ios::binary);
 	f.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
+
+// A huge file, which takes no space if this disk can do that
+void makeHuge(const fs::path &p, uint64_t size)
+{
+	if (!storage_test::MakeSparse(p, size)) fs::resize_file(p, size);
 }
 
 // What a lookup found.  If nothing, ends the test: going on would crash them all.
@@ -2021,7 +2028,7 @@ TEST_CASE("HostVolume: a file too large for the Mac is left out")
 	for (auto name : {"big", "big.txt"})
 	{
 		writeFile(td.path / name, "x");
-		fs::resize_file(td.path / name, 0x1'0000'0010); // sparse
+		makeHuge(td.path / name, 0x1'0000'0010);
 	}
 	writeFile(td.path / "small", "x");
 	Volume vol(td.path);
@@ -2216,7 +2223,7 @@ TEST_CASE("HostVolume: info counts everything the Mac can see")
 	SUBCASE("up to 2 GB")
 	{
 		writeFile(td.path / "huge", "");
-		fs::resize_file(td.path / "huge", uint64_t(5) << 30); // takes no space
+		makeHuge(td.path / "huge", uint64_t(5) << 30);
 		CHECK(vol.foldersChanged());
 		CHECK(vol.info().totalBlocks == 65535);
 		CHECK(vol.info().freeBlocks > 0);

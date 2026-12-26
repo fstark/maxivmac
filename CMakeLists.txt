@@ -547,6 +547,8 @@ if(UNIX)
             sh "${CMAKE_SOURCE_DIR}/test/verify.sh"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_tests_properties(debugger_smoke script_tests golden PROPERTIES TIMEOUT 600)
+    # These run one emulator per CPU themselves: ctest -j must not add to that
+    set_tests_properties(script_tests golden PROPERTIES RUN_SERIAL ON)
 endif()
 
 # ---------------------------------------------------------------------------
