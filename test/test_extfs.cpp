@@ -107,7 +107,8 @@ struct Share
 	~Share()
 	{
 		ExtFSUnmountDrive(slot);
-		fs::remove_all(path);
+		std::error_code ec; // throwing here would end all the tests
+		fs::remove_all(path, ec);
 	}
 	int16_t vRef() const { return static_cast<int16_t>(-(storage::kBaseVRefNum + slot)); }
 };

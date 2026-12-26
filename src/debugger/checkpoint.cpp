@@ -5,6 +5,8 @@
 
 #ifdef _WIN32
 
+#include <cstdlib>
+
 CheckpointResult TakeCheckpoint(const std::string &, const std::function<void()> &, Handover &,
 								std::string &error)
 {

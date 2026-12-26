@@ -9,10 +9,12 @@
 #define CACHE_LOG(fmt, ...) DIAG(CACHE, fmt "\n", ##__VA_ARGS__)
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -191,7 +193,7 @@ bool HostVolume::mount(const std::filesystem::path &hostDir)
 
 	rootPath_ = hostDir;
 	catalog_.clear();
-	openForks_.clear();
+	closeAllForks();
 	guestCreated_.clear();
 	textStats_ = {};
 
@@ -490,14 +492,15 @@ uint32_t HostVolume::createFile(uint32_t parentDirID, std::string_view macName, 
 	std::string hostName = appledouble::HostNameFromMac(macName);
 	std::string hostPath = parentPath + "/" + hostName;
 
-	FILE *fp = fopen(hostPath.c_str(), "wbx"); // x: fail if it exists
-	if (!fp)
+	// Not fopen: the C library of Windows x64 doesn't know "x", fail if it exists
+	const int fd = open(hostPath.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
+	if (fd < 0)
 	{
 		errOut = (errno == EEXIST) ? kDupFNErr : kIoErr;
 		if (errOut == kDupFNErr) invalidateDir(parentDirID);
 		return 0;
 	}
-	fclose(fp);
+	close(fd);
 
 	CatalogEntry ce{};
 	ce.cnid = cnidTable_.resolve(parentDirID, macName, hostPath);
@@ -1151,7 +1154,7 @@ bool HostVolume::foldersChanged()
 			it = folders_.erase(it);
 			continue;
 		}
-		if (time != state.time)
+		if (time != state.time || state.recent)
 		{
 			auto now = ReadFolderState(hostPath);
 			changed |= now.names != state.names;
@@ -1256,6 +1259,8 @@ HostVolume::FolderState HostVolume::ReadFolderState(const fs::path &dir)
 	FolderState state;
 	std::error_code ec;
 	state.time = fs::last_write_time(dir, ec); // first: a later change is seen next time
+	constexpr auto kLongestStep = std::chrono::seconds(3); // of a disk's clock: FAT has 2 s
+	state.recent = std::chrono::abs(fs::file_time_type::clock::now() - state.time) < kLongestStep;
 	for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
 	{
 		std::string name = it->path().filename().string();

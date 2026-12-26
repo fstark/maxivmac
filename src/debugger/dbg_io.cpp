@@ -177,9 +177,12 @@ public:
 
 	Poll pollLine(std::string &line) override
 	{
-		if (readable(listenFd_)) refuseClient();
+		/* In this order: a client that comes when the last one has just left waits for
+		   its turn */
+		const bool another = readable(listenFd_);
 		while (readable(clientFd_) && receive())
 			;
+		if (another && !closed_) refuseClient();
 		return takeLine(line);
 	}
 

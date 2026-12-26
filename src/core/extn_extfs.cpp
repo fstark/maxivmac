@@ -767,7 +767,8 @@ static OSErr PbCatMove(PBRef pb, bool isHFS)
 		 dstDirID, dstPath.c_str());
 	if (!dstPath.empty())
 	{
-		Target dst{.vol = t.vol};
+		Target dst;
+		dst.vol = t.vol;
 		OSErr err = t.vol->resolvePath(dstDirID, dstPath, dst.dirID, dst.name);
 		if (err != kNoErr) return err;
 		dstDirID = dst.dirID;

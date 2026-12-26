@@ -28,7 +28,8 @@ struct UserDir
 	~UserDir()
 	{
 		SetUserDataDirOverride("");
-		fs::remove_all(path);
+		std::error_code ec; // throwing here would end all the tests
+		fs::remove_all(path, ec);
 	}
 	std::string mac(const char *name) const { return (path / name).string(); }
 };

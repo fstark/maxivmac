@@ -4,6 +4,7 @@
 #include "mac_palette.h"
 #include "storage/appledouble_internal.h"
 
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <vector>

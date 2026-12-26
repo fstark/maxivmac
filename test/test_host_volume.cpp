@@ -40,7 +40,11 @@ struct TempDir
 {
 	fs::path path;
 	TempDir() : path(makeTempDir()) {}
-	~TempDir() { fs::remove_all(path); }
+	~TempDir()
+	{
+		std::error_code ec; // throwing here would end all the tests
+		fs::remove_all(path, ec);
+	}
 };
 
 } // namespace
@@ -1985,7 +1989,8 @@ TEST_CASE("HostVolume: long names")
 	CHECK(slurp(td.path / "May") == "may");
 }
 
-TEST_CASE("HostVolume: two host names that look the same on the Mac")
+TEST_CASE("HostVolume: two host names that look the same on the Mac" *
+		  doctest::skip(kSkipColonTests))
 {
 	TempDir td;
 	writeFile(td.path / "a:b", "one");
@@ -2076,7 +2081,7 @@ TEST_CASE("HostVolume: renaming or moving a folder keeps what is in it")
 	vol.invalidateAll();
 	CHECK(vol.move(kRoot, "P2", vol.cnid("dest")) == storage::kNoErr);
 	REQUIRE(vol.findByCNID(deep) != nullptr);
-	CHECK(vol.findByCNID(deep)->hostPath == (td.path / "dest/P2/q/r/deep").string());
+	CHECK(fs::path(vol.findByCNID(deep)->hostPath) == td.path / "dest/P2/q/r/deep");
 
 	CHECK(vol.move(vol.cnid("dest"), "P2", r) == storage::kBadMovErr);
 	CHECK(fs::exists(td.path / "dest/P2/q/r/deep"));
@@ -2140,6 +2145,13 @@ TEST_CASE("HostVolume: foldersChanged")
 	CHECK(vol.childCount(dir) == 2); // reading it doesn't hide the change
 	CHECK(vol.foldersChanged());
 	CHECK_FALSE(vol.foldersChanged());
+
+	// Clocks move in steps, 16 ms on Windows: two changes can have the same time
+	const auto time = fs::last_write_time(td.path / "dir");
+	writeFile(td.path / "dir/quick", "x");
+	std::error_code ec; // GCC's library can't do it on Windows: the time then differs
+	fs::last_write_time(td.path / "dir", time, ec);
+	CHECK(vol.foldersChanged());
 
 	writeFile(td.path / "dir/._b", "x"); // as we do ourselves
 	writeFile(td.path / "unread/c", "x");

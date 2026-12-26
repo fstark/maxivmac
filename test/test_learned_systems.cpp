@@ -25,7 +25,11 @@ struct TempDir
 		fs::remove_all(path);
 		fs::create_directories(path);
 	}
-	~TempDir() { fs::remove_all(path); }
+	~TempDir()
+	{
+		std::error_code ec; // throwing here would end all the tests
+		fs::remove_all(path, ec);
+	}
 	std::string file() const { return (path / "learned-systems.txt").string(); }
 	std::string mac(const char *name) const { return (path / name).string(); }
 };

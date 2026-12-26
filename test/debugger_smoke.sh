@@ -405,6 +405,17 @@ status "still there after a timeout" 0 "00000003" "print 3"
 # Tests: a running guest.  Clients come and go while it runs.
 status "continue in the background" 0 "[running]" "continue &"
 status "commands while it runs" 0 "00000004" "print 4; info reg"
+REFUSED=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    $MAXIVMAC debug --socket="$SOCK" "print 8" >/dev/null 2>&1 || REFUSED=$((REFUSED + 1))
+done
+if [ $REFUSED -eq 0 ]; then
+    echo "  PASS: clients one right after the other"
+    SPASS=$((SPASS + 1))
+else
+    echo "  FAIL: clients one right after the other ($REFUSED of 20 refused)"
+    SFAIL=$((SFAIL + 1))
+fi
 status "no step while it runs" 1 "interrupt' it first" "step"
 status "a wait while it runs" 0 "00000005" "wait for 200ms; print 5"
 status "still running after the wait" 1 "interrupt' it first" "next"
