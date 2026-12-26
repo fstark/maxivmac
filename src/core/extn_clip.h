@@ -4,6 +4,10 @@
 #include <deque>
 #include <string>
 
+/* The most the guest can put on the clipboard at once: far above what a Mac
+   holds, and low enough that a wrong size can't exhaust the host. */
+inline constexpr uint32_t kMaxClipBytes = 64u << 20;
+
 /*
 	Clipboard extension handler for the new register-block interface.
 	Called from regDispatch() in machine.cpp when command codes

@@ -14,6 +14,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 extern uint8_t g_ram[4096];
@@ -232,6 +233,80 @@ TEST_CASE("clipboard: a restart drops a copy that was never committed")
 	c.exportPict(0xFFFF);
 	CHECK(c.system->utf8 == "");
 	CHECK(!c.system->image.empty());
+}
+
+/* Any program in the Mac can send these, with any value */
+TEST_CASE("clipboard: a picture whose sizes don't agree is refused")
+{
+	struct Shape
+	{
+		uint16_t rowBytes, top, left, bottom, right, depth;
+	};
+	constexpr uint16_t kPixMap = 0x8000;
+	Clipboard c;
+	auto send = [&](const Shape &s, uint32_t pass)
+	{
+		const std::pair<int, uint16_t> words[] = {{0, 0},		 {2, 0x300},   {4, s.rowBytes},
+												  {6, s.top},	 {8, s.left},  {10, s.bottom},
+												  {12, s.right}, {34, s.depth}};
+		for (auto [at, v] : words)
+		{
+			g_ram[0x200 + at] = static_cast<uint8_t>(v >> 8);
+			g_ram[0x201 + at] = static_cast<uint8_t>(v);
+		}
+		return c.send(kPictExport, 0x200, pass);
+	};
+	const Shape good{kPixMap | 64, 0, 0, 2, 16, 32};
+
+	SUBCASE("on its own")
+	{
+		const Shape bad[] = {
+			{kPixMap | 60, 0, 0, 2, 16, 32},			// rows shorter than 16 pixels
+			{1, 0, 0, 2, 16, 0},						// the same, for a bitmap
+			{kPixMap | 64, 0, 0, 2, 16, 8},				// a depth we don't read
+			{kPixMap | 64, 2, 0, 0, 16, 32},			// height -2
+			{kPixMap | 64, 0, 16, 2, 0, 32},			// width -16
+			{kPixMap | 64, 0, 0, 0, 16, 32},			// nothing
+			{0x3FFE, 0x8000, 0, 0x7FFF, 16, 0},			// 1 GB of rows
+			{0x2000, 0x8000, 0x8000, 0x7FFF, 0x7FFF, 0} // 16 GB once in colour
+		};
+		for (const Shape &s : bad)
+		{
+			CAPTURE(s.rowBytes);
+			CAPTURE(s.depth);
+			CHECK(send(s, 0) != 0);
+			CHECK(send(s, 1) != 0); // and the first pass wasn't kept
+		}
+	}
+	SUBCASE("between the two passes")
+	{
+		const Shape other[] = {{kPixMap | 128, 0, 0, 2, 16, 32}, // longer rows
+							   {2, 0, 0, 2, 16, 0},				 // black and white
+							   {kPixMap | 64, 0, 0, 1, 16, 32}}; // less high
+		for (const Shape &s : other)
+		{
+			CHECK(send(s, 0) == 0);
+			CHECK(send(good, 1) != 0);
+			CHECK(send(good, 1) != 0); // the first pass is gone
+		}
+	}
+	SUBCASE("and the next good one still works")
+	{
+		CHECK(send({kPixMap | 60, 0, 0, 2, 16, 32}, 0) != 0);
+		c.send(kClipBegin);
+		CHECK(send(good, 0) == 0);
+		CHECK(send(good, 1) == 0);
+		c.send(kClipCommit);
+		CHECK(!c.system->image.empty());
+	}
+}
+
+TEST_CASE("clipboard: text longer than a Mac can hold is refused")
+{
+	Clipboard c;
+	CHECK(c.send(kClipExport, 0x100, 0xFFFFFFFF) != 0);
+	c.exportText("Hello");
+	CHECK(c.system->utf8 == "Hello");
 }
 
 TEST_CASE("clipboard: image import writes black and white bits")

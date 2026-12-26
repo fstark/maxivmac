@@ -8,11 +8,14 @@
 */
 
 #include "core/extn_clip_pict.h"
+#include "core/extn_clip.h"
 #include "core/diag.h"
 #include "core/pict_convert.h"
 #include "platform/host_pasteboard.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -24,16 +27,25 @@ extern uint32_t get_vm_long(uint32_t addr);
 
 /* ── State for two-pass compositing ──────────────────── */
 
-/* Pixel data from the white-background pass, held until the
-   black-background pass arrives. */
-static std::vector<uint8_t> s_passWhite;
+namespace
+{
+struct Picture
+{
+	int width = 0;
+	int height = 0;
+	int depth = 0; /* 1 or 32 */
+	int rowBytes = 0;
+	std::vector<uint8_t> pixels; /* height rows of rowBytes */
 
-/* Metadata from the first pass. */
-static int s_passWidth = 0;
-static int s_passHeight = 0;
-static int s_passDepth = 0; /* 1 or 32 */
-static int s_passRowBytes = 0;
-static bool s_haveWhitePass = false;
+	bool sameShape(const Picture &o) const
+	{
+		return width == o.width && height == o.height && depth == o.depth && rowBytes == o.rowBytes;
+	}
+};
+} // namespace
+
+/* The white-background pass, held until the black-background pass arrives */
+static std::optional<Picture> s_whitePass;
 
 /* ── Read pixel data from guest RAM ──────────────────── */
 
@@ -53,88 +65,80 @@ static bool s_haveWhitePass = false;
 	  +34 word   pixelSize     (bits per pixel)
 
 	Discrimination: if rawRowBytes & 0x8000 → PixMap.
+
+	Any program can send any values: the result is empty unless the rows hold
+	the width and the whole is of a reasonable size.
 */
-static void ReadPixelsFromGuest(uint32_t structPtr, std::vector<uint8_t> &pixels, int &width,
-								int &height, int &depth, int &rowBytes)
+static std::optional<Picture> ReadPictureFromGuest(uint32_t structPtr)
 {
-	uint16_t rawRB = get_vm_word(structPtr + 4);
-	bool isPixMap = (rawRB & 0x8000) != 0;
-	rowBytes = rawRB & 0x3FFF;
+	const uint16_t rawRB = get_vm_word(structPtr + 4);
+	const bool isPixMap = (rawRB & 0x8000) != 0;
+	const auto top = static_cast<int16_t>(get_vm_word(structPtr + 6));
+	const auto left = static_cast<int16_t>(get_vm_word(structPtr + 8));
+	const auto bottom = static_cast<int16_t>(get_vm_word(structPtr + 10));
+	const auto right = static_cast<int16_t>(get_vm_word(structPtr + 12));
 
-	int16_t top = static_cast<int16_t>(get_vm_word(structPtr + 6));
-	int16_t left = static_cast<int16_t>(get_vm_word(structPtr + 8));
-	int16_t bottom = static_cast<int16_t>(get_vm_word(structPtr + 10));
-	int16_t right = static_cast<int16_t>(get_vm_word(structPtr + 12));
+	Picture p;
+	p.width = right - left;
+	p.height = bottom - top;
+	p.depth = isPixMap ? get_vm_word(structPtr + 34) : 1;
+	p.rowBytes = rawRB & 0x3FFF;
 
-	width = right - left;
-	height = bottom - top;
-	depth = isPixMap ? get_vm_word(structPtr + 34) : 1;
+	DIAG(CLIP, "PictExport: %dx%d depth=%d rb=%d struct=$%08X\n", p.width, p.height, p.depth,
+		 p.rowBytes, structPtr);
 
-	uint32_t baseAddr = get_vm_long(structPtr);
-	size_t bufSize = static_cast<size_t>(rowBytes) * height;
+	if (p.width <= 0 || p.height <= 0) return {};
+	if (p.depth != 1 && p.depth != 32) return {};
+	if (p.rowBytes < (p.depth == 1 ? (p.width + 7) / 8 : p.width * 4)) return {};
 
-	pixels.resize(bufSize);
-	for (size_t i = 0; i < bufSize; ++i)
-		pixels[i] = get_vm_byte(baseAddr + static_cast<uint32_t>(i));
+	const uint64_t size = uint64_t(p.rowBytes) * p.height;
+	const uint64_t rgbaSize = uint64_t(p.width) * p.height * 4;
+	if (std::max(size, rgbaSize) > kMaxClipBytes) return {};
+
+	const uint32_t baseAddr = get_vm_long(structPtr);
+	p.pixels.resize(size);
+	for (size_t i = 0; i < size; ++i)
+		p.pixels[i] = get_vm_byte(baseAddr + static_cast<uint32_t>(i));
+	return p;
 }
 
 /* ── Command handlers ────────────────────────────────── */
 
 void HandlePictExport(uint32_t regParam[], uint16_t &regResult)
 {
-	uint32_t structPtr = regParam[0];
-	uint32_t pass = regParam[1]; /* 0 = white bg, 1 = black bg */
+	const uint32_t structPtr = regParam[0];
+	const uint32_t pass = regParam[1]; /* 0 = white bg, 1 = black bg */
 
-	std::vector<uint8_t> pixels;
-	int width, height, depth, rowBytes;
-	ReadPixelsFromGuest(structPtr, pixels, width, height, depth, rowBytes);
-
-	DIAG(CLIP, "PictExport: pass=%u %dx%d depth=%d rb=%d struct=$%08X\n", pass, width, height,
-		 depth, rowBytes, structPtr);
-
-	if (width <= 0 || height <= 0 || pixels.empty())
+	const std::optional<Picture> white = std::exchange(s_whitePass, std::nullopt);
+	std::optional<Picture> pict = ReadPictureFromGuest(structPtr);
+	regResult = 1;
+	if (!pict)
 	{
-		regResult = 1;
+		DIAG(CLIP, "PictExport: pass %u refused\n", pass);
 		return;
 	}
 
 	if (pass == 0)
 	{
-		/* White-background pass — stash for later */
-		s_passWhite = std::move(pixels);
-		s_passWidth = width;
-		s_passHeight = height;
-		s_passDepth = depth;
-		s_passRowBytes = rowBytes;
-		s_haveWhitePass = true;
+		s_whitePass = std::move(pict);
 		regResult = 0;
 		return;
 	}
 
 	/* Black-background pass — composite and push to host clipboard */
-	if (!s_haveWhitePass || width != s_passWidth || height != s_passHeight)
-	{
-		s_haveWhitePass = false;
-		regResult = 1;
-		return;
-	}
+	if (!white || !white->sameShape(*pict)) return;
 
-	std::vector<uint8_t> rgba;
-	if (depth == 1)
-		rgba = Composite1Bit(s_passWhite.data(), pixels.data(), width, height, rowBytes);
-	else
-		rgba = Composite32Bit(s_passWhite.data(), pixels.data(), width, height, rowBytes);
+	const auto composite = pict->depth == 1 ? Composite1Bit : Composite32Bit;
+	const std::vector<uint8_t> rgba = composite(white->pixels.data(), pict->pixels.data(),
+												pict->width, pict->height, pict->rowBytes);
 
-	auto png = EncodeRGBAPng(rgba.data(), width, height);
+	auto png = EncodeRGBAPng(rgba.data(), pict->width, pict->height);
 	if (!png.empty())
 	{
-		DIAG(CLIP, "PictExport: composited %dx%d depth=%d -> %zu bytes PNG\n", width, height, depth,
-			 png.size());
+		DIAG(CLIP, "PictExport: composited %dx%d depth=%d -> %zu bytes PNG\n", pict->width,
+			 pict->height, pict->depth, png.size());
 		GetHostPasteboard().setGuestImage(std::move(png));
 	}
-
-	s_passWhite.clear();
-	s_haveWhitePass = false;
 	regResult = 0;
 }
 
@@ -219,10 +223,5 @@ void HandlePictImport(uint32_t regParam[], uint16_t &regResult)
 
 void ExtnPictReset()
 {
-	s_passWhite.clear();
-	s_passWidth = 0;
-	s_passHeight = 0;
-	s_passDepth = 0;
-	s_passRowBytes = 0;
-	s_haveWhitePass = false;
+	s_whitePass.reset();
 }
