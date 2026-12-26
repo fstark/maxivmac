@@ -769,6 +769,11 @@ run no_rom_given t_no_start "the ROM 'nope.ROM' can't be used" \
 	"--model=MacPlus --rom=nope.ROM disk.hfs"
 run no_rom_found t_no_start 'no ROM: put MacPlus.ROM in .*no-roms/roms' \
 	"--model=MacPlus --datadir=$WORK/no-roms disk.hfs"
+run no_disk t_no_start "cannot open disk image 'nope.hfs': No such file" \
+	"--model=MacPlus disk.hfs nope.hfs"
+printf 'name = X\nmodel = Plus\ndisk = %s\n' "$WORK/nope.hfs" >"$WORK/no-disk.mac"
+run no_disk_mac t_no_start "the disk image '$WORK/nope.hfs' can't be used" \
+	"--datadir=$DIR/data $WORK/no-disk.mac"
 
 # ── Disk locking (#13) ─────────────────────────────────────────────────
 
@@ -778,6 +783,7 @@ t_disk_lock() {
 	emu_bg MacPlus hang "$T/first.txt"
 	if wait_for "$T/first.txt" 'text match "Trash"'; then
 		emu MacPlus short
+		expect_rc 1
 		expect_out "disk image 'disk.hfs' is in use by another program"
 	else
 		fail "first emulator did not boot"

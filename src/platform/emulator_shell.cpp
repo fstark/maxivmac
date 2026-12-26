@@ -268,7 +268,8 @@ bool EmulatorShell::initMachine()
 	/* Insert disk images from command line */
 	for (const auto &diskPath : lc.diskPaths)
 	{
-		(void)Sony_Insert1(const_cast<char *>(diskPath.c_str()), false);
+		if (!Sony_Insert1(const_cast<char *>(diskPath.c_str()), false))
+			return CannotStart("the disk image '" + diskPath + "' can't be used");
 	}
 
 	if (!ProgramMain()) return false;
