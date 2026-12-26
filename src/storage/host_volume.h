@@ -116,15 +116,6 @@ enum class ForkType
 	Resource
 };
 
-/* ── Sidecar sync mode ────────────────────────────── */
-
-// Controls what metadata is persisted to AppleDouble sidecar files.
-// Future modes may limit syncing to type/creator only, etc.
-enum class SidecarMode
-{
-	Full // sync all Finder info (type, creator, flags, location, folder)
-};
-
 /* ── CNID identity table ──────────────────────────── */
 
 // Identity key for the CNID table.  Matches Mac filesystem semantics:
@@ -430,7 +421,6 @@ private:
 	std::vector<CatalogEntry> catalog_;	   // flat list; searched linearly by CNID or name
 	uint8_t rootDirFinderInfo_[32] = {};   // DInfo(16) + DXInfo(16) for root dir
 	std::vector<uint8_t> virtualIconFork_; // resource fork for virtual Icon\r
-	[[maybe_unused]] SidecarMode sidecarMode_ = SidecarMode::Full;
 	appledouble::TypeMap typeMap_; // per-volume extension→type mapping
 	CnidTable cnidTable_;		   // CNID identity table — maps (parentDirID, macName) ↔ CNID
 
