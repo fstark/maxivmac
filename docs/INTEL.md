@@ -33,8 +33,8 @@ our own build: the text says which.
    `master` without a conflict. A disk would be one new class.
 3. **Ethernet: opposite choices.** They emulate a real adapter with its real driver; we
    have our own driver. Each covers something the other can't.
-4. **We fixed many of the same bugs separately.** Six more are now fixed from their work,
-   and 21 remain: see [Fixes: list and plan](#fixes-list-and-plan).
+4. **We fixed many of the same bugs separately.** 19 more are now fixed after reading
+   their work, and 13 remain: see [Fixes: list and plan](#fixes-list-and-plan).
 5. **Take pieces, don't merge.** A full merge conflicts in 43 files, about half of them in
    the debugger and scripts, which both sides rewrote.
 
@@ -198,8 +198,8 @@ Each line is one commit. When one lands, move it to "Done" with its commit.
 
 #### Done
 
-Each has tests, except the `--help` one. All were written for our code, with the fork's fix as
-a reference.
+Each has tests, except the `--help` one and the trap table, which was checked against Apple's
+headers. All were written for our code, with the fork's fix as a reference.
 
 | Fault | Our commit | Their fix |
 |---|---|---|
@@ -214,6 +214,14 @@ a reference.
 | A `.mac` file with a disk name that is too long stopped the emulator with an uncaught exception | `ae27f58` | `ec55974` |
 | `--rom`, `--speed` and `--ram` were ignored beside a `.mac` file: the command line now wins | `5b33021` | `6137c18` refuses them |
 | Forwarded ports were open to the whole local network (DEV-8): now 127.0.0.1 unless an address is given | `91bc73c` | `0df9021`, `b26aa82`; `--slip-redir` stays open there |
+| Tracer: 47 traps didn't match Apple's headers | `63d09f3` | `749e24f`, 46 entries |
+| Tracer: a `Rect` parameter was read as 8 bytes on the stack, not as an address. 74 traps have one | `3245fa4` | `749e24f` |
+| `wait text` and `guest showtext` got `$8002CE50 "Special"` instead of `Special`, so a pattern could match the address | `79d18f8` | `9698405` |
+| Numbers lost their high digits: `print 0x100000004` showed 4 | `16645ac` | `5a0e3d0`, `088702e` |
+| Very long times wrapped round to another time | `f5922c2` | `5a0e3d0`, `e6424bd`, `386cab4` |
+| `wait for 0s` never ended | `2752f0d` | `21390f6` |
+| `exit 300` exited with 44: only 0 to 255 now | `3b80676` | `b97fde0` |
+| Every failure exited with 1: wrong option 2, could not start 3, `wait` timed out 4 | `14766af` | `2c7d6e7`, same numbers |
 
 #### To do
 
@@ -240,11 +248,7 @@ compiled. **Port** means doing the same by hand, because the code around it diff
 |---|---|:---:|---|---|
 | 9 | A long answer of the debug server can be cut short: `send()` is called once | | `dbg_io.cpp:227, 304, 352` | Port `4ab0a41` |
 | 10 | Other users of the computer may reach the debug socket, depending on the umask | | `dbg_io.cpp:405` | **Pick** `3f5807c` |
-| 11 | Numbers lose their high digits: `print 0x100000004` shows 4 | Yes | `cmd_parser.cpp` | Port `5a0e3d0` and `088702e`: refuse what doesn't fit |
-| 12 | Very long times wrap round to another time | Yes | `duration.cpp` | Port `5a0e3d0`, `e6424bd` and `386cab4` |
-| 13 | `wait for 0s` never ends | Yes | `cmd_script.cpp` | Port that part of `21390f6`: refuse it |
-| 14 | `exit 300` exits with 44 | Yes | `cmd_script.cpp` | Port that part of `b97fde0`: 0 to 255 only |
-| 15 | `wait text` and `guest showtext` get `$8002CE50 "Special"` instead of `Special`, so a pattern for the exact text never matches | Yes | `trap_tracer.cpp:226` | Port `9698405`: the code applies, only a document and a test conflict |
+| 23 | The tracer and `wait text` can read a device through a bad address, which can change its state. `x` already refuses | | `trap_tracer.cpp` | Port that part of `749e24f` |
 
 *Small ones*
 
@@ -292,7 +296,7 @@ Nothing to take here, but it confirms the bugs were real.
 | Crash with `--headless` and no model | Fixed | Exits with an error (`f4d4aed`) |
 | `data/` found only from the current directory | Looks next to the program | The same, plus the source folder and a variable (`0689553`) |
 | Script times and `set default-timeout` | Fixed; no limit by default | Fixed; 60 s by default (`58b540b`) |
-| Script errors ignored | Stops, exit 1 | Stops (`b6e99bb`); different exit codes for each cause on `council-r4` (`2c7d6e7`) |
+| Script errors ignored | Stops | Stops (`b6e99bb`) |
 | A script left unfinished when the Mac switches off | Fails | Fails, only on `council-r4` (`2c7d6e7`, `21390f6`) |
 | Key presses too short for games | Held 100 ms | Held one tick (`fcc40ca`), or two on `council-r4` (`3e3a2e4`) |
 | Mouse: click, drag, press, release | `guest click`, `guest drag`, ... | `click`, `drag`, ... (`c38d8a1`) |
@@ -309,7 +313,7 @@ Nothing to take here, but it confirms the bugs were real.
 | `--speed=max` never ends a tick | Fixed, still as fast as possible | `max` now means 32x (`b120330`) |
 
 **Scripts are not compatible.** Their commands have no `guest` prefix, and default
-timeouts and exit codes differ. Their `.dbg` files need changes to run here.
+timeouts differ. Their `.dbg` files need changes to run here.
 
 ### The `council-r4` branch
 
@@ -319,7 +323,7 @@ something went wrong. No new hardware: no SCSI disk, no Mac II. By subject:
 | Subject | What it does | For us |
 |---|---|---|
 | Options | A missing or misspelt option, file or ROM stops the program and is named | See [To do](#to-do), 1 to 5 |
-| Exit codes | 0 done, 1 script failed, 2 wrong option or command, 3 could not start, 4 a `wait` timed out | **Good idea.** We use 1 for nearly everything, so a caller can't tell a timeout from a typing error |
+| Exit codes | 0 done, 1 script failed, 2 wrong option or command, 3 could not start, 4 a `wait` timed out | Done, with the same numbers: `14766af` |
 | Scripts | Errors name file, line and command. A script left unfinished fails | We do most of it (DBG-3) |
 | Bounds | Sizes from the Mac are checked in the shared drive, clipboard and log | Drive and clipboard done here, log not |
 | SCSI, Ethernet | Reset clears everything; the chip and its old stub are separate files | Take with the bus |
