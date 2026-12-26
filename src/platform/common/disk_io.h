@@ -5,6 +5,7 @@
 #include "platform/common/osglu_common.h"
 #include "platform/common/param_buffers.h"
 
+#include <string>
 #include <sys/stat.h>
 
 /* Disk image I/O functions. */
@@ -30,6 +31,10 @@ void PutBackEjectedDisks();
 // From now on, keep what the guest writes to disk images in memory, and leave
 // the files alone.  Also makes reads safe for a forked process.
 void KeepDiskChangesInMemory();
+
+// Why disk images could not be opened or made since the last call, for the user.
+// Empty if there was no problem.
+std::string TakeDiskProblems();
 
 bool Sony_Insert0(FILE *refnum, bool locked, char *drivepath);
 bool Sony_Insert1(char *drivepath, bool silentfail);

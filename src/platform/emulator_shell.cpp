@@ -43,7 +43,8 @@ static void ApplySlipRedirs(SerialBackend *backend, const std::vector<PortForwar
 {
 #if HAVE_SLIRP
 	if (auto *slirp = dynamic_cast<SlirpBackend *>(backend))
-		for (const auto &forward : redirs) slirp->addHostFwd(forward);
+		for (const auto &forward : redirs)
+			slirp->addHostFwd(forward);
 #else
 	(void)backend;
 	(void)redirs;
@@ -266,11 +267,10 @@ bool EmulatorShell::initMachine()
 	if (!createMainWindow()) return false;
 
 	/* Insert disk images from command line */
+	bool allInserted = true;
 	for (const auto &diskPath : lc.diskPaths)
-	{
-		if (!Sony_Insert1(const_cast<char *>(diskPath.c_str()), false))
-			return CannotStart("the disk image '" + diskPath + "' can't be used");
-	}
+		allInserted &= Sony_Insert1(const_cast<char *>(diskPath.c_str()), false);
+	if (!allInserted) return CannotStart(TakeDiskProblems());
 
 	if (!ProgramMain()) return false;
 
@@ -473,6 +473,14 @@ void EmulatorShell::dispatchEvent(const PlatformEvent &evt)
 
 void EmulatorShell::processSavedTasks()
 {
+	/* A disk that was dropped, chosen, or put back after a restart */
+	if (const std::string problems = TakeDiskProblems(); !problems.empty())
+	{
+		ungrabMachine();
+		forceShowCursor();
+		backend_->showMessageBox("Cannot open the disk", problems.c_str());
+	}
+
 	if (g_requestMacOff)
 	{
 		g_requestMacOff = false;
