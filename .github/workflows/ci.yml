@@ -60,7 +60,8 @@ jobs:
       run: EMU=./bld/linux/maxivmac ./test/verify.sh
 
   build-macos:
-    if: ${{ vars.CI_ENABLED != 'false' && vars.CI_MACOS_ENABLED != 'false' }}
+    # Not on pull requests: a macOS machine can take long to come, and we develop on one
+    if: ${{ vars.CI_ENABLED != 'false' && vars.CI_MACOS_ENABLED != 'false' && github.event_name == 'push' }}
     runs-on: macos-latest
     steps:
     - name: Checkout
