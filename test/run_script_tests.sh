@@ -752,6 +752,42 @@ t_disk_lock() {
 }
 run disk_lock t_disk_lock
 
+# ── Recording and tracing ──────────────────────────────────────────────
+
+# rec MACHINE [args...]: run a MODEL or a .mac file, without a script, on a
+# fresh disk in $T/cwd, output in $T/out.txt, exit status in $RC
+rec() {
+	machine="$1"
+	shift
+	cp "$DISK" "$T/cwd/disk.hfs"
+	case "$machine" in
+	*.mac) ;;
+	*) set -- --model="$machine" "$@" disk.hfs && machine= ;;
+	esac
+	(cd "$T/cwd" && "$EMU" --headless --silent --unthrottled --time-limit=20 "$@" $machine \
+		</dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+}
+
+# A .mac file is recorded, verified and traced like --model
+t_record_mac_file() {
+	begin "$1" short
+	printf 'name = Rec\nmodel = Plus\ndisk = %s\n' "$T/cwd/disk.hfs" >"$T/cwd/rec.mac"
+	rec rec.mac --record=a.golden --max-instructions=1000000
+	expect_rc 0
+	expect_file "$T/cwd/a.golden"
+	rec rec.mac --verify=a.golden
+	expect_rc 0
+	expect_out '^PASS'
+	rec rec.mac --trace-cpu=t.txt --time-limit=2
+	expect_out '^CPU @' "$T/cwd/t.txt"
+	rec MacSE --verify=a.golden
+	expect_rc 1
+	expect_out 'model mismatch'
+	end
+}
+run record_mac_file t_record_mac_file
+
 # ── Report ─────────────────────────────────────────────────────────────
 
 wait
