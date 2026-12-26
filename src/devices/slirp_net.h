@@ -8,10 +8,11 @@
 
 #if HAVE_SLIRP
 
+#include "devices/port_forward.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <libslirp.h>
-#include <string>
 #include <vector>
 
 class SlirpNet
@@ -31,11 +32,8 @@ public:
 	/// Look at the host's sockets.  Call it often.
 	void pollNetwork();
 
-	/// Add a host->guest port forward.
-	bool addHostFwd(bool isUDP, uint16_t hostPort, const char *guestIP, uint16_t guestPort);
-
-	/// The same, from "tcp:hostport:guestip:guestport" or "udp:...".
-	bool addHostFwd(const std::string &spec);
+	/// Make a port of the host lead to the guest.  Says so if it can't.
+	bool addHostFwd(const PortForward &forward);
 
 	struct PollEntry
 	{

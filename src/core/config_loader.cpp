@@ -253,7 +253,9 @@ void PrintUsage(const char *progname)
 			"  --serial-a=MODE  Modem port backend: loopback, file:tx=PATH[,rx=PATH], pty, slip\n"
 			"  --serial-b=MODE  Printer port backend (same modes as --serial-a)\n"
 			"  --ethernet       Network for the maxivmac Ethernet extension\n"
-			"  --slip-redir=SPEC  Port forward: tcp:hostport:guestip:guestport\n"
+			"  --slip-redir=SPEC  Port forward: tcp:[hostaddr:]hostport:guestip:guestport.\n"
+			"                   Only this computer can use it, unless hostaddr is given:\n"
+			"                   0.0.0.0 opens it to the whole network\n"
 			"  --shared=PATH    Mount host directory as shared drive (repeatable)\n"
 			"  --version        Show the version\n"
 			"  -h, --help       Show this help\n"
@@ -505,7 +507,16 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		}
 		if (strncmp(arg, "--slip-redir=", 13) == 0)
 		{
-			lc.slipRedirs.push_back(arg + 13);
+			const auto forward = ParsePortForward(arg + 13);
+			if (!forward)
+			{
+				fprintf(stderr,
+						"Error: --slip-redir is tcp:[hostaddr:]hostport:guestip:guestport, or "
+						"udp:..., not '%s'\n",
+						arg + 13);
+				exit(1);
+			}
+			lc.slipRedirs.push_back(*forward);
 			continue;
 		}
 		if (strncmp(arg, "--shared=", 9) == 0)

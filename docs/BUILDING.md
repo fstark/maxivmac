@@ -106,7 +106,7 @@ same time (not on Windows).
 | `--serial-a=MODE` | Modem port backend: `loopback`, `file:tx=PATH[,rx=PATH]`, `pty`, `slip` |
 | `--serial-b=MODE` | Printer port backend (same modes as `--serial-a`) |
 | `--ethernet` | Network for the maxivmac Ethernet extension: see [ETHERNET.md](../macsrc/ethernet/ETHERNET.md) |
-| `--slip-redir=SPEC` | Port forward: `tcp:hostport:guestip:guestport` |
+| `--slip-redir=SPEC` | Port forward: `tcp:[hostaddr:]hostport:guestip:guestport`, or `udp:…`. Only this computer can use it, unless `hostaddr` is given: `0.0.0.0` opens it to the whole network |
 | `--debugger` | Start with debugger prompt (paused at first instruction) |
 | `--dbg-script=FILE` | Execute `.dbg` script at debugger startup (repeatable) |
 | `--time-limit=SECONDS` | Exit with status 124 after this much real time, even if the emulator is stuck |

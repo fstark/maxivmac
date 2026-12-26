@@ -156,6 +156,7 @@ set(MINIVMAC_SOURCES
     src/devices/sony.cpp
     src/devices/ethernet.cpp
     src/devices/disk_cost.cpp
+    src/devices/port_forward.cpp
     src/devices/screen.cpp
     src/devices/video.cpp
     src/devices/mouse.cpp
@@ -482,6 +483,8 @@ add_executable(tests
     src/core/extn_clip_pict.cpp
     src/platform/host_pasteboard.cpp
     test/test_disk_cost.cpp
+    test/test_port_forward.cpp
+    src/devices/port_forward.cpp
     src/devices/disk_cost.cpp
     test/test_wav_writer.cpp
     src/util/wav_writer.cpp

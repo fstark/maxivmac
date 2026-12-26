@@ -39,11 +39,11 @@
 #include <string>
 
 /* Apply --slip-redir= specs to a backend (only if it's a SlirpBackend) */
-static void ApplySlipRedirs(SerialBackend *backend, const std::vector<std::string> &redirs)
+static void ApplySlipRedirs(SerialBackend *backend, const std::vector<PortForward> &redirs)
 {
 #if HAVE_SLIRP
 	if (auto *slirp = dynamic_cast<SlirpBackend *>(backend))
-		for (const auto &spec : redirs) slirp->addHostFwd(spec);
+		for (const auto &forward : redirs) slirp->addHostFwd(forward);
 #else
 	(void)backend;
 	(void)redirs;

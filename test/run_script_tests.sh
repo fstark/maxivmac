@@ -775,6 +775,34 @@ printf 'name = X\nmodel = Plus\ndisk = %s\n' "$WORK/nope.hfs" >"$WORK/no-disk.ma
 run no_disk_mac t_no_start "the disk image '$WORK/nope.hfs' can't be used" \
 	"--datadir=$DIR/data $WORK/no-disk.mac"
 
+run bad_redir t_no_start "slip-redir is tcp:.* not 'tcp:8080'" \
+	"--model=MacPlus --ethernet --slip-redir=tcp:8080 disk.hfs"
+
+# ── Forwarded ports: closed to the network unless asked (DEV-8) ─────────
+
+t_redir() {
+	begin "$1" hang
+	port=$((20000 + $$ % 20000))
+	emu_bg MacPlus hang "$T/first.txt" --ethernet --slip-redir=tcp:$port:10.0.2.15:80 \
+		--slip-redir=udp:0.0.0.0:$port:10.0.2.15:80
+	if ! wait_for "$T/first.txt" 'text match "Trash"'; then
+		fail "did not boot"
+	elif ! grep -q 'this build has no network' "$T/first.txt"; then
+		lsof -nP -a -p $BG -i >"$T/ports.txt"
+		expect_out "TCP 127.0.0.1:$port (LISTEN)" "$T/ports.txt"
+		expect_out "UDP \*:$port" "$T/ports.txt"
+		cp "$DISK" "$T/cwd/disk2.hfs"
+		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --ethernet \
+			--slip-redir=tcp:$port:10.0.2.15:80 --dbg-script="$SCRIPTS/short.dbg" disk2.hfs \
+			</dev/null >"$T/out.txt" 2>&1)
+		expect_out "cannot forward tcp 127.0.0.1:$port -> 10.0.2.15:80: Address already in use"
+	fi
+	kill -TERM $BG
+	wait $BG
+	end
+}
+command -v lsof >/dev/null && run redir t_redir
+
 # ── Disk locking (#13) ─────────────────────────────────────────────────
 
 t_disk_lock() {
