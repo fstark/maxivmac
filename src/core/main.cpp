@@ -466,6 +466,12 @@ static void DoEmulateExtraTime(std::chrono::steady_clock::time_point tickStart)
 	/* Run extra sub-ticks for speed multiplier (anything over 1x).
 	   VIA timers are frozen for the duration. */
 
+	if (auto *asc = g_rig->findDevice<ASCDevice>(); asc && asc->playingStartupSound())
+	{
+		s_extraSubTicksToDo = 0;
+		return;
+	}
+
 	auto moreToDo = [tickStart]()
 	{
 		if (kSpeedMax == g_speedValue)

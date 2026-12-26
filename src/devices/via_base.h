@@ -89,6 +89,9 @@ public:
 	bool T2C_ShortTime = false;
 	uint64_t T2LastTime = 0;
 
+	/* True until the ROM turns on the 60 Hz interrupt */
+	bool measuringCPU() const;
+
 protected:
 	int viaNum_;			// 1 or 2
 	uint16_t abnormalBase_; // 0x0400 (VIA1) or 0x0500 (VIA2)
@@ -107,5 +110,4 @@ private:
 	void clrInterruptFlag(uint8_t viaInt);
 	void clear();
 	void checkT1IntReady();
-	bool measuringCPU() const;
 };
