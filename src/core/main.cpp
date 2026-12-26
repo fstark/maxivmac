@@ -559,7 +559,7 @@ static void UseGoldenSettings(const StateRecorder::HeaderInfo &golden)
 	s_machineConfig.screenWidth = golden.screenWidth;
 	s_machineConfig.screenHeight = golden.screenHeight;
 	s_machineConfig.screenDepth = golden.screenDepth;
-	g_speedValue = golden.speedValue;
+	s_emulatorConfig.speed = golden.speedValue; /* where g_speedValue comes from */
 	g_skipThrottle = true;
 }
 
@@ -596,7 +596,7 @@ static void StartRecorder()
 	if (s_launchConfig.maxInstructions > 0) rc.maxInstructions = s_launchConfig.maxInstructions;
 
 	rc.modelId = static_cast<uint32_t>(s_launchConfig.model);
-	rc.speedValue = g_speedValue;
+	rc.speedValue = static_cast<uint8_t>(s_emulatorConfig.speed);
 	rc.ramSize = s_machineConfig.ramSize();
 	rc.screenWidth = s_machineConfig.screenWidth;
 	rc.screenHeight = s_machineConfig.screenHeight;

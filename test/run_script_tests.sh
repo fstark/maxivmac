@@ -788,6 +788,22 @@ t_record_mac_file() {
 }
 run record_mac_file t_record_mac_file
 
+# The Mac gets more CPU time per tick at higher speeds, so a recording only
+# matches at its own
+t_record_speed() {
+	begin "$1" short
+	for speed in 0 1 4; do
+		rec MacPlus --speed=$speed --record=$speed.golden --max-instructions=3000000
+		expect_rc 0
+		rec MacPlus --verify=$speed.golden
+		expect_rc 0
+		expect_out '^PASS'
+	done
+	cmp -s "$T/cwd/0.golden" "$T/cwd/4.golden" && fail "speeds 0 and 4 recorded the same"
+	end
+}
+run record_speed t_record_speed
+
 # ── Report ─────────────────────────────────────────────────────────────
 
 wait
