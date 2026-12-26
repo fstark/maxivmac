@@ -47,7 +47,8 @@ public:
 		Exclusive // needs write access
 	};
 
-	// The error is IsInUse() when somebody else's lock is in the way
+	// The error is IsInUse() when somebody else's lock is in the way, also for a
+	// new file: before we lock it, another program can
 	static std::expected<HostFile, std::error_code> open(const std::filesystem::path &path,
 														 Access access, Lock lock);
 
@@ -82,8 +83,9 @@ private:
 	bool isLocked_;
 };
 
-// Windows can't delete an open file: close it first.  No file is not an error.
-std::error_code DeleteHostFile(const std::filesystem::path &path);
+// Closes it too.  On Unix it stays locked until it is deleted; Windows can't delete
+// an open file.  If it is already gone, that is not an error.
+std::error_code DeleteHostFile(HostFile file);
 
 // Makes sure that a power cut doesn't lose a file just created in this folder
 std::error_code SyncFolder(const std::filesystem::path &folder);
@@ -95,6 +97,7 @@ bool IsInUse(std::error_code ec);
 enum class HostFileOp
 {
 	Create,
+	Lock, // of a new file, on Unix: Windows creates and locks in one step
 	Write,
 	Resize,
 	Sync,

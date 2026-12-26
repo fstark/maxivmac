@@ -252,6 +252,10 @@ loses its changes. A warning says so when the disk is mounted.
 Each emulator also holds an exclusive lock on its own COW files. That is how the
 others know they are in use.
 
+On Unix, creating a file and locking it are two steps. In between, another emulator can take
+it for an abandoned file and delete it. So once the lock is held, we check that the path still
+leads to this file, and take another name if not. A file is deleted before its lock is released.
+
 The locks are advisory: they stop programs that check them, such as hfsutils and us.
 Windows has none today, and needs them, or a running emulator's COW file could be taken
 for one left behind. *(proposed)* Open the files there with a sharing mode that denies

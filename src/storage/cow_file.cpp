@@ -185,13 +185,11 @@ bool IsDisposable(const std::expected<CowHeader, Problem> &header)
 
 bool DeleteIfDisposable(const fs::path &path)
 {
-	{
-		auto file = HostFile::open(path, HostFile::Access::ReadWrite, HostFile::Lock::Exclusive);
-		if (!file || !file->isLocked()) return false;
-		/* Again, now that nobody can change it */
-		if (!IsDisposable(CowHeader::readFrom(*file))) return false;
-	}
-	return !DeleteHostFile(path);
+	auto file = HostFile::open(path, HostFile::Access::ReadWrite, HostFile::Lock::Exclusive);
+	if (!file || !file->isLocked()) return false;
+	/* Again, now that nobody can change it */
+	if (!IsDisposable(CowHeader::readFrom(*file))) return false;
+	return !DeleteHostFile(std::move(*file));
 }
 
 enum class Owner
@@ -252,6 +250,25 @@ std::string FileNameFor(const CowHeader::ID &id)
 	return name.append(kExtension);
 }
 
+/* Until it is locked, another emulator that is starting takes the new file for an
+   abandoned one, and deletes it: then try another name. */
+CowResult<HostFile> CreateCowFile(const fs::path &folder, CowHeader::ID &id)
+{
+	constexpr int kAttempts = 20;
+	for (int attempt = 1;; ++attempt)
+	{
+		id = CowHeader::newID();
+		const fs::path path = folder / FileNameFor(id);
+		auto file = HostFile::open(path, HostFile::Access::CreateNew, HostFile::Lock::Exclusive);
+		if (file) return std::move(*file);
+		const std::error_code ec = file.error();
+		const bool wasTaken = IsInUse(ec) || ec == std::errc::file_exists ||
+							  ec == std::errc::no_such_file_or_directory;
+		if (!wasTaken || attempt == kAttempts)
+			return Fail(Kind::Failed, "Cannot create " + Quoted(path), ec);
+	}
+}
+
 /* Where the original with this ID is: normally where it was */
 CowResult<fs::path> FindByID(const CowHeader::ID &id, const fs::path &recorded,
 							 const fs::path &folder)
@@ -291,10 +308,8 @@ CowResult<std::unique_ptr<CowFile>> CowFile::create(const fs::path &folder, CowH
 	fs::create_directories(folder, ec);
 	if (ec) return Fail(Kind::Failed, "Cannot create the folder " + Quoted(folder), ec);
 
-	header.id = CowHeader::newID();
-	const fs::path path = FullPath(folder) / FileNameFor(header.id);
-	auto file = HostFile::open(path, HostFile::Access::CreateNew, HostFile::Lock::Exclusive);
-	if (!file) return Fail(Kind::Failed, "Cannot create " + Quoted(path), file.error());
+	auto file = CreateCowFile(FullPath(folder), header.id);
+	if (!file) return std::unexpected(file.error());
 
 	std::unique_ptr<CowFile> cow(new CowFile(std::move(*file)));
 	cow->header_ = std::move(header);
@@ -304,9 +319,8 @@ CowResult<std::unique_ptr<CowFile>> CowFile::create(const fs::path &folder, CowH
 	if (!ec) ec = cow->header_.writeTo(*cow->file_);
 	if (!ec) return cow;
 
-	cow.reset();
-	(void)DeleteHostFile(path);
-	return Fail(Kind::Failed, "Cannot create " + Quoted(path), ec);
+	(void)DeleteHostFile(std::move(*cow->file_));
+	return Fail(Kind::Failed, "Cannot create " + Quoted(cow->path_), ec);
 }
 
 CowResult<std::unique_ptr<CowFile>> CowFile::open(const fs::path &image, const fs::path &folder,
@@ -719,9 +733,8 @@ CowResult<void> CowFile::finish()
 {
 	header_.state = State::Done;
 	const bool isMarked = !header_.writeTo(*file_);
-	file_.reset();
 	/* The image stays locked until the COW file is gone */
-	const std::error_code ec = DeleteHostFile(path_);
+	const std::error_code ec = DeleteHostFile(std::move(*file_));
 	release();
 	if (ec && !isMarked) return Fail(Kind::Failed, "Cannot delete " + Quoted(path_), ec);
 	return {};

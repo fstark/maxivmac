@@ -1022,6 +1022,44 @@ TEST_CASE("COW: an image in use is refused")
 	CHECK(disk.open(CowMode::Flush)->flush());
 }
 
+TEST_CASE("COW: another emulator starts while a COW file is being created")
+{
+	Disk disk;
+	const fs::path other = disk.folder.path / "other.img";
+	WriteWhole(other, Pattern(kPiece, 9));
+	{
+		/* Created, but not locked yet: it looks like an abandoned file */
+		const auto interruption = Interruption::before(
+			storage::HostFileOp::Lock, [&] { CHECK(CowFile::recover(other, disk.cows)); });
+		auto cow = disk.open();
+		CHECK(fs::exists(cow->path()));
+		disk.makeChanges(*cow);
+	}
+	CHECK(disk.cowCount() == 1);
+	disk.checkRecovers();
+}
+
+#ifndef _WIN32 // where an open file can't be deleted
+TEST_CASE("COW: a file stays locked until it is deleted")
+{
+	Disk disk;
+	disk.open(CowMode::Discard).reset();
+	const fs::path path = fs::directory_iterator(disk.cows)->path();
+	bool wasLocked = false;
+	const auto interruption = Interruption::before(
+		storage::HostFileOp::Delete,
+		[&]
+		{
+			const auto file = storage::HostFile::open(path, storage::HostFile::Access::ReadWrite,
+													  storage::HostFile::Lock::Exclusive);
+			wasLocked = !file && storage::IsInUse(file.error());
+		});
+	REQUIRE(disk.recover());
+	CHECK(wasLocked);
+	CHECK(disk.cowCount() == 0);
+}
+#endif
+
 /* ── Based on another COW file ────────────────────────── */
 
 TEST_CASE("COW: on top of other COW files")

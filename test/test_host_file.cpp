@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <system_error>
+#include <utility>
 
 namespace fs = std::filesystem;
 using namespace storage_test;
@@ -44,9 +45,18 @@ TEST_CASE("Host file: creates, reads and writes at any position")
 		CHECK(file->size() == 10);
 	}
 	CHECK(fs::file_size(path) == 10);
-	CHECK_FALSE(storage::DeleteHostFile(path));
+	{
+		auto file = HostFile::open(path, Access::ReadWrite, Lock::Exclusive);
+		REQUIRE(file);
+		CHECK_FALSE(storage::DeleteHostFile(std::move(*file)));
+	}
 	CHECK_FALSE(fs::exists(path));
-	CHECK_FALSE(storage::DeleteHostFile(path)); // nothing to delete is fine
+#ifndef _WIN32 // where an open file can't be deleted
+	auto file = HostFile::open(path, Access::CreateNew, Lock::Exclusive);
+	REQUIRE(file);
+	fs::remove(path);
+	CHECK_FALSE(storage::DeleteHostFile(std::move(*file))); // already gone is fine
+#endif
 }
 
 TEST_CASE("Host file: says why it can't open")

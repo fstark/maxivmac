@@ -211,9 +211,13 @@ std::expected<FileID, std::error_code> HostFile::id() const
 	return id;
 }
 
-std::error_code DeleteHostFile(const fs::path &path)
+std::error_code DeleteHostFile(HostFile file)
 {
+	const fs::path path = file.path();
 	if (auto ec = CallHook(HostFileOp::Delete, path)) return ec;
+	{
+		const HostFile closed = std::move(file);
+	}
 	if (DeleteFileW(path.c_str())) return {};
 	const std::error_code ec = LastError();
 	return ec == std::errc::no_such_file_or_directory ? std::error_code{} : ec;
@@ -305,11 +309,21 @@ std::expected<HostFile, std::error_code> HostFile::open(const fs::path &path, Ac
 
 	if (lock != Lock::None)
 	{
+		if (access == Access::CreateNew)
+		{
+			if (auto ec = CallHook(HostFileOp::Lock, path)) return std::unexpected(ec);
+		}
 		if (flock(fd, (lock == Lock::Shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0)
 			file.isLocked_ = true;
 		else if (errno == EWOULDBLOCK)
 			return std::unexpected(InUseError());
 		/* Otherwise this disk has no locks: go on without */
+
+		/* Deleted or replaced before we had the lock? */
+		struct stat named{};
+		if (stat(path.c_str(), &named) != 0) return std::unexpected(LastError());
+		if (named.st_dev != info.st_dev || named.st_ino != info.st_ino)
+			return std::unexpected(InUseError());
 	}
 	return file;
 }
@@ -405,10 +419,10 @@ std::expected<FileID, std::error_code> HostFile::id() const
 	return id;
 }
 
-std::error_code DeleteHostFile(const fs::path &path)
+std::error_code DeleteHostFile(HostFile file)
 {
-	if (auto ec = CallHook(HostFileOp::Delete, path)) return ec;
-	return ::unlink(path.c_str()) == 0 || errno == ENOENT ? std::error_code{} : LastError();
+	if (auto ec = CallHook(HostFileOp::Delete, file.path())) return ec;
+	return ::unlink(file.path().c_str()) == 0 || errno == ENOENT ? std::error_code{} : LastError();
 }
 
 std::error_code SyncFolder(const fs::path &folder)
