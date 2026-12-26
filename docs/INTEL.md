@@ -33,8 +33,8 @@ our own build: the text says which.
    `master` without a conflict. A disk would be one new class.
 3. **Ethernet: opposite choices.** They emulate a real adapter with its real driver; we
    have our own driver. Each covers something the other can't.
-4. **We fixed many of the same bugs separately.** 19 more are now fixed after reading
-   their work, and 13 remain: see [Fixes: list and plan](#fixes-list-and-plan).
+4. **We fixed many of the same bugs separately.** 22 more are now fixed after reading
+   their work, and 10 remain: see [Fixes: list and plan](#fixes-list-and-plan).
 5. **Take pieces, don't merge.** A full merge conflicts in 43 files, about half of them in
    the debugger and scripts, which both sides rewrote.
 
@@ -184,7 +184,7 @@ address for each Mac.
 | `if text ... then ... else` | Branches on what was drawn recently | **Maybe.** Useful for optional dialogs |
 | `on text ... do` | Runs a command each time a text is drawn | No. `break text` with `commands` does this |
 | Failure context | A failed script shows its last ten drawn texts | **Maybe.** Saves a second run |
-| Static analysis (`tools/static-analysis.sh`) | clang-tidy, cppcheck and others; old findings are listed and may only decrease | Later, with CI (TST-1) |
+| Static analysis (`tools/static-analysis.sh`) | clang-tidy, cppcheck and others; old findings are listed and may only decrease | Later |
 | Mutation tests (`council-r4`) | Breaks the code on purpose to see if a test notices | Later |
 | Windows check in Docker | Cross-compiles for Windows from another system | When Windows is back on the roadmap |
 | Tests in containers (`test/e2e/`) | A Mac and a Linux program play a network game together | No, specific to their programs |
@@ -198,8 +198,8 @@ Each line is one commit. When one lands, move it to "Done" with its commit.
 
 #### Done
 
-Each has tests, except the `--help` one and the trap table, which was checked against Apple's
-headers. All were written for our code, with the fork's fix as a reference.
+Each has tests, except the `--help` one, the build ones, and the trap table, which was checked
+against Apple's headers. All but one were written for our code, with the fork's fix as a reference.
 
 | Fault | Our commit | Their fix |
 |---|---|---|
@@ -222,6 +222,9 @@ headers. All were written for our code, with the fork's fix as a reference.
 | `wait for 0s` never ended | `2752f0d` | `21390f6` |
 | `exit 300` exited with 44: only 0 to 255 now | `3b80676` | `b97fde0` |
 | Every failure exited with 1: wrong option 2, could not start 3, `wait` timed out 4 | `14766af` | `2c7d6e7`, same numbers |
+| A field that nothing read stopped the Windows ARM build | `3263fee` | `276fb5a` |
+| `<array>` and `<cerrno>` were used without being included | `504b01c` | `5b3e549` |
+| The build needed `xxd` | `81e7648`, their commit | `0c54e8f` |
 
 #### To do
 
@@ -258,11 +261,8 @@ compiled. **Port** means doing the same by hand, because the code around it diff
 | 16 | Log formats from the Mac go to `snprintf` unchecked: odd ones are undefined, a huge width is slow | | `extn_clip.cpp:127` | **Pick** `c723270` (the width), then port `6b0af44` (the rest) |
 | 17 | Icon tool: a damaged resource fork can pass a size check by overflow, or name the same bytes thousands of times | | `resource_fork.cpp:21` | Port `0beb897` and `ecfc4f7` |
 | 18 | `ROL.L` by 1 shifts into the sign bit: undefined in C++, right in practice | | `m68k.cpp:5621` | **Pick** `c2e3e47` |
-| 19 | `HostVolume::sidecarMode_` is never read, and stops the Windows ARM build | | `host_volume.h:433` | Write: remove the field. See `276fb5a` |
-| 20 | `<array>` and `<cerrno>` are used without being included, in three files | | `host_volume.cpp`, `guest_screen.cpp`, `serial_pty.h` | Write. See `5b3e549` |
-| 21 | The build needs `xxd` | | `CMakeLists.txt:405` | **Pick** `0c54e8f` |
 
-Two more need work rather than a fix, and belong with TST-1: the sanitizer build under GCC
+Two more need work rather than a fix: the sanitizer build under GCC
 (`e8ffe24`; ours was only tried with Clang), and time limits for every CI job (`7162067`).
 
 When picking, keep the author. When porting, name their commit in the message.
@@ -330,7 +330,7 @@ something went wrong. No new hardware: no SCSI disk, no Mac II. By subject:
 | `ethhub` | Fixes, and its tests rewritten in C | Only if we take it |
 | Tests | Every command in the documents is run; the unit tests have time limits | **Good idea** for `SCRIPTING.md` and `--help` |
 | Code health | `health` limits function length, complexity and repeats, and old excesses may only shrink. `mutants` plants faults: 91 % of those in their own code are caught, they report | Later |
-| CI | Adds a sanitizer run, the health check and time limits | When CI is back (TST-1) |
+| CI | Adds a sanitizer run, the health check and time limits | Could be done now: our CI is on again |
 
 **Don't take the branch as a whole.** It rewrites the option, script and debugger code that
 we rewrote too. It is also a draft, and they say its last full check came before two small
