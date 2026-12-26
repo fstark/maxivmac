@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -60,6 +61,8 @@ static std::map<std::string, std::unique_ptr<Disk>> s_ejectedInMemory;
 
 /* For s_disks and s_ejectedInMemory: the thread of --time-limit flushes them too */
 static std::mutex s_disksMutex;
+/* That thread wants them now: a Mac that writes without pause must let it have them */
+static std::atomic<bool> s_isEnding = false;
 
 /* ── Problems ─────────────────────────────────────────── */
 
@@ -168,6 +171,8 @@ tMacErr vSonyTransfer(bool isWrite, uint8_t *buffer, DriveIndex driveNo, uint32_
 		will do) on failure.
 	*/
 	uint32_t done = 0;
+	if (nullptr != sonyActCount) *sonyActCount = 0;
+	if (s_isEnding) return tMacErr::miscErr;
 	const std::lock_guard lock(s_disksMutex);
 	if (Disk *disk = s_disks[driveNo].get(); disk != nullptr)
 		done = (s_changesInMemory ? TransferInMemory : TransferInFile)(isWrite, buffer, *disk,
@@ -339,6 +344,7 @@ void FlushDisksOfBlockedProgram()
 	/* Not for ever: it may be the disks that are blocked.  What isn't flushed is still in
 	   the COW files. */
 	const auto end = std::chrono::steady_clock::now() + 10s;
+	s_isEnding = true;
 	while (!s_disksMutex.try_lock())
 	{
 		if (std::chrono::steady_clock::now() > end) return;
@@ -347,6 +353,7 @@ void FlushDisksOfBlockedProgram()
 	const std::lock_guard lock(s_disksMutex, std::adopt_lock);
 	std::vector<std::unique_ptr<Disk>> disks;
 	TakeAllDisks(disks);
+	s_isEnding = false; // there are no disks any more
 	/* Without a message: printing it may block too, and the next mount will tell */
 	for (const auto &disk : disks)
 		(void)disk->file->flush();
