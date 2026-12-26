@@ -1342,3 +1342,25 @@ TEST_CASE("Text capture finds the text below a Rect on the stack")
 	REQUIRE(g_capturedText.size() == 1);
 	CHECK(g_capturedText[0] == "Hello");
 }
+
+TEST_CASE("Text capture gives a Pascal string as it is drawn")
+{
+	memset(g_ram, 0, 4096);
+	g_capturedText.clear();
+	TrapTracer tracer(actualDefs());
+	setStack(0x100);
+
+	/* PROCEDURE DrawString(s: Str255) */
+	put_be32(0x100, 0x200);
+	memcpy(g_ram + 0x200, "\010Caf\216 \"1\"", 9);
+	tracer.captureTextParams(0xA884);
+	REQUIRE(g_capturedText.size() == 1);
+	CHECK(g_capturedText[0] == "Café \"1\"");
+
+	/* Nothing is drawn for an empty string, or without one */
+	g_ram[0x200] = 0;
+	tracer.captureTextParams(0xA884);
+	put_be32(0x100, 0);
+	tracer.captureTextParams(0xA884);
+	CHECK(g_capturedText.size() == 1);
+}

@@ -133,6 +133,7 @@ t_boot_wait() {
 	emu "$1" boot_wait
 	expect_rc 0
 	expect_out 'text match "Trash"'
+	expect_out '^\[text\] [A-Za-z]*: "File"$'  # the text alone, without its address
 	expect_file "$T/desktop.png"           # next to the script (#8)
 	expect_no_file "$T/cwd/desktop.png"
 	expect_no_file "$T/cwd/dbglog.txt"     # opt-in (#8)
