@@ -26,6 +26,7 @@ struct Token
 	bool isWord() const { return kind == Kind::Word; }
 	bool isWord(std::string_view s) const { return kind == Kind::Word && text == s; }
 	bool isNumber() const { return kind == Kind::Number; }
+	bool isNumberUpTo(uint64_t max) const { return isNumber() && numValue <= max; }
 	bool isOperator() const { return kind == Kind::Operator; }
 	bool isOperator(std::string_view s) const { return kind == Kind::Operator && text == s; }
 	bool isEnd() const { return kind == Kind::End; }
@@ -46,14 +47,14 @@ std::string JoinTokens(const std::vector<Token> &args, size_t from, size_t to = 
 std::string TakeGlued(const std::vector<Token> &args, size_t &i);
 
 // Try to parse a token as a hex/decimal number.  Returns true on success.
-// Supports $hex, 0xhex, and decimal formats.
+// Supports $hex, 0xhex, and decimal formats.  A number that doesn't fit is refused.
 bool ParseNumber(std::string_view text, uint64_t &outVal);
 
-// Convenience overload for 32-bit callers (truncates).
+// The same for 32 bits.
 inline bool ParseNumber(std::string_view text, uint32_t &outVal)
 {
 	uint64_t v;
-	if (!ParseNumber(text, v)) return false;
+	if (!ParseNumber(text, v) || v > UINT32_MAX) return false;
 	outVal = static_cast<uint32_t>(v);
 	return true;
 }

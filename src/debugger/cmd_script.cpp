@@ -609,7 +609,9 @@ static void SettleUntil(Debugger &dbg, ScaledCycleCount target, const char *what
 // Parse "<x> <y>" at args[i].  Returns false if absent.
 static bool ParsePoint(const std::vector<Token> &args, size_t i, int &h, int &v)
 {
-	if (i + 1 >= args.size() || !args[i].isNumber() || !args[i + 1].isNumber()) return false;
+	if (i + 1 >= args.size() || !args[i].isNumberUpTo(INT16_MAX) ||
+		!args[i + 1].isNumberUpTo(INT16_MAX))
+		return false;
 	h = static_cast<int>(args[i].numValue);
 	v = static_cast<int>(args[i + 1].numValue);
 	return true;
@@ -689,7 +691,7 @@ void CmdDrag(Debugger &dbg, const std::vector<Token> &args)
 		return;
 	}
 	int steps = 8;
-	const bool hasSteps = args.size() > 4 && args[4].isNumber();
+	const bool hasSteps = args.size() > 4 && args[4].isNumberUpTo(1000);
 	if (hasSteps) steps = std::max(1, static_cast<int>(args[4].numValue));
 	if (!ExpectEnd(dbg, args, hasSteps ? 5 : 4)) return;
 

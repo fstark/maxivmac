@@ -394,6 +394,33 @@ TEST_CASE("ParseNumber handles 64-bit values")
 	uint64_t val = 0;
 	CHECK(ParseNumber("4614455813800", val));
 	CHECK(val == 4614455813800ULL);
+	CHECK(ParseNumber("$FFFFFFFFFFFFFFFF", val));
+	CHECK(val == UINT64_MAX);
+}
+
+TEST_CASE("a number that doesn't fit is refused, not cut")
+{
+	uint64_t val = 7;
+	CHECK_FALSE(ParseNumber("18446744073709551616", val));
+	CHECK_FALSE(ParseNumber("$10000000000000000", val));
+	CHECK(val == 7);
+	uint32_t val32 = 7;
+	CHECK(ParseNumber("0xFFFFFFFF", val32));
+	CHECK(val32 == UINT32_MAX);
+	CHECK_FALSE(ParseNumber("0x100000004", val32));
+
+	CHECK_FALSE(Tokenize("18446744073709551616")[0].isNumber());
+	CHECK_FALSE(ParseFmtSpec("99999999999x").valid);
+
+	ExprContext ctx{};
+	std::string err;
+	for (const char *text : {"0x100000004", "$100000004", "4294967300", "d0 + 4294967300"})
+	{
+		CHECK_FALSE(ExprEval(text, ctx, val32, err));
+		CHECK(err.find("doesn't fit in 32 bits") != std::string::npos);
+	}
+	CHECK(ExprEval("$FFFFFFFF", ctx, val32, err));
+	CHECK(val32 == UINT32_MAX);
 }
 
 /* ════════════════════════════════════════════════════════

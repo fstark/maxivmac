@@ -440,7 +440,7 @@ void CmdFind(Debugger &dbg, const std::vector<Token> &args)
 	uint32_t maxFound = 64;
 	if (!args.empty() && args[0].isOperator("/"))
 	{
-		if (!args[1].isNumber() || args[1].numValue == 0)
+		if (!args[1].isNumberUpTo(UINT32_MAX) || args[1].numValue == 0)
 		{
 			dbg.error("find/%s: expected a number of matches", args[1].text.c_str());
 			return;

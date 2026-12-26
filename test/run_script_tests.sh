@@ -198,6 +198,8 @@ t_error() {
 run error-unknown t_error 2 "Unknown command 'bogus'" 'bogus'
 run error-usage t_error 2 'Usage: wait for' 'wait for ever'
 run error-condition t_error 2 "unknown symbol 'nosuch'" 'break $400000 if d0 == 0 && nosuch == 1'
+run error-number t_error 2 "'0x100000004' doesn't fit in 32 bits" 'print 0x100000004'
+run error-point t_error 2 'Usage: guest mousemove' 'guest mousemove 65546 10'
 run error-leftover t_error 2 "unexpected 'Trash'" 'wait text The Trash'
 run error-source t_error 2 'cannot open the script' 'source nothere.dbg'
 run error-nested t_error 2 'print 1 +' 'source inner_bad.dbg'

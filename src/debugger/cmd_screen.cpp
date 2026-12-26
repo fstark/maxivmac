@@ -348,7 +348,8 @@ void CmdClick(Debugger &dbg, const std::vector<Token> &args)
 		args.size() >= 2 &&
 		(args[0].isWord("button") || args[0].isWord("text") || args[0].isWord("icon")) &&
 		!args[1].isEnd();
-	const bool byPosition = args.size() >= 2 && args[0].isNumber() && args[1].isNumber();
+	const bool byPosition = args.size() >= 2 && args[0].isNumberUpTo(INT16_MAX) &&
+							args[1].isNumberUpTo(INT16_MAX);
 	if (!byName && !byPosition)
 	{
 		dbg.usage(kUsage);

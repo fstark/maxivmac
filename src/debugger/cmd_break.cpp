@@ -403,7 +403,7 @@ void CmdCommands(Debugger &dbg, const std::vector<Token> &args)
 
 void CmdIgnore(Debugger &dbg, const std::vector<Token> &args)
 {
-	if (args.size() < 2 || !args[0].isNumber() || !args[1].isNumber())
+	if (args.size() < 2 || !args[0].isNumberUpTo(UINT32_MAX) || !args[1].isNumberUpTo(UINT32_MAX))
 	{
 		dbg.usage("ignore <id> <count>");
 		return;

@@ -7,68 +7,38 @@
 #include "util/macroman.h"
 
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 
 bool ParseNumber(std::string_view text, uint64_t &outVal)
 {
-	if (text.empty()) return false;
-
-	/* $hex */
-	if (text[0] == '$')
+	int base = 10;
+	if (text.starts_with('$'))
 	{
-		auto hex = text.substr(1);
-		if (hex.empty()) return false;
-		uint64_t val = 0;
-		for (char c : hex)
-		{
-			uint64_t d;
-			if (c >= '0' && c <= '9')
-				d = c - '0';
-			else if (c >= 'a' && c <= 'f')
-				d = 10 + (c - 'a');
-			else if (c >= 'A' && c <= 'F')
-				d = 10 + (c - 'A');
-			else
-				return false;
-			val = (val << 4) | d;
-		}
-		outVal = val;
-		return true;
+		base = 16;
+		text.remove_prefix(1);
+	}
+	else if (text.starts_with("0x") || text.starts_with("0X"))
+	{
+		base = 16;
+		text.remove_prefix(2);
 	}
 
-	/* 0xhex */
-	if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
-	{
-		auto hex = text.substr(2);
-		if (hex.empty()) return false;
-		uint64_t val = 0;
-		for (char c : hex)
-		{
-			uint64_t d;
-			if (c >= '0' && c <= '9')
-				d = c - '0';
-			else if (c >= 'a' && c <= 'f')
-				d = 10 + (c - 'a');
-			else if (c >= 'A' && c <= 'F')
-				d = 10 + (c - 'A');
-			else
-				return false;
-			val = (val << 4) | d;
-		}
-		outVal = val;
-		return true;
-	}
-
-	/* decimal */
 	uint64_t val = 0;
-	for (char c : text)
-	{
-		if (c < '0' || c > '9') return false;
-		val = val * 10 + (c - '0');
-	}
+	const char *end = text.data() + text.size();
+	const auto [stop, error] = std::from_chars(text.data(), end, val, base);
+	if (error != std::errc{} || stop != end) return false;
 	outVal = val;
 	return true;
+}
+
+/* A number that doesn't fit in 64 bits is a Word, which no command takes for a number */
+static Token NumberToken(std::string text)
+{
+	Token t{Token::Kind::Number, std::move(text), 0};
+	if (!ParseNumber(t.text, t.numValue)) t.kind = Token::Kind::Word;
+	return t;
 }
 
 std::vector<Token> Tokenize(std::string_view line)
@@ -155,12 +125,7 @@ std::vector<Token> Tokenize(std::string_view line)
 			++pos;
 			while (pos < len && std::isxdigit(static_cast<unsigned char>(line[pos])))
 				++pos;
-			auto text = std::string(line.substr(start, pos - start));
-			Token t;
-			t.kind = Token::Kind::Number;
-			t.text = text;
-			ParseNumber(text, t.numValue);
-			tokens.push_back(std::move(t));
+			tokens.push_back(NumberToken(std::string(line.substr(start, pos - start))));
 			continue;
 		}
 
@@ -179,12 +144,7 @@ std::vector<Token> Tokenize(std::string_view line)
 				while (pos < len && std::isdigit(static_cast<unsigned char>(line[pos])))
 					++pos;
 			}
-			auto text = std::string(line.substr(start, pos - start));
-			Token t;
-			t.kind = Token::Kind::Number;
-			t.text = text;
-			ParseNumber(text, t.numValue);
-			tokens.push_back(std::move(t));
+			tokens.push_back(NumberToken(std::string(line.substr(start, pos - start))));
 			continue;
 		}
 
@@ -305,6 +265,7 @@ const CmdEntry *DispatchCommand(std::string_view input, const CmdEntry *table, i
 
 FmtSpec ParseFmtSpec(const std::string &spec)
 {
+	static constexpr int kMaxCount = 10'000'000; /* more than a Mac has, and far from wrapping */
 	FmtSpec f;
 	int pos = 0;
 	int len = static_cast<int>(spec.size());
@@ -315,6 +276,11 @@ FmtSpec ParseFmtSpec(const std::string &spec)
 		f.count = 0;
 		while (pos < len && spec[pos] >= '0' && spec[pos] <= '9')
 		{
+			if (f.count > kMaxCount)
+			{
+				f.valid = false;
+				return f;
+			}
 			f.count = f.count * 10 + (spec[pos] - '0');
 			++pos;
 		}
