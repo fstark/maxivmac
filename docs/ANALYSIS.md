@@ -228,7 +228,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-1 | **Restart is partial.** Only IWM, SCC, SCSI, the VIAs and Sony are reset (`src/core/main.cpp:58`). ASC, ADB, video, RTC and mouse keep old state. `Rig::reset()` exists but nothing calls it. | Reboot never worked on the Mac II, because the memory layout lines kept their old value; that and the keyboard are fixed. Route both reset paths through `Rig` | C | M |
 | DEV-2 | **The clock always starts on 14 March 1990** (`tick_timer.cpp:176`) and gains about 3.5 minutes a day, counting 60 ticks per second instead of 60.147. | **Done.** Host time by default, in the host's time zone; the fixed date is kept for record, verify, traces and scripts. After a pause the guest catches up at 60 times normal speed | C | S |
 | DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | One PRAM file per machine | C | S-M |
-| DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). Mini vMac's setup defaults to 8-bit samples, for which these constants are right; this project uses 16-bit (`-sss 4`), so sound can have worked in stock Mini vMac. | Correct the constants, then listen | C | S |
+| DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). Mini vMac's setup defaults to 8-bit samples, for which these constants are right; this project uses 16-bit (`-sss 4`), so sound can have worked in stock Mini vMac. | **Done**, and listened to. The wavetable needed `v << 8`: each voice is stored at a quarter of the range. The ROM fades the startup sound with a CPU loop, so it now plays at 1x whatever the speed. Left: the Mac turns the chip off up to 10 ms before the end of some alerts; the emulator fades out instead of clicking | C | S |
 | DEV-5 | **Restart ejects every disk**, so a reboot from the UI comes back with none (`main.cpp:77`). | **Done.** The disks stay in. The Finder's own Restart also ejects them, through the driver, so the hard disks go back in when the machine resets (floppies only if there is nothing else, as on a real Mac) | C | S |
 | DEV-6 | **DiskCopy 4.2 checksums go stale on quit:** shutdown skips the update (`disk_io.cpp:168`). A stale offset can also overwrite 8 bytes in the boot blocks of a raw image that was inserted but never mounted (`sony.cpp:589`). | One eject path; clear offsets on eject | C | S |
 | DEV-7 | **ROMs are patched without identification.** `ROM_IsValid()` always succeeds (`keyboard_map.cpp:134`), so an unexpected revision is silently corrupted. | Identify by checksum; check the original bytes | C | S-M |
@@ -593,7 +593,7 @@ Pick by interest; each item is independent once phase 4 is done.
 7. `MKC_formac_Control = MKC_Control` (UI-2)
 8. ~~X flag, `BFFFO`, `CMP2` (CPU-1 to CPU-3)~~ done
 9. Debugger PC (DBG-1)
-10. ASC constants, then listen to a Mac II (DEV-4)
+10. ~~ASC constants, then listen to a Mac II (DEV-4)~~
 
 ### Decisions
 
