@@ -546,7 +546,7 @@ void ASCDevice::subTick(int SubTick)
 					}
 					if (!s_ascPlaying)
 					{
-						*p++ = 0x80;
+						*p++ = kCenterSound;
 					}
 					else
 					{
@@ -582,7 +582,7 @@ void ASCDevice::subTick(int SubTick)
 					}
 					if (!s_ascPlaying)
 					{
-						*p++ = 0x80;
+						*p++ = kCenterSound;
 					}
 					else
 					{
@@ -633,7 +633,7 @@ void ASCDevice::subTick(int SubTick)
 					s_ascSampBuff[0x0600 + i3];
 
 
-				*p++ = (v >> 2);
+				*p++ = v << 6; /* four 8-bit samples to one of 16 bits */
 			}
 
 			do_put_mem_long(s_ascChanA[0].phase, phase0);
