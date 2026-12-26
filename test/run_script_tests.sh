@@ -95,13 +95,13 @@ not_on_windows() {
 	fi
 }
 
-# begin NAME SCRIPT: set up $T with the script and a fresh disk in $T/cwd
+# begin NAME SCRIPT [no-disk]: set up $T with the script and a fresh disk in $T/cwd
 begin() {
 	T="$WORK/$1"
 	OK=1
 	mkdir -p "$T/cwd"
 	cp "$SCRIPTS/$2.dbg" "$T/"
-	cp "$DISK" "$T/cwd/disk.hfs"
+	[ "${3:-}" = no-disk ] || cp "$DISK" "$T/cwd/disk.hfs" # 100 MB
 	printf '%-28s ' "$1"
 }
 
@@ -221,7 +221,7 @@ run durations t_durations
 # t_error LINE PATTERN COMMAND NAME: a script whose line LINE fails.  Without a
 # disk: these run from the first instruction on.
 t_error() {
-	begin "$4" short
+	begin "$4" short no-disk
 	printf 'print 1\n%s\nprint 222\n' "$3" >"$T/bad.dbg"
 	printf '\nprint 1 +\n' >"$T/inner_bad.dbg"
 	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
@@ -250,7 +250,7 @@ run error-no-end t_error 3 "has no 'end'" "$(printf 'break $400000\ncommands 1')
 
 # A script that waits inside a sourced one, two scripts, and a missing one
 t_nested() {
-	begin nested short
+	begin nested short no-disk
 	printf 'source inner.dbg\nprint $12\n' >"$T/outer.dbg"
 	printf 'print $10\nwait for 100ms  # a comment\nprint $11\n' >"$T/inner.dbg"
 	printf 'wait for 100ms\nprint $20\n' >"$T/second.dbg"
