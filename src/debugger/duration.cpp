@@ -4,9 +4,8 @@
 
 #include "debugger/duration.h"
 
-#include <cctype>
+#include <charconv>
 #include <cstdio>
-#include <cstdlib>
 
 bool ParseDuration(std::string_view text, uint64_t clockHz,
 				   uint64_t &outCycles)
@@ -20,48 +19,33 @@ bool ParseDuration(std::string_view text, uint64_t clockHz,
 		return true;
 	}
 
-	// Try to parse numeric prefix
-	const char *start = text.data();
-	const char *end = start + text.size();
-	char *numEnd = nullptr;
-	unsigned long long val = std::strtoull(start, &numEnd, 10);
+	uint64_t val = 0;
+	const char *end = text.data() + text.size();
+	const auto [stop, error] = std::from_chars(text.data(), end, val);
+	if (error != std::errc{}) return false; // no digits, or too many
+	const std::string_view suffix(stop, static_cast<size_t>(end - stop));
 
-	if (numEnd == start) return false; // no digits at all
-
-	std::string_view suffix(numEnd, static_cast<size_t>(end - numEnd));
-
-	if (suffix.empty() || suffix == "c")
-	{
-		// Raw cycle count
-		outCycles = val;
-		return true;
-	}
-
+	// val × num / den cycles, in two parts so that only a result too large fails
+	uint64_t num = 1, den = 1;
 	if (suffix == "s")
+		num = clockHz;
+	else if (suffix == "ms")
 	{
-		outCycles = val * clockHz;
-		return true;
+		num = clockHz;
+		den = 1000;
 	}
+	else if (suffix == "M")
+		num = 1'000'000;
+	else if (suffix == "k" || suffix == "K")
+		num = 1'000;
+	else if (!suffix.empty() && suffix != "c")
+		return false;
 
-	if (suffix == "ms")
-	{
-		outCycles = val * clockHz / 1000;
-		return true;
-	}
-
-	if (suffix == "M")
-	{
-		outCycles = val * 1'000'000;
-		return true;
-	}
-
-	if (suffix == "k" || suffix == "K")
-	{
-		outCycles = val * 1'000;
-		return true;
-	}
-
-	return false;
+	if (num != 0 && val / den > kMaxDuration / num) return false;
+	const uint64_t cycles = val / den * num + val % den * num / den;
+	if (cycles > kMaxDuration) return false;
+	outCycles = cycles;
+	return true;
 }
 
 std::string FormatDuration(uint64_t cycles, uint64_t clockHz)
@@ -76,7 +60,7 @@ std::string FormatDuration(uint64_t cycles, uint64_t clockHz)
 	}
 
 	// Try milliseconds
-	if (clockHz > 0 && (cycles * 1000) % clockHz == 0)
+	if (clockHz > 0 && cycles <= UINT64_MAX / 1000 && (cycles * 1000) % clockHz == 0)
 	{
 		uint64_t ms = (cycles * 1000) / clockHz;
 		return std::to_string(ms) + "ms";
@@ -115,7 +99,7 @@ size_t ParseDurationArg(const std::vector<Token> &args, size_t idx,
 	if (ParseDuration(t.text, clockHz, outCycles)) return 1;
 
 	// $hex / 0xhex raw counts
-	if (t.isNumber())
+	if (t.isNumberUpTo(kMaxDuration))
 	{
 		outCycles = t.numValue;
 		return 1;

@@ -10,6 +10,8 @@
 #include <cstring>
 #include <cstdarg>
 #include <cstdio>
+#include <string>
+#include <vector>
 
 /* ── Guest memory stub ────────────────────────────────── */
 
@@ -93,4 +95,8 @@ void dbg_printf(const char *fmt, ...)
 /* ── Scripting stubs ──────────────────────────────────── */
 
 #include <string_view>
-void ScriptCaptureText(std::string_view, std::string_view) {}
+std::vector<std::string> g_capturedText; // what `wait text` would see
+void ScriptCaptureText(std::string_view text, std::string_view)
+{
+	g_capturedText.emplace_back(text);
+}

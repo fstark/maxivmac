@@ -62,7 +62,7 @@ bool ParseCount(Debugger &dbg, const std::vector<Token> &args, uint32_t &out)
 {
 	out = 1;
 	if (args.empty() || args[0].isEnd()) return true;
-	if (!args[0].isNumber() || args[0].numValue == 0)
+	if (!args[0].isNumberUpTo(UINT32_MAX) || args[0].numValue == 0)
 	{
 		dbg.error("'%s' is not a count", args[0].text.c_str());
 		return false;
@@ -73,7 +73,7 @@ bool ParseCount(Debugger &dbg, const std::vector<Token> &args, uint32_t &out)
 
 bool ParseId(Debugger &dbg, const std::vector<Token> &args, const char *usage, uint32_t &out)
 {
-	if (args.empty() || !args[0].isNumber())
+	if (args.empty() || !args[0].isNumberUpTo(UINT32_MAX))
 	{
 		dbg.usage(usage);
 		return false;

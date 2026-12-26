@@ -394,6 +394,33 @@ TEST_CASE("ParseNumber handles 64-bit values")
 	uint64_t val = 0;
 	CHECK(ParseNumber("4614455813800", val));
 	CHECK(val == 4614455813800ULL);
+	CHECK(ParseNumber("$FFFFFFFFFFFFFFFF", val));
+	CHECK(val == UINT64_MAX);
+}
+
+TEST_CASE("a number that doesn't fit is refused, not cut")
+{
+	uint64_t val = 7;
+	CHECK_FALSE(ParseNumber("18446744073709551616", val));
+	CHECK_FALSE(ParseNumber("$10000000000000000", val));
+	CHECK(val == 7);
+	uint32_t val32 = 7;
+	CHECK(ParseNumber("0xFFFFFFFF", val32));
+	CHECK(val32 == UINT32_MAX);
+	CHECK_FALSE(ParseNumber("0x100000004", val32));
+
+	CHECK_FALSE(Tokenize("18446744073709551616")[0].isNumber());
+	CHECK_FALSE(ParseFmtSpec("99999999999x").valid);
+
+	ExprContext ctx{};
+	std::string err;
+	for (const char *text : {"0x100000004", "$100000004", "4294967300", "d0 + 4294967300"})
+	{
+		CHECK_FALSE(ExprEval(text, ctx, val32, err));
+		CHECK(err.find("doesn't fit in 32 bits") != std::string::npos);
+	}
+	CHECK(ExprEval("$FFFFFFFF", ctx, val32, err));
+	CHECK(val32 == UINT32_MAX);
 }
 
 /* ════════════════════════════════════════════════════════
@@ -794,6 +821,26 @@ TEST_CASE("duration parse invalid")
 	CHECK_FALSE(ParseDuration("", 8'000'000, c));
 	CHECK_FALSE(ParseDuration("abc", 8'000'000, c));
 	CHECK_FALSE(ParseDuration("5x", 8'000'000, c));
+}
+
+TEST_CASE("duration too long is refused, not wrapped")
+{
+	uint64_t c = 7;
+	const uint64_t hz = 501'000'000;
+	for (const char *text : {"40000000000s", "99999999999999999999", "18446744073709551615",
+							 "9223372036855M", "-5s", " 5s", "+5s"})
+		CHECK_FALSE(ParseDuration(text, hz, c));
+	for (const char *text : {"40000000000s", "99999999999999999999s", "$FFFFFFFFFFFFFFFF"})
+		CHECK(ParseDurationArg(Tokenize(text), 0, hz, c) == 0);
+	CHECK(c == 7);
+
+	// Milliseconds go as far as seconds
+	uint64_t s = 0;
+	REQUIRE(ParseDuration("10000000000s", hz, s));
+	CHECK(ParseDuration("10000000000000ms", hz, c));
+	CHECK(c == s);
+	CHECK(ParseDuration("1500ms", hz, c));
+	CHECK(c == 751'500'000);
 }
 
 TEST_CASE("duration format seconds")

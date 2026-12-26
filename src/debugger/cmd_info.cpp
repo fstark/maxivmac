@@ -669,10 +669,10 @@ void CmdLog(Debugger &dbg, const std::vector<Token> &args)
 	}
 
 	/* log [N] — show last N lines (default 20) */
-	int count = 20;
-	if (!args.empty() && args[0].isNumber()) count = static_cast<int>(args[0].numValue);
+	uint64_t count = 20;
+	if (!args.empty() && args[0].isNumber()) count = args[0].numValue;
 
-	size_t start = (lines.size() > static_cast<size_t>(count)) ? (lines.size() - count) : 0;
+	const size_t start = lines.size() > count ? lines.size() - count : 0;
 	for (size_t i = start; i < lines.size(); ++i)
 		dbg.io().write("[%zu] %s\n", i, lines[i].c_str());
 }

@@ -204,7 +204,7 @@ static CmdEntry s_commands[] = {
 	 "Scripting"},
 	{"quit", "q", CmdQuit, "Quit emulator", "quit\n  Exit the emulator immediately.\n", "Other"},
 	{"exit", "", CmdExit, "Exit with optional code",
-	 "exit [code]\n  Exit the emulator with the given exit code (default 0).\n", "Scripting"},
+	 "exit [code]\n  Exit the emulator with the given exit code, 0 to 255 (default 0).\n", "Scripting"},
 	{"guest", "g", CmdGuest, "Guest interaction commands",
 	 "guest <subcommand> [args...]\n  Interact with the guest OS.\n"
 	 "  Subcommands: drive, showtext, screenshot, type, key,\n"

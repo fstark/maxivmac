@@ -133,6 +133,7 @@ t_boot_wait() {
 	emu "$1" boot_wait
 	expect_rc 0
 	expect_out 'text match "Trash"'
+	expect_out '^\[text\] [A-Za-z]*: "File"$'  # the text alone, without its address
 	expect_file "$T/desktop.png"           # next to the script (#8)
 	expect_no_file "$T/cwd/desktop.png"
 	expect_no_file "$T/cwd/dbglog.txt"     # opt-in (#8)
@@ -159,7 +160,7 @@ done
 t_must_timeout() {
 	begin must_timeout must_timeout
 	emu MacPlus must_timeout
-	expect_rc 1
+	expect_rc 4
 	expect_out 'TIMEOUT (line 4).*(~2.00s)'
 	expect_file "$T/fail-4.png"
 	end
@@ -197,6 +198,13 @@ t_error() {
 run error-unknown t_error 2 "Unknown command 'bogus'" 'bogus'
 run error-usage t_error 2 'Usage: wait for' 'wait for ever'
 run error-condition t_error 2 "unknown symbol 'nosuch'" 'break $400000 if d0 == 0 && nosuch == 1'
+run error-number t_error 2 "'0x100000004' doesn't fit in 32 bits" 'print 0x100000004'
+run error-point t_error 2 'Usage: guest mousemove' 'guest mousemove 65546 10'
+run error-no-wait t_error 2 'Usage: wait for' 'wait for 0s'
+run error-long-wait t_error 2 'Usage: wait for' 'wait for 40000000000s'
+run error-long-timeout t_error 2 "unexpected '40000000000s'" 'wait off 40000000000s'
+run error-exit t_error 2 'Usage: exit' 'exit 300'
+run error-exit-word t_error 2 'Usage: exit' 'exit failed'
 run error-leftover t_error 2 "unexpected 'Trash'" 'wait text The Trash'
 run error-source t_error 2 'cannot open the script' 'source nothere.dbg'
 run error-nested t_error 2 'print 1 +' 'source inner_bad.dbg'
@@ -532,7 +540,7 @@ t_unthrottled() {
 	[ -n "$normal" ] && [ "$normal" = "$fast" ] || fail "Ticks is '$fast' instead of '$normal'"
 	"$EMU" --unthrottled --model=MacPlus </dev/null >"$T/out.txt" 2>&1
 	RC=$?
-	expect_rc 1
+	expect_rc 2
 	expect_out 'needs --headless'
 	end
 }
@@ -596,7 +604,7 @@ t_audio_out() {
 	[ "$(loud "$T/cwd/one.wav" 0 60)" -gt 1000 ] || fail "no startup beep"
 	[ "$(loud "$T/cwd/one.wav" $((end - 60)) 58)" = 0 ] || fail "the idle Mac isn't silent"
 	emu MacPlus time --audio-out=nowhere/a.wav
-	expect_rc 1
+	expect_rc 3
 	expect_out "cannot write to 'nowhere/a.wav'"
 	end
 }
@@ -644,10 +652,10 @@ t_disk_cost_errors() {
 	expect_rc 1
 	expect_out 'start the emulator with --disk-cost=off'
 	emu MacPlus disk_cost --disk-cost=5,250
-	expect_rc 1
+	expect_rc 2
 	expect_out "is LATENCYms,RATE"
 	emu PB100 disk_cost --disk-cost=5ms,250
-	expect_rc 1
+	expect_rc 3
 	expect_out "doesn't work on a PowerBook 100"
 	end
 }
@@ -710,7 +718,7 @@ t_time_limit() {
 	expect_rc 0
 	grep -q 'in use' "$T/out.txt" && fail "the disk is still locked"
 	emu MacPlus short --time-limit=0
-	expect_rc 1
+	expect_rc 2
 	expect_out 'needs a number of seconds'
 	end
 }
@@ -753,29 +761,30 @@ run checkpoint_time_limit t_checkpoint_time_limit
 
 # ── What was asked for can't be used: say so, and don't start ──────────
 
-# t_no_start TEXT ARGS: must stop at once with status 1 and TEXT.  ARGS is split at spaces.
+# t_no_start STATUS TEXT ARGS: must stop at once with both.  ARGS is split at spaces.
 t_no_start() {
-	begin "$3" short
+	begin "$4" short
 	(cd "$T/cwd" && "$EMU" --headless --silent --time-limit=20 --dbg-script="$T/short.dbg" \
-		$2 </dev/null >"$T/out.txt" 2>&1)
+		$3 </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
-	expect_rc 1
-	expect_out "$1"
+	expect_rc "$1"
+	expect_out "$2"
 	end
 }
 mkdir -p "$WORK/no-roms/debug"
 cp "$DIR/data/debug/"* "$WORK/no-roms/debug/"
-run no_rom_given t_no_start "the ROM 'nope.ROM' can't be used" \
+run no_rom_given t_no_start 3 "the ROM 'nope.ROM' can't be used" \
 	"--model=MacPlus --rom=nope.ROM disk.hfs"
-run no_rom_found t_no_start 'no ROM: put MacPlus.ROM in .*no-roms/roms' \
+run no_rom_found t_no_start 3 'no ROM: put MacPlus.ROM in .*no-roms/roms' \
 	"--model=MacPlus --datadir=$WORK/no-roms disk.hfs"
-run no_disk t_no_start "cannot open disk image 'nope.hfs': No such file" \
+run no_disk t_no_start 3 "cannot open disk image 'nope.hfs': No such file" \
 	"--model=MacPlus disk.hfs nope.hfs"
 printf 'name = X\nmodel = Plus\ndisk = %s\n' "$WORK/nope.hfs" >"$WORK/no-disk.mac"
-run no_disk_mac t_no_start "the disk image '$WORK/nope.hfs' can't be used" \
+run no_disk_mac t_no_start 3 "the disk image '$WORK/nope.hfs' can't be used" \
 	"--datadir=$DIR/data $WORK/no-disk.mac"
 
-run bad_redir t_no_start "slip-redir is tcp:.* not 'tcp:8080'" \
+run bad_option t_no_start 2 "unknown option '--bogus'" "--model=MacPlus --bogus disk.hfs"
+run bad_redir t_no_start 2 "slip-redir is tcp:.* not 'tcp:8080'" \
 	"--model=MacPlus --ethernet --slip-redir=tcp:8080 disk.hfs"
 
 # ── Forwarded ports: closed to the network unless asked (DEV-8) ─────────
@@ -811,7 +820,7 @@ t_disk_lock() {
 	emu_bg MacPlus hang "$T/first.txt"
 	if wait_for "$T/first.txt" 'text match "Trash"'; then
 		emu MacPlus short
-		expect_rc 1
+		expect_rc 3
 		expect_out "disk image 'disk.hfs' is in use by another program"
 	else
 		fail "first emulator did not boot"
@@ -870,7 +879,7 @@ t_record_mac_file() {
 	rec rec.mac --trace-cpu=t.txt --time-limit=2
 	expect_out '^CPU @' "$T/cwd/t.txt"
 	rec MacSE --verify=a.golden
-	expect_rc 1
+	expect_rc 3
 	expect_out 'model mismatch'
 	end
 }
@@ -887,7 +896,7 @@ t_mac_file_options() {
 	expect_rc 0
 	cmp "$T/cwd/a.golden" "$T/cwd/b.golden" || fail "--speed or --ram had no effect"
 	rec rec.mac --rom=nope.ROM --max-instructions=1000
-	expect_rc 1
+	expect_rc 3
 	expect_out "the ROM 'nope.ROM' can't be used"
 	end
 }
@@ -912,14 +921,14 @@ run record_speed t_record_speed
 t_record_refused() {
 	begin "$1" short
 	rec MacPlus --trace=a.txt --trace-cpu=b.txt
-	expect_rc 1
+	expect_rc 2
 	expect_out 'trace and --trace-cpu are mutually exclusive'
 	rec MacPlus --record=a.golden --verify=b.golden
-	expect_rc 1
+	expect_rc 2
 	expect_out 'record and --verify are mutually exclusive'
 	expect_no_file "$T/cwd/a.golden"
 	rec MacPlus --trace=no/such/folder.txt --time-limit=5
-	expect_rc 1
+	expect_rc 3
 	expect_out "cannot write the trace 'no/such/folder.txt'"
 	end
 }

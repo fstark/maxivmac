@@ -9,6 +9,7 @@
 #include "core/diag.h"
 #include "core/state_recorder.hpp"
 #include "config/mac_file.h"
+#include "util/exit_status.h"
 #include <algorithm>
 #include <cassert>
 #include <cinttypes>
@@ -116,7 +117,7 @@ bool NeedsFixedClock(const LaunchConfig &launch)
 	for (const auto &def : kModelDefs)
 		fprintf(stderr, " %.*s", static_cast<int>(def.name.size()), def.name.data());
 	fprintf(stderr, "\n");
-	exit(1);
+	exit(kExitBadOption);
 }
 
 // A whole number of seconds, up to a day
@@ -129,7 +130,7 @@ static unsigned parseTimeLimit(const std::string &s)
 	{
 		fprintf(stderr, "Error: --time-limit needs a number of seconds (1 to %lu), not '%s'\n", kMax,
 				s.c_str());
-		exit(1);
+		exit(kExitBadOption);
 	}
 	return static_cast<unsigned>(seconds);
 }
@@ -450,7 +451,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			if (!lc.overlayKey)
 			{
 				fprintf(stderr, "Error: unknown overlay key '%s'\n", arg + 14);
-				exit(1);
+				exit(kExitBadOption);
 			}
 			continue;
 		}
@@ -476,7 +477,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			{
 				fprintf(stderr, "Error: --disk-cost is LATENCYms,RATE (e.g. 5ms,250) or off, not '%s'\n",
 						arg + 12);
-				exit(1);
+				exit(kExitBadOption);
 			}
 			continue;
 		}
@@ -514,7 +515,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 						"Error: --slip-redir is tcp:[hostaddr:]hostport:guestip:guestport, or "
 						"udp:..., not '%s'\n",
 						arg + 13);
-				exit(1);
+				exit(kExitBadOption);
 			}
 			lc.slipRedirs.push_back(*forward);
 			continue;
@@ -609,7 +610,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		{
 			fprintf(stderr, "Error: unknown option '%s'\n\n", arg);
 			PrintUsage(argv[0]);
-			exit(1);
+			exit(kExitBadOption);
 		}
 
 		// Positional .mac file → direct launch
@@ -629,25 +630,25 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 	if (lc.debugger && !lc.debugServerPath.empty())
 	{
 		std::fprintf(stderr, "Error: --debugger and --debugserver are mutually exclusive\n");
-		std::exit(1);
+		std::exit(kExitBadOption);
 	}
 
 	if (!lc.recordPath.empty() && !lc.verifyPath.empty())
 	{
 		std::fprintf(stderr, "Error: --record and --verify are mutually exclusive\n");
-		std::exit(1);
+		std::exit(kExitBadOption);
 	}
 
 	if (!lc.tracePath.empty() && !lc.traceCpuPath.empty())
 	{
 		std::fprintf(stderr, "Error: --trace and --trace-cpu are mutually exclusive\n");
-		std::exit(1);
+		std::exit(kExitBadOption);
 	}
 
 	if (lc.unthrottled && !lc.headless)
 	{
 		std::fprintf(stderr, "Error: --unthrottled needs --headless\n");
-		std::exit(1);
+		std::exit(kExitBadOption);
 	}
 	/* Above 1x the Mac gets more CPU time per tick, which is what this avoids */
 	if (lc.unthrottled && lc.speed < 0) lc.speed = 0;

@@ -143,7 +143,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	{
 		uint64_t cycles = 0;
 		const size_t n = ParseDurationArg(args, 1, hz, cycles);
-		if (n == 0)
+		if (n == 0 || cycles == 0) // 0 is "off": it would never end
 		{
 			dbg.usage("wait for <duration>  (e.g. 5s, 500ms, 1M)");
 			return;
@@ -193,7 +193,8 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	dbg.setRunning();
 }
 
-void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &message)
+void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &message,
+				 ExitStatus status)
 {
 	if (line > 0)
 		dbg.io().write("%s (line %d): %s\n", kind, line, message.c_str());
@@ -206,7 +207,7 @@ void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &m
 	const auto path = std::filesystem::absolute(dbg.scriptRelative(name));
 	if (SaveScreenshot(path)) dbg.io().write("Screenshot saved: %s\n", path.string().c_str());
 
-	if (dbg.scriptMode()) std::exit(1);
+	if (dbg.scriptMode()) std::exit(status);
 	dbg.dropScripts();
 }
 
@@ -228,7 +229,7 @@ void CheckScriptTimeouts()
 		const int line = bp.scriptLine;
 		const std::string what = "wait (bp " + std::to_string(bp.id) + ") expired after " +
 								 DescribeDuration(bp.timeoutBudget, ScriptCyclesPerSecond());
-		AbortScript(*dbg, "TIMEOUT", line, what);
+		AbortScript(*dbg, "TIMEOUT", line, what, kExitWaitExpired);
 		return;
 	}
 }
@@ -294,7 +295,7 @@ static std::string WaitingAt(Debugger &dbg)
 
 void CheckScriptSignals()
 {
-	if (CheckpointKeeperGone()) std::exit(1);
+	if (CheckpointKeeperGone()) std::exit(kExitFailed);
 	if (!s_sigUsr1 && !s_sigTerm) return;
 	auto *dbg = Debugger::instance();
 	if (!dbg) return;
@@ -334,7 +335,7 @@ void CheckTimeLimit()
 				 path.string();
 	}
 	ReportTimeLimit(detail.c_str());
-	std::exit(kTimeLimitStatus);
+	std::exit(kExitTimeLimit);
 }
 
 /* ── Keyboard: type, key, keydown, keyup (#37) ─────── */
@@ -609,7 +610,9 @@ static void SettleUntil(Debugger &dbg, ScaledCycleCount target, const char *what
 // Parse "<x> <y>" at args[i].  Returns false if absent.
 static bool ParsePoint(const std::vector<Token> &args, size_t i, int &h, int &v)
 {
-	if (i + 1 >= args.size() || !args[i].isNumber() || !args[i + 1].isNumber()) return false;
+	if (i + 1 >= args.size() || !args[i].isNumberUpTo(INT16_MAX) ||
+		!args[i + 1].isNumberUpTo(INT16_MAX))
+		return false;
 	h = static_cast<int>(args[i].numValue);
 	v = static_cast<int>(args[i + 1].numValue);
 	return true;
@@ -689,7 +692,7 @@ void CmdDrag(Debugger &dbg, const std::vector<Token> &args)
 		return;
 	}
 	int steps = 8;
-	const bool hasSteps = args.size() > 4 && args[4].isNumber();
+	const bool hasSteps = args.size() > 4 && args[4].isNumberUpTo(1000);
 	if (hasSteps) steps = std::max(1, static_cast<int>(args[4].numValue));
 	if (!ExpectEnd(dbg, args, hasSteps ? 5 : 4)) return;
 

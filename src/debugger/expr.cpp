@@ -12,6 +12,7 @@
 */
 
 #include "debugger/expr.h"
+#include "debugger/cmd_parser.h"
 #include "debugger/symbols.h"
 
 #include <cctype>
@@ -37,38 +38,12 @@ static std::string_view ReadWord(std::string_view text, int &pos)
 	return text.substr(start, pos - start);
 }
 
-static bool ParseHex(std::string_view hex, uint32_t &outVal)
+/* A literal of 32 bits, like the registers and addresses it is used with */
+static bool ParseLiteral(std::string_view text, uint32_t &outVal, std::string &outErr)
 {
-	if (hex.empty()) return false;
-	uint32_t val = 0;
-	for (char c : hex)
-	{
-		uint32_t digit;
-		if (c >= '0' && c <= '9')
-			digit = c - '0';
-		else if (c >= 'a' && c <= 'f')
-			digit = 10 + (c - 'a');
-		else if (c >= 'A' && c <= 'F')
-			digit = 10 + (c - 'A');
-		else
-			return false;
-		val = (val << 4) | digit;
-	}
-	outVal = val;
-	return true;
-}
-
-static bool ParseDecimal(std::string_view dec, uint32_t &outVal)
-{
-	if (dec.empty()) return false;
-	uint32_t val = 0;
-	for (char c : dec)
-	{
-		if (c < '0' || c > '9') return false;
-		val = val * 10 + (c - '0');
-	}
-	outVal = val;
-	return true;
+	if (ParseNumber(text, outVal)) return true;
+	outErr = "'" + std::string(text) + "' doesn't fit in 32 bits";
+	return false;
 }
 
 static bool CIEqual(std::string_view a, std::string_view b)
@@ -154,34 +129,33 @@ bool ExprParseValue(std::string_view text, int &pos, const ExprContext &ctx, uin
 	/* $ hex literal */
 	if (text[pos] == '$')
 	{
-		++pos;
-		int start = pos;
+		const int start = pos++;
 		while (pos < static_cast<int>(text.size()) &&
 			   std::isxdigit(static_cast<unsigned char>(text[pos])))
 			++pos;
-		if (pos == start)
+		if (pos == start + 1)
 		{
 			outErr = "expected hex digits after '$'";
 			return false;
 		}
-		return ParseHex(text.substr(start, pos - start), outVal);
+		return ParseLiteral(text.substr(start, pos - start), outVal, outErr);
 	}
 
 	/* 0x hex literal */
 	if (pos + 1 < static_cast<int>(text.size()) && text[pos] == '0' &&
 		(text[pos + 1] == 'x' || text[pos + 1] == 'X'))
 	{
+		const int start = pos;
 		pos += 2;
-		int start = pos;
 		while (pos < static_cast<int>(text.size()) &&
 			   std::isxdigit(static_cast<unsigned char>(text[pos])))
 			++pos;
-		if (pos == start)
+		if (pos == start + 2)
 		{
 			outErr = "expected hex digits after '0x'";
 			return false;
 		}
-		return ParseHex(text.substr(start, pos - start), outVal);
+		return ParseLiteral(text.substr(start, pos - start), outVal, outErr);
 	}
 
 	/* Pure decimal */
@@ -191,7 +165,7 @@ bool ExprParseValue(std::string_view text, int &pos, const ExprContext &ctx, uin
 		while (pos < static_cast<int>(text.size()) &&
 			   std::isdigit(static_cast<unsigned char>(text[pos])))
 			++pos;
-		return ParseDecimal(text.substr(start, pos - start), outVal);
+		return ParseLiteral(text.substr(start, pos - start), outVal, outErr);
 	}
 
 	/* Word: register name or symbol */

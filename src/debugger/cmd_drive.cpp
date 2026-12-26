@@ -7,6 +7,8 @@
 #include "debugger/cmd_util.h"
 #include "core/extn_extfs.h"
 
+#include <climits>
+
 void CmdDrive(Debugger &dbg, const std::vector<Token> &args)
 {
 	auto &io = dbg.io();
@@ -21,7 +23,7 @@ void CmdDrive(Debugger &dbg, const std::vector<Token> &args)
 		else
 			io.write("mounted slot %d\n", slot);
 	}
-	else if (sub == "unmount" && args[1].isNumber())
+	else if (sub == "unmount" && args[1].isNumberUpTo(INT_MAX))
 	{
 		if (!ExpectEnd(dbg, args, 2)) return;
 		const int slot = static_cast<int>(args[1].numValue);

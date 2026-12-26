@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 /* ── Stub control (defined in test_stubs.cpp) ──────────── */
 
@@ -611,6 +612,10 @@ TEST_CASE("TypeRegistry stackSize")
 	CHECK(tr.stackSize("Str255") == 4);
 	CHECK(tr.stackSize("Str63") == 4);
 	CHECK(tr.stackSize("Str31") == 4);
+
+	/* A record is passed by value up to 4 bytes, by address above */
+	CHECK(tr.stackSize("Point") == 4);
+	CHECK(tr.stackSize("Rect") == 4);
 
 	/* unknown type defaults to 2 */
 	CHECK(tr.stackSize("NoSuchType") == 2);
@@ -1284,4 +1289,78 @@ TEST_CASE("Tracer shows VAR parameters at exit")
 	tracer.checkReturn(0x1002);
 	CHECK(io.captured.find("what:3") != std::string::npos);
 	CHECK(io.captured.find("gotEvent:true") != std::string::npos);
+}
+
+TEST_CASE("Tracer reads parameters as Apple's headers declare them")
+{
+	memset(g_ram, 0, 4096);
+	TrapTracer tracer(actualDefs());
+	CaptureIO io;
+	tracer.setIO(&io);
+	tracer.enable(true);
+	tracer.addAllTraps();
+	setStack(0x100);
+
+	/* PROCEDURE TESetSelect(selStart, selEnd: LONGINT; hTE: TEHandle) */
+	put_be32(0x100, 0x200);
+	put_be32(0x104, 7);
+	put_be32(0x108, 3);
+	tracer.enter(0xA9D1);
+	CHECK(io.captured.find("selStart:3, selEnd:7") != std::string::npos);
+	tracer.checkReturn(0x1002);
+
+	/* PROCEDURE GetFNum(name: Str255; VAR familyID: INTEGER) */
+	put_be32(0x100, 0x200);
+	put_be32(0x104, 0x300);
+	memcpy(g_ram + 0x300, "\006Geneva", 7);
+	tracer.enter(0xA900);
+	CHECK(io.captured.find("\"Geneva\"") != std::string::npos);
+	io.captured.clear();
+	put_be16(0x200, 3);
+	tracer.checkReturn(0x1002);
+	CHECK(io.captured.find("fontNum:3") != std::string::npos);
+}
+
+/* ── What `wait text` sees ──────────────────────────── */
+
+extern std::vector<std::string> g_capturedText;
+
+TEST_CASE("Text capture finds the text below a Rect on the stack")
+{
+	memset(g_ram, 0, 4096);
+	g_capturedText.clear();
+	TrapTracer tracer(actualDefs());
+	setStack(0x100);
+
+	/* PROCEDURE TextBox(text: Ptr; length: LONGINT; box: Rect; just: INTEGER) */
+	put_be16(0x100, 0);
+	put_be32(0x102, 0x300);
+	put_be32(0x106, 5);
+	put_be32(0x10A, 0x200);
+	memcpy(g_ram + 0x200, "Hello, world", 12);
+	tracer.captureTextParams(0xA9CE);
+	REQUIRE(g_capturedText.size() == 1);
+	CHECK(g_capturedText[0] == "Hello");
+}
+
+TEST_CASE("Text capture gives a Pascal string as it is drawn")
+{
+	memset(g_ram, 0, 4096);
+	g_capturedText.clear();
+	TrapTracer tracer(actualDefs());
+	setStack(0x100);
+
+	/* PROCEDURE DrawString(s: Str255) */
+	put_be32(0x100, 0x200);
+	memcpy(g_ram + 0x200, "\010Caf\216 \"1\"", 9);
+	tracer.captureTextParams(0xA884);
+	REQUIRE(g_capturedText.size() == 1);
+	CHECK(g_capturedText[0] == "Café \"1\"");
+
+	/* Nothing is drawn for an empty string, or without one */
+	g_ram[0x200] = 0;
+	tracer.captureTextParams(0xA884);
+	put_be32(0x100, 0);
+	tracer.captureTextParams(0xA884);
+	CHECK(g_capturedText.size() == 1);
 }

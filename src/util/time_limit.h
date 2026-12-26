@@ -3,9 +3,6 @@
 */
 #pragma once
 
-// Exit status, as the "timeout" command does
-static constexpr int kTimeLimitStatus = 124;
-
 // After this many seconds of real time, TimeLimitReached() becomes true, for the main
 // thread to stop the program cleanly.  If it hasn't done so 2 seconds later, it is
 // blocked, for instance at a prompt: the program then ends at once.

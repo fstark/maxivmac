@@ -2,6 +2,7 @@
 #pragma once
 
 #include "guest/guest_types.h"
+#include "util/exit_status.h"
 
 #include <cstdint>
 #include <string>
@@ -37,9 +38,10 @@ void DragMouse(Debugger &dbg, guest::Point from, guest::Point to, int steps, int
 void ClickMouse(Debugger &dbg, guest::Point at, bool twice);
 
 // A script can't go on.  Prints "<kind> (line N): <message>" (line 0: unknown) and
-// saves fail-<line>.png next to the script.  In script mode exits with status 1.
+// saves fail-<line>.png next to the script.  In script mode exits with status.
 // Otherwise stops the guest and drops the scripts, for the prompt to take over.
-void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &message);
+void AbortScript(Debugger &dbg, const char *kind, int line, const std::string &message,
+				 ExitStatus status = kExitFailed);
 
 // The emulator is about to quit: in script mode, fail if a script isn't finished.
 void CheckScriptQuit();

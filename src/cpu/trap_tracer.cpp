@@ -223,12 +223,13 @@ void TrapTracer::captureTextParams(uint16_t trapWord)
 		}
 		else
 		{
-			// Text (Str255) — Pascal string pointer
-			std::string val = formatParam(pd, raw);
-			std::string_view sv = val;
-			if (sv.size() >= 2 && sv.front() == '"' && sv.back() == '"')
-				sv = sv.substr(1, sv.size() - 2);
-			ScriptCaptureText(sv, def->name);
+			// Text (Str255): the address of a length byte and the characters
+			const uint8_t count = raw != 0 ? get_vm_byte(raw) : 0;
+			if (count == 0) continue;
+			std::vector<uint8_t> buf(count);
+			for (uint32_t i = 0; i < count; i++)
+				buf[i] = get_vm_byte(raw + 1 + i);
+			ScriptCaptureText(UTF8FromMacRoman(buf), def->name);
 		}
 	}
 }
@@ -835,8 +836,6 @@ uint32_t TrapTracer::readParamRaw(const ParamDef &p, uint32_t sp, int &stackOffs
 			return get_vm_word(addr);
 		case 4:
 			return get_vm_long(addr);
-		case 8:
-			return get_vm_long(addr); /* Rect: return address of first word */
 		default:
 			return get_vm_word(addr);
 	}

@@ -36,12 +36,26 @@ maxivmac --debugger --dbg-script=build.dbg boot.hfs          # visible window, d
 ```
 
 `--headless` runs without a display window.  If any command fails (an unknown
-name, a wrong argument, a timeout, an explicit `fail`…), the emulator exits with
-status 1, prints the error with the script line number, and saves a screenshot.
+name, a wrong argument, a timeout, an explicit `fail`…), the emulator prints the error
+with the script line number, saves a screenshot, and exits with an error status.
 It also fails if the emulator quits before the script's end, or if the Mac makes an
 address error (see DEBUGGER.md to allow it).  With a prompt to
 return to (`--debugger`, `--debugserver`) the script stops there instead.  See
 "Errors" in DEBUGGER.md.
+
+**Exit status.** It says what went wrong, with or without a script:
+
+| Status | Meaning |
+|---|---|
+| 0 | Everything was done |
+| 1 | The script failed, or `--verify` found a difference |
+| 2 | The command line is wrong |
+| 3 | The emulator could not start: a ROM, a disk or another file can't be used, or an option doesn't suit this Mac |
+| 4 | A `wait` timed out |
+| 124 | `--time-limit` was reached |
+| 143 | Stopped by `SIGTERM` |
+
+`exit 10` in a script gives its own, up to 255.
 
 **Speed.** By default a script runs at 16×: quick, but the Mac gets 16 times
 its normal CPU time per tick, so nothing about timing or performance can be
@@ -208,7 +222,7 @@ setting (`set default-timeout 30s`; 0 = infinite, the default).
 **On timeout failure:**
 - Print `TIMEOUT (line N): …` to the debugger output
 - Save screenshot to `<script-dir>/fail-<line>.png`
-- Exit with status 1, unless there is a prompt to return to
+- Exit with status 4, unless there is a prompt to return to
 
 **Interactive use:** If you type `wait` at the prompt with no pending
 script, it behaves like `tbreak <condition>` + `continue` — stops
