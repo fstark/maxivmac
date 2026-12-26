@@ -143,7 +143,7 @@ void CmdWait(Debugger &dbg, const std::vector<Token> &args)
 	{
 		uint64_t cycles = 0;
 		const size_t n = ParseDurationArg(args, 1, hz, cycles);
-		if (n == 0)
+		if (n == 0 || cycles == 0) // 0 is "off": it would never end
 		{
 			dbg.usage("wait for <duration>  (e.g. 5s, 500ms, 1M)");
 			return;
