@@ -1,0 +1,12 @@
+# The RESET instruction restarts the Mac, and nothing after it may run: the ROM
+# then covers low memory.  Here a jump to an odd address would show that it did.
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+set *(sp - $400).w = $4E70
+set *(sp - $3FE).w = $4ED0
+set a0 = 1
+set pc = sp - $400
+wait text "Welcome to Macintosh"
+wait text "Trash"
+exit 0

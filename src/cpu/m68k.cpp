@@ -147,7 +147,7 @@ static struct regstruct
 	bool TracePending;
 	bool ExternalInterruptPending;
 	bool Stopped; /* by STOP, until the next exception */
-	bool Halted;  /* by an error while handling an address error, until a reset */
+	bool Halted;  /* until a reset: see m68k_waitForReset and TakeAddressError */
 	uint8_t *fIPL;
 #ifdef r_regs
 	struct regstruct *save_regs;
@@ -9125,6 +9125,12 @@ uint32_t m68k_getPC_public()
 uint16_t m68k_getSR_public()
 {
 	return m68k_getSR();
+}
+
+void m68k_waitForReset()
+{
+	V_regs.Halted = true;
+	NeedToGetOut();
 }
 
 void m68k_setReg(int n, uint32_t value)

@@ -23,6 +23,9 @@ extern void DiskInsertedPsuedoException(uint32_t newpc, uint32_t data);
 // Full CPU reset: load SP/PC from vectors, enter supervisor mode.
 extern void m68k_reset();
 
+// Run nothing more until m68k_reset(), not even an interrupt.
+extern void m68k_waitForReset();
+
 /* --- Cycle accounting --- */
 
 // Return total CPU cycles remaining in the current timeslice.

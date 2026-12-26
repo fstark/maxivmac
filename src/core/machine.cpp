@@ -11,6 +11,7 @@
 #include "core/common.h"
 #include "core/state_recorder.hpp"
 #include "core/abnormal_ids.h"
+#include "cpu/m68k.h"
 #include "debugger/bp_power.h"
 #include "platform/common/event_queue.h"
 #include "platform/common/param_buffers.h"
@@ -74,7 +75,11 @@ void CustomReset()
 			the RESET somehow causes
 			other hardware compenents to
 			later reset the 68000.
+
+			Until then the ROM may cover the code after the RESET:
+			System 7.1 would run into garbage.
 		*/
+		m68k_waitForReset();
 	}
 }
 
