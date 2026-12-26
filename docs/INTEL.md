@@ -177,7 +177,7 @@ address for each Mac.
 
 | Feature | What it does | Worth it? |
 |---|---|---|
-| `--report-odd-access` (`79a9dd8`) | Reports word and long accesses at odd addresses, which crash a real 68000. Once per place in the program | **Yes.** Small, and a first answer to CPU-9. On `council-r4` it also names the application and procedure, and is kept off the fast path (`50b6b57`): take that version |
+| `--report-odd-access` (`79a9dd8`) | Reports word and long accesses at odd addresses, which crash a real 68000. Once per place in the program | **No longer needed.** Our 68000 now raises the address error, and the debugger stops on it (#48) |
 | `--disk-snapshot` (`1bf0187`) | Works on a temporary copy of each disk; the original is never written | **Yes.** Our `checkpoint` also leaves the images alone, but only with `--headless` and from the first checkpoint on |
 | `wait text ... recent` | Also matches text drawn just before the command | **Maybe.** Avoids a race in scripts. `guest screen` covers part of it |
 | `if text ... then ... else` | Branches on what was drawn recently | **Maybe.** Useful for optional dialogs |
@@ -269,7 +269,7 @@ These repair code we don't have, or that is specific to them.
 |---|---|
 | SCSI bus. Take them with it: see [Suggested path](#suggested-path) | `412d56e`, `9d2c52f` |
 | DaynaPORT and its Ethernet options | `04eb378`, `1339dbf`, `f90637a`, `7b4889d`, `52ef509`, `a43f63a`, `b4729ec`, `ccdd4f6` |
-| `--report-odd-access` and `--disk-snapshot`. Take them with the feature | `50b6b57`, `bd920ca`, `d5a0a79`, `4931e7f` |
+| `--report-odd-access` (not needed, see #48) and `--disk-snapshot` (take them with the feature) | `50b6b57`, `bd920ca`, `d5a0a79`, `4931e7f` |
 | `ethhub` and its tests | `2646e94`, `33f911b`, `9e3a908`, `a4d56e2`, `242bce1`, `1869296`, `946b0d7`, `6bf963a`, `6655453` |
 | Script commands only they have, such as `if` | `85c07d1` |
 | Their debug server's messages without a client; ours are kept for the next one | `f54f269` |
@@ -348,9 +348,8 @@ Not in the fork: the reworked shared drive, clipboard for text and images, check
 ### Next steps for us
 
 1. Take the SCSI bus when SCSI work starts, as described above.
-2. Take `--report-odd-access` and `--disk-snapshot`. Neither needs the rest
-   of the fork. The first conflicts only in documents and tests; the second also in the
-   option and disk code, so port it by hand.
+2. Take `--disk-snapshot`, or do our own. It doesn't need the rest of the fork, but
+   conflicts in the option and disk code, so port it by hand.
 3. Work through the [fixes to do](#to-do), in order.
 4. Tell Matthew Deaves before starting SCSI disks or the Mac II, to avoid doing it twice.
    The only pull request from there to us, #2, was closed within a minute of being opened,

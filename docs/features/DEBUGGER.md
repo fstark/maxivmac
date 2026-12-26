@@ -498,6 +498,7 @@ Settings are managed with `set <name> <value>` and `show [<name>]`:
 | `default-timeout` | duration | 0 (infinite) | Default timeout for `wait` (0 = infinite) |
 | `confirm` | bool | off | Require y/n for destructive commands (e.g. `delete` all) |
 | `disk-cost` | text | off | Time of each disk read or write, e.g. `5ms,250`. Needs `--disk-cost` at start (see SCRIPTING.md) |
+| `stop-on-address-error` | bool | on | Stop, or fail the script, on an address error (see below). Off: print it and go on |
 | `unthrottled` | bool | off | Don't wait for real time. Starts on with `--unthrottled`; needs `--headless` |
 
 ```
@@ -506,11 +507,37 @@ default-timeout = 5013468970 scaled cycles (~10.00s)
 (dbg) set confirm on
 confirm = on
 (dbg) show
-default-timeout      = 5013468970  Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)
-confirm              = on          Require y/n confirmation for destructive commands
-disk-cost            = off         Time of each disk read or write: 5ms,250 (5 ms, then 250 KB/s) or off
-unthrottled          = off         Don't wait for real time (headless only)
+default-timeout       = 5013468970  Default timeout for 'wait' commands: 5s, 500ms, or scaled cycles (0 = infinite)
+confirm               = on          Require y/n confirmation for destructive commands
+disk-cost             = off         Time of each disk read or write: 5ms,250 (5 ms, then 250 KB/s) or off
+stop-on-address-error = on          Stop, or fail the script, when the Mac makes an address error
+unthrottled           = off         Don't wait for real time (headless only)
 ```
+
+### Address errors
+
+A 68000 can't read or write a word or a long at an odd address, and no Mac can jump
+to one.  The Mac then gets an address error, as on real hardware: usually a bomb with
+ID 02.  A 68020 (Mac II) reads and writes anywhere.
+
+The debugger stops at the start of the Mac's handler, and shows the instruction that
+did it:
+
+```
+[GUEST FATAL: address error: read at $00001001
+  by $003F8DA8: 3038  MOVE.W (1001), D0]
+```
+
+A script fails there.  To let the Mac show its bomb, or to test a program that
+expects the error, use `set stop-on-address-error off`: the error is only printed.
+
+If the error can't be saved, because the stack is at an odd address too, the CPU
+halts until the Mac is reset.  The emulator says so, and a script fails, whatever the
+setting.
+
+In the information the Mac gets, the address is exact.  The saved PC of a 68000 can
+be a word or so away from the real chip's, and registers the instruction had already
+changed stay changed.
 
 ### Errors
 

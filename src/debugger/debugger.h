@@ -51,6 +51,10 @@ public:
 	bool instructionHook(uint32_t pc);
 	bool trapHook(uint16_t trapWord);
 	void memoryHook(uint32_t addr, uint32_t size, char direction);
+	// The instruction at pc made an address error; its handler comes next.
+	void addressErrorHook(uint32_t pc, const std::string &what);
+	// The CPU has halted, until a reset.
+	void haltHook(const std::string &why);
 
 	bool isRunning() const;
 	bool isStopped() const;

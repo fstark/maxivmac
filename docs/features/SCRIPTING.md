@@ -38,7 +38,8 @@ maxivmac --debugger --dbg-script=build.dbg boot.hfs          # visible window, d
 `--headless` runs without a display window.  If any command fails (an unknown
 name, a wrong argument, a timeout, an explicit `fail`…), the emulator exits with
 status 1, prints the error with the script line number, and saves a screenshot.
-It also fails if the emulator quits before the script's end.  With a prompt to
+It also fails if the emulator quits before the script's end, or if the Mac makes an
+address error (see DEBUGGER.md to allow it).  With a prompt to
 return to (`--debugger`, `--debugserver`) the script stops there instead.  See
 "Errors" in DEBUGGER.md.
 

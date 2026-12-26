@@ -1,0 +1,8 @@
+# With an odd stack the 68000 can't save anything: it halts.
+set default-timeout 120s
+set stop-on-address-error off
+wait text "Trash"
+wait for 2s
+set sp = sp + 1
+wait for 20s
+exit 0

@@ -752,6 +752,24 @@ t_disk_lock() {
 }
 run disk_lock t_disk_lock
 
+# ── Address errors (#48) ───────────────────────────────────────────────
+
+# t_address_error SCRIPT MODEL RC TEXT: the script sources address_error.dbg
+t_address_error() {
+	begin "$5" "$1"
+	cp "$SCRIPTS/address_error.dbg" "$T/"
+	emu "$2" "$1"
+	expect_rc "$3"
+	expect_out "$4"
+	end
+}
+run address_error_bomb-MacPlus t_address_error address_error_bomb MacPlus 0 'text match "address error"'
+run address_error_bomb-MacSE t_address_error address_error_bomb MacSE 0 'text match "address error"'
+run address_error_none-MacII t_address_error address_error_none MacII 0 'FFFFFC04'
+run address_error_stop t_address_error address_error_stop MacPlus 1 \
+	'by .*: 3038  MOVE.W (1001), D0'
+run address_error_halt t_address_error address_error_halt MacPlus 1 'the CPU halted: double fault'
+
 # ── Recording and tracing ──────────────────────────────────────────────
 
 # rec MACHINE [args...]: run a MODEL or a .mac file, without a script, on a

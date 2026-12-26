@@ -1,0 +1,10 @@
+# A word at an odd address: a 68000 shows the bomb, a 68020 carries on.
+# The program is put on the free part of the stack.
+set default-timeout 120s
+set stop-on-address-error off
+wait text "Trash"
+wait for 2s
+set *(sp - $400).w = $3038
+set *(sp - $3FE).w = $1001
+set *(sp - $3FC).w = $60FE
+set pc = sp - $400
