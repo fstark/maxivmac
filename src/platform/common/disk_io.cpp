@@ -46,6 +46,24 @@ static bool s_changesInMemory = false;
 /* By path, so that a disk keeps its changes when it is ejected and comes back */
 static std::map<std::string, ChangedBlocks> s_changes;
 
+static std::string s_problems;
+
+static void NoteProblem(const std::string &problem)
+{
+	if (!s_problems.empty()) s_problems += "\n\n";
+	s_problems += problem;
+}
+
+std::string TakeDiskProblems()
+{
+	return std::exchange(s_problems, {});
+}
+
+static std::string QuotedName(const char *path)
+{
+	return '"' + std::filesystem::path(path != nullptr ? path : "").filename().string() + '"';
+}
+
 static std::string ChangesKey(const char *path)
 {
 	std::error_code ec;
@@ -333,6 +351,8 @@ bool Sony_Insert0(FILE *refnum, bool locked, char *drivepath)
 	if (!FirstFreeDisk(&driveNo))
 	{
 		fprintf(stderr, "Error: Too many disk images\n");
+		NoteProblem(QuotedName(drivepath) + " can't be inserted: all " + std::to_string(NumDrives) +
+					" drives have a disk. Eject one, then try again.");
 	}
 	else
 	{
@@ -372,6 +392,9 @@ static bool LockDiskImage(FILE *refnum, bool readOnly, const char *drivepath)
 		if (errno == EWOULDBLOCK)
 		{
 			fprintf(stderr, "Error: disk image '%s' is in use by another program\n", drivepath);
+			NoteProblem(QuotedName(drivepath) +
+						" is already in use. Another program, perhaps another maxivmac window, has "
+						"this disk open. Close it there, then try again.");
 			return false;
 		}
 		/* Filesystems without lock support: mount anyway */
@@ -389,8 +412,11 @@ bool Sony_Insert1(char *drivepath, bool silentfail)
 {
 	bool locked = false;
 	/* printf("Sony_Insert1 %s\n", drivepath); */
-	FILE *refnum = fopen(drivepath, "rb+");
-	if (nullptr == refnum)
+	/* Some systems open a folder as if it were an empty file */
+	std::error_code ec;
+	const bool isFolder = std::filesystem::is_directory(drivepath, ec);
+	FILE *refnum = isFolder ? nullptr : fopen(drivepath, "rb+");
+	if (nullptr == refnum && !isFolder)
 	{
 		locked = true;
 		refnum = fopen(drivepath, "rb");
@@ -399,8 +425,10 @@ bool Sony_Insert1(char *drivepath, bool silentfail)
 	{
 		if (!silentfail)
 		{
-			fprintf(stderr, "Error: cannot open disk image '%s': %s\n", drivepath,
-					std::strerror(errno));
+			const std::string reason = std::strerror(isFolder ? EISDIR : errno);
+			fprintf(stderr, "Error: cannot open disk image '%s': %s\n", drivepath, reason.c_str());
+			NoteProblem(std::string("The disk image '") + drivepath +
+						"' can't be opened: " + reason + ".");
 		}
 	}
 	/* A keeper process still has the lock of a disk that was in before */
@@ -439,7 +467,10 @@ static void MakeNewDisk0(uint32_t L, char *drivepath)
 	FILE *refnum = fopen(drivepath, "wb+");
 	if (nullptr == refnum)
 	{
-		fprintf(stderr, "Error: Could not create disk image\n");
+		const std::string reason = std::strerror(errno);
+		fprintf(stderr, "Error: cannot create disk image '%s': %s\n", drivepath, reason.c_str());
+		NoteProblem(std::string("The disk image '") + drivepath + "' can't be created: " + reason +
+					".");
 	}
 	else
 	{
