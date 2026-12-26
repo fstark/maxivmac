@@ -65,7 +65,7 @@ void CustomReset()
 	if (auto *d = g_rig->findDevice<VIA2Device>()) d->reset();
 	if (auto *d = g_rig->findDevice<SonyDevice>()) d->reset();
 	ExtnReset();
-	if (g_rig->config().isCompactMac())
+	if (g_rig->config().isCompactMac() || g_rig->config().isSEFamily())
 	{
 		g_wantMacReset = true;
 		/*

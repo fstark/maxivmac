@@ -452,6 +452,7 @@ t_restart() {
 run restart-MacPlus t_restart MacPlus restart
 run restart-MacII t_restart MacII restart
 run restart_reset-MacPlus t_restart MacPlus restart_reset
+run restart_reset-MacSE t_restart MacSE restart_reset
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
 
