@@ -15,6 +15,7 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -181,6 +182,30 @@ TEST_CASE("Disk I/O: the image is written when the disk is ejected")
 	/* Nothing is there any more, whatever still calls */
 	CHECK(Write(0, 0, Pattern(512, 4)) == tMacErr::miscErr);
 	CHECK(vSonyGetSize(0, &size) == tMacErr::miscErr);
+}
+
+TEST_CASE("Disk I/O: flushed by another thread while the Mac writes")
+{
+	Drives drives;
+	REQUIRE(drives.insert(drives.image));
+	/* Sectors with their number, until the disk is taken away */
+	uint32_t written = 0;
+	std::thread flusher;
+	while (written < 1'000'000)
+	{
+		const uint32_t sector = written % (kDiskSize / 512);
+		if (Write(0, sector * 512, Bytes(512, static_cast<uint8_t>(written))) != tMacErr::noErr)
+			break;
+		if (++written == 1000) flusher = std::thread(FlushDisksOfBlockedProgram);
+	}
+	flusher.join();
+	REQUIRE(written < 1'000'000);
+
+	const Bytes image = ReadWhole(drives.image);
+	const uint32_t sectors = kDiskSize / 512;
+	for (uint32_t i = written - sectors; i < written; ++i)
+		REQUIRE(image[size_t{i % sectors} * 512] == static_cast<uint8_t>(i));
+	CHECK(drives.cowCount() == 0);
 }
 
 TEST_CASE("Disk I/O: a deleted disk leaves nothing")
