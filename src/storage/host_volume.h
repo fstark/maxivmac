@@ -433,6 +433,7 @@ private:
 	struct FolderState
 	{
 		std::filesystem::file_time_type time;
+		bool recent = false; // read just after a change: another may have the same time
 		std::vector<std::string> names;
 	};
 	std::unordered_map<uint32_t, FolderState> folders_;

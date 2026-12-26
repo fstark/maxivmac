@@ -1152,7 +1152,7 @@ bool HostVolume::foldersChanged()
 			it = folders_.erase(it);
 			continue;
 		}
-		if (time != state.time)
+		if (time != state.time || state.recent)
 		{
 			auto now = ReadFolderState(hostPath);
 			changed |= now.names != state.names;
@@ -1257,6 +1257,8 @@ HostVolume::FolderState HostVolume::ReadFolderState(const fs::path &dir)
 	FolderState state;
 	std::error_code ec;
 	state.time = fs::last_write_time(dir, ec); // first: a later change is seen next time
+	constexpr auto kLongestStep = std::chrono::seconds(3); // of a disk's clock: FAT has 2 s
+	state.recent = std::chrono::abs(fs::file_time_type::clock::now() - state.time) < kLongestStep;
 	for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
 	{
 		std::string name = it->path().filename().string();
