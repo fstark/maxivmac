@@ -460,12 +460,13 @@ void CowFile::attach(std::shared_ptr<CowFile> original)
 }
 
 /* The very same one, perhaps renamed.  Where there is no creation time, the number
-   may have been given to a copy, so only the original path counts. */
+   may have been given to a copy, so the path must be the same too. */
 bool CowFile::isSameFile() const
 {
+	if (image_->id() != header_.originalFile) return false;
 	std::error_code ec;
-	if (fs::equivalent(PathFromUtf8(header_.originalPath), image_->path(), ec)) return true;
-	return header_.originalFile.created != 0 && image_->id() == header_.originalFile;
+	return header_.originalFile.created != 0 ||
+		   fs::equivalent(PathFromUtf8(header_.originalPath), image_->path(), ec);
 }
 
 /* Is it still the image that the changes were made for? */

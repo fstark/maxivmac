@@ -150,11 +150,14 @@ as much room as the image, plus the table.
 Changes applied to the wrong image destroy it. This matters only when a COW file is
 used again after the emulator stopped, so only for flush.
 
-- Size and modification date are recorded when the disk is mounted.
+- Which file it is on the host, its size and its modification date are recorded when the
+  disk is mounted.
 - The checksum is computed once, in the background, when the first change is written.
   The image can't change meanwhile: we hold its lock.
-- On reuse, the same size and date are enough. If the date differs, the checksum
-  decides, so a copied or moved image is still accepted.
+- On reuse, it must be the very same file. A user who resets a disk after a crash puts a
+  fresh copy at the same place, sometimes with the same date: the old changes must not
+  come back. This also refuses an image restored from a backup.
+- Then the same size and date are enough. If the date differs, the checksum decides.
 
 *(proposed)* Use MD5, which the project already has (`src/core/md5.h`). We guard
 against mistakes, not attacks. Measured on one Mac, with the file already in memory:

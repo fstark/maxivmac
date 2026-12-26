@@ -520,10 +520,12 @@ TEST_CASE("COW: the image was replaced")
 
 TEST_CASE("COW: a new date is accepted if the checksum is the same")
 {
+	/* Later, as macOS moves the creation time back for a date before it */
+	const auto touch = [](const fs::path &path) { Disk::age(path, -1); };
 	{
 		Disk disk;
 		disk.crash();
-		Disk::age(disk.image);
+		touch(disk.image);
 		disk.checkRecovers();
 	}
 	Disk disk;
@@ -534,7 +536,7 @@ TEST_CASE("COW: a new date is accepted if the checksum is the same")
 		path = cow->path();
 		disk.makeChanges(*cow);
 	}
-	Disk::age(disk.image);
+	touch(disk.image);
 	const auto result = disk.recover();
 	if (!result) CHECK(result.error().kind == Kind::OriginalChanged); // else it was in time
 }
@@ -571,9 +573,9 @@ TEST_CASE("COW: the image was deleted")
 	(void)disk.recover();
 	CHECK(disk.cowCount() == 1); // it may be the only copy of someone's work
 
-	/* From a backup, for example */
+	/* From a backup: we can't tell it from a disk that was reset */
 	WriteWhole(disk.image, Pattern(kDiskSize, 1));
-	disk.checkRecovers();
+	disk.checkRefuses(Kind::OriginalChanged);
 }
 
 TEST_CASE("COW: after an interrupted flush, only the size of the image is checked")
@@ -664,6 +666,24 @@ TEST_CASE("COW: changes are not applied to a copy of a missing image")
 		fs::remove(path);
 		CHECK(disk.open()->flush());
 	}
+}
+
+TEST_CASE("COW: changes are not applied to a fresh copy at the same place")
+{
+	/* The user resets a disk after a crash */
+	Disk disk;
+	const fs::path shipped = disk.folder.path / "shipped.img";
+	CopyWithDate(disk.image, shipped);
+	const fs::path path = disk.crash();
+	fs::remove(disk.image);
+	CopyWithDate(shipped, disk.image);
+
+	disk.checkRefuses(Kind::OriginalChanged);
+	const std::string message = disk.recover().error().message;
+	CAPTURE(message);
+	CHECK(message.find("disk.img") != std::string::npos);
+	CHECK(message.find(path.filename().string()) != std::string::npos);
+	CHECK(CowFile::reopen(path).error().kind == Kind::OriginalChanged);
 }
 
 TEST_CASE("COW: a renamed image is known from its copies")
