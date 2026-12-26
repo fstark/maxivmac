@@ -1267,16 +1267,6 @@ static void SetUp_address_II()
 	}
 }
 
-/*
-	unlike in the real Mac Plus, Mini vMac
-	will allow misaligned memory access,
-	since it is easier to allow it than
-	it is to correctly simulate a bus error
-	and back out of the current instruction.
-*/
-
-
-
 /* Compact Mac: simple 24-bit RAM setup (no VIA2 bank select) */
 static void SetUp_RAM24_compact()
 {
