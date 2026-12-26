@@ -285,9 +285,32 @@ Each step leaves the emulator working:
 A snapshot can freeze the current COW file and start a new one on top, as `checkpoint`
 would. Going back means dropping the newer file.
 
-**The open problem:** a flush changes the image, and any snapshot based on the image as
-it was is then wrong. A disk with snapshots can't simply be flushed. Nothing here
-prevents a solution, but it has to be found before snapshots are saved to files.
+### Flushing under a snapshot
+
+A snapshot holds only the pieces that had changed when it was taken. For the others, it
+relies on the image, and a flush changes the image:
+
+| | Image | Snapshot holds | Going back gives |
+|---|---|---|---|
+| Piece 1 changes, then a snapshot is taken | `1 2 3` | `1'` | `1' 2 3` |
+| Piece 2 changes, then a plain flush | `1' 2' 3` | `1'` | `1' 2' 3`: wrong |
+| The same, but the old piece 2 is saved first | `1' 2' 3` | `1' 2` | `1' 2 3` |
+
+So before a flush overwrites a piece of the image, it copies the old one into every COW
+file based **directly** on that image, unless that file already has its own version. Files
+further up read through those, so they stay right too.
+
+- **Who depends on what:** each header names its original, so the headers in the `cow`
+  folder give the whole tree, including the snapshots of other Macs.
+- **Order:** save the old pieces and sync them, write the image, record its new date and
+  checksum in the files based on it, then delete the flushed file. If this is interrupted,
+  it can be done again: pieces already saved are not saved twice.
+- **Cost:** only the space of the pieces that the flush changes.
+- **Limit:** snapshots of another user, or on another computer, can't be found. The image
+  no longer matches what they recorded, so they are refused rather than wrong.
+
+The file format doesn't change. This is needed only once snapshots outlive the emulator:
+those of `checkpoint` don't.
 
 "Snapshot" already names the pictures on the launcher's icons
 (`src/launcher/snapshots.h`). One of the two will need another name.
