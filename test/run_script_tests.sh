@@ -977,10 +977,11 @@ t_disk_signal() {
 	i=0
 	while [ $i -lt 300 ]; do # until the Mac has written something
 		size="$(cow_files | while read -r f; do wc -c <"$f"; done)"
-		[ "${size:-0}" -gt 200000 ] && break
+		[ "${size:-0}" -gt 106496 ] && break # header, table: 4 KB + 4 bytes for each 4 KB
 		sleep 0.1
 		i=$((i + 1))
 	done
+	[ $i -lt 300 ] || fail "the Mac wrote nothing"
 	kill -$1 $BG
 	wait $BG
 	RC=$?
