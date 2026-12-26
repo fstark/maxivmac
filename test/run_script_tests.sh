@@ -802,8 +802,13 @@ run no_rom_found t_no_start 3 'no ROM: put MacPlus.ROM in .*no-roms/roms' \
 	"--model=MacPlus --datadir=$WORK/no-roms disk.hfs"
 run no_disk t_no_start 3 "cannot open disk image 'nope.hfs': No such file" \
 	"--model=MacPlus disk.hfs nope.hfs"
+run no_disks t_no_start 3 "The disk image 'nope2.hfs' can't be opened" \
+	"--model=MacPlus nope.hfs disk.hfs nope2.hfs" # not only the first
+mkdir -p "$WORK/folder"
+run folder_disk t_no_start 3 "The disk image '$WORK/folder' can't be opened" \
+	"--model=MacPlus $WORK/folder"
 printf 'name = X\nmodel = Plus\ndisk = %s\n' "$WORK/nope.hfs" >"$WORK/no-disk.mac"
-run no_disk_mac t_no_start 3 "the disk image '$WORK/nope.hfs' can't be used" \
+run no_disk_mac t_no_start 3 "The disk image '$WORK/nope.hfs' can't be opened: No such file" \
 	"--datadir=$DIR/data $WORK/no-disk.mac"
 
 run bad_option t_no_start 2 "unknown option '--bogus'" "--model=MacPlus --bogus disk.hfs"
@@ -844,7 +849,7 @@ t_disk_lock() {
 	if wait_for "$T/first.txt" 'text match "Trash"'; then
 		emu MacPlus short
 		expect_rc 3
-		expect_out "disk image 'disk.hfs' is in use by another program"
+		expect_out 'Cannot start: "disk.hfs" is already in use'
 	else
 		fail "first emulator did not boot"
 	fi
