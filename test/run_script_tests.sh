@@ -813,6 +813,9 @@ t_record_refused() {
 	expect_rc 1
 	expect_out 'record and --verify are mutually exclusive'
 	expect_no_file "$T/cwd/a.golden"
+	rec MacPlus --trace=no/such/folder.txt --time-limit=5
+	expect_rc 1
+	expect_out "cannot write the trace 'no/such/folder.txt'"
 	end
 }
 run record_refused t_record_refused
