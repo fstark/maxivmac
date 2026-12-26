@@ -527,6 +527,7 @@ TEST_CASE("COW: the image was changed")
 		Disk disk;
 		disk.crash(withChecksum);
 		Patch(disk.image, 9 * kPiece, {1, 2, 3});
+		Disk::age(disk.image, -1); // Windows counts in steps of 16 ms, and this takes less
 		disk.checkRefuses(Kind::OriginalChanged);
 	}
 }
@@ -787,6 +788,7 @@ TEST_CASE("COW: changes can be discarded if the image was changed since")
 
 		const Bytes changed = Pattern(isHalfWritten ? kDiskSize - 1 : kDiskSize, 9);
 		WriteWhole(disk.image, changed); // the same file
+		Disk::age(disk.image, -1);
 		const auto refused = disk.recover();
 		REQUIRE_FALSE(refused);
 		CHECK(refused.error().kind == Kind::OriginalChanged);

@@ -10,6 +10,7 @@
 #include "storage_test_utils.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <iterator>
@@ -242,7 +243,10 @@ TEST_CASE("Disk I/O: the user is asked about changes that can't be added")
 	const char *expected = nullptr;
 	SUBCASE("the image was changed")
 	{
+		/* A later date: Windows counts in steps of 16 ms, and this takes less */
+		const auto date = fs::last_write_time(drives.image);
 		WriteWhole(drives.image, Pattern(kDiskSize, 9));
+		fs::last_write_time(drives.image, date + std::chrono::hours(1));
 		expected = "loses that session";
 	}
 	SUBCASE("they are for another file")
