@@ -751,6 +751,25 @@ t_checkpoint_time_limit() {
 }
 run checkpoint_time_limit t_checkpoint_time_limit
 
+# ── What was asked for can't be used: say so, and don't start ──────────
+
+# t_no_start TEXT ARGS: must stop at once with status 1 and TEXT.  ARGS is split at spaces.
+t_no_start() {
+	begin "$3" short
+	(cd "$T/cwd" && "$EMU" --headless --silent --time-limit=20 --dbg-script="$T/short.dbg" \
+		$2 </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 1
+	expect_out "$1"
+	end
+}
+mkdir -p "$WORK/no-roms/debug"
+cp "$DIR/data/debug/"* "$WORK/no-roms/debug/"
+run no_rom_given t_no_start "the ROM 'nope.ROM' can't be used" \
+	"--model=MacPlus --rom=nope.ROM disk.hfs"
+run no_rom_found t_no_start 'no ROM: put MacPlus.ROM in .*no-roms/roms' \
+	"--model=MacPlus --datadir=$WORK/no-roms disk.hfs"
+
 # ── Disk locking (#13) ─────────────────────────────────────────────────
 
 t_disk_lock() {

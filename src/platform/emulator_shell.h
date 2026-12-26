@@ -103,6 +103,7 @@ private:
 	void unallocMyMemory();
 	bool initWhereAmI();
 	void uninitWhereAmI();
+	bool loadRom();
 	bool loadInitialImages();
 
 	PlatformBackend *backend_;
