@@ -6,10 +6,10 @@
 | CPU core tests, without a ROM or devices (doctest) | `./bld/macos/cpu_tests` | ~1 s |
 | Golden-file non-regression | `./test/verify.sh` | ~2 s |
 | Debugger smoke tests (prompt and debug server) | `bash test/debugger_smoke.sh` | ~5 s |
-| Script integration tests | `sh test/run_script_tests.sh` | ~35 s |
+| Script integration tests | `sh test/run_script_tests.sh` | ~20 s |
 
 `ctest --test-dir bld/macos` runs the unit and CPU tests and, on macOS and Linux,
-the golden, smoke and script tests.  Add `-j4` to run them side by side.
+the golden, smoke and script tests.  Add `-j4` to run the small ones side by side.
 
 ## Script integration tests
 
@@ -21,7 +21,8 @@ the data directory (and `--datadir`), restarting from the Finder and with
 `guest reset`, `guest clipboard`, Max speed, `--unthrottled`, `set unthrottled`, `info time`, sound recording, `--disk-cost`, the host clock, the watchdog signals, `--time-limit`, and disks: locking, `kill -9` while
 the Mac writes, every way out of the emulator, and images that changed after a crash.  Each test runs in its own temporary directory, from a
 different current directory, so script-relative paths are checked too.
-Each has its own user data folder.  The tests run in parallel; `JOBS=1` runs them one at a time.
+Each has its own user data folder.  The tests run in parallel, one per CPU; `JOBS=1`
+runs them one at a time.
 `KEEP=1` keeps the work directory (screenshots, logs) for inspection.
 
 # Non-Regression Tests

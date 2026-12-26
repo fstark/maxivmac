@@ -48,7 +48,9 @@ static pid_t s_keeper = 0;
 
 /* ── Messages ─────────────────────────────────────────── */
 
-/* The name and the state, each after its length; the file goes with the first byte */
+/* The name and the state, each after its length; the file goes with the first byte.
+   Returns once the file has arrived: macOS may shut down a socket that nobody has
+   open while it is on its way, and the caller exits next. */
 static void SendRestore(int to, const std::string &name, const Handover &h)
 {
 	std::string text;
@@ -84,6 +86,9 @@ static void SendRestore(int to, const std::string &name, const Handover &h)
 		else if (errno != EINTR)
 			break;
 	}
+	char arrived;
+	while (h.fd >= 0 && read(to, &arrived, 1) < 0 && errno == EINTR)
+		;
 }
 
 /* Wait until the child ends or wants to go back.  False if it just ended. */
@@ -106,7 +111,10 @@ static bool ReceiveRestore(int from, std::string &name, Handover &h)
 		if (n <= 0) break;
 		for (auto *c = CMSG_FIRSTHDR(&msg); c != nullptr; c = CMSG_NXTHDR(&msg, c))
 			if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
+			{
 				std::memcpy(&h.fd, CMSG_DATA(c), sizeof(int));
+				(void)!write(from, "", 1); /* SendRestore waits for it */
+			}
 		text.append(buf, static_cast<size_t>(n));
 	}
 
