@@ -460,7 +460,7 @@ CInfoPBRec                union    108
 | `source <path>` | Execute debugger commands from a `.dbg` file |
 | `set <name> <value>` | Set a debugger setting |
 | `show [<name>]` | Show one or all debugger settings |
-| `exit [code]` | Exit emulator with given exit code (default 0) |
+| `exit [code]` | Exit emulator with given exit code, 0 to 255 (default 0) |
 | `help [cmd]` | Show help (see below) |
 | `quit` | Exit emulator |
 

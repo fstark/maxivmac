@@ -5,6 +5,7 @@
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
 #include "debugger/cmd_parser.h"
+#include "debugger/cmd_util.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -93,8 +94,16 @@ void CmdQuit(Debugger &dbg, const std::vector<Token> &)
 void CmdExit(Debugger &dbg, const std::vector<Token> &args)
 {
 	int code = 0;
-	if (!args.empty() && args[0].isNumber())
+	if (!args.empty() && !args[0].isEnd())
+	{
+		if (!args[0].isNumberUpTo(255)) // all that a shell sees of it
+		{
+			dbg.usage("exit [0-255]");
+			return;
+		}
 		code = static_cast<int>(args[0].numValue);
+		if (!ExpectEnd(dbg, args, 1)) return;
+	}
 	dbg.io().write("Exiting with code %d\n", code);
 	std::exit(code);
 }
