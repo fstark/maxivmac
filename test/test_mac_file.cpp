@@ -575,3 +575,24 @@ TEST_CASE("ResolveMacDisk: plain paths and missing disks are not copied")
 		  fx.data.string() + "/disks/missing.hfs");
 	CHECK_FALSE(fs::exists(fx.user / "disks" / "missing.hfs"));
 }
+
+TEST_CASE("ValidateMacEntry: a name the system can't look up is missing")
+{
+	const std::string longName(300, 'x');
+	MacFileEntry e;
+	e.model = MacModel::Plus;
+	ValidateMacEntry(e, "/" + longName);
+	CHECK(e.validationError.starts_with("ROM missing"));
+
+	if (!fs::exists("data/roms/MacPlus.ROM"))
+	{
+		MESSAGE("Skipping the disk: no data/roms/MacPlus.ROM");
+		return;
+	}
+	e = {};
+	e.model = MacModel::Plus;
+	e.disks.push_back("/" + longName + ".hfs");
+	ValidateMacEntry(e, "data");
+	CHECK(e.romAvailable);
+	CHECK(e.validationError.starts_with("disk missing"));
+}

@@ -751,6 +751,58 @@ t_checkpoint_time_limit() {
 }
 run checkpoint_time_limit t_checkpoint_time_limit
 
+# ── What was asked for can't be used: say so, and don't start ──────────
+
+# t_no_start TEXT ARGS: must stop at once with status 1 and TEXT.  ARGS is split at spaces.
+t_no_start() {
+	begin "$3" short
+	(cd "$T/cwd" && "$EMU" --headless --silent --time-limit=20 --dbg-script="$T/short.dbg" \
+		$2 </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 1
+	expect_out "$1"
+	end
+}
+mkdir -p "$WORK/no-roms/debug"
+cp "$DIR/data/debug/"* "$WORK/no-roms/debug/"
+run no_rom_given t_no_start "the ROM 'nope.ROM' can't be used" \
+	"--model=MacPlus --rom=nope.ROM disk.hfs"
+run no_rom_found t_no_start 'no ROM: put MacPlus.ROM in .*no-roms/roms' \
+	"--model=MacPlus --datadir=$WORK/no-roms disk.hfs"
+run no_disk t_no_start "cannot open disk image 'nope.hfs': No such file" \
+	"--model=MacPlus disk.hfs nope.hfs"
+printf 'name = X\nmodel = Plus\ndisk = %s\n' "$WORK/nope.hfs" >"$WORK/no-disk.mac"
+run no_disk_mac t_no_start "the disk image '$WORK/nope.hfs' can't be used" \
+	"--datadir=$DIR/data $WORK/no-disk.mac"
+
+run bad_redir t_no_start "slip-redir is tcp:.* not 'tcp:8080'" \
+	"--model=MacPlus --ethernet --slip-redir=tcp:8080 disk.hfs"
+
+# ── Forwarded ports: closed to the network unless asked (DEV-8) ─────────
+
+t_redir() {
+	begin "$1" hang
+	port=$((20000 + $$ % 20000))
+	emu_bg MacPlus hang "$T/first.txt" --ethernet --slip-redir=tcp:$port:10.0.2.15:80 \
+		--slip-redir=udp:0.0.0.0:$port:10.0.2.15:80
+	if ! wait_for "$T/first.txt" 'text match "Trash"'; then
+		fail "did not boot"
+	elif ! grep -q 'this build has no network' "$T/first.txt"; then
+		lsof -nP -a -p $BG -i >"$T/ports.txt"
+		expect_out "TCP 127.0.0.1:$port (LISTEN)" "$T/ports.txt"
+		expect_out "UDP \*:$port" "$T/ports.txt"
+		cp "$DISK" "$T/cwd/disk2.hfs"
+		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --ethernet \
+			--slip-redir=tcp:$port:10.0.2.15:80 --dbg-script="$SCRIPTS/short.dbg" disk2.hfs \
+			</dev/null >"$T/out.txt" 2>&1)
+		expect_out "cannot forward tcp 127.0.0.1:$port -> 10.0.2.15:80: Address already in use"
+	fi
+	kill -TERM $BG
+	wait $BG
+	end
+}
+command -v lsof >/dev/null && run redir t_redir
+
 # ── Disk locking (#13) ─────────────────────────────────────────────────
 
 t_disk_lock() {
@@ -759,6 +811,7 @@ t_disk_lock() {
 	emu_bg MacPlus hang "$T/first.txt"
 	if wait_for "$T/first.txt" 'text match "Trash"'; then
 		emu MacPlus short
+		expect_rc 1
 		expect_out "disk image 'disk.hfs' is in use by another program"
 	else
 		fail "first emulator did not boot"
@@ -822,6 +875,23 @@ t_record_mac_file() {
 	end
 }
 run record_mac_file t_record_mac_file
+
+# The command line wins over the .mac file
+t_mac_file_options() {
+	begin "$1" short
+	printf 'name = Rec\nmodel = Plus\nram = 4M\nspeed = max\ndisk = %s\n' "$T/cwd/disk.hfs" \
+		>"$T/cwd/rec.mac"
+	rec MacPlus --speed=1 --ram=1M --record=a.golden --max-instructions=1000000
+	expect_rc 0
+	rec rec.mac --speed=1 --ram=1M --record=b.golden --max-instructions=1000000
+	expect_rc 0
+	cmp "$T/cwd/a.golden" "$T/cwd/b.golden" || fail "--speed or --ram had no effect"
+	rec rec.mac --rom=nope.ROM --max-instructions=1000
+	expect_rc 1
+	expect_out "the ROM 'nope.ROM' can't be used"
+	end
+}
+run mac_file_options t_mac_file_options
 
 # The Mac gets more CPU time per tick at higher speeds, so a recording only
 # matches at its own

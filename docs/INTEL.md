@@ -197,8 +197,8 @@ Each line is one commit. When one lands, move it to "Done" with its commit.
 
 #### Done
 
-On the `fork-fixes` branch, each with tests except the last. All were written for our code,
-with the fork's fix as a reference.
+Each has tests, except the `--help` one. All were written for our code, with the fork's fix as
+a reference.
 
 | Fault | Our commit | Their fix |
 |---|---|---|
@@ -208,6 +208,11 @@ with the fork's fix as a reference.
 | `--trace` with `--trace-cpu`, or `--record` with `--verify`: the second was dropped | `b409769` | `0ce4317` |
 | A trace file that can't be written went to stderr | `4e4ef78` | `3fbacc5` |
 | `--help` gave the wrong recording defaults | `edcdfa0` | `3fbacc5` |
+| A missing ROM gave no message, and a script ended with status 0 | `557c0c0` | `25177fd` |
+| A missing disk was not named, and a script ended with status 0 | `0f5da23` | `25177fd` |
+| A `.mac` file with a disk name that is too long stopped the emulator with an uncaught exception | `ae27f58` | `ec55974` |
+| `--rom`, `--speed` and `--ram` were ignored beside a `.mac` file: the command line now wins | `5b33021` | `6137c18` refuses them |
+| Forwarded ports were open to the whole local network (DEV-8): now 127.0.0.1 unless an address is given | `91bc73c` | `0df9021`, `b26aa82`; `--slip-redir` stays open there |
 
 #### To do
 
@@ -219,17 +224,12 @@ compiled. **Port** means doing the same by hand, because the code around it diff
 
 | # | Fault | Seen | Where | Plan |
 |---|---|:---:|---|---|
-| 1 | A missing `--rom` file gives no message, and a script exits 0 | Yes | `main.cpp` | Write. Name the file, exit 1. See `25177fd` |
-| 2 | A missing disk is not named, and a script exits 0 | Yes | `main.cpp` | Write, with 1 |
-| 3 | A `.mac` file with a disk name that is too long crashes the emulator | Yes | `mac_file.cpp:418, 447` | Port `ec55974`: use the form of `exists()` that doesn't throw |
-| 4 | `--speed` and `--ram` are ignored beside a `.mac` file | Yes | `SetLaunchConfig()` | Write. The command line should win, as for `--overlay-key`. Found while fixing the recorder; the fork refuses such options (`6137c18`) |
 | 5 | `--speed`, `--scale`, `--ram` and `--screen` accept wrong values (UI-9) | | `config_loader.cpp` | Port `b111c22` for the numbers. Their single table of options (`5ba5730`) cures 4 and 5 at the root, but is a larger change |
 
 *Network*
 
 | # | Fault | Seen | Where | Plan |
 |---|---|:---:|---|---|
-| 6 | Forwarded ports are open to the whole local network (DEV-8) | | `slirp_net.cpp:227` | Port `0df9021` and `b26aa82`: 127.0.0.1 unless an address is given. **To decide:** they left `--slip-redir` open to not break existing use |
 | 7 | libslirp's timers are stored but never fired. Only IPv6 is known to use them | | `slirp_net.cpp:42` | Port `f98828d` with `8e1192a` |
 | 8 | A SLIP frame that never ends grows without limit | | `slip.h` | **Pick** `b3447ff`, then port `06ddd9b` (an escape cut off by the end of its frame) |
 
@@ -249,6 +249,7 @@ compiled. **Port** means doing the same by hand, because the code around it diff
 
 | # | Fault | Seen | Where | Plan |
 |---|---|:---:|---|---|
+| 22 | Disk Copy 4.2 images keep an old checksum if the emulator quits before the Mac is shut down (DEV-6) | | `disk_io.cpp`, `sony.cpp` | Write. See `b12cff3`, of 26 December |
 | 16 | Log formats from the Mac go to `snprintf` unchecked: odd ones are undefined, a huge width is slow | | `extn_clip.cpp:127` | **Pick** `c723270` (the width), then port `6b0af44` (the rest) |
 | 17 | Icon tool: a damaged resource fork can pass a size check by overflow, or name the same bytes thousands of times | | `resource_fork.cpp:21` | Port `0beb897` and `ecfc4f7` |
 | 18 | `ROL.L` by 1 shifts into the sign bit: undefined in C++, right in practice | | `m68k.cpp:5621` | **Pick** `c2e3e47` |

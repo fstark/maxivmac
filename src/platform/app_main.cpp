@@ -13,6 +13,27 @@
 #include "core/main.h"
 #include "debugger/cmd_script.h"
 
+/* Take the machine from the .mac file of the command line */
+static bool UseMacFile(const LaunchConfig &lc)
+{
+	MacFileEntry entry;
+	std::string err;
+	if (!ParseMacFile(lc.macFilePath, entry, err))
+	{
+		fprintf(stderr, "%s\n", err.c_str());
+		return false;
+	}
+	std::string dataDir = ResolveDataDir("");
+	ValidateMacEntry(entry, dataDir);
+	if (!entry.romAvailable && lc.romPath.empty()) /* --rom replaces the usual one */
+	{
+		fprintf(stderr, "%s: %s\n", lc.macFilePath.c_str(), entry.validationError.c_str());
+		return false;
+	}
+	SetLaunchConfig(LaunchConfigFromMacEntry(entry, dataDir));
+	return true;
+}
+
 int main(int argc, char **argv)
 {
 	ProgramEarlyInit(argc, argv);
@@ -36,26 +57,10 @@ int main(int argc, char **argv)
 	if (lc.headless)
 	{
 		/* Headless: parse .mac file if provided, then boot directly */
-		if (!lc.macFilePath.empty())
+		if (!lc.macFilePath.empty() && !UseMacFile(lc))
 		{
-			MacFileEntry entry;
-			std::string err;
-			if (!ParseMacFile(lc.macFilePath, entry, err))
-			{
-				fprintf(stderr, "%s\n", err.c_str());
-				ProgramCleanup();
-				return 1;
-			}
-			std::string dataDir = ResolveDataDir("");
-			ValidateMacEntry(entry, dataDir);
-			if (!entry.romAvailable)
-			{
-				fprintf(stderr, "%s: %s\n", lc.macFilePath.c_str(), entry.validationError.c_str());
-				ProgramCleanup();
-				return 1;
-			}
-			LaunchConfig macLc = LaunchConfigFromMacEntry(entry, dataDir);
-			SetLaunchConfig(macLc);
+			ProgramCleanup();
+			return 1;
 		}
 		if (!shell.init(argc, argv))
 		{
@@ -78,24 +83,11 @@ int main(int argc, char **argv)
 	else if (!lc.macFilePath.empty())
 	{
 		/* Direct .mac file launch — parse, validate, boot */
-		MacFileEntry entry;
-		std::string err;
-		if (!ParseMacFile(lc.macFilePath, entry, err))
+		if (!UseMacFile(lc))
 		{
-			fprintf(stderr, "%s\n", err.c_str());
 			ProgramCleanup();
 			return 1;
 		}
-		std::string dataDir = ResolveDataDir("");
-		ValidateMacEntry(entry, dataDir);
-		if (!entry.romAvailable)
-		{
-			fprintf(stderr, "%s: %s\n", lc.macFilePath.c_str(), entry.validationError.c_str());
-			ProgramCleanup();
-			return 1;
-		}
-		LaunchConfig macLc = LaunchConfigFromMacEntry(entry, dataDir);
-		SetLaunchConfig(macLc);
 		if (!shell.init(argc, argv))
 		{
 			shell.shutdown();

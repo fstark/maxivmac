@@ -649,29 +649,28 @@ static void CreateMachine()
 
 void SetLaunchConfig(const LaunchConfig &lc)
 {
-	/* Merge selector choices onto the CLI-parsed config.
-	   The selector sets model-specific fields and .mac file fields.
-	   CLI flags like --silent, --romdir, --title, --fullscreen,
-	   --scale must survive — only overwrite fields the caller set. */
+	/* Merge the machine chosen in the launcher or a .mac file onto the command
+	   line, which wins: it was typed for this run. */
 	s_launchConfig.model = lc.model;
 	s_launchConfig.modelExplicit = lc.modelExplicit;
-	s_launchConfig.romPath = lc.romPath;
-	s_launchConfig.ramMB = lc.ramMB;
-	/* --unthrottled chose the speed: 1x, or the one of the command line */
-	if (!s_launchConfig.unthrottled) s_launchConfig.speed = lc.speed;
+	if (s_launchConfig.romPath.empty()) s_launchConfig.romPath = lc.romPath;
+	if (s_launchConfig.ramMB == 0) s_launchConfig.ramMB = lc.ramMB;
+	if (s_launchConfig.speed < 0) s_launchConfig.speed = lc.speed;
 	/* Disks and shared folders given on the command line come after the machine's own */
 	auto putFirst = [](std::vector<std::string> &all, const std::vector<std::string> &own)
 	{ all.insert(all.begin(), own.begin(), own.end()); };
 	putFirst(s_launchConfig.diskPaths, lc.diskPaths);
 	putFirst(s_launchConfig.sharedDirs, lc.sharedDirs);
-	if (lc.screenW) s_launchConfig.screenW = lc.screenW;
-	if (lc.screenH) s_launchConfig.screenH = lc.screenH;
-	if (lc.screenDepth != LaunchConfig::kScreenDepthDefault)
+	if (s_launchConfig.screenW == 0) /* --screen gives all three */
+	{
+		s_launchConfig.screenW = lc.screenW;
+		s_launchConfig.screenH = lc.screenH;
 		s_launchConfig.screenDepth = lc.screenDepth;
-	if (!lc.serialA.empty()) s_launchConfig.serialA = lc.serialA;
-	if (!lc.serialB.empty()) s_launchConfig.serialB = lc.serialB;
+	}
+	if (s_launchConfig.serialA.empty()) s_launchConfig.serialA = lc.serialA;
+	if (s_launchConfig.serialB.empty()) s_launchConfig.serialB = lc.serialB;
 	if (lc.ethernet) s_launchConfig.ethernet = true;
-	if (!lc.slipRedirs.empty()) s_launchConfig.slipRedirs = lc.slipRedirs;
+	if (s_launchConfig.slipRedirs.empty()) s_launchConfig.slipRedirs = lc.slipRedirs;
 	if (!lc.macFilePath.empty()) s_launchConfig.macFilePath = lc.macFilePath;
 	if (!s_launchConfig.overlayKey) s_launchConfig.overlayKey = lc.overlayKey;
 	rememberGuestSystem();

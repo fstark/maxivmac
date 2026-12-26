@@ -190,6 +190,7 @@ Launch (no args) → scan data/macs/*.mac
 
 Launch foo.mac                     → load .mac file, bypass Launcher, boot directly
 Launch --model=Plus --disk=foo.hfs → bypass Launcher, boot directly
+Launch --speed=0 foo.mac           → the command line wins over the .mac file
 Launch --model=Plus foo.mac        → error: --model and .mac file cannot be used together
 Launch foo.hfs (no --model)        → error with clear message
 ```

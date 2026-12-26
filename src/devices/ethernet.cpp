@@ -155,11 +155,11 @@ uint16_t Execute(uint16_t command)
 }
 } // namespace
 
-bool EthernetStart(const std::vector<std::string> &redirs)
+bool EthernetStart(const std::vector<PortForward> &redirs)
 {
 #if HAVE_SLIRP
 	if (!s_net) s_net = std::make_unique<EthernetNet>();
-	for (const auto &spec : redirs) s_net->addHostFwd(spec);
+	for (const auto &forward : redirs) s_net->addHostFwd(forward);
 	return true;
 #else
 	(void)redirs;

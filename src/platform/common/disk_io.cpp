@@ -399,7 +399,8 @@ bool Sony_Insert1(char *drivepath, bool silentfail)
 	{
 		if (!silentfail)
 		{
-			fprintf(stderr, "Error: Could not open disk image\n");
+			fprintf(stderr, "Error: cannot open disk image '%s': %s\n", drivepath,
+					std::strerror(errno));
 		}
 	}
 	/* A keeper process still has the lock of a disk that was in before */

@@ -204,6 +204,9 @@ void PrintUsage(const char *progname)
 
 	fprintf(stderr,
 			"Usage: %s [options] [disk1.img] [disk2.img] ...\n"
+			"       %s [options] machine.mac\n"
+			"\n"
+			"Options win over what the .mac file says.  Disks and shared folders are added.\n"
 			"\n"
 			"Options:\n"
 			"  --model=MODEL    Mac model (= ROM base name): MacPlus, MacSE, MacII,\n"
@@ -250,7 +253,9 @@ void PrintUsage(const char *progname)
 			"  --serial-a=MODE  Modem port backend: loopback, file:tx=PATH[,rx=PATH], pty, slip\n"
 			"  --serial-b=MODE  Printer port backend (same modes as --serial-a)\n"
 			"  --ethernet       Network for the maxivmac Ethernet extension\n"
-			"  --slip-redir=SPEC  Port forward: tcp:hostport:guestip:guestport\n"
+			"  --slip-redir=SPEC  Port forward: tcp:[hostaddr:]hostport:guestip:guestport.\n"
+			"                   Only this computer can use it, unless hostaddr is given:\n"
+			"                   0.0.0.0 opens it to the whole network\n"
 			"  --shared=PATH    Mount host directory as shared drive (repeatable)\n"
 			"  --version        Show the version\n"
 			"  -h, --help       Show this help\n"
@@ -261,7 +266,7 @@ void PrintUsage(const char *progname)
 			"Examples:\n"
 			"  %s --model=MacII system7.img\n"
 			"  %s --model=MacPlus disk.img\n",
-			progname, diagList.c_str(), kDefaultSnapshotInterval, kDefaultMaxInstructions, progname,
+			progname, progname, diagList.c_str(), kDefaultSnapshotInterval, kDefaultMaxInstructions, progname,
 			progname);
 }
 
@@ -502,7 +507,16 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		}
 		if (strncmp(arg, "--slip-redir=", 13) == 0)
 		{
-			lc.slipRedirs.push_back(arg + 13);
+			const auto forward = ParsePortForward(arg + 13);
+			if (!forward)
+			{
+				fprintf(stderr,
+						"Error: --slip-redir is tcp:[hostaddr:]hostport:guestip:guestport, or "
+						"udp:..., not '%s'\n",
+						arg + 13);
+				exit(1);
+			}
+			lc.slipRedirs.push_back(*forward);
 			continue;
 		}
 		if (strncmp(arg, "--shared=", 9) == 0)

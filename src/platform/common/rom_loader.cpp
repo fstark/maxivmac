@@ -112,5 +112,5 @@ bool LoadMacRom(char *rom_path, char *d_arg, char *app_parent, char *pref_dir)
 				{
 				}
 
-	return true; /* keep launching Mini vMac, regardless */
+	return tMacErr::noErr == err;
 }

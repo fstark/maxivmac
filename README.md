@@ -216,7 +216,7 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 | `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command`.  Any but `ctrl` leaves the left Control key to the guest |
 | `--shared=PATH` | Mount host directory as HFS volume (repeatable) |
 | `--serial-a=MODE` | Modem port: `loopback` `slip` `pty` `file:tx=…` |
-| `--slip-redir=SPEC` | Port forward: `tcp:hostport:guestip:guestport` |
+| `--slip-redir=SPEC` | Port forward: `tcp:[hostaddr:]hostport:guestip:guestport`, or `udp:…`. Only this computer can use it, unless `hostaddr` is given: `0.0.0.0` opens it to the whole network |
 | `--debugger` | Start paused at first instruction with `(dbg)` prompt |
 | `--dbg-script=FILE` | Load and execute a `.dbg` script at startup (repeatable) |
 | `--record=PATH` | Record a golden file for non-regression testing |

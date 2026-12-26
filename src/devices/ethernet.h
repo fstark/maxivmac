@@ -8,12 +8,14 @@
 */
 #pragma once
 
+#include "devices/port_forward.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
 
 /// Start the network (--ethernet).  False if this build has none.
-bool EthernetStart(const std::vector<std::string> &redirs);
+bool EthernetStart(const std::vector<PortForward> &redirs);
 
 /// Forget the guest's state, when it restarts.
 void EthernetReset();

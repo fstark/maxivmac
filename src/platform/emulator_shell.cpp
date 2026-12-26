@@ -16,6 +16,7 @@
 #include "platform/common/dbglog_platform.h"
 #include "platform/common/disk_io.h"
 #include "platform/common/rom_loader.h"
+#include "config/mac_file.h"
 #include "platform/common/tick_timer.h"
 #include "platform/screen_convert.h"
 #include "platform/platform.h"
@@ -38,11 +39,11 @@
 #include <string>
 
 /* Apply --slip-redir= specs to a backend (only if it's a SlirpBackend) */
-static void ApplySlipRedirs(SerialBackend *backend, const std::vector<std::string> &redirs)
+static void ApplySlipRedirs(SerialBackend *backend, const std::vector<PortForward> &redirs)
 {
 #if HAVE_SLIRP
 	if (auto *slirp = dynamic_cast<SlirpBackend *>(backend))
-		for (const auto &spec : redirs) slirp->addHostFwd(spec);
+		for (const auto &forward : redirs) slirp->addHostFwd(forward);
 #else
 	(void)backend;
 	(void)redirs;
@@ -196,6 +197,29 @@ bool EmulatorShell::initPlatform(int argc, char **argv)
 	return true;
 }
 
+/* The reason why the machine can't start, shown by shutdown() */
+static bool CannotStart(std::string reason)
+{
+	static std::string s_reason;
+	s_reason = std::move(reason);
+	g_shell->queueMessage("Cannot start", s_reason.c_str(), true);
+	return false;
+}
+
+bool EmulatorShell::loadRom()
+{
+	/* With --rom, no other will do */
+	const std::string &asked = GetLaunchConfig().romPath;
+	if (!asked.empty())
+	{
+		if (tMacErr::noErr == LoadMacRomFrom(romPath_)) return true;
+		return CannotStart("the ROM '" + asked + "' can't be used");
+	}
+	if (LoadMacRom(romPath_, d_arg_, appParent_, pref_dir_)) return true;
+	return CannotStart(std::string("no ROM: put ") + g_rig->config().romFileName + " in " +
+					   DataPath("roms") + ", or give one with --rom");
+}
+
 bool EmulatorShell::initMachine()
 {
 	const LaunchConfig &lc = GetLaunchConfig();
@@ -235,7 +259,7 @@ bool EmulatorShell::initMachine()
 
 	if (!allocMyMemory()) return false;
 	if (!scanCommandLine()) return false;
-	if (!LoadMacRom(romPath_, d_arg_, appParent_, pref_dir_)) return false;
+	if (!loadRom()) return false;
 	if (!loadInitialImages()) return false;
 	if (!InitLocationDat(NeedsFixedClock(lc))) return false;
 	if (!backend_->audioInit()) return false;
@@ -244,7 +268,8 @@ bool EmulatorShell::initMachine()
 	/* Insert disk images from command line */
 	for (const auto &diskPath : lc.diskPaths)
 	{
-		(void)Sony_Insert1(const_cast<char *>(diskPath.c_str()), false);
+		if (!Sony_Insert1(const_cast<char *>(diskPath.c_str()), false))
+			return CannotStart("the disk image '" + diskPath + "' can't be used");
 	}
 
 	if (!ProgramMain()) return false;

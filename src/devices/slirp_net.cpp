@@ -8,6 +8,7 @@
 
 #include "devices/slirp_net.h"
 #include <arpa/inet.h>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -220,46 +221,23 @@ void SlirpNet::pollNetwork()
 	slirp_pollfds_poll(slirp_, (ret < 0) ? 1 : 0, cb_get_revents, &pollFds_);
 }
 
-bool SlirpNet::addHostFwd(bool isUDP, uint16_t hostPort, const char *guestIP,
-							  uint16_t guestPort)
+bool SlirpNet::addHostFwd(const PortForward &forward)
 {
 	if (!slirp_) return false;
 
-	struct in_addr host_addr;
-	host_addr.s_addr = htonl(INADDR_ANY);
-
-	struct in_addr guest_addr;
-	if (inet_pton(AF_INET, guestIP, &guest_addr) != 1)
+	const std::string text = FormatPortForward(forward);
+	struct in_addr hostAddr, guestAddr;
+	if (inet_pton(AF_INET, forward.hostAddr.c_str(), &hostAddr) != 1 ||
+		inet_pton(AF_INET, forward.guestAddr.c_str(), &guestAddr) != 1 ||
+		slirp_add_hostfwd(slirp_, forward.udp ? 1 : 0, hostAddr, forward.hostPort, guestAddr,
+						  forward.guestPort) < 0)
 	{
-		NET_LOG("hostfwd: bad guest IP '%s'", guestIP);
+		fprintf(stderr, "Error: cannot forward %s: %s\n", text.c_str(), std::strerror(errno));
 		return false;
 	}
 
-	int rc = slirp_add_hostfwd(slirp_, isUDP ? 1 : 0, host_addr, hostPort, guest_addr, guestPort);
-	if (rc < 0)
-	{
-		NET_LOG("hostfwd: failed %s:%u -> %s:%u", isUDP ? "udp" : "tcp", hostPort, guestIP,
-				guestPort);
-		return false;
-	}
-
-	NET_LOG("hostfwd: %s:%u -> %s:%u", isUDP ? "udp" : "tcp", hostPort, guestIP, guestPort);
+	NET_LOG("hostfwd: %s", text.c_str());
 	return true;
-}
-
-bool SlirpNet::addHostFwd(const std::string &spec)
-{
-	const bool isUDP = spec.starts_with("udp:");
-	unsigned hostPort = 0, guestPort = 0;
-	char guestIP[64] = {};
-	if ((!isUDP && !spec.starts_with("tcp:")) ||
-		sscanf(spec.c_str() + 4, "%u:%63[^:]:%u", &hostPort, guestIP, &guestPort) != 3)
-	{
-		fprintf(stderr, "[NET] bad --slip-redir spec: %s\n", spec.c_str());
-		return false;
-	}
-	return addHostFwd(isUDP, static_cast<uint16_t>(hostPort), guestIP,
-					  static_cast<uint16_t>(guestPort));
 }
 
 #endif /* HAVE_SLIRP */

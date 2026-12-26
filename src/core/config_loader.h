@@ -10,6 +10,7 @@
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
 #include "devices/disk_cost.h"
+#include "devices/port_forward.h"
 #include <optional>
 #include <string>
 #include <string_view>
@@ -59,7 +60,7 @@ struct LaunchConfig
 
 	// Networking
 	bool ethernet = false; // --ethernet: network for the guest's Ethernet driver
-	std::vector<std::string> slipRedirs; // --slip-redir=tcp:hostport:guestip:guestport
+	std::vector<PortForward> slipRedirs; // --slip-redir=tcp:[hostaddr:]hostport:guestip:guestport
 
 	// Shared drives
 	std::vector<std::string> sharedDirs; // --shared <path> (repeatable)

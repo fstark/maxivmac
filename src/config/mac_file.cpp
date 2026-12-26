@@ -415,7 +415,8 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 
 	// Resolve ROM path
 	std::string romPath = std::string(dataDir) + "/roms/" + std::string(def->rom.filename);
-	if (!fs::exists(romPath))
+	std::error_code ec; // without it, exists() throws: name too long, folder not readable
+	if (!fs::exists(romPath, ec))
 	{
 		entry.validationError = "ROM missing: " + std::string(def->rom.filename);
 		return;
@@ -444,7 +445,7 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 	for (const auto &disk : entry.disks)
 	{
 		std::string diskPath = ResolveMacPath(dataDir, disk);
-		if (!fs::exists(diskPath))
+		if (!fs::exists(diskPath, ec))
 		{
 			entry.allDisksAvailable = false;
 			entry.validationError = "disk missing: " + disk;
