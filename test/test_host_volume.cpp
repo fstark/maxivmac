@@ -40,7 +40,11 @@ struct TempDir
 {
 	fs::path path;
 	TempDir() : path(makeTempDir()) {}
-	~TempDir() { fs::remove_all(path); }
+	~TempDir()
+	{
+		std::error_code ec; // throwing here would end all the tests
+		fs::remove_all(path, ec);
+	}
 };
 
 } // namespace

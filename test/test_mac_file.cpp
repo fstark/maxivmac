@@ -527,7 +527,8 @@ struct UserDiskFixture
 	~UserDiskFixture()
 	{
 		SetUserDataDirOverride("");
-		fs::remove_all(root);
+		std::error_code ec; // throwing here would end all the tests
+		fs::remove_all(root, ec);
 	}
 	void markInstalled() { std::ofstream(data / ".installed") << "x"; }
 	static std::string read(const fs::path &p)
