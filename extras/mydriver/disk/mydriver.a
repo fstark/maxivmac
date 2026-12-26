@@ -170,7 +170,7 @@ VBLTaskFreq EQU $0E19
 	; a problem with VBLTaskProc noticable.
 
 VBLTaskProc
-	MOVE.W     VBLTaskFreq, $000A(A0)
+	MOVE.W     #VBLTaskFreq, $000A(A0)
 	; fall through to return
 
 NullTaskProc
@@ -244,7 +244,7 @@ DOpen
 	LEA        VBLTaskProc,A1
 	MOVE.W     #1,$0004(A0) ; task type
 	MOVE.L     A1,$0006(A0) ; task procedure
-	MOVE.W     VBLTaskFreq,$000A(A0)
+	MOVE.W     #VBLTaskFreq,$000A(A0)
 	DC.W       $A033 ; _VInstall
 
 	MOVE.L     A3,D0

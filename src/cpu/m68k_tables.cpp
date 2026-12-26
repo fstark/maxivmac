@@ -2730,9 +2730,6 @@ static bool is68020OnlyKind(uint8_t kind)
 	switch (kind)
 	{
 		case kIKindCallMorRtm:
-		case kIKindBraL:
-		case kIKindBccL:
-		case kIKindBsrL:
 		case kIKindEXTBL:
 		case kIKindTRAPcc:
 		case kIKindChkL:
@@ -2754,6 +2751,21 @@ static bool is68020OnlyKind(uint8_t kind)
 			return true;
 		default:
 			return false;
+	}
+}
+
+static uint8_t ShortBranchOf(uint8_t kind)
+{
+	switch (kind)
+	{
+		case kIKindBraL:
+			return kIKindBraB;
+		case kIKindBccL:
+			return kIKindBccB;
+		case kIKindBsrL:
+			return kIKindBsrB;
+		default:
+			return kIKindIllegal;
 	}
 }
 
@@ -2831,7 +2843,14 @@ void M68KITAB_setup(DecOpR *p, const MachineConfig *config)
 		for (i = 0; i < (uint32_t)256 * 256; ++i)
 		{
 			uint8_t kind = p[i].x.MainClas;
-			if (!config->use68020 && is68020OnlyKind(kind))
+			if (!config->use68020 && ShortBranchOf(kind) != kIKindIllegal)
+			{
+				/* The 68000 has no long branches: $FF is an offset like another, -1 */
+				SetDcoMainClas(&p[i], ShortBranchOf(kind));
+				p[i].y.v[1].ArgDat = 0xFF;
+				if (kind == kIKindBccL) SetDcoCycles(&p[i], 0);
+			}
+			else if (!config->use68020 && is68020OnlyKind(kind))
 			{
 				SetDcoMainClas(&p[i], kIKindIllegal);
 				SetDcoCycles(&p[i], illegalCycles);

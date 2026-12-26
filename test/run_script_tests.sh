@@ -451,6 +451,8 @@ t_restart() {
 }
 run restart-MacPlus t_restart MacPlus restart
 run restart-MacII t_restart MacII restart
+run restart_reset-MacPlus t_restart MacPlus restart_reset
+run restart_reset-MacSE t_restart MacSE restart_reset
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
 
@@ -766,6 +768,92 @@ t_disk_lock() {
 	end
 }
 run disk_lock t_disk_lock
+
+# ── Address errors (#48) ───────────────────────────────────────────────
+
+# t_address_error SCRIPT MODEL RC TEXT: the script sources address_error.dbg
+t_address_error() {
+	begin "$5" "$1"
+	cp "$SCRIPTS/address_error.dbg" "$T/"
+	emu "$2" "$1"
+	expect_rc "$3"
+	expect_out "$4"
+	end
+}
+run address_error_bomb-MacPlus t_address_error address_error_bomb MacPlus 0 'text match "address error"'
+run address_error_bomb-MacSE t_address_error address_error_bomb MacSE 0 'text match "address error"'
+run address_error_none-MacII t_address_error address_error_none MacII 0 'FFFFFC04'
+run address_error_stop t_address_error address_error_stop MacPlus 1 \
+	'by .*: 3038  MOVE.W (1001), D0'
+run address_error_halt t_address_error address_error_halt MacPlus 1 'the CPU halted: double fault'
+
+# ── Recording and tracing ──────────────────────────────────────────────
+
+# rec MACHINE [args...]: run a MODEL or a .mac file, without a script, on a
+# fresh disk in $T/cwd, output in $T/out.txt, exit status in $RC
+rec() {
+	machine="$1"
+	shift
+	cp "$DISK" "$T/cwd/disk.hfs"
+	case "$machine" in
+	*.mac) ;;
+	*) set -- --model="$machine" "$@" disk.hfs && machine= ;;
+	esac
+	(cd "$T/cwd" && "$EMU" --headless --silent --unthrottled --time-limit=20 "$@" $machine \
+		</dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+}
+
+# A .mac file is recorded, verified and traced like --model
+t_record_mac_file() {
+	begin "$1" short
+	printf 'name = Rec\nmodel = Plus\ndisk = %s\n' "$T/cwd/disk.hfs" >"$T/cwd/rec.mac"
+	rec rec.mac --record=a.golden --max-instructions=1000000
+	expect_rc 0
+	expect_file "$T/cwd/a.golden"
+	rec rec.mac --verify=a.golden
+	expect_rc 0
+	expect_out '^PASS'
+	rec rec.mac --trace-cpu=t.txt --time-limit=2
+	expect_out '^CPU @' "$T/cwd/t.txt"
+	rec MacSE --verify=a.golden
+	expect_rc 1
+	expect_out 'model mismatch'
+	end
+}
+run record_mac_file t_record_mac_file
+
+# The Mac gets more CPU time per tick at higher speeds, so a recording only
+# matches at its own
+t_record_speed() {
+	begin "$1" short
+	for speed in 0 1 4; do
+		rec MacPlus --speed=$speed --record=$speed.golden --max-instructions=3000000
+		expect_rc 0
+		rec MacPlus --verify=$speed.golden
+		expect_rc 0
+		expect_out '^PASS'
+	done
+	cmp -s "$T/cwd/0.golden" "$T/cwd/4.golden" && fail "speeds 0 and 4 recorded the same"
+	end
+}
+run record_speed t_record_speed
+
+t_record_refused() {
+	begin "$1" short
+	rec MacPlus --trace=a.txt --trace-cpu=b.txt
+	expect_rc 1
+	expect_out 'trace and --trace-cpu are mutually exclusive'
+	rec MacPlus --record=a.golden --verify=b.golden
+	expect_rc 1
+	expect_out 'record and --verify are mutually exclusive'
+	expect_no_file "$T/cwd/a.golden"
+	rec MacPlus --trace=no/such/folder.txt --time-limit=5
+	expect_rc 1
+	expect_out "cannot write the trace 'no/such/folder.txt'"
+	end
+}
+run record_refused t_record_refused
 
 # ── Report ─────────────────────────────────────────────────────────────
 

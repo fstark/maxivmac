@@ -543,6 +543,110 @@ static void rememberGuestSystem()
 		});
 }
 
+/* When verifying, the machine is the one the golden file was recorded on */
+static void UseGoldenModel(const StateRecorder::HeaderInfo &golden)
+{
+	if (s_launchConfig.modelExplicit) return; /* the recorder refuses another one */
+	s_launchConfig.model = static_cast<MacModel>(golden.modelId);
+	s_launchConfig.modelExplicit = true;
+}
+
+static void UseGoldenSettings(const StateRecorder::HeaderInfo &golden)
+{
+	if (s_machineConfig.ramBSize > 0)
+	{
+		s_machineConfig.ramASize = golden.ramSize / 2;
+		s_machineConfig.ramBSize = golden.ramSize / 2;
+	}
+	else
+	{
+		s_machineConfig.ramASize = golden.ramSize;
+	}
+	s_machineConfig.screenWidth = golden.screenWidth;
+	s_machineConfig.screenHeight = golden.screenHeight;
+	s_machineConfig.screenDepth = golden.screenDepth;
+	s_emulatorConfig.speed = golden.speedValue; /* where g_speedValue comes from */
+	g_skipThrottle = true;
+}
+
+/* Set up what --record, --verify and --trace ask for on the configured machine */
+static void StartRecorder()
+{
+	StateRecorder::Config rc;
+
+	if (!s_launchConfig.recordPath.empty())
+	{
+		rc.mode = RecorderMode::Record;
+		rc.goldenPath = s_launchConfig.recordPath;
+	}
+	if (!s_launchConfig.verifyPath.empty())
+	{
+		rc.mode = RecorderMode::Verify;
+		rc.goldenPath = s_launchConfig.verifyPath;
+	}
+
+	if (!s_launchConfig.tracePath.empty())
+	{
+		rc.textLog = TextLog::CpuAndIo;
+		rc.textPath = s_launchConfig.tracePath;
+	}
+	if (!s_launchConfig.traceCpuPath.empty())
+	{
+		rc.textLog = TextLog::CpuOnly;
+		rc.textPath = s_launchConfig.traceCpuPath;
+	}
+
+	if (rc.mode == RecorderMode::Off && rc.textLog == TextLog::None) return;
+
+	if (s_launchConfig.snapshotInterval > 0) rc.snapshotInterval = s_launchConfig.snapshotInterval;
+	if (s_launchConfig.maxInstructions > 0) rc.maxInstructions = s_launchConfig.maxInstructions;
+
+	rc.modelId = static_cast<uint32_t>(s_launchConfig.model);
+	rc.speedValue = static_cast<uint8_t>(s_emulatorConfig.speed);
+	rc.ramSize = s_machineConfig.ramSize();
+	rc.screenWidth = s_machineConfig.screenWidth;
+	rc.screenHeight = s_machineConfig.screenHeight;
+	rc.screenDepth = s_machineConfig.screenDepth;
+
+	// Hash ROM file
+	std::string resolvedRom =
+		ResolveRomPath(s_launchConfig.romPath, s_launchConfig.model, s_launchConfig.romDir);
+	if (!resolvedRom.empty()) md5_file(resolvedRom.c_str(), rc.romHash);
+	// Hash first disk
+	if (!s_launchConfig.diskPaths.empty())
+		md5_file(s_launchConfig.diskPaths[0].c_str(), rc.diskHash);
+
+	if (!g_recorder.init(rc))
+	{
+		std::fprintf(stderr, "StateRecorder init failed, aborting.\n");
+		std::exit(1);
+	}
+}
+
+/* Create the machine of s_launchConfig, however it was chosen: command line,
+   .mac file or launcher */
+static void CreateMachine()
+{
+	const bool verify = !s_launchConfig.verifyPath.empty();
+	StateRecorder::HeaderInfo golden;
+	if (verify)
+	{
+		if (!StateRecorder::readHeader(s_launchConfig.verifyPath, golden))
+		{
+			std::fprintf(stderr, "Cannot read golden file header, aborting.\n");
+			std::exit(1);
+		}
+		UseGoldenModel(golden);
+	}
+
+	s_machineConfig = BuildMachineConfig(s_launchConfig);
+	if (verify) UseGoldenSettings(golden);
+	StartRecorder();
+
+	s_rig = std::make_unique<Rig>(s_machineConfig);
+	s_rig->init();
+}
+
 void SetLaunchConfig(const LaunchConfig &lc)
 {
 	/* Merge selector choices onto the CLI-parsed config.
@@ -572,10 +676,8 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	if (!s_launchConfig.overlayKey) s_launchConfig.overlayKey = lc.overlayKey;
 	rememberGuestSystem();
 
-	s_machineConfig = BuildMachineConfig(s_launchConfig);
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
-	s_rig = std::make_unique<Rig>(s_machineConfig);
-	s_rig->init();
+	CreateMachine();
 }
 
 const EmulatorConfig &GetEmulatorConfig()
@@ -684,104 +786,11 @@ void ProgramEarlyInit(int argc, char *argv[])
 #endif
 	}
 
-	/* No model specified — defer machine creation to SetLaunchConfig().
-	   --verify implies a model (read from the golden header below). */
-	if (!s_launchConfig.modelExplicit && s_launchConfig.verifyPath.empty()) return;
-
-	/* When verifying, source emulation params from the golden file */
-	StateRecorder::HeaderInfo goldenHdr;
-	bool haveGoldenHdr = false;
-	if (!s_launchConfig.verifyPath.empty())
-	{
-		if (!StateRecorder::readHeader(s_launchConfig.verifyPath, goldenHdr))
-		{
-			std::fprintf(stderr, "Cannot read golden file header, aborting.\n");
-			std::exit(1);
-		}
-		haveGoldenHdr = true;
-		s_launchConfig.model = static_cast<MacModel>(goldenHdr.modelId);
-		s_launchConfig.modelExplicit = true;
-		g_speedValue = goldenHdr.speedValue;
-		g_skipThrottle = true;
-	}
-
-	/* Set up StateRecorder from CLI args */
-	s_machineConfig = BuildMachineConfig(s_launchConfig);
-
-	/* Override MachineConfig with exact values from golden header */
-	if (haveGoldenHdr)
-	{
-		uint32_t ram = goldenHdr.ramSize;
-		if (s_machineConfig.ramBSize > 0)
-		{
-			s_machineConfig.ramASize = ram / 2;
-			s_machineConfig.ramBSize = ram / 2;
-		}
-		else
-		{
-			s_machineConfig.ramASize = ram;
-		}
-		s_machineConfig.screenWidth = goldenHdr.screenWidth;
-		s_machineConfig.screenHeight = goldenHdr.screenHeight;
-		s_machineConfig.screenDepth = goldenHdr.screenDepth;
-	}
-
-	{
-		StateRecorder::Config rc;
-
-		if (!s_launchConfig.recordPath.empty())
-		{
-			rc.mode = RecorderMode::Record;
-			rc.goldenPath = s_launchConfig.recordPath;
-		}
-		else if (!s_launchConfig.verifyPath.empty())
-		{
-			rc.mode = RecorderMode::Verify;
-			rc.goldenPath = s_launchConfig.verifyPath;
-		}
-
-		if (!s_launchConfig.tracePath.empty())
-		{
-			rc.textLog = TextLog::CpuAndIo;
-			rc.textPath = s_launchConfig.tracePath;
-		}
-		else if (!s_launchConfig.traceCpuPath.empty())
-		{
-			rc.textLog = TextLog::CpuOnly;
-			rc.textPath = s_launchConfig.traceCpuPath;
-		}
-
-		if (s_launchConfig.snapshotInterval > 0)
-			rc.snapshotInterval = s_launchConfig.snapshotInterval;
-		if (s_launchConfig.maxInstructions > 0) rc.maxInstructions = s_launchConfig.maxInstructions;
-
-		rc.modelId = static_cast<uint32_t>(s_launchConfig.model);
-		rc.speedValue = g_speedValue;
-		rc.ramSize = s_machineConfig.ramSize();
-		rc.screenWidth = s_machineConfig.screenWidth;
-		rc.screenHeight = s_machineConfig.screenHeight;
-		rc.screenDepth = s_machineConfig.screenDepth;
-
-		// Hash ROM file
-		std::string resolvedRom =
-			ResolveRomPath(s_launchConfig.romPath, s_launchConfig.model, s_launchConfig.romDir);
-		if (!resolvedRom.empty()) md5_file(resolvedRom.c_str(), rc.romHash);
-		// Hash first disk
-		if (!s_launchConfig.diskPaths.empty())
-			md5_file(s_launchConfig.diskPaths[0].c_str(), rc.diskHash);
-
-		if (rc.mode != RecorderMode::Off || rc.textLog != TextLog::None)
-		{
-			if (!g_recorder.init(rc))
-			{
-				std::fprintf(stderr, "StateRecorder init failed, aborting.\n");
-				std::exit(1);
-			}
-		}
-	}
-
-	s_rig = std::make_unique<Rig>(std::move(s_machineConfig));
-	s_rig->init();
+	/* A .mac file or the launcher gives the machine later: see SetLaunchConfig().
+	   Alone, --verify takes the model from the golden file. */
+	const bool fromGolden =
+		!s_launchConfig.verifyPath.empty() && s_launchConfig.macFilePath.empty();
+	if (s_launchConfig.modelExplicit || fromGolden) CreateMachine();
 }
 
 void ProgramCleanup()

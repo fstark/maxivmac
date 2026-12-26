@@ -1,0 +1,4 @@
+source address_error.dbg
+set stop-on-address-error on
+wait for 20s
+exit 0

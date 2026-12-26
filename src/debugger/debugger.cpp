@@ -1378,13 +1378,19 @@ void Debugger::pollClient()
 /* ── CPU hooks ──────────────────────────────────────── */
 
 /* "$00400E2A: 4E75  RTS" */
-void Debugger::writeInstruction(uint32_t pc)
+static std::string DescribeInstruction(uint32_t pc)
 {
 	uint32_t opcode = 0;
 	(void)PeekMem(pc, 2, opcode);
+	char start[32];
+	std::snprintf(start, sizeof(start), "$%08X: %04X  ", pc, opcode);
 	uint32_t disasmPC = pc;
-	auto disasm = Disassemble(disasmPC);
-	impl_->io->write("$%08X: %04X  %s\n", pc, opcode, disasm.c_str());
+	return start + Disassemble(disasmPC);
+}
+
+void Debugger::writeInstruction(uint32_t pc)
+{
+	impl_->io->write("%s\n", DescribeInstruction(pc).c_str());
 }
 
 static bool IsCall(uint32_t pc)
@@ -1592,6 +1598,25 @@ bool Debugger::trapHook(uint16_t trapWord)
 
 	impl_->ownAccess = false;
 	return stopped;
+}
+
+/* Stopped, the next instructionHook prompts: at the start of the handler */
+void Debugger::addressErrorHook(uint32_t pc, const std::string &what)
+{
+	impl_->ownAccess = true;
+	const std::string msg = what + "\n  by " + DescribeInstruction(pc);
+	bool stops = true;
+	SettingGetBool("stop-on-address-error", stops);
+	if (stops)
+		guestFatal(msg);
+	else
+		impl_->io->write("%s\n", msg.c_str());
+	impl_->ownAccess = false;
+}
+
+void Debugger::haltHook(const std::string &why)
+{
+	guestFatal("the CPU halted: double fault after an " + why);
 }
 
 /* ── Watchpoints ────────────────────────────────────── */

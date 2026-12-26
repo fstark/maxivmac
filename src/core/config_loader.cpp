@@ -7,9 +7,11 @@
 #include "core/config_loader.h"
 #include "core/model_defs.h"
 #include "core/diag.h"
+#include "core/state_recorder.hpp"
 #include "config/mac_file.h"
 #include <algorithm>
 #include <cassert>
+#include <cinttypes>
 #include <cstdio>
 #include <string>
 #include <cstdlib>
@@ -242,9 +244,9 @@ void PrintUsage(const char *progname)
 			"  --trace=PATH     Write CPU+IO text trace to file\n"
 			"  --trace-cpu=PATH Write CPU-only text trace to file\n"
 			"  --snapshot-interval=N  With --record/--verify: instructions between snapshots\n"
-			"                         (default: 100000)\n"
+			"                         (default: %" PRIu32 ")\n"
 			"  --max-instructions=N   With --record/--verify: instructions to run\n"
-			"                         (default: 20000000).  No effect on other runs.\n"
+			"                         (default: %" PRIu64 ").  No effect on other runs.\n"
 			"  --serial-a=MODE  Modem port backend: loopback, file:tx=PATH[,rx=PATH], pty, slip\n"
 			"  --serial-b=MODE  Printer port backend (same modes as --serial-a)\n"
 			"  --ethernet       Network for the maxivmac Ethernet extension\n"
@@ -259,7 +261,8 @@ void PrintUsage(const char *progname)
 			"Examples:\n"
 			"  %s --model=MacII system7.img\n"
 			"  %s --model=MacPlus disk.img\n",
-			progname, diagList.c_str(), progname, progname);
+			progname, diagList.c_str(), kDefaultSnapshotInterval, kDefaultMaxInstructions, progname,
+			progname);
 }
 
 /*
@@ -612,6 +615,18 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 	if (lc.debugger && !lc.debugServerPath.empty())
 	{
 		std::fprintf(stderr, "Error: --debugger and --debugserver are mutually exclusive\n");
+		std::exit(1);
+	}
+
+	if (!lc.recordPath.empty() && !lc.verifyPath.empty())
+	{
+		std::fprintf(stderr, "Error: --record and --verify are mutually exclusive\n");
+		std::exit(1);
+	}
+
+	if (!lc.tracePath.empty() && !lc.traceCpuPath.empty())
+	{
+		std::fprintf(stderr, "Error: --trace and --trace-cpu are mutually exclusive\n");
 		std::exit(1);
 	}
 

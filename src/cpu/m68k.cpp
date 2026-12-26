@@ -19,6 +19,7 @@
 #include "core/state_recorder.hpp"
 #include "core/abnormal_ids.h"
 
+#include <utility>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
@@ -146,6 +147,7 @@ static struct regstruct
 	bool TracePending;
 	bool ExternalInterruptPending;
 	bool Stopped; /* by STOP, until the next exception */
+	bool Halted;  /* until a reset: see m68k_waitForReset and TakeAddressError */
 	uint8_t *fIPL;
 #ifdef r_regs
 	struct regstruct *save_regs;
@@ -312,6 +314,54 @@ static bool s_refetch = false;
 static inline uint32_t m68k_getpc()
 {
 	return V_regs.pc + (V_pc_p - V_regs.pc_pLo);
+}
+
+/* ── Address errors ─────────────────────────────────────
+
+	A 68000 refuses words and longs at odd addresses, and a 68020 too when it
+	fetches an instruction.  The error comes in the middle of an instruction:
+	it is a C++ exception, which m68k_go_nCycles catches to start the handler.
+*/
+
+struct AddressError
+{
+	uint32_t addr;
+	enum Kind
+	{
+		Read,
+		Write,
+		Jump
+	} kind;
+	bool instruction = true; /* false while handling another exception */
+};
+
+/* The CPU is running, and not reading or writing for the emulator or the debugger */
+static bool s_cpuAccess = false;
+
+static uint32_t s_instructionPC = 0;
+
+/* While one lives, memory is accessed for the host: any address will do */
+class HostAccess
+{
+public:
+	~HostAccess() { s_cpuAccess = saved_; }
+
+private:
+	const bool saved_ = std::exchange(s_cpuAccess, false);
+};
+
+/* Only the slow paths call this: SetUpMATC callers keep odd addresses out of the
+   fast one */
+static void CheckOddData(uint32_t addr, AddressError::Kind kind)
+{
+	if (s_cpuAccess && !s_cpuConfig->use68020) throw AddressError{addr, kind};
+}
+
+/* Before the PC changes: the 68000 saves the one it had */
+static inline void CheckJump(uint32_t newpc)
+{
+	if ((newpc & 1) != 0 && s_cpuAccess) [[unlikely]]
+		throw AddressError{newpc, AddressError::Jump};
 }
 
 /* Forward declaration — defined later but needed by the StateRecorder hook in the main loop */
@@ -814,6 +864,7 @@ static void m68k_go_MaxCycles()
 			}
 		}
 
+		s_instructionPC = m68k_getpc() - 2;
 		d();
 
 		DecodeNextInstruction(&d, &Cycles, &y);
@@ -3974,9 +4025,11 @@ static void DoCodeTst()
 	HaveSetUpFlags();
 }
 
-static void DoCodeBraB()
+static inline void BranchBy(int32_t offset)
 {
-	int32_t offset = (int32_t)(int8_t)(uint8_t)(V_regs.CurDecOpY.v[1].ArgDat);
+	if ((offset & 1) != 0) [[unlikely]]
+		CheckJump(m68k_getpc() + offset);
+
 	uint8_t *s = V_pc_p + offset;
 
 	V_pc_p = s;
@@ -3987,18 +4040,15 @@ static void DoCodeBraB()
 	}
 }
 
+static void DoCodeBraB()
+{
+	BranchBy((int32_t)(int8_t)(uint8_t)(V_regs.CurDecOpY.v[1].ArgDat));
+}
+
 static void DoCodeBraW()
 {
-	int32_t offset = (int32_t)(int16_t)(uint16_t)do_get_mem_word(V_pc_p);
 	/* note that pc not incremented here */
-	uint8_t *s = V_pc_p + offset;
-
-	V_pc_p = s;
-
-	if (s >= V_pc_pHi || s < V_regs.pc_pLo) [[unlikely]]
-	{
-		Recalc_PC_Block();
-	}
+	BranchBy((int32_t)(int16_t)(uint16_t)do_get_mem_word(V_pc_p));
 }
 
 static void DoCodeBccB_t()
@@ -4295,6 +4345,7 @@ static void m68k_setpc(uint32_t newpc)
 	DumpAJump(newpc);
 #endif
 
+	CheckJump(newpc);
 
 	V_pc_p = V_regs.pc_pLo + (newpc - V_regs.pc);
 	if (V_pc_p >= V_pc_pHi || V_pc_p < V_regs.pc_pLo) [[unlikely]]
@@ -4307,6 +4358,9 @@ static void DoCodeJsr()
 {
 	/* Jsr 0100111010mmmrrr */
 	uint32_t DstAddr = DecodeDst();
+
+	/* The 68000 goes there before it saves the return address.  BSR does the reverse. */
+	if (!s_cpuConfig->use68020) CheckJump(DstAddr);
 
 	m68k_areg(7) -= 4;
 	put_long(m68k_areg(7), m68k_getpc());
@@ -4494,6 +4548,39 @@ static void m68k_setSR(uint16_t newsr)
 	m68k_setCR(newsr);
 }
 
+static constexpr int kAddressErrorVector = 3;
+
+/* Of the address error being handled, for the 68020 */
+static uint32_t s_faultAddr = 0;
+static bool s_faultInSupervisor = false;
+
+/*
+	The long bus fault frame (format $B) of the 68020, down to its format word.
+	Software looks at the address; the rest is internal to the chip.
+*/
+static void PushLongFaultFrame(uint32_t addr, int nr)
+{
+	static constexpr uint16_t kReadWord = 0x0060;
+	static constexpr uint16_t kProgram = 0x0002, kSupervisor = 0x0004;
+
+	auto word = [](uint16_t w) { put_word(m68k_areg(7) -= 2, w); };
+	auto lng = [](uint32_t l) { put_long(m68k_areg(7) -= 4, l); };
+
+	for (int i = 0; i < 11; i++)
+		lng(0);		  /* internal registers, version */
+	lng(0);			  /* data input buffer */
+	lng(0);			  /* internal registers */
+	lng(addr);		  /* stage B address */
+	lng(0), lng(0);	  /* internal registers */
+	lng(0);			  /* data output buffer */
+	lng(0);			  /* internal registers */
+	lng(addr);		  /* data cycle fault address */
+	word(0), word(0); /* instruction pipe, stages B and C */
+	word(kReadWord | kProgram | (s_faultInSupervisor ? kSupervisor : 0));
+	word(0); /* internal register */
+	word(static_cast<uint16_t>(0xB000 + nr * 4));
+}
+
 static void ExceptionTo(uint32_t newpc, int nr)
 {
 	uint16_t saveSR = m68k_getSR();
@@ -4519,6 +4606,9 @@ static void ExceptionTo(uint32_t newpc, int nr)
 				m68k_areg(7) -= 2;
 				put_word(m68k_areg(7), 0x2000 + nr * 4);
 				break;
+			case kAddressErrorVector:
+				PushLongFaultFrame(s_faultAddr, nr);
+				break;
 			default:
 				m68k_areg(7) -= 2;
 				put_word(m68k_areg(7), nr * 4);
@@ -4530,7 +4620,6 @@ static void ExceptionTo(uint32_t newpc, int nr)
 	put_long(m68k_areg(7), m68k_getpc());
 	m68k_areg(7) -= 2;
 	put_word(m68k_areg(7), saveSR);
-	m68k_setpc(newpc);
 	V_regs.t1 = 0;
 	if (s_cpuConfig->use68020)
 	{
@@ -4538,6 +4627,9 @@ static void ExceptionTo(uint32_t newpc, int nr)
 		V_regs.m = 0;
 	}
 	V_regs.TracePending = false;
+	if ((newpc & 1) != 0 && s_cpuAccess) [[unlikely]]
+		throw AddressError{newpc, AddressError::Jump, false};
+	m68k_setpc(newpc);
 }
 
 static void Exception(int nr)
@@ -6944,15 +7036,8 @@ static void DoCodeMoveCCREa()
 static void DoCodeBraL()
 {
 	/* Bra 0110ccccnnnnnnnn */
-	int32_t offset = ((int32_t)(uint32_t)nextilong()) - 4;
-	uint8_t *s = V_pc_p + offset;
-
-	V_pc_p = s;
-
-	if (s >= V_pc_pHi || s < V_regs.pc_pLo) [[unlikely]]
-	{
-		Recalc_PC_Block();
-	}
+	const int32_t offset = ((int32_t)(uint32_t)nextilong()) - 4;
+	BranchBy(offset);
 }
 
 static void SkipiLong()
@@ -6973,17 +7058,11 @@ static void DoCodeBccL()
 
 static void DoCodeBsrL()
 {
-	int32_t offset = ((int32_t)(uint32_t)nextilong()) - 4;
-	uint8_t *s = V_pc_p + offset;
+	const int32_t offset = ((int32_t)(uint32_t)nextilong()) - 4;
 
 	m68k_areg(7) -= 4;
 	put_long(m68k_areg(7), m68k_getpc());
-	V_pc_p = s;
-
-	if (s >= V_pc_pHi || s < V_regs.pc_pLo) [[unlikely]]
-	{
-		Recalc_PC_Block();
-	}
+	BranchBy(offset);
 
 	/* ReportAbnormal("long branch in DoCode6"); */
 	/* Used by various Apps */
@@ -8431,6 +8510,7 @@ static uint32_t get_word_ext(uint32_t addr)
 
 	if (0 != (addr & 0x01))
 	{
+		CheckOddData(addr, AddressError::Read);
 		uint32_t hi = get_byte(addr);
 		uint32_t lo = get_byte(addr + 1);
 		Data = ((hi << 8) & 0x0000FF00) | (lo & 0x000000FF);
@@ -8488,6 +8568,7 @@ static void put_word_ext(uint32_t addr, uint32_t w)
 {
 	if (0 != (addr & 0x01))
 	{
+		CheckOddData(addr, AddressError::Write);
 		put_byte(addr, w >> 8);
 		put_byte(addr + 1, w);
 	}
@@ -8615,6 +8696,82 @@ static uint32_t nextilong_ext()
 	return r;
 }
 
+/*
+	The 68000 adds four words to the usual frame.  The PC it saves is a little after
+	the start of the instruction: how much depends on what was already fetched.
+	Not exact: the real chip may have fetched one word more or less.
+*/
+static void EnterAddressError68000(const AddressError &e)
+{
+	const auto opcode = static_cast<uint16_t>(V_regs.CurDecOp - V_regs.disp_table);
+	const uint16_t functionCode =
+		(V_regs.s ? 4 : 0) | (e.kind == AddressError::Jump ? 2 : 1); /* program or data */
+	/* The chip leaves the opcode in the upper bits */
+	const uint16_t status = (opcode & 0xFFE0) | (e.kind == AddressError::Write ? 0 : 0x10) |
+							(e.instruction ? 0 : 8) | functionCode;
+
+	Exception(kAddressErrorVector);
+	put_word(m68k_areg(7) -= 2, opcode);
+	put_long(m68k_areg(7) -= 4, e.addr);
+	put_word(m68k_areg(7) -= 2, status);
+}
+
+/* The 68020 saves the address of the instruction that jumped */
+static void EnterAddressError68020(const AddressError &e)
+{
+	s_faultAddr = e.addr;
+	s_faultInSupervisor = V_regs.s != 0;
+	m68k_setpc(s_instructionPC);
+	Exception(kAddressErrorVector);
+}
+
+static const char *Describe(AddressError::Kind kind)
+{
+	switch (kind)
+	{
+		case AddressError::Read:
+			return "read at";
+		case AddressError::Write:
+			return "write at";
+		case AddressError::Jump:
+			break;
+	}
+	return "jump to";
+}
+
+static void TakeAddressError(const AddressError &e)
+{
+	char what[64];
+	std::snprintf(what, sizeof(what), "address error: %s $%08X", Describe(e.kind), e.addr);
+
+	if (g_debuggerActive)
+	{
+		const HostAccess host;
+		Debugger::instance()->addressErrorHook(s_instructionPC, what);
+	}
+
+	V_MaxCyclesToGo -= (50 * kCycleScale + 4 * RD_AVG_XTRA_CYC + 7 * WR_AVG_XTRA_CYC);
+	try
+	{
+		if (s_cpuConfig->use68020)
+			EnterAddressError68020(e);
+		else
+			EnterAddressError68000(e);
+	}
+	catch (const AddressError &)
+	{
+		/* Such as an odd stack pointer: there is nowhere to save the first error */
+		V_regs.Halted = true;
+		std::fprintf(stderr, "The CPU halted: double fault after an %s, at $%08X\n", what,
+					 s_instructionPC);
+		if (g_debuggerActive)
+		{
+			const HostAccess host;
+			Debugger::instance()->haltHook(what);
+		}
+	}
+}
+
 static void DoCheckExternalInterruptPending()
 {
 	uint8_t level = *V_regs.fIPL;
@@ -8632,38 +8789,64 @@ static void do_trace()
 	NeedToGetOut();
 }
 
+/* False if the CPU is waiting */
+static bool RunSome()
+{
+	if (V_regs.Halted) [[unlikely]]
+	{
+		/* Time goes on: the debugger can stop, and a script's `wait` can end */
+		if (g_debuggerActive)
+		{
+			Debugger::instance()->instructionHook(m68k_getpc());
+			s_refetch = false;
+		}
+		return false;
+	}
+	if (V_regs.TracePending)
+	{
+		V_MaxCyclesToGo -= (34 * kCycleScale + 4 * RD_AVG_XTRA_CYC + 3 * WR_AVG_XTRA_CYC);
+		Exception(9);
+	}
+	if (V_regs.ExternalInterruptPending)
+	{
+		V_regs.ExternalInterruptPending = false;
+		DoCheckExternalInterruptPending();
+	}
+	if (V_regs.Stopped) return false;
+	if (V_regs.t1 != 0)
+	{
+		do_trace();
+	}
+	m68k_go_MaxCycles();
+	return true;
+}
+
 void m68k_go_nCycles(uint32_t n)
 {
 	Em_Enter();
+	s_cpuAccess = true;
 	V_MaxCyclesToGo += (n + V_regs.ResidualCycles);
 	while (V_MaxCyclesToGo > 0)
 	{
-
-		if (V_regs.TracePending)
+		try
 		{
-			V_MaxCyclesToGo -= (34 * kCycleScale + 4 * RD_AVG_XTRA_CYC + 3 * WR_AVG_XTRA_CYC);
-			Exception(9);
+			if (!RunSome())
+			{
+				/* Only an interrupt or a reset can end this, and none arrives before
+				   we return */
+				V_MaxCyclesToGo = 0;
+				V_regs.MoreCyclesToGo = 0;
+				break;
+			}
 		}
-		if (V_regs.ExternalInterruptPending)
+		catch (const AddressError &e)
 		{
-			V_regs.ExternalInterruptPending = false;
-			DoCheckExternalInterruptPending();
+			TakeAddressError(e);
 		}
-		if (V_regs.Stopped)
-		{
-			/* Only an interrupt can end this, and none arrives before we return */
-			V_MaxCyclesToGo = 0;
-			V_regs.MoreCyclesToGo = 0;
-			break;
-		}
-		if (V_regs.t1 != 0)
-		{
-			do_trace();
-		}
-		m68k_go_MaxCycles();
 		V_MaxCyclesToGo += V_regs.MoreCyclesToGo;
 		V_regs.MoreCyclesToGo = 0;
 	}
+	s_cpuAccess = false;
 
 	V_regs.ResidualCycles = V_MaxCyclesToGo;
 	V_MaxCyclesToGo = 0;
@@ -8713,6 +8896,7 @@ uint8_t get_vm_byte(uint32_t addr)
 {
 	uint8_t v;
 
+	const HostAccess host;
 	Em_Enter();
 	v = (uint8_t)get_byte(addr);
 	Em_Exit();
@@ -8724,6 +8908,7 @@ uint16_t get_vm_word(uint32_t addr)
 {
 	uint16_t v;
 
+	const HostAccess host;
 	Em_Enter();
 	v = (uint16_t)get_word(addr);
 	Em_Exit();
@@ -8735,6 +8920,7 @@ uint32_t get_vm_long(uint32_t addr)
 {
 	uint32_t v;
 
+	const HostAccess host;
 	Em_Enter();
 	v = (uint32_t)get_long(addr);
 	Em_Exit();
@@ -8744,6 +8930,7 @@ uint32_t get_vm_long(uint32_t addr)
 
 void put_vm_byte(uint32_t addr, uint8_t b)
 {
+	const HostAccess host;
 	Em_Enter();
 	put_byte(addr, static_cast<uint32_t>(static_cast<int8_t>(b)));
 	Em_Exit();
@@ -8751,6 +8938,7 @@ void put_vm_byte(uint32_t addr, uint8_t b)
 
 void put_vm_word(uint32_t addr, uint16_t w)
 {
+	const HostAccess host;
 	Em_Enter();
 	put_word(addr, static_cast<uint32_t>(static_cast<int16_t>(w)));
 	Em_Exit();
@@ -8758,6 +8946,7 @@ void put_vm_word(uint32_t addr, uint16_t w)
 
 void put_vm_long(uint32_t addr, uint32_t l)
 {
+	const HostAccess host;
 	Em_Enter();
 	put_long(addr, static_cast<uint32_t>(l));
 	Em_Exit();
@@ -8890,6 +9079,7 @@ void m68k_reset()
 	V_regs.ExternalInterruptPending = false;
 	V_regs.TracePending = false;
 	V_regs.Stopped = false;
+	V_regs.Halted = false;
 	V_regs.intmask = 7;
 
 	if (s_cpuConfig->use68020)
@@ -8937,6 +9127,12 @@ uint16_t m68k_getSR_public()
 	return m68k_getSR();
 }
 
+void m68k_waitForReset()
+{
+	V_regs.Halted = true;
+	NeedToGetOut();
+}
+
 void m68k_setReg(int n, uint32_t value)
 {
 	V_regs.regs[n] = value;
@@ -8944,6 +9140,7 @@ void m68k_setReg(int n, uint32_t value)
 
 void m68k_setPC_public(uint32_t pc)
 {
+	const HostAccess host;
 	Em_Enter();
 	m68k_setpc(pc);
 	/* Between instructions, the opcode is already fetched: see m68k_go_MaxCycles */

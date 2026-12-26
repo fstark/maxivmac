@@ -1,0 +1,4 @@
+source address_error.dbg
+wait for 2s
+print pc - sp
+exit 0

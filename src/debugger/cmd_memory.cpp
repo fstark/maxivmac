@@ -554,7 +554,7 @@ void CmdShow(Debugger &dbg, const std::vector<Token> &args)
 	{
 		std::string val;
 		SettingFormat(d.name, val);
-		dbg.io().write("%-20.*s = %-10s  %.*s\n",
+		dbg.io().write("%-21.*s = %-10s  %.*s\n",
 					   static_cast<int>(d.name.size()), d.name.data(),
 					   val.c_str(),
 					   static_cast<int>(d.help.size()), d.help.data());

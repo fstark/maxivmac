@@ -46,10 +46,13 @@ static void FreeFCB(short refNum)
 	if (fcbBuf != NULL) *(long *)(fcbBuf + refNum + kFCBFlNum) = 0;
 }
 
+/* NULL if refNum isn't a file: drivers have negative ones, and a program can give
+   anything.  Reading there would be an address error on a 68000. */
 static Ptr GetFCB(short refNum)
 {
 	Ptr fcbBuf = *(Ptr *)kFCBSPtr;
-	if (fcbBuf == NULL) return NULL;
+	if (fcbBuf == NULL || refNum < 2 || refNum >= *(short *)fcbBuf) return NULL;
+	if ((refNum - 2) % kFCBLen != 0) return NULL;
 	return fcbBuf + refNum;
 }
 
@@ -70,11 +73,7 @@ static Boolean IsOurFCB(short refNum)
 	Ptr fcbVCB;
 	if (g == NULL) return false;
 	fcb = GetFCB(refNum);
-	if (fcb == NULL)
-	{
-		extfs_log1(g->regBase, "IsOurFCB(%ld): fcb==NULL", (long)refNum);
-		return false;
-	}
+	if (fcb == NULL) return false;
 	fcbVCB = *(Ptr *)(fcb + kFCBVPtr);
 	return IsOurVCB(fcbVCB);
 }

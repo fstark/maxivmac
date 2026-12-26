@@ -77,6 +77,10 @@ To add a new model:
 | `--snapshot-interval=N` | 10000 | Instructions between snapshots |
 | `--max-instructions=N` | 30000000 | Total instruction budget (record/verify only) |
 
+These work with `--model` and with a `.mac` file.  A golden file also stores
+the speed, RAM and screen size of the recording, and `--verify` uses those,
+whatever the command line or the `.mac` file says.
+
 ## How It Works
 
 The `StateRecorder` (`src/core/state_recorder.hpp`) captures a fixed-size

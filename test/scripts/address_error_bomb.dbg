@@ -1,0 +1,3 @@
+source address_error.dbg
+wait text "address error" 20s
+exit 0

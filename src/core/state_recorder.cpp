@@ -94,11 +94,7 @@ static FILE *openTextOutput(const std::string &path)
 {
 	if (path.empty()) return stderr;
 	FILE *f = std::fopen(path.c_str(), "w");
-	if (!f)
-	{
-		std::fprintf(stderr, "StateRecorder: cannot open text log '%s'\n", path.c_str());
-		return stderr;
-	}
+	if (!f) std::fprintf(stderr, "StateRecorder: cannot write the trace '%s'\n", path.c_str());
 	return f;
 }
 
@@ -182,6 +178,7 @@ bool StateRecorder::init(const Config &cfg)
 	if (textLog_ != TextLog::None)
 	{
 		textFile_ = openTextOutput(cfg.textPath);
+		if (!textFile_) return false;
 	}
 
 	if (mode_ == RecorderMode::Record)

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 
 /* ── What the core expects from the rest of the emulator ── */
@@ -37,6 +38,8 @@ bool Debugger::trapHook(uint16_t)
 	return false;
 }
 void Debugger::memoryHook(uint32_t, uint32_t, char) {}
+void Debugger::addressErrorHook(uint32_t, const std::string &) {}
+void Debugger::haltHook(const std::string &) {}
 
 void CustomReset() {}
 uint32_t MMDV_Access(ATTEntryPtr, uint32_t, bool, bool, uint32_t)
@@ -525,4 +528,228 @@ TEST_CASE("cpu: STOP with interrupts masked, tracing and user mode")
 	CHECK(m.begin().op({0x46FC, 0xA700, 0x4E72, 0x2700, 0x4E71}).run().exception == 9);
 	/* MOVE #$0000,SR ; STOP #$2700: privilege violation */
 	CHECK(m.begin().op({0x46FC, 0x0000, 0x4E72, 0x2700, 0x4E71}).run().exception == 8);
+}
+
+/* ── Address errors (CPU-9) ───────────────────────────── */
+
+namespace
+{
+
+constexpr uint32_t kStack = 0x2000;
+constexpr uint32_t kOdd = kData + 1;
+constexpr int kAddressError = 3;
+
+/* What the 68000 saves */
+struct Frame68000
+{
+	uint16_t status;
+	uint32_t address;
+	uint16_t opcode;
+	uint16_t sr;
+	uint32_t pc;
+
+	explicit Frame68000(uint32_t sp)
+		: status(get_vm_word(sp)), address(get_vm_long(sp + 2)), opcode(get_vm_word(sp + 6)),
+		  sr(get_vm_word(sp + 8)), pc(get_vm_long(sp + 10))
+	{
+	}
+};
+
+} // namespace
+
+TEST_CASE("cpu: a 68000 refuses words and longs at odd addresses, a 68020 doesn't")
+{
+	const struct
+	{
+		const char *name;
+		std::initializer_list<uint16_t> code;
+		bool write;
+	} cases[] = {
+		{"MOVE.W (A0),D0", {0x3010}, false},
+		{"MOVE.L (A0),D0", {0x2010}, false},
+		{"MOVE.W (A0)+,D0", {0x3018}, false},
+		{"MOVE.W $4001,D0", {0x3038, 0x4001}, false},
+		{"MOVE.W 0(A0,D0.W),D0", {0x3030, 0x0000}, false},
+		{"MOVEM.L (A0),D0-D1", {0x4CD0, 0x0003}, false},
+		{"TST.L (A0)", {0x4A90}, false},
+		{"ADDQ.W #1,(A0)", {0x5250}, false},
+		{"MOVE.W D1,(A0)", {0x3081}, true},
+		{"MOVE.L D1,(A0)", {0x2081}, true},
+		{"MOVEM.L D0-D1,(A0)", {0x48D0, 0x0003}, true},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(c.name);
+		const auto opcode = *c.code.begin();
+
+		BareMachine m(false);
+		m.long_(kData, 0x11223344);
+		Result r = m.begin().setA(0, kOdd).setD(0, 0).setD(1, 0x55667788).op(c.code).run();
+		const uint32_t start = kCode + 18;
+		CHECK(r.exception == kAddressError);
+		CHECK(r.a[7] == kStack - 14);
+		const Frame68000 f(r.a[7]);
+		CHECK(f.address == kOdd);
+		CHECK(f.opcode == opcode);
+		CHECK(f.status == ((opcode & 0xFFE0) | (c.write ? 0 : 0x10) | 5));
+		CHECK((f.sr & 0xFF00) == 0x2700);
+		CHECK(f.pc >= start + 2);
+		CHECK(f.pc <= start + 10);
+		CHECK(get_vm_long(kData) == 0x11223344);
+
+		BareMachine m2(true);
+		CHECK(m2.begin().setA(0, kOdd).setD(0, 0).setD(1, 0).op(c.code).run().exception == 0);
+	}
+}
+
+TEST_CASE("cpu: bytes at odd addresses are fine")
+{
+	BareMachine m(false);
+	m.long_(kData, 0x11223344);
+	/* MOVE.B (A0),D0 ; MOVEP.W 0(A0),D1 ; MOVE.B D0,2(A0) */
+	Result r =
+		m.begin().setA(0, kOdd).setD(0, 0).setD(1, 0).op({0x1010, 0x0308, 0, 0x1140, 2}).run();
+	CHECK(r.exception == 0);
+	CHECK(r.d[0] == 0x22);
+	CHECK(r.d[1] == 0x2244);
+	CHECK(get_vm_byte(kData + 3) == 0x22);
+}
+
+TEST_CASE("cpu: both refuse to go to an odd address")
+{
+	const struct
+	{
+		const char *name;
+		std::initializer_list<uint16_t> code;
+		uint32_t target; /* 0: relative, not checked */
+		int pushed;		 /* left on the stack by a 68000 */
+		int jumpAt = 0;	 /* where the jump is in the code */
+	} cases[] = {
+		{"JMP (A0)", {0x4ED0}, kOdd, 0},
+		{"JMP $4001", {0x4EF8, 0x4001}, kOdd, 0},
+		{"JSR (A0)", {0x4E90}, kOdd, 0},
+		{"BSR.B", {0x6103}, 0, 4},
+		{"BSR.W", {0x6100, 0x0103}, 0, 4},
+		{"BRA.B", {0x6003}, 0, 0},
+		{"BRA.W", {0x6000, 0x0103}, 0, 0},
+		{"BNE.B", {0x6603}, 0, 0},
+		{"DBF", {0x51C8, 0x0103}, 0, 0},
+		{"RTS", {0x2F3C, 0, kOdd, 0x4E75}, kOdd, 0, 6},
+		{"RTR", {0x2F3C, 0, kOdd, 0x3F3C, 0, 0x4E77}, kOdd, 0, 10},
+	};
+	for (const auto &c : cases)
+		for (bool is68020 : {false, true})
+		{
+			CAPTURE(c.name);
+			CAPTURE(is68020);
+			BareMachine m(is68020);
+			/* MOVEQ #1,D0 clears Z */
+			Result r = m.begin().setA(0, kOdd).op({0x7001}).op(c.code).run();
+			const uint32_t start = kCode + 8 + c.jumpAt;
+			CHECK(r.exception == kAddressError);
+			if (is68020)
+			{
+				const uint32_t sp = r.a[7];
+				CHECK(get_vm_long(sp + 2) == start);
+				CHECK(get_vm_word(sp + 6) == 0xB00C);
+				CHECK(get_vm_word(sp + 10) == 0x0066);
+				CHECK((get_vm_long(sp + 0x10) & 1) == 1);
+				CHECK(get_vm_long(sp + 0x10) == get_vm_long(sp + 0x24));
+				if (c.target) CHECK(get_vm_long(sp + 0x10) == c.target);
+			}
+			else
+			{
+				CHECK(r.a[7] == kStack - c.pushed - 14);
+				const Frame68000 f(r.a[7]);
+				CHECK((f.address & 1) == 1);
+				if (c.target) CHECK(f.address == c.target);
+				CHECK((f.status & 0x1F) == 0x16);
+				CHECK(f.pc >= start + 2);
+				CHECK(f.pc <= start + 10);
+			}
+		}
+
+	for (bool is68020 : {false, true})
+	{
+		/* BEQ.B, BEQ.W: not taken */
+		BareMachine m(is68020);
+		CHECK(m.begin().op({0x7001, 0x6703, 0x6700, 0x0103}).run().exception == 0);
+	}
+}
+
+TEST_CASE("cpu: a branch by $FF is long on a 68020, and by -1 on a 68000")
+{
+	for (uint16_t opcode : {0x60FF, 0x61FF, 0x66FF})
+	{
+		CAPTURE(opcode);
+		/* MOVEQ #1,D0 ; Bcc.L over the MOVEQ #2,D0 */
+		BareMachine two(true);
+		Result r = two.begin().op({0x7001, opcode, 0, 6, 0x7002}).run();
+		CHECK(r.exception == 0);
+		CHECK(r.d[0] == 1);
+
+		BareMachine plus(false);
+		r = plus.begin().op({0x7001, opcode, 0, 6, 0x7002}).run();
+		CHECK(r.exception == kAddressError);
+		CHECK(Frame68000(r.a[7]).address == kCode + 3);
+	}
+}
+
+TEST_CASE("cpu: RTE drops the whole frame of a 68020 address error")
+{
+	BareMachine m(true);
+	/* Handler: MOVE.L #end,2(SP) ; RTE */
+	constexpr uint32_t kFix = 0x5000, kEnd = kCode + 8;
+	m.long_(kAddressError * 4, kFix);
+	m.word_(kFix, 0x2F7C);
+	m.long_(kFix + 2, kEnd);
+	m.word_(kFix + 6, 2);
+	m.word_(kFix + 8, 0x4E73);
+	Result r = m.begin().setA(0, kOdd).op({0x4ED0}).run();
+	CHECK(r.exception == 0);
+	CHECK(r.a[7] == kStack);
+}
+
+TEST_CASE("cpu: an address error in user mode uses the supervisor stack")
+{
+	BareMachine m(false);
+	/* MOVE #0,SR ; MOVE.W (A0),D0 */
+	Result r = m.begin().setA(0, kOdd).op({0x46FC, 0x0000, 0x3010}).run();
+	CHECK(r.exception == kAddressError);
+	CHECK(r.a[7] == kStack - 14);
+	CHECK((m68k_getSR_public() & 0x2000) != 0);
+	const Frame68000 f(r.a[7]);
+	CHECK((f.sr & 0xFF00) == 0);
+	CHECK((f.status & 0x1F) == 0x11);
+}
+
+TEST_CASE("cpu: an odd interrupt handler is an address error, outside an instruction")
+{
+	BareMachine m(false);
+	m.long_((24 + 4) * 4, kOdd);
+	/* STOP #$2300 ; NOP */
+	CHECK(m.begin().op({0x4E72, 0x2300, 0x4E71}).run().exception == -1);
+	Result r = m.interrupt(4);
+	CHECK(r.exception == kAddressError);
+	const Frame68000 f(r.a[7]);
+	CHECK(f.address == kOdd);
+	CHECK((f.status & 0x1F) == 0x1E);
+}
+
+TEST_CASE("cpu: with an odd stack a 68000 halts until a reset")
+{
+	BareMachine m(false);
+	/* MOVEA.L #$1F01,A7 ; MOVE.W D0,-(A7) ; NOP */
+	Result r = m.begin().setA(7, 0x1F01).op({0x3F00, 0x4E71}).run();
+	CHECK(r.exception == -1);
+	CHECK(m.interrupt(7).exception == -1);
+	CHECK(m.begin().setD(0, 5).run().exception == 0);
+
+	/* An odd handler for the address error itself */
+	m.long_(kAddressError * 4, kOdd);
+	CHECK(m.begin().setA(0, kOdd).op({0x3010, 0x4E71}).run().exception == -1);
+
+	/* A 68020 accepts an odd stack */
+	BareMachine two(true);
+	CHECK(two.begin().setA(7, 0x1F01).op({0x3F00}).run().exception == 0);
 }

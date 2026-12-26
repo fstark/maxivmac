@@ -11,6 +11,7 @@
 #include "core/common.h"
 #include "core/state_recorder.hpp"
 #include "core/abnormal_ids.h"
+#include "cpu/m68k.h"
 #include "debugger/bp_power.h"
 #include "platform/common/event_queue.h"
 #include "platform/common/param_buffers.h"
@@ -64,7 +65,7 @@ void CustomReset()
 	if (auto *d = g_rig->findDevice<VIA2Device>()) d->reset();
 	if (auto *d = g_rig->findDevice<SonyDevice>()) d->reset();
 	ExtnReset();
-	if (g_rig->config().isCompactMac())
+	if (g_rig->config().isCompactMac() || g_rig->config().isSEFamily())
 	{
 		g_wantMacReset = true;
 		/*
@@ -74,7 +75,11 @@ void CustomReset()
 			the RESET somehow causes
 			other hardware compenents to
 			later reset the 68000.
+
+			Until then the ROM may cover the code after the RESET:
+			System 7.1 would run into garbage.
 		*/
+		m68k_waitForReset();
 	}
 }
 
@@ -1261,16 +1266,6 @@ static void SetUp_address_II()
 		SetUp_address24();
 	}
 }
-
-/*
-	unlike in the real Mac Plus, Mini vMac
-	will allow misaligned memory access,
-	since it is easier to allow it than
-	it is to correctly simulate a bus error
-	and back out of the current instruction.
-*/
-
-
 
 /* Compact Mac: simple 24-bit RAM setup (no VIA2 bank select) */
 static void SetUp_RAM24_compact()
