@@ -77,7 +77,7 @@ std::unexpected<CowError> FailToOpen(std::string_view what, const fs::path &path
 	const std::string name = std::string(what) + " " + Quoted(path);
 	if (IsInUse(code)) return Fail(Kind::InUse, name + " is in use by another program");
 	if (code == std::errc::no_such_file_or_directory) return Fail(ifMissing, name + " is missing");
-	return Fail(Kind::Failed, "Cannot open " + name, code);
+	return Fail(Kind::Failed, name + " can't be opened", code);
 }
 
 CowError ErrorFor(Problem problem, const fs::path &path)
@@ -209,6 +209,8 @@ bool IsFile(const fs::path &path, const FileID &id)
 bool LooksLikeOriginal(const HostFile &image, const CowHeader &header)
 {
 	if (image.size() != header.diskSize) return false;
+	/* Half-written, it looks like nothing we know.  Mounted, it would be damaged. */
+	if (header.state == State::Flushing) return true;
 	/* Not the date if we can do better: FAT counts in steps of 2 s */
 	if (header.originalChecksum) return ChecksumOf(image) == header.originalChecksum;
 	return image.modified() == header.originalDate;
@@ -496,7 +498,10 @@ std::unexpected<CowError> CowFile::refuseOtherFile() const
 	else
 		message += Quoted(original) + ", which is missing or was replaced. " + Quoted(image) +
 				   " may be that disk, moved, or only a copy";
-	return std::unexpected(CowError{Kind::OriginalChanged, message, {}, path_});
+	if (header_.state == State::Flushing)
+		message += ". They were being written to the disk when that was interrupted: if " +
+				   Quoted(image) + " is that disk, it may be incomplete";
+	return std::unexpected(CowError{Kind::OtherFile, message, {}, path_});
 }
 
 /* Is it still the image that the changes were made for? */
@@ -504,9 +509,13 @@ CowResult<void> CowFile::checkImage() const
 {
 	const auto changed = [this]
 	{
-		return Fail(Kind::OriginalChanged, "The disk image " + Quoted(image_->path()) +
-											   " was changed since " + Quoted(path_) +
-											   " was made from it");
+		return std::unexpected(
+			CowError{Kind::OriginalChanged,
+					 "The disk image " + Quoted(image_->path()) +
+						 " was changed by another program since the changes in " + Quoted(path_) +
+						 " were made",
+					 {},
+					 path_});
 	};
 	if (!isSameFile()) return refuseOtherFile();
 	if (image_->size() != size()) return changed();
@@ -768,8 +777,8 @@ CowResult<std::unique_ptr<CowFile>> CowFile::lockLeftover(const fs::path &path)
 	if (!file && file.error() == std::errc::no_such_file_or_directory) return nullptr;
 	if (!file) return FailToOpen("The file of disk changes", path, file.error(), Kind::Failed);
 	if (!file->isLocked())
-		return Fail(Kind::InUse, "Cannot know if another program uses " + Quoted(path) +
-									 ": its disk has no locks");
+		return Fail(Kind::Failed, "Cannot know if another program uses the file of disk changes " +
+									  Quoted(path) + ", because its disk has no locks");
 	auto header = CowHeader::readFrom(*file);
 	if (!header) return std::unexpected(ErrorFor(header.error(), path));
 
@@ -795,6 +804,19 @@ CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &ima
 	return hasChanges;
 }
 
+/* Changes whose image is missing: false if there are none, or if the emulator that
+   made them still runs.  A file without changes is deleted. */
+bool CowFile::isWorthKeeping(const fs::path &path)
+{
+	auto locked = lockLeftover(path);
+	if (!locked) return locked.error().kind != Kind::InUse;
+	CowFile *cow = locked->get();
+	if (cow == nullptr) return false;
+	if (!cow->loadTable() || cow->usedPlaces_ != 0) return true;
+	(void)cow->finish();
+	return false;
+}
+
 CowResult<void> CowFile::discardLeftover(const fs::path &image, const fs::path &leftover)
 {
 	const fs::path fullPath = FullPath(image);
@@ -807,7 +829,7 @@ CowResult<void> CowFile::discardLeftover(const fs::path &image, const fs::path &
 	auto file = HostFile::open(fullPath, HostFile::Access::ReadOnly, HostFile::Lock::None);
 	if (!file) return FailToOpen("The disk image", fullPath, file.error(), Kind::OriginalMissing);
 	cow->image_ = std::move(*file);
-	if (OwnerOf(cow->header_, fullPath) != Owner::ThisImage || cow->isSameFile())
+	if (OwnerOf(cow->header_, fullPath) != Owner::ThisImage || cow->checkImage())
 		return Fail(Kind::NotAllowed,
 					"The changes in " + Quoted(leftover) + " can still be used, so they are kept");
 	/* Even if half flushed: the image that needs them is not this one */
@@ -840,7 +862,7 @@ CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::p
 			if (!flushed) return std::unexpected(flushed.error());
 			++(*flushed ? recovery.flushed : recovery.deleted);
 		}
-		else if (owner == Owner::MissingImage)
+		else if (owner == Owner::MissingImage && isWorthKeeping(found.path))
 			recovery.leftAlone.push_back(ErrorForMissingImage(found));
 	}
 	return recovery;
