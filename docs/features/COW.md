@@ -2,7 +2,8 @@
 
 Design for keeping what the Mac writes apart from its disk images.
 
-**Status:** design only, nothing is implemented. Points marked *(proposed)* were
+**Status:** step 1 of section 8 is done: the library, `src/storage/cow_file.h`, with its
+tests. Nothing in the emulator uses it yet. Points marked *(proposed)* were
 not discussed yet; the others are decided.
 
 ---
