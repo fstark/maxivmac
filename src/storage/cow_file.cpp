@@ -705,6 +705,10 @@ CowResult<void> CowFile::flush()
 CowResult<void> CowFile::discard()
 {
 	if (auto allowed = checkEnd(); !allowed) return allowed;
+	if (header_.state == State::Flushing)
+		return Fail(Kind::NotAllowed, "The disk image " + Quoted(image_->path()) +
+										  " may be half-written, and only " + Quoted(path_) +
+										  " can complete it");
 	stopChecksum();
 	return finish();
 }

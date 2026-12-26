@@ -78,7 +78,8 @@ The mode is a field in the COW file's header, so it can change while the Mac run
 applies to everything written since the disk was mounted, or since its last flush.
 *(proposed)* The details:
 
-- **Flush to discard:** always possible. The lock on the image becomes a shared one.
+- **Flush to discard:** possible, except after a flush that failed: the image may be
+  half-written, so the changes must be flushed. The lock on the image becomes a shared one.
 - **Discard to flush:** needs the exclusive lock and an image we can write to. It is
   refused, with the reason, if another emulator uses the image, or if it is a shipped
   disk used directly.
@@ -179,7 +180,8 @@ based on B stays valid.
    are not applied again later, over newer ones.
 
 If a flush fails or is interrupted, the COW file is still there and still complete,
-so the flush is simply done again.
+so the flush is simply done again. The changes can't be discarded any more: they are the
+only way to complete the image.
 
 **An interrupted flush changes the image**, so its date and checksum no longer match
 the header. That is what the *flushing* state is for: in that state, only the size is

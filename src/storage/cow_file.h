@@ -97,7 +97,7 @@ public:
 
 	// Both end the use of this disk, and are refused while others are based on it.
 	// After a failed flush, nothing is lost: it can be done again, here or by
-	// recover().
+	// recover().  It can't be discarded any more: the image may be half-written.
 	CowResult<void> flush();
 	CowResult<void> discard();
 

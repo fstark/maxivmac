@@ -319,6 +319,31 @@ TEST_CASE("COW: a flush that fails at every stage can be done again")
 	}
 }
 
+TEST_CASE("COW: changes can't be discarded once the image is half-written")
+{
+	Disk disk;
+	auto cow = disk.open();
+	disk.makeChanges(*cow);
+	{
+		const auto interruption = Interruption::fullDisk(disk.image, 1);
+		REQUIRE_FALSE(cow->flush());
+	}
+	const auto result = cow->discard();
+	REQUIRE_FALSE(result);
+	CHECK(result.error().kind == Kind::NotAllowed);
+	CHECK(disk.cowCount() == 1);
+	SUBCASE("done again here")
+	{
+		REQUIRE(cow->flush());
+		CHECK(disk.imageIsRight());
+	}
+	SUBCASE("done again after a crash")
+	{
+		cow.reset();
+		disk.checkRecovers();
+	}
+}
+
 TEST_CASE("COW: killed while the Mac writes")
 {
 	bool isComplete = false;
