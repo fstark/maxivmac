@@ -6,6 +6,7 @@
 #include "guest/guest_screen.h"
 #include "guest/guest_mem.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <unordered_map>
 
