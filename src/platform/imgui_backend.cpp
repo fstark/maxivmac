@@ -57,6 +57,7 @@ extern "C" void platformRemoveMenuKeyEquivalents();
 #include "platform/host_pasteboard.h"
 #include "platform/system_clipboard.h"
 #include "launcher/snapshots.h"
+#include "util/stop_signal.h"
 #include "stb_image_write.h"
 
 /* ── Shortcut table ──────────────────────────────────── */
@@ -203,6 +204,8 @@ void ImGuiBackend::runLoop()
 			}
 		}
 #endif
+
+		ExitIfStopped();
 
 		/* 1. Poll SDL events — feed to ImGui first */
 		SDL_Event event;
@@ -918,13 +921,10 @@ void ImGuiBackend::mountToolDisk()
 	}
 
 	/* Check if already mounted */
-	for (int i = 0; i < NumDrives; ++i)
+	if (IsDiskMounted(toolDiskPath))
 	{
-		if (g_driveNames[i] && toolDiskPath == g_driveNames[i])
-		{
-			overlay_.flash("Tool Disk already mounted", 2000);
-			return;
-		}
+		overlay_.flash("Tool Disk already mounted", 2000);
+		return;
 	}
 
 	shell_->insertDiskOrRom(toolDiskPath.c_str(), false);
@@ -940,13 +940,7 @@ bool ImGuiBackend::isToolDiskAvailable() const
 bool ImGuiBackend::isToolDiskMounted() const
 {
 	std::string dataDir = ResolveDataDir("");
-	std::string toolDiskPath = dataDir + "/system/tools.hfs";
-	for (int i = 0; i < NumDrives; ++i)
-	{
-		if (g_driveNames[i] && toolDiskPath == g_driveNames[i])
-			return true;
-	}
-	return false;
+	return IsDiskMounted(dataDir + "/system/tools.hfs");
 }
 
 void ImGuiBackend::adjustSpeed(int delta)
@@ -1437,6 +1431,20 @@ void ImGuiBackend::restoreKeyRepeat()
 void ImGuiBackend::showMessageBox(const char *title, const char *message)
 {
 	SDL_ShowSimpleMessageBox(0, title, message, window_);
+}
+
+bool ImGuiBackend::confirm(const char *title, const char *message, const char *action)
+{
+	constexpr int kCancel = 0, kAction = 1;
+	const SDL_MessageBoxButtonData buttons[] = {
+		{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCancel,
+		 "Cancel"},
+		{0, kAction, action},
+	};
+	const SDL_MessageBoxData box = {
+		SDL_MESSAGEBOX_WARNING, window_, title, message, SDL_arraysize(buttons), buttons, nullptr};
+	int chosen = kCancel;
+	return SDL_ShowMessageBox(&box, &chosen) && chosen == kAction;
 }
 
 bool ImGuiBackend::getDisplayBounds(PlatformDisplayBounds *bounds)

@@ -84,11 +84,13 @@ not_on_windows() {
 	fi
 }
 
-# begin NAME SCRIPT: set up $T with the script and a fresh disk in $T/cwd
+# begin NAME SCRIPT: set up $T with the script and a fresh disk in $T/cwd, and a user data
+# folder of its own, in $T/home
 begin() {
 	T="$WORK/$1"
 	OK=1
-	mkdir -p "$T/cwd"
+	mkdir -p "$T/cwd" "$T/home"
+	export HOME="$T/home" XDG_DATA_HOME="$T/home" APPDATA="$T/home"
 	cp "$SCRIPTS/$2.dbg" "$T/"
 	cp "$DISK" "$T/cwd/disk.hfs"
 	printf '%-28s ' "$1"
@@ -333,7 +335,7 @@ t_checkpoint() {
 	cp "$SCRIPTS/checkpoint_inner.dbg" "$T/"
 	emu_bg MacPlus checkpoint "$T/out.txt"
 	wait_for "$T/out.txt" '^Checkpoint "desktop"' || fail "no checkpoint"
-	sum="$(cksum <"$T/cwd/disk.hfs")"
+	cmp -s "$DISK" "$T/cwd/disk.hfs" || fail "the disk image was written"
 	wait $BG
 	RC=$?
 	# The second checkpoint is gone after going back to the first
@@ -346,7 +348,10 @@ t_checkpoint() {
 	expect_out '"System Folder"' "$T/after.txt"
 	grep -q 'Empty Folder' "$T/after.txt" && fail "the folder is still there"
 	[ "$(grep -c 'text match "Empty Folder"' "$T/out.txt")" = 2 ] || fail "no second folder"
-	[ "$sum" = "$(cksum <"$T/cwd/disk.hfs")" ] || fail "the disk image was written"
+	# The image gets what the Mac wrote before the checkpoint, not the folders
+	folders() { LC_ALL=C grep -a -o 'Empty Folder' "$1" | wc -l; }
+	cmp -s "$DISK" "$T/cwd/disk.hfs" && fail "the disk image was not written"
+	[ $(folders "$T/cwd/disk.hfs") -eq $(folders "$DISK") ] || fail "a folder is in the image"
 	end
 }
 not_on_windows 'no checkpoints' checkpoint t_checkpoint
@@ -800,7 +805,7 @@ run no_rom_given t_no_start 3 "the ROM 'nope.ROM' can't be used" \
 	"--model=MacPlus --rom=nope.ROM disk.hfs"
 run no_rom_found t_no_start 3 'no ROM: put MacPlus.ROM in .*no-roms/roms' \
 	"--model=MacPlus --datadir=$WORK/no-roms disk.hfs"
-run no_disk t_no_start 3 "cannot open disk image 'nope.hfs': No such file" \
+run no_disk t_no_start 3 "The disk image 'nope.hfs' can't be opened: No such file" \
 	"--model=MacPlus disk.hfs nope.hfs"
 run no_disks t_no_start 3 "The disk image 'nope2.hfs' can't be opened" \
 	"--model=MacPlus nope.hfs disk.hfs nope2.hfs" # not only the first
@@ -857,7 +862,163 @@ t_disk_lock() {
 	wait $BG
 	end
 }
-not_on_windows 'disks are not locked' disk_lock t_disk_lock
+run disk_lock t_disk_lock
+
+# ── Copy-on-write disks (#53) ──────────────────────────────────────────
+
+# written: how many sectors disk_write.dbg wrote to $T/cwd/disk.hfs.  Fails if one is
+# missing before the last.
+written() {
+	od -An -v -tx1 -j 1048576 -N 16777216 "$T/cwd/disk.hfs" | awk '
+		NR % 512 != 1 { next }
+		$5 $6 $7 $8 == "57524954" {
+			if ($1 $2 $3 $4 != sprintf("%08x", ++n) || ended) bad = 1
+			next
+		}
+		{ ended = 1 }
+		END { print bad ? "wrong" : n + 0 }'
+}
+
+cow_files() { find "$T/home" -name '*.cow'; }
+
+# expect_flushed: the image has what the Mac wrote, and nothing is left
+expect_flushed() {
+	n="$(written)"
+	[ "$n" != wrong ] && [ "$n" -ge "${1:-20}" ] || fail "$n sectors are in the image"
+	[ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"
+}
+
+# start_writing [args...]: the Mac writes, in the background, until it is stopped
+start_writing() {
+	echo 'wait for 100000s' >>"$T/disk_write.dbg"
+	emu_bg MacPlus disk_write "$T/out.txt" --disk-cost=off "$@"
+	wait_for "$T/out.txt" '^Waiting .*(~100000' || fail "not writing"
+	sleep 0.5
+	cmp -s "$DISK" "$T/cwd/disk.hfs" || fail "the image was written during the run"
+}
+
+# kill_writing: leaves changes behind, and checks that the image doesn't have them
+kill_writing() {
+	start_writing
+	kill -KILL $BG
+	wait $BG 2>/dev/null
+	sleep 0.2
+	cmp -s "$DISK" "$T/cwd/disk.hfs" || fail "the image was written"
+	[ "$(cow_files | wc -l)" -eq 1 ] || fail "not one file of changes"
+	cp "$SCRIPTS/short.dbg" "$T/"
+}
+
+t_disk_killed() {
+	begin disk_killed disk_write
+	kill_writing
+	emu MacPlus short
+	expect_rc 0
+	expect_out 'added the changes of the last run'
+	expect_flushed
+	end
+}
+run disk_killed t_disk_killed
+
+# t_disk_exit RC LINES ARGS NAME: LINES end the script.  ARGS is split at spaces.
+t_disk_exit() {
+	begin "$4" disk_write
+	printf "$2" >>"$T/disk_write.dbg"
+	emu MacPlus disk_write --disk-cost=off $3
+	expect_rc "$1"
+	expect_flushed
+	end
+}
+run disk_exit-exit t_disk_exit 7 'exit 7\n' ''
+run disk_exit-end t_disk_exit 0 '' ''
+run disk_exit-error t_disk_exit 1 'bogus\n' ''
+run disk_exit-timeout t_disk_exit 4 'wait text "Nowhere" 1s\n' ''
+run disk_exit-time_limit t_disk_exit 124 'wait for 100000s\n' '--unthrottled --time-limit=6'
+run disk_exit-prompt t_disk_exit 0 'debugger\n' '--debugger'
+
+# Blocked at a prompt when the time is over
+t_disk_blocked() {
+	begin disk_blocked disk_write
+	echo debugger >>"$T/disk_write.dbg"
+	sleep 10 | (cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --time-limit=6 \
+		--dbg-script="$T/disk_write.dbg" --disk-cost=off disk.hfs >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 124
+	expect_flushed
+	end
+}
+run disk_blocked t_disk_blocked
+
+# t_disk_signal SIGNAL RC NAME: with a script, then without a debugger
+t_disk_signal() {
+	begin "$3" disk_write
+	start_writing
+	kill -$1 $BG
+	wait $BG
+	RC=$?
+	expect_rc $2
+	expect_flushed
+
+	cp "$DISK" "$T/cwd/disk.hfs"
+	(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --unthrottled disk.hfs \
+		</dev/null >"$T/out.txt" 2>&1) &
+	BG=$!
+	i=0
+	while [ $i -lt 300 ]; do # until the Mac has written something
+		size="$(cow_files | while read -r f; do wc -c <"$f"; done)"
+		[ "${size:-0}" -gt 200000 ] && break
+		sleep 0.1
+		i=$((i + 1))
+	done
+	kill -$1 $BG
+	wait $BG
+	RC=$?
+	expect_rc $2
+	cmp -s "$DISK" "$T/cwd/disk.hfs" && fail "the image was not written"
+	[ -z "$(cow_files)" ] || fail "changes left"
+	end
+}
+not_on_windows 'no signals' disk_signal-TERM t_disk_signal TERM 143
+not_on_windows 'no signals' disk_signal-HUP t_disk_signal HUP 129
+
+# What the Mac wrote before the first checkpoint is in the image, and nothing after it
+t_disk_checkpoint() {
+	begin disk_checkpoint disk_write
+	printf '%s\n' 'print (0x310000).l' checkpoint 'wait for 2s' 'print (0x310000).l' restore \
+		'wait for 2s' 'print (0x310000).l' >>"$T/disk_write.dbg"
+	emu MacPlus disk_write --disk-cost=off
+	expect_rc 0
+	expect_flushed
+	set -- $(sed -n 's/^\$[0-9A-F]* (\([0-9]*\)).*/\1/p' "$T/out.txt")
+	[ $# = 3 ] && [ "$2" -gt $(($1 + 20)) ] && [ "$3" -gt $(($1 + 20)) ] || fail "numbers: $*"
+	[ "$n" -le $(($1 + 1)) ] || fail "$n sectors in the image, $1 before the checkpoint"
+	end
+}
+not_on_windows 'no checkpoints' disk_checkpoint t_disk_checkpoint
+
+# t_disk_refused CHANGE TEXT NAME: CHANGE is done to the image after a crash.  Without a
+# window, there is only a message.
+t_disk_refused() {
+	begin "$3" disk_write
+	kill_writing
+	(cd "$T/cwd" && eval "$1")
+	before="$(cksum <"$T/cwd/disk.hfs")"
+	emu MacPlus short
+	expect_rc 3
+	expect_out "$2"
+	expect_out "and lose these changes, delete '.*cow'"
+	[ "$before" = "$(cksum <"$T/cwd/disk.hfs")" ] || fail "the image was written"
+	[ "$(cow_files | wc -l)" -eq 1 ] || fail "the changes are gone"
+
+	rm "$(cow_files)" # as the message says
+	emu MacPlus short
+	expect_rc 0
+	end
+}
+run disk_changed t_disk_refused \
+	'printf x | dd of=disk.hfs bs=1 seek=5000000 conv=notrunc 2>/dev/null' \
+	'was changed by another program'
+run disk_replaced t_disk_refused "mv disk.hfs old.hfs; cp old.hfs disk.hfs" \
+	"were made for another file that was at"
 
 # ── Address errors (#48) ───────────────────────────────────────────────
 

@@ -1,0 +1,342 @@
+/*
+	test_disk_io.cpp — the disk images of the disk driver: opened, refused, discarded,
+	flushed.  The library under it has its own tests, in test_cow_file.cpp.
+*/
+
+#include "doctest/doctest.h"
+#include "config/mac_file.h"
+#include "platform/common/disk_io.h"
+#include "storage/cow_file.h"
+#include "storage_test_utils.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <iterator>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace storage_test;
+
+/* ── What osglu_common.cpp has in the emulator ────────── */
+
+uint32_t g_sonyWritableMask = 0;
+uint32_t g_sonyInsertedMask = 0;
+uint32_t g_onTrueTime = 0;
+void *g_pbufDat[NumPbufs];
+
+bool FirstFreeDisk(DriveIndex *driveNo)
+{
+	for (DriveIndex i = 0; i < NumDrives; ++i)
+	{
+		if (vSonyIsInserted(i)) continue;
+		if (driveNo != nullptr) *driveNo = i;
+		return true;
+	}
+	return false;
+}
+
+bool AnyDiskInserted()
+{
+	return g_sonyInsertedMask != 0;
+}
+
+void DiskInsertNotify(DriveIndex driveNo, bool locked)
+{
+	g_sonyInsertedMask |= 1u << driveNo;
+	if (!locked) g_sonyWritableMask |= 1u << driveNo;
+}
+
+void DiskEjectedNotify(DriveIndex driveNo)
+{
+	g_sonyInsertedMask &= ~(1u << driveNo);
+	g_sonyWritableMask &= ~(1u << driveNo);
+}
+
+tMacErr PbufNew(uint32_t, PbufIndex *)
+{
+	return tMacErr::miscErr;
+}
+
+/* ── Helpers ──────────────────────────────────────────── */
+
+namespace
+{
+
+constexpr size_t kDiskSize = 100 * 1024;
+
+struct Drives
+{
+	TempFolder folder{"maxivmac-disk-io-tests"};
+	fs::path cows = folder.path / "cow";
+	fs::path image = folder.path / "disk.img";
+	std::vector<std::string> questions;
+
+	Drives()
+	{
+		SetUserDataDirOverride(folder.path.string());
+		WriteWhole(image, Pattern(kDiskSize, 1));
+		(void)TakeDiskProblems();
+	}
+	~Drives()
+	{
+		UnInitDrives();
+		SetDiscardQuestion({});
+		SetUserDataDirOverride("");
+	}
+	Drives(const Drives &) = delete;
+	Drives &operator=(const Drives &) = delete;
+
+	bool insert(const fs::path &path) const { return Sony_Insert1(path.string().c_str(), false); }
+	void answer(bool discard)
+	{
+		SetDiscardQuestion(
+			[this, discard](const std::string &question)
+			{
+				questions.push_back(question);
+				return discard;
+			});
+	}
+	/* Left by an emulator that was killed */
+	void crash() const
+	{
+		auto cow = storage::CowFile::open(image, cows, storage::CowMode::Flush);
+		REQUIRE(cow);
+		REQUIRE_FALSE((*cow)->write(0, Pattern(512, 2)).error);
+	}
+	int cowCount() const
+	{
+		std::error_code ec;
+		return static_cast<int>(std::distance(fs::directory_iterator(cows, ec), {}));
+	}
+};
+
+tMacErr Write(DriveIndex drive, uint32_t start, Bytes data)
+{
+	return vSonyTransfer(true, data.data(), drive, start, static_cast<uint32_t>(data.size()),
+						 nullptr);
+}
+
+Bytes Read(DriveIndex drive, uint32_t start, uint32_t count)
+{
+	Bytes data(count);
+	CHECK(vSonyTransfer(false, data.data(), drive, start, count, nullptr) == tMacErr::noErr);
+	return data;
+}
+
+Bytes StartOf(const fs::path &path)
+{
+	Bytes bytes = ReadWhole(path);
+	bytes.resize(512);
+	return bytes;
+}
+
+bool Has(const std::string &text, const char *part)
+{
+	return text.find(part) != std::string::npos;
+}
+
+} // namespace
+
+/* ── Tests ────────────────────────────────────────────── */
+
+TEST_CASE("Disk I/O: the image is written when the disk is ejected")
+{
+	Drives drives;
+	REQUIRE(drives.insert(drives.image));
+	CHECK(IsDiskMounted(drives.image.string()));
+	uint32_t size = 0;
+	CHECK(vSonyGetSize(0, &size) == tMacErr::noErr);
+	CHECK(size == kDiskSize);
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	CHECK(ReadWhole(drives.image) == Pattern(kDiskSize, 1));
+
+	/* Past the end: the disk doesn't grow, and the user isn't bothered */
+	uint32_t done = 0;
+	Bytes data = Pattern(1024, 3);
+	CHECK(vSonyTransfer(true, data.data(), 0, kDiskSize - 512, 1024, &done) == tMacErr::miscErr);
+	CHECK(done == 512);
+
+	SUBCASE("by the Mac")
+	{
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+	}
+	SUBCASE("at the end")
+	{
+		UnInitDrives();
+	}
+	SUBCASE("by --time-limit")
+	{
+		FlushDisksOfBlockedProgram();
+	}
+	UnInitDrives(); // twice is fine
+	CHECK(ReadWhole(drives.image).size() == kDiskSize);
+	CHECK(StartOf(drives.image) == Pattern(512, 2));
+	CHECK(drives.cowCount() == 0);
+	CHECK(TakeDiskProblems().empty());
+
+	/* Nothing is there any more, whatever still calls */
+	CHECK(Write(0, 0, Pattern(512, 4)) == tMacErr::miscErr);
+	CHECK(vSonyGetSize(0, &size) == tMacErr::miscErr);
+}
+
+TEST_CASE("Disk I/O: a deleted disk leaves nothing")
+{
+	Drives drives;
+	REQUIRE(drives.insert(drives.image));
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	CHECK(vSonyEjectDelete(0) == tMacErr::noErr);
+	CHECK_FALSE(fs::exists(drives.image));
+	CHECK(drives.cowCount() == 0);
+}
+
+TEST_CASE("Disk I/O: what a crash left is added when the disk is inserted")
+{
+	Drives drives;
+	drives.crash();
+	REQUIRE(drives.insert(drives.image));
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	CHECK(StartOf(drives.image) == Pattern(512, 2));
+}
+
+TEST_CASE("Disk I/O: one disk in two drives is refused")
+{
+	Drives drives;
+	REQUIRE(drives.insert(drives.image));
+	CHECK_FALSE(drives.insert(drives.image));
+	CHECK(Has(TakeDiskProblems(), "already in use"));
+}
+
+TEST_CASE("Disk I/O: the user is asked about changes that can't be added")
+{
+	Drives drives;
+	drives.crash();
+	const char *expected = nullptr;
+	SUBCASE("the image was changed")
+	{
+		WriteWhole(drives.image, Pattern(kDiskSize, 9));
+		expected = "loses that session";
+	}
+	SUBCASE("they are for another file")
+	{
+		fs::rename(drives.image, drives.folder.path / "away.img");
+		WriteWhole(drives.image, Pattern(kDiskSize, 9));
+		expected = "Discard deletes these changes";
+	}
+
+	/* Without a window: a message, which says what to delete */
+	CHECK_FALSE(drives.insert(drives.image));
+	const std::string problem = TakeDiskProblems();
+	CHECK(Has(problem, "delete '"));
+	CHECK(Has(problem, ".cow"));
+
+	drives.answer(false);
+	CHECK_FALSE(drives.insert(drives.image));
+	REQUIRE(drives.questions.size() == 1);
+	CHECK(Has(drives.questions[0], expected));
+	CHECK(Has(drives.questions[0], "disk.img"));
+	CHECK(TakeDiskProblems().empty()); // the user has seen it
+	CHECK(drives.cowCount() == 1);
+	CHECK_FALSE(AnyDiskInserted());
+
+	drives.answer(true);
+	REQUIRE(drives.insert(drives.image));
+	CHECK(drives.questions.size() == 2);
+	CHECK(Read(0, 0, 512) == Pattern(512, 9));
+	CHECK(vSonyEject(0) == tMacErr::noErr);
+	CHECK(ReadWhole(drives.image) == Pattern(kDiskSize, 9));
+	CHECK(drives.cowCount() == 0);
+}
+
+TEST_CASE("Disk I/O: other problems are not a question")
+{
+	Drives drives;
+	drives.answer(true);
+	CHECK_FALSE(drives.insert(drives.folder.path / "nothing.img"));
+	CHECK(Has(TakeDiskProblems(), "No such file"));
+	CHECK_FALSE(drives.insert(drives.folder.path));
+	CHECK(Has(TakeDiskProblems(), "can't be opened"));
+	CHECK_FALSE(Sony_Insert1("nothing.img", true));
+	CHECK(TakeDiskProblems().empty());
+
+	/* A damaged table: the changes were for this disk, but can't be read */
+	drives.crash();
+	const fs::path cow = fs::directory_iterator(drives.cows)->path();
+	Bytes bytes = ReadWhole(cow);
+	bytes[4096] = 0xff;
+	WriteWhole(cow, bytes);
+	CHECK_FALSE(drives.insert(drives.image));
+	CHECK(Has(TakeDiskProblems(), "delete that file"));
+	CHECK(drives.questions.empty());
+}
+
+TEST_CASE("Disk I/O: the user hears of a disk that can't be written, once")
+{
+	Drives drives;
+	REQUIRE(drives.insert(drives.image));
+	{
+		const auto interruption = Interruption::fullDisk(drives.cows);
+		CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::miscErr);
+		CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::miscErr);
+	}
+	const std::string problem = TakeDiskProblems();
+	CHECK(Has(problem, "can't be kept"));
+	CHECK(problem.find("can't be kept") == problem.rfind("can't be kept"));
+
+	/* A flush that fails: nothing is lost, and the next mount does it */
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	{
+		const auto interruption = Interruption::fullDisk(drives.image);
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+	}
+	CHECK(Has(TakeDiskProblems(), "was not updated"));
+	CHECK(drives.cowCount() == 1);
+	REQUIRE(drives.insert(drives.image));
+	CHECK(StartOf(drives.image) == Pattern(512, 2));
+}
+
+TEST_CASE("Disk I/O: a missing image is reported once")
+{
+	Drives drives;
+	drives.crash();
+	const fs::path other = drives.folder.path / "other.img";
+	WriteWhole(other, Pattern(4096, 5));
+	fs::remove(drives.image);
+	for (const bool isFirst : {true, false})
+	{
+		REQUIRE(drives.insert(other));
+		CHECK(Has(TakeDiskProblems(), "is missing") == isFirst);
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+	}
+	CHECK(drives.cowCount() == 1);
+}
+
+/* The last one: there is no way back from it in one process */
+TEST_CASE("Disk I/O: after a checkpoint, changes stay in memory")
+{
+	Drives drives;
+	const std::string path = drives.image.string();
+	REQUIRE(drives.insert(drives.image));
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	KeepDiskChangesInMemory();
+	CHECK(Write(0, 700, Pattern(1000, 3)) == tMacErr::noErr);
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+
+	/* Ejected and put back, as by a restart: the keeper's lock is no obstacle */
+	CHECK(vSonyEject(0) == tMacErr::noErr);
+	CHECK(StartOf(drives.image) == Pattern(512, 1));
+	REQUIRE(Sony_Insert1(path.c_str(), false));
+	CHECK(Read(0, 700, 1000) == Pattern(1000, 3));
+	CHECK(vSonyEject(0) == tMacErr::noErr);
+
+	/* At the end, the image gets what was written before the checkpoint, only */
+	UnInitDrives();
+	Bytes expected = Pattern(kDiskSize, 1);
+	const Bytes before = Pattern(512, 2);
+	std::ranges::copy(before, expected.begin());
+	CHECK(ReadWhole(drives.image) == expected);
+	CHECK(drives.cowCount() == 0);
+}

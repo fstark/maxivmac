@@ -83,6 +83,8 @@ public:
 
 	/* Dialog */
 	virtual void showMessageBox(const char *title, const char *message) = 0;
+	/* Two buttons, "action" and Cancel, which is the default.  True for the action. */
+	virtual bool confirm(const char *title, const char *message, const char *action) = 0;
 
 	/* Query */
 	virtual bool getDisplayBounds(PlatformDisplayBounds *bounds) = 0;

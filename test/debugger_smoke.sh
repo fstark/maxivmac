@@ -300,7 +300,8 @@ echo "=============================="
 SERVER_PID=""
 cleanup() {
     [ -n "${SOCK:-}" ] && rm -f "$SOCK"
-    [ -n "$SERVER_PID" ] && kill $SERVER_PID 2>/dev/null || true
+    # It writes to its disk before it ends
+    [ -n "$SERVER_PID" ] && kill $SERVER_PID 2>/dev/null && wait $SERVER_PID 2>/dev/null || true
     [ -n "${DISK_TMP:-}" ] && rm -f "$DISK_TMP"
     [ -n "${SERVER_DIR:-}" ] && rm -rf "$SERVER_DIR"
     return 0
@@ -326,6 +327,8 @@ fi
 # Start emulator in server mode
 # From a directory of its own: a wait that times out saves a screenshot there
 SERVER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-smoke.XXXXXX")"
+# Not the user's own data folder: disk changes go there during a run
+export HOME="$SERVER_DIR" XDG_DATA_HOME="$SERVER_DIR" APPDATA="$SERVER_DIR"
 (cd "$SERVER_DIR" && exec $MAXIVMAC --debugserver --headless --model="$MODEL" "$DISK") &
 SERVER_PID=$!
 
