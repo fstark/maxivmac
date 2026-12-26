@@ -36,6 +36,13 @@ void writeFile(const fs::path &p, std::string_view content)
 	f.write(content.data(), static_cast<std::streamsize>(content.size()));
 }
 
+// What a lookup found.  If nothing, ends the test: going on would crash them all.
+const storage::CatalogEntry &Found(const storage::CatalogEntry *entry)
+{
+	REQUIRE(entry != nullptr);
+	return *entry;
+}
+
 struct TempDir
 {
 	fs::path path;
@@ -77,12 +84,12 @@ TEST_CASE("HostVolume: mount with files")
 	CHECK(vol.childCount(storage::HostVolume::kRootDirID) == 2);
 
 	auto *txt = vol.findByName(storage::HostVolume::kRootDirID, "hello.txt");
-	CHECK(txt != nullptr);
+	REQUIRE(txt != nullptr);
 	CHECK(txt->macName == "hello.txt");
 	CHECK_FALSE(txt->isDirectory);
 
 	auto *png = vol.findByName(storage::HostVolume::kRootDirID, "image.png");
-	CHECK(png != nullptr);
+	REQUIRE(png != nullptr);
 }
 
 TEST_CASE("HostVolume: mount with subdirectory")
@@ -735,6 +742,7 @@ TEST_CASE("HostVolume: write updates catalog size")
 	vol.closeFork(handle);
 
 	auto *e = vol.findByCNID(cnid);
+	REQUIRE(e != nullptr);
 	CHECK(e->dataForkSize == 100);
 }
 
@@ -776,6 +784,7 @@ TEST_CASE("HostVolume: write updates modDate")
 	uint32_t handle = vol.openFork(cnid, storage::ForkType::Data, size, err);
 
 	auto *before = vol.findByCNID(cnid);
+	REQUIRE(before != nullptr);
 	uint32_t origMod = before->modDate;
 
 	std::vector<uint8_t> data = {1, 2, 3};
@@ -784,6 +793,7 @@ TEST_CASE("HostVolume: write updates modDate")
 	vol.closeFork(handle);
 
 	auto *after = vol.findByCNID(cnid);
+	REQUIRE(after != nullptr);
 	CHECK(after->modDate >= origMod);
 }
 
@@ -843,7 +853,7 @@ TEST_CASE("HostVolume: resource fork write creates sidecar")
 	vol.createFile(storage::HostVolume::kRootDirID, "sctest", err);
 	CHECK_FALSE(fs::exists(td.path / "._sctest"));
 
-	uint32_t cnid = vol.findByName(storage::HostVolume::kRootDirID, "sctest")->cnid;
+	uint32_t cnid = Found(vol.findByName(storage::HostVolume::kRootDirID, "sctest")).cnid;
 	uint32_t size = 0;
 	uint32_t handle = vol.openFork(cnid, storage::ForkType::Resource, size, err);
 
@@ -910,6 +920,7 @@ TEST_CASE("HostVolume: resource fork updates rsrcForkSize")
 	vol.closeFork(handle);
 
 	auto *e = vol.findByCNID(cnid);
+	REQUIRE(e != nullptr);
 	CHECK(e->rsrcForkSize == 42);
 }
 
@@ -1033,6 +1044,7 @@ TEST_CASE("HostVolume: reset text stats")
 	vol.mount(td.path);
 
 	auto *e = vol.findByName(storage::HostVolume::kRootDirID, "rs.txt");
+	REQUIRE(e != nullptr);
 
 	storage::OSErr err;
 	uint32_t size = 0;
@@ -1552,7 +1564,7 @@ storage::OSErr setTextEOF(const fs::path &dir, const char *name, uint32_t size)
 	REQUIRE(h != 0);
 	err = vol.setEOF(h, size);
 	vol.closeFork(h);
-	if (err == 0) CHECK(vol.findByCNID(cnid)->dataForkSize == size);
+	if (err == 0) CHECK(Found(vol.findByCNID(cnid)).dataForkSize == size);
 	return err;
 }
 
@@ -1622,7 +1634,7 @@ TEST_CASE("HostVolume: move does not replace an existing file")
 	writeFile(td.path / "a", "mine");
 	storage::HostVolume vol;
 	vol.mount(td.path);
-	uint32_t sub = vol.findByName(kRoot, "sub")->cnid;
+	uint32_t sub = Found(vol.findByName(kRoot, "sub")).cnid;
 
 	SUBCASE("known to the catalog")
 	{
@@ -1673,8 +1685,8 @@ TEST_CASE("HostVolume: moving and renaming a folder keeps its layout")
 	fs::create_directory(td.path / "dest");
 	storage::HostVolume vol;
 	vol.mount(td.path);
-	uint32_t dir = vol.findByName(kRoot, "dir")->cnid;
-	uint32_t dest = vol.findByName(kRoot, "dest")->cnid;
+	uint32_t dir = Found(vol.findByName(kRoot, "dir")).cnid;
+	uint32_t dest = Found(vol.findByName(kRoot, "dest")).cnid;
 	std::array<uint8_t, 16> d{1, 2, 3}, x{4, 5, 6};
 	REQUIRE(vol.setDirInfo(dir, d, x) == 0);
 
@@ -1691,7 +1703,7 @@ TEST_CASE("HostVolume: forks can't grow past a sane size")
 	writeFile(td.path / "bin", "data");
 	storage::HostVolume vol;
 	vol.mount(td.path);
-	uint32_t cnid = vol.findByName(kRoot, "bin")->cnid;
+	uint32_t cnid = Found(vol.findByName(kRoot, "bin")).cnid;
 	const std::vector<uint8_t> bytes(32, 0xAA);
 	for (auto fork : {storage::ForkType::Data, storage::ForkType::Resource})
 	{
@@ -1713,7 +1725,7 @@ TEST_CASE("HostVolume: the virtual icon's empty data fork")
 	storage::HostVolume vol;
 	vol.mount(td.path);
 	vol.setVirtualIcon({1, 2, 3});
-	uint32_t cnid = vol.findByName(kRoot, "Icon\r")->cnid;
+	uint32_t cnid = Found(vol.findByName(kRoot, "Icon\r")).cnid;
 	uint32_t size = 9, n = 9;
 	storage::OSErr err;
 	uint32_t h = vol.openFork(cnid, storage::ForkType::Data, size, err);
@@ -1893,7 +1905,7 @@ TEST_CASE("HostVolume: writing text")
 		CHECK(slurp(file) == "A \xF0\x9F\x98\x80 b\r\nc\r\n");
 		CHECK(vol.write(h, 5, "\rd\re\r") == storage::kNoErr);
 		CHECK(slurp(file) == "A \xF0\x9F\x98\x80 b\r\nd\r\ne\r\n");
-		CHECK(vol.findByName(kRoot, "note.txt")->dataForkSize == 10);
+		CHECK(Found(vol.findByName(kRoot, "note.txt")).dataForkSize == 10);
 	}
 	SUBCASE("saves what the guest saw when it writes everything")
 	{
@@ -1919,7 +1931,7 @@ TEST_CASE("HostVolume: writing text")
 		Volume vol(td.path);
 		CHECK(vol.write(vol.open("note.txt"), 4, "\r") == storage::kNoErr);
 		CHECK(vol.read("note.txt") == "a\rb\r\rd");
-		CHECK(vol.findByName(kRoot, "note.txt")->dataForkSize == 6);
+		CHECK(Found(vol.findByName(kRoot, "note.txt")).dataForkSize == 6);
 	}
 	SUBCASE("past the end")
 	{
@@ -1927,7 +1939,7 @@ TEST_CASE("HostVolume: writing text")
 		Volume vol(td.path);
 		CHECK(vol.write(vol.open("note.txt"), 4, "c") == storage::kNoErr);
 		CHECK(slurp(file) == std::string("ab\0\0c", 5));
-		CHECK(vol.findByName(kRoot, "note.txt")->dataForkSize == 5);
+		CHECK(Found(vol.findByName(kRoot, "note.txt")).dataForkSize == 5);
 	}
 }
 
@@ -2024,7 +2036,7 @@ TEST_CASE("HostVolume: sidecars made by macOS")
 	const auto original = macSidecar();
 	writeFile(sidecar, original);
 	Volume vol(td.path);
-	CHECK(vol.findByName(kRoot, "note.txt")->isText); // it holds no type
+	CHECK(Found(vol.findByName(kRoot, "note.txt")).isText); // it holds no type
 
 	auto attributes = [&] { return slurp(sidecar).substr(26 + 24 + 32, 0xcd - 26 - 24 - 32); };
 	const auto before = attributes();
@@ -2038,6 +2050,7 @@ TEST_CASE("HostVolume: sidecars made by macOS")
 
 	Volume again(td.path);
 	auto *e = again.findByName(kRoot, "note.txt");
+	REQUIRE(e != nullptr);
 	CHECK(e->creator == classic::FourCC("MPS "));
 	CHECK(e->fdLocation == 7);
 	CHECK(e->rsrcForkSize == 4);
@@ -2053,6 +2066,7 @@ TEST_CASE("HostVolume: a sidecar we can't read is left alone")
 	writeFile(td.path / "._file", "something else entirely");
 	Volume vol(td.path);
 	auto *e = vol.findByName(kRoot, "file");
+	REQUIRE(e != nullptr);
 	const uint32_t type = e->type, creator = e->creator;
 	CHECK(vol.setFileInfo(e->cnid, classic::FourCC("APPL"), 0, 0) == storage::kIoErr);
 	CHECK(vol.setFileInfo(e->cnid, type, creator, 0, 5) == storage::kNoErr); // moving its icon
@@ -2072,8 +2086,8 @@ TEST_CASE("HostVolume: renaming or moving a folder keeps what is in it")
 	writeFile(td.path / "p/q/r/deep", "x");
 	Volume vol(td.path);
 	const uint32_t p = vol.cnid("p");
-	const uint32_t q = vol.findByName(p, "q")->cnid, r = vol.findByName(q, "r")->cnid;
-	const uint32_t deep = vol.findByName(r, "deep")->cnid;
+	const uint32_t q = Found(vol.findByName(p, "q")).cnid, r = Found(vol.findByName(q, "r")).cnid;
+	const uint32_t deep = Found(vol.findByName(r, "deep")).cnid;
 
 	vol.invalidateAll(); // as it happens every two seconds
 	CHECK(vol.rename(kRoot, "p", "P2") == storage::kNoErr);
@@ -2081,7 +2095,7 @@ TEST_CASE("HostVolume: renaming or moving a folder keeps what is in it")
 	vol.invalidateAll();
 	CHECK(vol.move(kRoot, "P2", vol.cnid("dest")) == storage::kNoErr);
 	REQUIRE(vol.findByCNID(deep) != nullptr);
-	CHECK(fs::path(vol.findByCNID(deep)->hostPath) == td.path / "dest/P2/q/r/deep");
+	CHECK(fs::path(Found(vol.findByCNID(deep)).hostPath) == td.path / "dest/P2/q/r/deep");
 
 	CHECK(vol.move(vol.cnid("dest"), "P2", r) == storage::kBadMovErr);
 	CHECK(fs::exists(td.path / "dest/P2/q/r/deep"));
@@ -2093,7 +2107,7 @@ TEST_CASE("HostVolume: resolvePath")
 	fs::create_directories(td.path / "a/b");
 	writeFile(td.path / "a/file", "x");
 	Volume vol(td.path);
-	const uint32_t a = vol.cnid("a"), b = vol.findByName(a, "b")->cnid;
+	const uint32_t a = vol.cnid("a"), b = Found(vol.findByName(a, "b")).cnid;
 
 	struct
 	{

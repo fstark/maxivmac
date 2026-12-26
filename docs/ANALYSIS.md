@@ -31,7 +31,7 @@ warnings under `-Wall -Wextra -Werror`, all tests pass, and the new layers
 The weak points are elsewhere:
 
 - **The shared drive can destroy host files.** This is the most urgent problem.
-- **The safety net has holes.** CI is switched off, golden tests ignore I/O
+- **The safety net has holes.** CI is switched off (on again since), golden tests ignore I/O
   differences, and there is no CPU instruction test. Four CPU bugs turned up
   with two hand-made ROMs of a few instructions each.
 - **The inherited core still runs on global state.** That makes reset
@@ -45,7 +45,7 @@ The weak points are elsewhere:
 |--:|-------|:--------:|:----:|----|
 | 1 | The shared drive truncates or overwrites host files in ordinary use | R | S-M | [SD-1](#41-shared-drive-and-host-integration), SD-2, SD-3 |
 | 2 | A bad write offset from the guest crashes the host process | R | S | SD-4 |
-| 3 | CI has been off since June 2026 | R | S | [TST-1](#46-tests-and-ci) |
+| 3 | CI has been off since June 2026 | R | S | [TST-1](#46-tests-and-ci) (done) |
 | 4 | Golden tests report PASS when device I/O diverges, and the I/O checksum itself includes uninitialised bytes | R | S | TST-2 |
 | 5 | "Max" speed freezes the app, one click or key away ([#28](https://github.com/fstark/maxivmac/issues/28)) | C | S | [UI-1](#44-application-and-ui) |
 | 6 | Wrong CPU results: X flag after shifts, `BFFFO`, `CMP2`/`CHK2`, `STOP` | R | S-M | [CPU-1](#42-cpu-and-fpu) to CPU-4 (done) |
@@ -319,7 +319,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
-| TST-1 | **CI is off.** The repository variable `CI_ENABLED` has been `false` since 1 June 2026. The `commit-msg` hook in `.githooks/` also adds `[skip ci]` to every commit when it is installed. Linux and Windows are therefore unverified. | Turn it on, at least for unit and golden tests | R | S |
+| TST-1 | **CI is off.** The repository variable `CI_ENABLED` has been `false` since 1 June 2026. The `commit-msg` hook in `.githooks/` also adds `[skip ci]` to every commit when it is installed. Linux and Windows are therefore unverified. | **Done.** On since 26 December 2026: Linux, macOS, Windows x64 and ARM ([#61](https://github.com/fstark/maxivmac/pull/61)). It found three bugs. macOS runs on `master` only. Don't install the hook. On Windows, the tests of checkpoints, signals, disk locks and the debug server are skipped: the emulator can't do them there | R | S |
 | TST-2 | **Golden tests ignore device I/O.** A mismatch prints a warning and still passes (`state_recorder.cpp:483`). The checksum also covers 2 bytes of uninitialised padding in `rec` (`:526`): `-Os` gives 0 warnings, `-O2` and `-O3` give 658 to 801 on the same code. | Zero the padding, record again, then make it fatal | R | S |
 | TST-3 | **Hardly any CPU tests, and none for the FPU or disassembler.** `test/test_cpu.cpp` runs the CPU core on its own, and so far covers shifts, X, `BFFFO` and `CMP2`/`CHK2`. | Run public 68000 test vectors (such as github.com/TomHarte/ProcessorTests, JSON), with the same setup | C | M |
 | TST-4 | **No device tests:** VIA, SCC, Sony, RTC, ADB, ASC, video, interrupt and timer logic. | Start with RTC, VIA and Sony | C | M-L |
@@ -506,7 +506,7 @@ mostly small fixes and give the best return.
 
 Everything after this depends on being able to change code safely.
 
-- [ ] Turn CI on (TST-1) and fix what Linux and Windows report
+- [x] Turn CI on (TST-1) and fix what Linux and Windows report
 - [x] Fix the I/O checksum, make mismatches fatal (TST-2). The existing goldens
       were still valid, so nothing was recorded again
 - [x] Make script errors fail the script (DBG-3)
