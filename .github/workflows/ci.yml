@@ -84,6 +84,7 @@ jobs:
   build-windows:
     if: ${{ vars.CI_ENABLED != 'false' && vars.CI_WINDOWS_ENABLED != 'false' }}
     strategy:
+      fail-fast: false # one machine failing must not hide the other
       matrix:
         include:
           - runner: windows-latest
