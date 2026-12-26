@@ -232,7 +232,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-5 | **Restart ejects every disk**, so a reboot from the UI comes back with none (`main.cpp:77`). | **Done.** The disks stay in. The Finder's own Restart also ejects them, through the driver, so the hard disks go back in when the machine resets (floppies only if there is nothing else, as on a real Mac) | C | S |
 | DEV-6 | **DiskCopy 4.2 checksums go stale on quit:** shutdown skips the update (`disk_io.cpp:168`). A stale offset can also overwrite 8 bytes in the boot blocks of a raw image that was inserted but never mounted (`sony.cpp:589`). | One eject path; clear offsets on eject | C | S |
 | DEV-7 | **ROMs are patched without identification.** `ROM_IsValid()` always succeeds (`keyboard_map.cpp:134`), so an unexpected revision is silently corrupted. | Identify by checksum; check the original bytes | C | S-M |
-| DEV-8 | **`--slip-redir` listens on every network interface** (`serial_slirp.cpp:384`), exposing the guest to the local network. | Default to 127.0.0.1 | C | S |
+| DEV-8 | **`--slip-redir` listens on every network interface** (`serial_slirp.cpp:384`), exposing the guest to the local network. | **Done.** It listens on 127.0.0.1, unless an address is given | C | S |
 | DEV-9 | **The alternate sound buffer is lost** on the 128K to Plus: `#ifdef SoundBuffer` is never defined (`sound.cpp:89`). This is a regression from the reference. | Read `Wire_VIA1_iA3` at run time | C | S |
 | DEV-10 | Serial: the PTY is not in raw mode, there is no baud pacing, the network is polled at 60 Hz, and buffers are unbounded. | See section 6 | C | M |
 | DEV-11 | Video: palette changes ignore the first and last entries, `SetGamma` does nothing, and host-derived widths can give invalid row sizes (`video.cpp:246, 856, 922`). | Complete the calls; round widths to 32 | C | S-M |
@@ -527,7 +527,7 @@ it red.
       release, launcher speed, headless crash (UI-1, UI-2, UI-4 to UI-7, UI-15)
 - [ ] Errors visible in the app (UI-3)
 - [ ] Devices: clock, sound constants, disks kept on restart, checksums, local
-      port forwards (DEV-2, DEV-4 to DEV-6, DEV-8, DEV-9)
+      port forwards (DEV-2, DEV-4 to DEV-6, ~~DEV-8~~, DEV-9)
 - [ ] Full restart through `Rig` (DEV-1)
 - [ ] Disk writes flushed and checked (DEV-13), file dialogs on the main loop (UI-10)
 - [ ] Debugger PC and SIGTERM (DBG-1, DBG-9)
