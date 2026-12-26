@@ -192,7 +192,7 @@ bool HostVolume::mount(const std::filesystem::path &hostDir)
 
 	rootPath_ = hostDir;
 	catalog_.clear();
-	openForks_.clear();
+	closeAllForks();
 	guestCreated_.clear();
 	textStats_ = {};
 

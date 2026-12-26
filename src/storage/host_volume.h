@@ -220,6 +220,11 @@ private:
 class HostVolume
 {
 public:
+	HostVolume() = default;
+	~HostVolume() { closeAllForks(); }
+	HostVolume(const HostVolume &) = delete; // it owns the open files
+	HostVolume &operator=(const HostVolume &) = delete;
+
 	// Scan hostDir recursively and build the catalog.  Clears any
 	// previous mount state.  Returns false if hostDir does not exist.
 	bool mount(const std::filesystem::path &hostDir);
