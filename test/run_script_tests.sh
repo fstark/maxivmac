@@ -848,6 +848,23 @@ t_record_mac_file() {
 }
 run record_mac_file t_record_mac_file
 
+# The command line wins over the .mac file
+t_mac_file_options() {
+	begin "$1" short
+	printf 'name = Rec\nmodel = Plus\nram = 4M\nspeed = max\ndisk = %s\n' "$T/cwd/disk.hfs" \
+		>"$T/cwd/rec.mac"
+	rec MacPlus --speed=1 --ram=1M --record=a.golden --max-instructions=1000000
+	expect_rc 0
+	rec rec.mac --speed=1 --ram=1M --record=b.golden --max-instructions=1000000
+	expect_rc 0
+	cmp "$T/cwd/a.golden" "$T/cwd/b.golden" || fail "--speed or --ram had no effect"
+	rec rec.mac --rom=nope.ROM --max-instructions=1000
+	expect_rc 1
+	expect_out "the ROM 'nope.ROM' can't be used"
+	end
+}
+run mac_file_options t_mac_file_options
+
 # The Mac gets more CPU time per tick at higher speeds, so a recording only
 # matches at its own
 t_record_speed() {

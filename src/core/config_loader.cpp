@@ -204,6 +204,9 @@ void PrintUsage(const char *progname)
 
 	fprintf(stderr,
 			"Usage: %s [options] [disk1.img] [disk2.img] ...\n"
+			"       %s [options] machine.mac\n"
+			"\n"
+			"Options win over what the .mac file says.  Disks and shared folders are added.\n"
 			"\n"
 			"Options:\n"
 			"  --model=MODEL    Mac model (= ROM base name): MacPlus, MacSE, MacII,\n"
@@ -261,7 +264,7 @@ void PrintUsage(const char *progname)
 			"Examples:\n"
 			"  %s --model=MacII system7.img\n"
 			"  %s --model=MacPlus disk.img\n",
-			progname, diagList.c_str(), kDefaultSnapshotInterval, kDefaultMaxInstructions, progname,
+			progname, progname, diagList.c_str(), kDefaultSnapshotInterval, kDefaultMaxInstructions, progname,
 			progname);
 }
 
