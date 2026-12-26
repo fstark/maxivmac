@@ -92,7 +92,7 @@ jobs:
       run: ccache --show-stats && ccache --evict-older-than 900s # keep what this build used
 
     - name: Unit tests
-      run: ctest --test-dir bld/linux --output-on-failure
+      run: ctest --test-dir bld/linux --output-on-failure -j "$(getconf _NPROCESSORS_ONLN)"
 
     - name: Golden tests
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -133,7 +133,7 @@ jobs:
       run: ccache --show-stats && ccache --evict-older-than 900s # keep what this build used
 
     - name: Unit tests
-      run: ctest --test-dir bld/macos --output-on-failure
+      run: ctest --test-dir bld/macos --output-on-failure -j "$(getconf _NPROCESSORS_ONLN)"
 
     - name: Golden tests
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -198,7 +198,7 @@ jobs:
       run: ccache --show-stats && ccache --evict-older-than 900s # keep what this build used
 
     - name: Unit tests
-      run: ctest --test-dir bld/windows --output-on-failure
+      run: ctest --test-dir bld/windows --output-on-failure -j "$(getconf _NPROCESSORS_ONLN)"
 
     - name: Golden tests
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
