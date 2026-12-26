@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -491,14 +492,15 @@ uint32_t HostVolume::createFile(uint32_t parentDirID, std::string_view macName, 
 	std::string hostName = appledouble::HostNameFromMac(macName);
 	std::string hostPath = parentPath + "/" + hostName;
 
-	FILE *fp = fopen(hostPath.c_str(), "wbx"); // x: fail if it exists
-	if (!fp)
+	// Not fopen: the C library of Windows x64 doesn't know "x", fail if it exists
+	const int fd = open(hostPath.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
+	if (fd < 0)
 	{
 		errOut = (errno == EEXIST) ? kDupFNErr : kIoErr;
 		if (errOut == kDupFNErr) invalidateDir(parentDirID);
 		return 0;
 	}
-	fclose(fp);
+	close(fd);
 
 	CatalogEntry ce{};
 	ce.cnid = cnidTable_.resolve(parentDirID, macName, hostPath);
