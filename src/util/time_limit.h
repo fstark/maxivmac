@@ -16,5 +16,9 @@ void ResumeTimeLimit();
 
 bool TimeLimitReached();
 
+// What to do just before the program ends at once.  Called from another thread, while the
+// main one is blocked: it must not wait for it.
+void SetTimeLimitCleanup(void (*cleanup)());
+
 // Print "TIME LIMIT (30 s)<detail>".  Only the first call prints.
 void ReportTimeLimit(const char *detail);

@@ -32,6 +32,7 @@
 #include "platform/sdl_sound.h"
 #include "platform/version.h"
 #include "util/exit_status.h"
+#include "util/stop_signal.h"
 #include "util/time_limit.h"
 #include "core/rig.h"
 #include "core/machine_config.h"
@@ -217,6 +218,7 @@ static void SixtiethEndNotify()
 		CheckScriptSignals();
 		if (auto *dbg = Debugger::instance()) dbg->pollClient();
 	}
+	ExitIfStopped();
 	CheckTimeLimit();
 }
 

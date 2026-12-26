@@ -13,6 +13,7 @@
 #include "core/main.h"
 #include "debugger/cmd_script.h"
 #include "util/exit_status.h"
+#include "util/stop_signal.h"
 
 /* Take the machine from the .mac file of the command line */
 static bool UseMacFile(const LaunchConfig &lc)
@@ -40,6 +41,7 @@ int main(int argc, char **argv)
 	ProgramEarlyInit(argc, argv);
 	const LaunchConfig &lc = GetLaunchConfig();
 	if (lc.help) return 0;
+	InstallStopSignals(); /* before SDL, which would only see some of them */
 
 	if (lc.headless && !lc.modelExplicit && lc.macFilePath.empty())
 	{

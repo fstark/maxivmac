@@ -22,11 +22,13 @@ static std::chrono::steady_clock::time_point s_end;
 static std::atomic<bool> s_watching = false;
 static std::atomic<bool> s_reached = false;
 static std::atomic<bool> s_reported = false;
+static std::atomic<void (*)()> s_cleanup = nullptr;
 
-// _Exit, as the main thread is still running: nothing may be cleaned up under it
+// _Exit, as the main thread is still running: nothing else may be cleaned up under it
 static void EndAfter(std::chrono::seconds delay)
 {
 	std::this_thread::sleep_for(delay);
+	if (const auto cleanup = s_cleanup.load(); cleanup != nullptr) cleanup();
 	std::_Exit(kExitTimeLimit);
 }
 
@@ -72,6 +74,11 @@ void PauseTimeLimit()
 void ResumeTimeLimit()
 {
 	if (s_seconds != 0) StartWatching();
+}
+
+void SetTimeLimitCleanup(void (*cleanup)())
+{
+	s_cleanup = cleanup;
 }
 
 bool TimeLimitReached()
