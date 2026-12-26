@@ -724,8 +724,8 @@ CowResult<void> CowFile::flush()
 	const auto failed = [this](std::error_code ec)
 	{
 		return Fail(Kind::Failed,
-					"Cannot write to the disk image " + Quoted(image_->path()) +
-						". The changes are still in " + Quoted(path_),
+					"The changes are still in " + Quoted(path_) + ", because the disk image " +
+						Quoted(image_->path()) + " can't be written",
 					ec);
 	};
 	header_.state = State::Flushing;
@@ -832,7 +832,7 @@ CowResult<void> CowFile::discardLeftover(const fs::path &image, const fs::path &
 	if (OwnerOf(cow->header_, fullPath) != Owner::ThisImage || cow->checkImage())
 		return Fail(Kind::NotAllowed,
 					"The changes in " + Quoted(leftover) + " can still be used, so they are kept");
-	/* Even if half flushed: the image that needs them is not this one */
+	/* Even if half flushed: the image that needs them is not this one, or not any more */
 	return cow->finish();
 }
 
