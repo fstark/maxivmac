@@ -71,12 +71,13 @@ dropped image could also become a SCSI device.
 Mac ROM and drivers
    the chip (NCR 5380)      registers, phases, moving bytes
       devices, by SCSI ID   hard disk, CD-ROM, network card, scanner
-         COW files          for disks, see COW.md
+         image or COW file  for disks, see COW.md
 ```
 
 - The **bus** carries commands and data. It doesn't know what they mean.
 - A **device** gets a command and answers it. It knows nothing about the chip.
-- **Disks** use the same COW files as the `.Sony` driver, so flush and discard work the same.
+- **Disks** read and write their image through the same layer as the `.Sony` driver. Once that
+  layer uses COW files, flush and discard work the same for both.
 
 ---
 
@@ -146,5 +147,8 @@ licence, and can be used. Check the header of each file before taking anything.
 5. CD-ROM, and changing it while the Mac runs.
 6. Scanner.
 
-The network card can come at any time after the bus. The disks should come after the
-[COW files](COW.md), so that they are written only once.
+The network card can come at any time after the bus.
+
+SCSI and [COW files](COW.md) don't depend on each other, and can come in either order. A
+disk only asks to read or write blocks, through the same few functions as the `.Sony`
+driver, so COW can be added under both without touching the SCSI code much.
