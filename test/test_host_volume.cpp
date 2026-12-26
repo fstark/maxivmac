@@ -2149,7 +2149,8 @@ TEST_CASE("HostVolume: foldersChanged")
 	// Clocks move in steps, 16 ms on Windows: two changes can have the same time
 	const auto time = fs::last_write_time(td.path / "dir");
 	writeFile(td.path / "dir/quick", "x");
-	fs::last_write_time(td.path / "dir", time);
+	std::error_code ec; // GCC's library can't do it on Windows: the time then differs
+	fs::last_write_time(td.path / "dir", time, ec);
 	CHECK(vol.foldersChanged());
 
 	writeFile(td.path / "dir/._b", "x"); // as we do ourselves
