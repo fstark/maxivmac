@@ -209,8 +209,9 @@ bool IsFile(const fs::path &path, const FileID &id)
 bool LooksLikeOriginal(const HostFile &image, const CowHeader &header)
 {
 	if (image.size() != header.diskSize) return false;
-	return image.modified() == header.originalDate ||
-		   (header.originalChecksum && ChecksumOf(image) == header.originalChecksum);
+	/* Not the date if we can do better: FAT counts in steps of 2 s */
+	if (header.originalChecksum) return ChecksumOf(image) == header.originalChecksum;
+	return image.modified() == header.originalDate;
 }
 
 /* Whose changes are they? */
@@ -223,7 +224,8 @@ Owner OwnerOf(const CowHeader &header, const fs::path &image)
 	const fs::path recorded = PathFromUtf8(header.originalPath);
 	if (fs::equivalent(recorded, image, ec)) return Owner::ThisImage;
 	const auto file = HostFile::open(image, HostFile::Access::ReadOnly, HostFile::Lock::None);
-	if (file && file->id() == header.originalFile) return Owner::ThisImage; // it was renamed
+	if (file && header.originalFile.isUnique() && file->id() == header.originalFile)
+		return Owner::ThisImage; // it was renamed
 	/* While the original is there, a copy of it is just another image */
 	if (IsFile(recorded, header.originalFile)) return Owner::OtherImage;
 	if (file && LooksLikeOriginal(*file, header)) return Owner::ThisImage;
@@ -473,14 +475,28 @@ void CowFile::attach(std::shared_ptr<CowFile> original)
 	++original_->basedOnThis_;
 }
 
-/* The very same one, perhaps renamed.  Where there is no creation time, the number
-   may have been given to a copy, so the path must be the same too. */
+/* The very same one, perhaps renamed.  Where a number and a creation time are not
+   both known, a copy can have the same, so the path must be the same too. */
 bool CowFile::isSameFile() const
 {
 	if (image_->id() != header_.originalFile) return false;
 	std::error_code ec;
-	return header_.originalFile.created != 0 ||
+	return header_.originalFile.isUnique() ||
 		   fs::equivalent(PathFromUtf8(header_.originalPath), image_->path(), ec);
+}
+
+std::unexpected<CowError> CowFile::refuseOtherFile() const
+{
+	const fs::path original = PathFromUtf8(header_.originalPath);
+	const fs::path &image = image_->path();
+	std::error_code ec;
+	std::string message = "The changes in " + Quoted(path_) + " were made for ";
+	if (fs::equivalent(original, image, ec))
+		message += "another file that was at " + Quoted(image);
+	else
+		message += Quoted(original) + ", which is missing or was replaced. " + Quoted(image) +
+				   " may be that disk, moved, or only a copy";
+	return std::unexpected(CowError{Kind::OriginalChanged, message, {}, path_});
 }
 
 /* Is it still the image that the changes were made for? */
@@ -492,13 +508,8 @@ CowResult<void> CowFile::checkImage() const
 											   " was changed since " + Quoted(path_) +
 											   " was made from it");
 	};
+	if (!isSameFile()) return refuseOtherFile();
 	if (image_->size() != size()) return changed();
-	if (!isSameFile())
-		return Fail(Kind::OriginalChanged,
-					"The disk image " + Quoted(image_->path()) +
-						" is not the file that the changes in " + Quoted(path_) +
-						" were made for, so they are not applied. To use it without them, "
-						"delete that second file");
 	/* An interrupted flush has changed the date and the contents */
 	if (header_.state == State::Flushing) return {};
 	if (image_->modified() == header_.originalDate) return {};
@@ -750,12 +761,11 @@ void CowFile::release()
 
 /* ── After a crash ────────────────────────────────────── */
 
-/* True if there were changes to flush */
-CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &image)
+/* Nothing if another program was faster */
+CowResult<std::unique_ptr<CowFile>> CowFile::lockLeftover(const fs::path &path)
 {
 	auto file = HostFile::open(path, HostFile::Access::ReadWrite, HostFile::Lock::Exclusive);
-	if (!file && file.error() == std::errc::no_such_file_or_directory)
-		return false; // another program was faster
+	if (!file && file.error() == std::errc::no_such_file_or_directory) return nullptr;
 	if (!file) return FailToOpen("The file of disk changes", path, file.error(), Kind::Failed);
 	if (!file->isLocked())
 		return Fail(Kind::InUse, "Cannot know if another program uses " + Quoted(path) +
@@ -765,6 +775,16 @@ CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &ima
 
 	std::unique_ptr<CowFile> cow(new CowFile(std::move(*file)));
 	cow->header_ = std::move(*header);
+	return cow;
+}
+
+/* True if there were changes to flush */
+CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &image)
+{
+	auto locked = lockLeftover(path);
+	if (!locked) return std::unexpected(locked.error());
+	CowFile *cow = locked->get();
+	if (cow == nullptr) return false;
 	if (auto loaded = cow->loadTable(); !loaded) return std::unexpected(loaded.error());
 	/* Without changes, it doesn't matter what became of the image */
 	const bool hasChanges = cow->usedPlaces_ != 0 && cow->header_.state != State::Done;
@@ -773,6 +793,25 @@ CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &ima
 	if (result) result = hasChanges ? cow->flush() : cow->finish();
 	if (!result) return std::unexpected(result.error());
 	return hasChanges;
+}
+
+CowResult<void> CowFile::discardLeftover(const fs::path &image, const fs::path &leftover)
+{
+	const fs::path fullPath = FullPath(image);
+	auto locked = lockLeftover(leftover);
+	if (!locked) return std::unexpected(locked.error());
+	CowFile *cow = locked->get();
+	if (cow == nullptr) return {};
+
+	/* Only to see which file it is */
+	auto file = HostFile::open(fullPath, HostFile::Access::ReadOnly, HostFile::Lock::None);
+	if (!file) return FailToOpen("The disk image", fullPath, file.error(), Kind::OriginalMissing);
+	cow->image_ = std::move(*file);
+	if (OwnerOf(cow->header_, fullPath) != Owner::ThisImage || cow->isSameFile())
+		return Fail(Kind::NotAllowed,
+					"The changes in " + Quoted(leftover) + " can still be used, so they are kept");
+	/* Even if half flushed: the image that needs them is not this one */
+	return cow->finish();
 }
 
 CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::path &folder)

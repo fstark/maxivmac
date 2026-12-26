@@ -125,7 +125,7 @@ The header, in little-endian:
 | Disk size | In bytes. It never changes, and is also the size of the original |
 | Kind of original | Image or COW file |
 | Original: path | Where to find it |
-| Original: file, date, checksum | For an image. The file is its number on the host, its creation time and its volume |
+| Original: file, date, checksum | For an image. The file is its number on the host, its creation time and its volume, see section 5 |
 | Original: ID | For a COW file |
 | Checksum of the header | Refuse a damaged one |
 
@@ -213,9 +213,19 @@ applied to a copy, even an identical one: every user's disk starts as a copy of 
 
 If the original is gone and an image looks like it (same size, and same date or checksum),
 we can't know if it was moved from another volume or is just a copy. **It is not mounted**,
-and the message names both files. There is no way to force it: to go on without the changes,
-the user deletes the COW file. While the original is still there, its copies are mounted
-normally. Where the host has no creation times, only the path is trusted.
+and the message names both files. There is no way to apply the changes anyway. While the original is still there, its copies are mounted
+normally.
+
+Not every disk has lasting file numbers. On Linux, FAT and exFAT make them up each time the
+disk is mounted, so there we rely on the creation time. Files copied together can have the
+same one, so it only confirms an image at its own path: one that was renamed on a USB stick
+is not recognised, and is refused. The same goes for disks without creation times.
+
+**The offer to discard.** When a disk is refused because of changes left for another file, the
+window shows the message and offers to discard them, then mounts the disk. The library does it
+with `discardLeftover()`, which checks again: if the original is back, the changes are kept.
+Without a window, only the message is shown, and names the COW file to delete. There is no
+such offer when the image is the right file but its contents changed (point 4 above).
 
 A flush file is never deleted because its image is missing: it may be
 the only copy of someone's work.
@@ -309,7 +319,8 @@ still be flushed at the end.
 Each step leaves the emulator working:
 
 1. The library, with unit tests.
-2. Every disk through it, in flush mode, with recovery, `std::exit()` and Windows locks.
+2. Every disk through it, in flush mode, with recovery, `std::exit()` and Windows locks. The
+   window offers to discard changes left for another file.
 3. Disk Copy checksums at flush.
 4. Discard: the command-line option, changing the mode during a run, shipped disks
    without a copy. The `.mac` setting follows once its syntax is decided.
