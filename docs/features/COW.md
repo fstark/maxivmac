@@ -2,7 +2,8 @@
 
 Design for keeping what the Mac writes apart from its disk images.
 
-**Status:** design only, nothing is implemented. Points marked *(proposed)* were
+**Status:** step 1 of section 8 is done: the library, `src/storage/cow_file.h`, with its
+tests. Nothing in the emulator uses it yet. Points marked *(proposed)* were
 not discussed yet; the others are decided.
 
 ---
@@ -77,7 +78,8 @@ The mode is a field in the COW file's header, so it can change while the Mac run
 applies to everything written since the disk was mounted, or since its last flush.
 *(proposed)* The details:
 
-- **Flush to discard:** always possible. The lock on the image becomes a shared one.
+- **Flush to discard:** possible, except after a flush that failed: the image may be
+  half-written, so the changes must be flushed. The lock on the image becomes a shared one.
 - **Discard to flush:** needs the exclusive lock and an image we can write to. It is
   refused, with the reason, if another emulator uses the image, or if it is a shipped
   disk used directly.
@@ -119,12 +121,13 @@ The header, in little-endian:
 | Magic, format version | Refuse a file we don't understand |
 | ID | Random, 128 bits. COW files based on this one refer to it |
 | Mode | Flush or discard |
-| State | Open or flushing, see section 5 |
-| Disk size | In bytes. It never changes |
+| State | Open, flushing or done, see section 5 |
+| Disk size | In bytes. It never changes, and is also the size of the original |
 | Kind of original | Image or COW file |
 | Original: path | Where to find it |
-| Original: size, date, checksum | For an image |
+| Original: file, date, checksum | For an image. The file is its number on the host, its creation time and its volume |
 | Original: ID | For a COW file |
+| Checksum of the header | Refuse a damaged one |
 
 ### Read and write
 
@@ -148,11 +151,14 @@ as much room as the image, plus the table.
 Changes applied to the wrong image destroy it. This matters only when a COW file is
 used again after the emulator stopped, so only for flush.
 
-- Size and modification date are recorded when the disk is mounted.
+- Which file it is on the host, its size and its modification date are recorded when the
+  disk is mounted.
 - The checksum is computed once, in the background, when the first change is written.
   The image can't change meanwhile: we hold its lock.
-- On reuse, the same size and date are enough. If the date differs, the checksum
-  decides, so a copied or moved image is still accepted.
+- On reuse, it must be the very same file. A user who resets a disk after a crash puts a
+  fresh copy at the same place, sometimes with the same date: the old changes must not
+  come back. This also refuses an image restored from a backup.
+- Then the same size and date are enough. If the date differs, the checksum decides.
 
 *(proposed)* Use MD5, which the project already has (`src/core/md5.h`). We guard
 against mistakes, not attacks. Measured on one Mac, with the file already in memory:
@@ -170,15 +176,25 @@ based on B stays valid.
    through the COW file, like any other change.
 2. Set the state to *flushing*, and sync the COW file to disk.
 3. Write each changed piece to the image. Sync the image, and check for errors.
-4. Delete the COW file.
+4. Set the state to *done*, and delete the COW file. If it can't be deleted, its changes
+   are not applied again later, over newer ones.
 
 If a flush fails or is interrupted, the COW file is still there and still complete,
-so the flush is simply done again.
+so the flush is simply done again. The changes can't be discarded any more: they are the
+only way to complete the image.
 
 **An interrupted flush changes the image**, so its date and checksum no longer match
 the header. That is what the *flushing* state is for: in that state, only the size is
 checked. The limit is that we can't notice if someone replaces the image by another
 one of the same size between the interruption and the next mount.
+
+**If the image is moved to another volume after an interrupted flush**, we can't recognise
+it, and it is mounted half-written. We accept this: the message says that an image is missing, and which
+file has its changes.
+
+**If another program changes the image while the Mac runs**, despite the lock, the flush is
+refused and the changes stay in the COW file. The disk is then not mounted until the user
+deletes that file, as below.
 
 ### After a crash
 
@@ -191,10 +207,21 @@ When an image is mounted, in either mode, we first look for a COW file left behi
    message names both files. To go on without the changes, the user deletes the COW file.
    *(proposed)* Mounting anyway would create a second set of changes for the same image.
 
-A flush file is found by the path of its image. *(proposed)* If there is nothing at
-that path any more, an image with the same size and checksum is accepted, in case it
-was moved. A flush file is never deleted because its image is missing: it may be
+A flush file is found by the path of its image, or by which file it is on the host, so an
+image that was renamed or moved on the same volume is still recognised. Changes are never
+applied to a copy, even an identical one: every user's disk starts as a copy of a shipped one.
+
+If the original is gone and an image looks like it (same size, and same date or checksum),
+we can't know if it was moved from another volume or is just a copy. **It is not mounted**,
+and the message names both files. There is no way to force it: to go on without the changes,
+the user deletes the COW file. While the original is still there, its copies are mounted
+normally. Where the host has no creation times, only the path is trusted.
+
+A flush file is never deleted because its image is missing: it may be
 the only copy of someone's work.
+
+**If the header of a COW file is damaged**, we can't tell which image it is for. The disk is
+mounted, and the file is kept and reported: refusing would block every disk.
 
 The search covers one user on one computer, since that is where the data folder is.
 
@@ -214,8 +241,20 @@ registered with `std::atexit()`.
 | **Flush** | Exclusive, from mount to the end of the flush | Nobody else uses it, as today |
 | **Discard** | Shared | Many can use it, nobody can change it |
 
+An image that can't be written has a shared lock in flush mode too, so several emulators can
+use it. Its COW file stays empty and is marked *discard*, or the others would take it for
+one left behind.
+
+**If the data folder has no locks**, as on some network disks, we can't tell after a crash
+whether a COW file is in use. The disk is then refused until the user deletes that file, and
+loses its changes. A warning says so when the disk is mounted.
+
 Each emulator also holds an exclusive lock on its own COW files. That is how the
 others know they are in use.
+
+On Unix, creating a file and locking it are two steps. In between, another emulator can take
+it for an abandoned file and delete it. So once the lock is held, we check that the path still
+leads to this file, and take another name if not. A file is deleted before its lock is released.
 
 The locks are advisory: they stop programs that check them, such as hfsutils and us.
 Windows has none today, and needs them, or a running emulator's COW file could be taken
@@ -244,6 +283,7 @@ library, and get the same behaviour.
 
 - **Disk Copy checksums** are computed in `sony.cpp` for a mounted drive. Flushing after
   a crash happens before any Mac exists, so this code must work on a disk alone.
+  *(proposed)* `recover()` calls it just before it flushes.
 - **`vSonyEjectDelete()`** deletes the image and its COW file. In discard mode, it only
   forgets the changes.
 - **New disks** made by the Mac (`MakeNewDisk`) are ordinary flush disks.
@@ -256,6 +296,9 @@ two processes can't add to the same file, so at each checkpoint:
 
 1. The current COW file is frozen: nobody writes to it again.
 2. Each side that goes on starts a new COW file, with the frozen one as original.
+
+*(proposed)* Before the fork, wait for the checksum with `finishChecksum()`: its thread doesn't
+exist in the new process.
 
 As today, disk changes after the first `checkpoint` are not written to the image.
 What the Mac wrote before it is: the image has it today, so the first frozen file must
@@ -316,7 +359,14 @@ further up read through those, so they stay right too.
 - **Limit:** snapshots of another user, or on another computer, can't be found. The image
   no longer matches what they recorded, so they are refused rather than wrong.
 
-The file format doesn't change. This is needed only once snapshots outlive the emulator:
+*(proposed)* Two more things to solve then:
+
+- **Flushing a COW file based on another** is refused for now: such a file can only be
+  discarded. It needs the steps above.
+- **The frozen file of a snapshot** looks like one left by a crash, so it would be flushed or
+  deleted at the next mount. It needs a mark of its own in the header.
+
+Apart from that mark, the file format doesn't change. This is needed only once snapshots outlive the emulator:
 those of `checkpoint` don't.
 
 "Snapshot" already names the pictures on the launcher's icons

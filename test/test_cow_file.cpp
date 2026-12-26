@@ -1,0 +1,1191 @@
+/*
+	test_cow_file.cpp
+
+	Tests for copy-on-write disks: contents, and everything that can go wrong
+	between a write and the end of the flush.  See docs/features/COW.md.
+*/
+
+#include "doctest/doctest.h"
+#include "storage/cow_file.h"
+#include "storage_test_utils.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <random>
+#include <string>
+#include <system_error>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace storage_test;
+using storage::CowError;
+using storage::CowFile;
+using storage::CowMode;
+using Kind = storage::CowError::Kind;
+
+namespace
+{
+
+constexpr size_t kPiece = 4096;
+constexpr size_t kDiskSize = 10 * kPiece + 1000; // the last piece is short
+
+/* An image that was last changed an hour ago, so that any change shows */
+struct Disk
+{
+	TempFolder folder{"maxivmac_cow"};
+	fs::path image = folder.path / "disk.img";
+	fs::path cows = folder.path / "user" / "cow";
+	Bytes contents; // what the Mac should see
+
+	explicit Disk(size_t size = kDiskSize) : contents(Pattern(size, 1))
+	{
+		WriteWhole(image, contents);
+		age(image);
+	}
+	static void age(const fs::path &path, int hours = 1)
+	{
+		fs::last_write_time(path, fs::last_write_time(path) - std::chrono::hours(hours));
+	}
+
+	std::unique_ptr<CowFile> open(CowMode mode = CowMode::Flush) const
+	{
+		auto cow = CowFile::open(image, cows, mode);
+		REQUIRE_MESSAGE(cow, (cow ? "" : cow.error().message));
+		return std::move(*cow);
+	}
+	void write(CowFile &cow, uint64_t offset, const Bytes &data)
+	{
+		const auto [done, error] = cow.write(offset, data);
+		REQUIRE_FALSE(error);
+		REQUIRE(done == data.size());
+		std::ranges::copy(data, contents.begin() + static_cast<std::ptrdiff_t>(offset));
+	}
+	/* Some of everything: inside a piece, across two, whole ones, the end */
+	void makeChanges(CowFile &cow)
+	{
+		write(cow, 100, Pattern(512, 2));
+		write(cow, 5 * kPiece - 10, Pattern(20, 3));
+		write(cow, 7 * kPiece, Pattern(2 * kPiece, 4));
+		write(cow, kDiskSize - 100, Pattern(100, 5));
+		write(cow, 200, Pattern(50, 6));
+	}
+	/* Changes left by an emulator that was killed */
+	fs::path crash(bool withChecksum = true)
+	{
+		auto cow = open();
+		makeChanges(*cow);
+		if (withChecksum) cow->finishChecksum();
+		return cow->path();
+	}
+
+	int cowCount() const
+	{
+		if (!fs::exists(cows)) return 0;
+		return static_cast<int>(std::distance(fs::directory_iterator(cows), {}));
+	}
+	bool imageIsRight() const { return ReadWhole(image) == contents; }
+	auto recover() const { return CowFile::recover(image, cows); }
+	/* Applied, and nothing left */
+	void checkRecovers() const
+	{
+		const auto result = recover();
+		REQUIRE_MESSAGE(result, (result ? "" : result.error().message));
+		CHECK(imageIsRight());
+		CHECK(cowCount() == 0);
+	}
+	/* Refused: neither file is touched, and the disk can't be used */
+	void checkRefuses(Kind kind) const
+	{
+		const Bytes before = ReadWhole(image);
+		const int count = cowCount();
+		const auto result = recover();
+		REQUIRE_FALSE(result);
+		CHECK(result.error().kind == kind);
+		CHECK_FALSE(result.error().message.empty());
+		CHECK(ReadWhole(image) == before);
+		CHECK(cowCount() == count);
+		for (const CowMode mode : {CowMode::Flush, CowMode::Discard})
+			CHECK(CowFile::open(image, cows, mode).error().kind == Kind::NeedsRecovery);
+	}
+};
+
+Bytes ReadDisk(const CowFile &cow)
+{
+	Bytes bytes(static_cast<size_t>(cow.size()));
+	const auto [done, error] = cow.read(0, bytes);
+	CHECK_FALSE(error);
+	CHECK(done == bytes.size());
+	return bytes;
+}
+
+/* Changes a file without any of our code.  The table is at 4096. */
+void Patch(const fs::path &path, size_t offset, const Bytes &data)
+{
+	Bytes bytes = ReadWhole(path);
+	REQUIRE(offset + data.size() <= bytes.size());
+	std::ranges::copy(data, bytes.begin() + static_cast<std::ptrdiff_t>(offset));
+	WriteWhole(path, bytes);
+}
+
+} // namespace
+
+/* ── A disk that works ────────────────────────────────── */
+
+TEST_CASE("COW: the image changes at the flush, not before")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	auto cow = disk.open();
+	CHECK(cow->size() == kDiskSize);
+	CHECK_FALSE(cow->isReadOnly());
+	CHECK(ReadDisk(*cow) == original);
+
+	disk.makeChanges(*cow);
+	CHECK(ReadDisk(*cow) == disk.contents);
+	CHECK(ReadWhole(disk.image) == original);
+
+	REQUIRE(cow->flush());
+	CHECK(disk.imageIsRight());
+	CHECK(disk.cowCount() == 0);
+
+	Bytes buffer(10);
+	CHECK(cow->read(0, buffer).error);
+	CHECK(cow->write(0, buffer).error);
+	CHECK(cow->flush().error().kind == Kind::NotAllowed);
+	CHECK(cow->discard().error().kind == Kind::NotAllowed);
+}
+
+TEST_CASE("COW: random reads and writes, on disks of all sizes")
+{
+	std::mt19937 random(1);
+	for (const size_t size : {size_t{0}, size_t{1}, size_t{512}, kPiece, kPiece + 1, kDiskSize})
+	{
+		CAPTURE(size);
+		Disk disk(size);
+		auto cow = disk.open();
+		for (uint32_t i = 0; size > 0 && i < 200; ++i)
+		{
+			const size_t offset = random() % size;
+			const size_t length = std::min<size_t>(random() % (3 * kPiece), size - offset);
+			if (i % 2 == 0)
+				disk.write(*cow, offset, Pattern(length, i));
+			else
+			{
+				Bytes part(length);
+				CHECK(cow->read(offset, part).done == length);
+				CHECK(std::equal(part.begin(), part.end(),
+								 disk.contents.begin() + static_cast<std::ptrdiff_t>(offset)));
+			}
+		}
+		CHECK(ReadDisk(*cow) == disk.contents);
+		REQUIRE(cow->flush());
+		CHECK(disk.imageIsRight());
+	}
+}
+
+TEST_CASE("COW: a disk doesn't grow")
+{
+	Disk disk;
+	auto cow = disk.open();
+	const auto [written, writeError] = cow->write(kDiskSize - 10, Bytes(20, 7));
+	CHECK(written == 10);
+	CHECK(writeError);
+	std::fill_n(disk.contents.end() - 10, 10, uint8_t{7});
+
+	Bytes buffer(20);
+	const auto [read, readError] = cow->read(kDiskSize - 10, buffer);
+	CHECK(read == 10);
+	CHECK(readError);
+	CHECK(cow->read(kDiskSize, buffer).done == 0);
+	CHECK(cow->write(uint64_t{1} << 40, buffer).done == 0);
+
+	REQUIRE(cow->flush());
+	CHECK(disk.imageIsRight());
+}
+
+TEST_CASE("COW: the file grows only with what changes")
+{
+	Disk disk;
+	auto cow = disk.open();
+	const auto empty = fs::file_size(cow->path());
+	disk.write(*cow, 3 * kPiece, Pattern(512, 2));
+	const auto one = fs::file_size(cow->path());
+	CHECK(one - empty == kPiece);
+	disk.write(*cow, 3 * kPiece + 512, Pattern(512, 3));
+	CHECK(fs::file_size(cow->path()) == one);
+}
+
+TEST_CASE("COW: an image that didn't change is not touched")
+{
+	Disk disk;
+	const auto date = fs::last_write_time(disk.image);
+	REQUIRE(disk.open()->flush());
+	CHECK(fs::last_write_time(disk.image) == date);
+
+	const Bytes original = disk.contents;
+	auto cow = disk.open(CowMode::Discard);
+	disk.makeChanges(*cow);
+	CHECK(ReadDisk(*cow) == disk.contents);
+	CHECK(cow->flush().error().kind == Kind::NotAllowed);
+	REQUIRE(cow->discard());
+	CHECK(ReadWhole(disk.image) == original);
+	CHECK(fs::last_write_time(disk.image) == date);
+	CHECK(disk.cowCount() == 0);
+}
+
+TEST_CASE("COW: names that are not ASCII")
+{
+	Disk disk;
+	const fs::path image = disk.folder.path / fs::path(u8"Système é 漢字.img");
+	fs::rename(disk.image, image);
+	disk.image = image;
+	disk.crash();
+	disk.checkRecovers();
+}
+
+/* ── Interruptions ────────────────────────────────────── */
+
+/* State, sync, 4 runs of pieces, sync, state, deletion */
+constexpr int kFlushSteps = 9;
+
+TEST_CASE("COW: a flush killed at every stage, then done again")
+{
+	for (int step = 0; step < kFlushSteps; ++step)
+	{
+		CAPTURE(step);
+		Disk disk;
+		{
+			auto cow = disk.open();
+			disk.makeChanges(*cow);
+			const auto interruption = Interruption::killAt(step);
+			CHECK_THROWS_AS((void)cow->flush(), Killed);
+		}
+		disk.checkRecovers();
+	}
+	Disk disk;
+	auto cow = disk.open();
+	disk.makeChanges(*cow);
+	const auto interruption = Interruption::killAt(kFlushSteps);
+	CHECK(cow->flush()); // so there is no other step
+}
+
+TEST_CASE("COW: a recovery killed at every stage, after a killed flush")
+{
+	for (int first = 0; first < kFlushSteps - 1; ++first)
+	{
+		for (int second = 0; second < kFlushSteps; ++second)
+		{
+			CAPTURE(first);
+			CAPTURE(second);
+			Disk disk;
+			disk.crash();
+			for (const int step : {first, second})
+			{
+				const auto interruption = Interruption::killAt(step);
+				CHECK_THROWS_AS((void)disk.recover(), Killed);
+			}
+			disk.checkRecovers();
+		}
+	}
+}
+
+TEST_CASE("COW: a flush that fails at every stage can be done again")
+{
+	/* The last two don't matter alone: marked or deleted, it isn't used again */
+	for (int step = 0; step < kFlushSteps - 2; ++step)
+	{
+		CAPTURE(step);
+		Disk disk;
+		auto cow = disk.open();
+		disk.makeChanges(*cow);
+		{
+			const auto interruption = Interruption::failAt(step);
+			const auto result = cow->flush();
+			REQUIRE_FALSE(result);
+			CHECK(result.error().kind == Kind::Failed);
+		}
+		/* The Mac can go on meanwhile */
+		CHECK(ReadDisk(*cow) == disk.contents);
+		disk.write(*cow, 3 * kPiece + 7, Pattern(100, 9));
+		REQUIRE(cow->flush());
+		CHECK(disk.imageIsRight());
+		CHECK(disk.cowCount() == 0);
+	}
+}
+
+TEST_CASE("COW: changes can't be discarded once the image is half-written")
+{
+	Disk disk;
+	auto cow = disk.open();
+	disk.makeChanges(*cow);
+	{
+		const auto interruption = Interruption::fullDisk(disk.image, 1);
+		REQUIRE_FALSE(cow->flush());
+	}
+	const auto result = cow->discard();
+	REQUIRE_FALSE(result);
+	CHECK(result.error().kind == Kind::NotAllowed);
+	CHECK(disk.cowCount() == 1);
+	SUBCASE("done again here")
+	{
+		REQUIRE(cow->flush());
+		CHECK(disk.imageIsRight());
+	}
+	SUBCASE("done again after a crash")
+	{
+		cow.reset();
+		disk.checkRecovers();
+	}
+}
+
+TEST_CASE("COW: killed while the Mac writes")
+{
+	bool isComplete = false;
+	for (int stage = 0; !isComplete; ++stage)
+	{
+		CAPTURE(stage);
+		REQUIRE(stage < 100);
+		Disk disk;
+		fs::path path;
+		const Bytes before = disk.contents;
+		const Bytes data = Pattern(3 * kPiece, 2);
+		constexpr size_t kOffset = kPiece + 100;
+		{
+			auto cow = disk.open();
+			path = cow->path();
+			const auto interruption = Interruption::killAt(stage);
+			try
+			{
+				(void)cow->write(kOffset, data);
+				isComplete = true;
+			}
+			catch (const Killed &)
+			{
+			}
+		}
+		Bytes after = before;
+		std::ranges::copy(data, after.begin() + kOffset);
+
+		/* Each piece is the old one or the new one */
+		auto cow = CowFile::reopen(path);
+		REQUIRE(cow);
+		disk.contents = ReadDisk(**cow);
+		for (size_t at = 0; at < kDiskSize; at += kPiece)
+		{
+			const size_t end = std::min(at + kPiece, kDiskSize);
+			const auto same = [&](const Bytes &other)
+			{
+				return std::equal(disk.contents.begin() + static_cast<std::ptrdiff_t>(at),
+								  disk.contents.begin() + static_cast<std::ptrdiff_t>(end),
+								  other.begin() + static_cast<std::ptrdiff_t>(at));
+			};
+			CHECK((same(before) || same(after)));
+		}
+		if (isComplete) CHECK(disk.contents == after);
+
+		/* And the file still works */
+		disk.makeChanges(**cow);
+		CHECK(ReadDisk(**cow) == disk.contents);
+		cow->reset();
+		disk.checkRecovers();
+	}
+}
+
+TEST_CASE("COW: a piece without its table entry is never read")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	{
+		auto cow = disk.open();
+		const auto interruption = Interruption::killAt(1); // the piece, then the entry
+		CHECK_THROWS_AS((void)cow->write(0, Pattern(kPiece, 2)), Killed);
+	}
+	const fs::path path = fs::directory_iterator(disk.cows)->path();
+	CHECK(fs::file_size(path) == 3 * kPiece); // header, table, and that piece
+	{
+		auto cow = CowFile::reopen(path);
+		REQUIRE(cow);
+		CHECK(ReadDisk(**cow) == original);
+	}
+	disk.checkRecovers();
+}
+
+TEST_CASE("COW: killed while opening")
+{
+	bool isComplete = false;
+	for (int stage = 0; !isComplete; ++stage)
+	{
+		CAPTURE(stage);
+		REQUIRE(stage < 100);
+		Disk disk;
+		{
+			const auto interruption = Interruption::killAt(stage);
+			try
+			{
+				isComplete = CowFile::open(disk.image, disk.cows, CowMode::Flush).has_value();
+			}
+			catch (const Killed &)
+			{
+			}
+		}
+		disk.checkRecovers();
+	}
+}
+
+TEST_CASE("COW: changes are applied once, even if their file can't be deleted")
+{
+	Disk disk;
+	fs::path path;
+	{
+		auto cow = disk.open();
+		path = cow->path();
+		disk.makeChanges(*cow);
+		const auto interruption = Interruption::failDeletions();
+		CHECK(cow->flush());
+	}
+	CHECK(disk.imageIsRight());
+	CHECK(disk.cowCount() == 1);
+	CHECK(CowFile::reopen(path).error().kind == Kind::NotAllowed);
+
+	/* A host tool may change the image now, and that must stay */
+	disk.contents = Pattern(kDiskSize, 8);
+	WriteWhole(disk.image, disk.contents);
+	disk.checkRecovers();
+}
+
+/* ── After a crash ────────────────────────────────────── */
+
+TEST_CASE("COW: what a crash left must be recovered first")
+{
+	Disk disk;
+	disk.crash();
+	for (const CowMode mode : {CowMode::Flush, CowMode::Discard})
+	{
+		const auto cow = CowFile::open(disk.image, disk.cows, mode);
+		REQUIRE_FALSE(cow);
+		CHECK(cow.error().kind == Kind::NeedsRecovery);
+	}
+	const auto result = disk.recover();
+	REQUIRE(result);
+	CHECK(result->flushed == 1);
+	CHECK(result->deleted == 0);
+	CHECK(result->leftAlone.empty());
+	CHECK(disk.imageIsRight());
+	CHECK(ReadDisk(*disk.open()) == disk.contents);
+}
+
+TEST_CASE("COW: recovery deletes discarded changes, and leaves those in use")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	{
+		auto killed = disk.open(CowMode::Discard);
+		disk.makeChanges(*killed);
+	}
+	disk.contents = original;
+	auto running = disk.open(CowMode::Discard);
+	disk.write(*running, 0, Pattern(kPiece, 3));
+	CHECK(disk.cowCount() == 2);
+
+	const auto result = disk.recover();
+	REQUIRE(result);
+	CHECK(result->flushed == 0);
+	CHECK(result->deleted == 1);
+	CHECK(disk.cowCount() == 1);
+	CHECK(ReadDisk(*running) == disk.contents);
+	CHECK(ReadWhole(disk.image) == original);
+}
+
+TEST_CASE("COW: the changes of another image are left alone")
+{
+	Disk disk;
+	disk.crash();
+	const fs::path other = disk.folder.path / "other.img";
+	WriteWhole(other, Pattern(kDiskSize, 1)); // same contents
+	const auto result = CowFile::recover(other, disk.cows);
+	REQUIRE(result);
+	CHECK(result->flushed == 0);
+	CHECK(result->leftAlone.empty());
+	CHECK(ReadWhole(other) == Pattern(kDiskSize, 1));
+	disk.checkRecovers();
+}
+
+/* ── Another original ─────────────────────────────────── */
+
+TEST_CASE("COW: the image was changed")
+{
+	for (const bool withChecksum : {false, true})
+	{
+		CAPTURE(withChecksum);
+		Disk disk;
+		disk.crash(withChecksum);
+		Patch(disk.image, 9 * kPiece, {1, 2, 3});
+		disk.checkRefuses(Kind::OriginalChanged);
+	}
+}
+
+TEST_CASE("COW: the image was replaced")
+{
+	for (const size_t size : {kDiskSize, kDiskSize + 512, kPiece, size_t{0}})
+	{
+		CAPTURE(size);
+		Disk disk;
+		disk.crash();
+		fs::remove(disk.image);
+		WriteWhole(disk.image, Pattern(size, 9));
+		disk.checkRefuses(Kind::OriginalChanged);
+	}
+}
+
+TEST_CASE("COW: a new date is accepted if the checksum is the same")
+{
+	/* Later, as macOS moves the creation time back for a date before it */
+	const auto touch = [](const fs::path &path) { Disk::age(path, -1); };
+	{
+		Disk disk;
+		disk.crash();
+		touch(disk.image);
+		disk.checkRecovers();
+	}
+	Disk disk;
+	fs::path path;
+	{
+		/* Killed before the checksum was known: only the date can tell */
+		auto cow = disk.open();
+		path = cow->path();
+		disk.makeChanges(*cow);
+	}
+	touch(disk.image);
+	const auto result = disk.recover();
+	if (!result) CHECK(result.error().kind == Kind::OriginalChanged); // else it was in time
+}
+
+TEST_CASE("COW: the image was moved")
+{
+	Disk disk;
+	disk.crash();
+	const fs::path moved = disk.folder.path / "moved.img";
+	fs::rename(disk.image, moved);
+
+	/* Another image of the same size is not the one */
+	WriteWhole(disk.folder.path / "other.img", Pattern(kDiskSize, 9));
+	const auto other = CowFile::recover(disk.folder.path / "other.img", disk.cows);
+	REQUIRE(other);
+	CHECK(other->flushed == 0);
+	REQUIRE(other->leftAlone.size() == 1);
+	CHECK(other->leftAlone[0].kind == Kind::OriginalMissing);
+	CHECK(ReadWhole(disk.folder.path / "other.img") == Pattern(kDiskSize, 9));
+
+	disk.image = moved;
+	disk.checkRecovers();
+}
+
+TEST_CASE("COW: the image was deleted")
+{
+	Disk disk;
+	const fs::path path = disk.crash();
+	fs::remove(disk.image);
+	const auto reopened = CowFile::reopen(path);
+	REQUIRE_FALSE(reopened);
+	CHECK(reopened.error().kind == Kind::OriginalMissing);
+
+	(void)disk.recover();
+	CHECK(disk.cowCount() == 1); // it may be the only copy of someone's work
+
+	/* From a backup: we can't tell it from a disk that was reset */
+	WriteWhole(disk.image, Pattern(kDiskSize, 1));
+	disk.checkRefuses(Kind::OriginalChanged);
+}
+
+TEST_CASE("COW: after an interrupted flush, only the size of the image is checked")
+{
+	const auto interrupt = [](Disk &disk)
+	{
+		disk.crash();
+		const auto interruption = Interruption::killAt(3); // state, sync, one run
+		CHECK_THROWS_AS((void)disk.recover(), Killed);
+	};
+	{
+		Disk disk;
+		interrupt(disk);
+		CHECK_FALSE(disk.imageIsRight());
+		Disk::age(disk.image);
+		disk.checkRecovers();
+	}
+	Disk disk;
+	interrupt(disk);
+	fs::resize_file(disk.image, kDiskSize - 1);
+	disk.checkRefuses(Kind::OriginalChanged);
+}
+
+TEST_CASE("COW: an image changed under a running Mac is not written")
+{
+	Disk disk;
+	auto cow = disk.open();
+	disk.makeChanges(*cow);
+	cow->finishChecksum();
+#ifndef _WIN32 // where the lock stops everybody
+	Patch(disk.image, 0, {1, 2, 3});
+	const Bytes changed = ReadWhole(disk.image);
+	const auto result = cow->flush();
+	REQUIRE_FALSE(result);
+	CHECK(result.error().kind == Kind::OriginalChanged);
+	CHECK(ReadWhole(disk.image) == changed);
+	CHECK(disk.cowCount() == 1);
+#endif
+}
+
+/* ── Not the same file ────────────────────────────────── */
+
+namespace
+{
+
+/* A copy, with the date of the original as cp -p and our own copies keep it */
+void CopyWithDate(const fs::path &from, const fs::path &to)
+{
+	/* Some file systems count creation times in steps of a few milliseconds */
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	const auto date = fs::last_write_time(from);
+	fs::copy_file(from, to);
+	fs::last_write_time(to, date);
+}
+
+} // namespace
+
+TEST_CASE("COW: changes are not applied to a copy of a missing image")
+{
+	/* Every user's disk starts as a copy of a shipped one */
+	for (const bool withChecksum : {false, true})
+	{
+		CAPTURE(withChecksum);
+		Disk disk;
+		const fs::path original = disk.image;
+		const fs::path copy = disk.folder.path / "template.img";
+		CopyWithDate(disk.image, copy);
+		/* Only one thing in common: the date, or the contents */
+		if (withChecksum) Disk::age(copy);
+		const fs::path path = disk.crash(withChecksum);
+
+		/* While the original is there, the copy is just another image */
+		const auto result = CowFile::recover(copy, disk.cows);
+		REQUIRE(result);
+		CHECK(result->flushed == 0);
+		CHECK(result->leftAlone.empty());
+		CHECK(CowFile::open(copy, disk.cows, CowMode::Discard).value()->discard());
+
+		fs::remove(original);
+		disk.image = copy;
+		disk.checkRefuses(Kind::OriginalChanged);
+		const std::string message = disk.recover().error().message;
+		CAPTURE(message);
+		CHECK(message.find("template.img") != std::string::npos);
+		CHECK(message.find(path.filename().string()) != std::string::npos);
+
+		/* The user's way out */
+		fs::remove(path);
+		CHECK(disk.open()->flush());
+	}
+}
+
+TEST_CASE("COW: changes are not applied to a fresh copy at the same place")
+{
+	/* The user resets a disk after a crash */
+	Disk disk;
+	const fs::path shipped = disk.folder.path / "shipped.img";
+	CopyWithDate(disk.image, shipped);
+	const fs::path path = disk.crash();
+	fs::remove(disk.image);
+	CopyWithDate(shipped, disk.image);
+
+	disk.checkRefuses(Kind::OriginalChanged);
+	const std::string message = disk.recover().error().message;
+	CAPTURE(message);
+	CHECK(message.find("disk.img") != std::string::npos);
+	CHECK(message.find(path.filename().string()) != std::string::npos);
+	CHECK(CowFile::reopen(path).error().kind == Kind::OriginalChanged);
+}
+
+TEST_CASE("COW: a renamed image is known from its copies")
+{
+	Disk disk;
+	disk.crash();
+	/* Even half-written, and with a copy at its old place */
+	{
+		const auto interruption = Interruption::killAt(3); // state, sync, one run
+		CHECK_THROWS_AS((void)disk.recover(), Killed);
+	}
+	const fs::path old = disk.image;
+	disk.image = disk.folder.path / "renamed.img";
+	fs::rename(old, disk.image);
+	CopyWithDate(disk.image, old);
+	const Bytes copy = ReadWhole(old);
+	disk.checkRecovers();
+	CHECK(ReadWhole(old) == copy);
+}
+
+/* ── Hosts that refuse ────────────────────────────────── */
+
+TEST_CASE("COW: the folder of the COW files is full")
+{
+	Disk disk;
+	{
+		const auto interruption = Interruption::fullDisk(disk.cows);
+		CHECK_FALSE(CowFile::open(disk.image, disk.cows, CowMode::Flush));
+	}
+	CHECK(disk.cowCount() == 0);
+
+	auto cow = disk.open();
+	disk.write(*cow, 0, Pattern(100, 2));
+	for (int writesLeft = 0; writesLeft < 6; ++writesLeft)
+	{
+		CAPTURE(writesLeft);
+		const Bytes data = Pattern(3 * kPiece, 3);
+		const size_t offset = kPiece * (writesLeft % 2 == 0 ? 2 : 6);
+		CowFile::Transfer transfer;
+		{
+			const auto interruption = Interruption::fullDisk(disk.cows, writesLeft);
+			transfer = cow->write(offset, data);
+		}
+		/* What it says it did is there, and the rest didn't change */
+		if (transfer.error) CHECK(transfer.error == std::errc::no_space_on_device);
+		std::copy_n(data.begin(), transfer.done,
+					disk.contents.begin() + static_cast<std::ptrdiff_t>(offset));
+		CHECK(ReadDisk(*cow) == disk.contents);
+	}
+	disk.makeChanges(*cow);
+	REQUIRE(cow->flush());
+	CHECK(disk.imageIsRight());
+}
+
+TEST_CASE("COW: the disk of the image is full")
+{
+	Disk disk;
+	auto cow = disk.open();
+	disk.makeChanges(*cow);
+	{
+		const auto interruption = Interruption::fullDisk(disk.image, 2);
+		const auto result = cow->flush();
+		REQUIRE_FALSE(result);
+		CHECK(result.error().code == std::errc::no_space_on_device);
+	}
+	CHECK(ReadDisk(*cow) == disk.contents);
+	cow.reset();
+	disk.checkRecovers();
+}
+
+TEST_CASE("COW: an image that can't be written")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	const auto setWritable = [&](bool isWritable)
+	{
+		fs::permissions(disk.image,
+						fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+						isWritable ? fs::perm_options::add : fs::perm_options::remove);
+	};
+	setWritable(false);
+	if (storage::HostFile::open(disk.image, storage::HostFile::Access::ReadWrite,
+								storage::HostFile::Lock::None))
+	{
+		MESSAGE("skipped: this user can write everything");
+		return;
+	}
+	{
+		/* A locked disk, that several can use */
+		auto cow = disk.open();
+		auto other = disk.open();
+		CHECK(cow->isReadOnly());
+		CHECK(ReadDisk(*cow) == original);
+		CHECK(cow->write(0, Bytes(10)).done == 0);
+		CHECK(cow->write(0, Bytes(10)).error);
+		CHECK(cow->flush());
+		CHECK(other->flush());
+	}
+	{
+		auto cow = disk.open(CowMode::Discard);
+		CHECK_FALSE(cow->isReadOnly());
+		disk.makeChanges(*cow);
+		CHECK(ReadDisk(*cow) == disk.contents);
+		CHECK(cow->discard());
+	}
+	CHECK(ReadWhole(disk.image) == original);
+
+	/* Changes can't go to an image that became read-only, but aren't lost */
+	disk.contents = original;
+	setWritable(true);
+	disk.crash();
+	setWritable(false);
+	disk.checkRefuses(Kind::Failed);
+	setWritable(true);
+	disk.checkRecovers();
+}
+
+/* ── Damaged COW files ────────────────────────────────── */
+
+TEST_CASE("COW: a file that was cut off is never applied")
+{
+	const auto fullSize = []
+	{
+		Disk disk;
+		return fs::file_size(disk.crash());
+	}();
+	for (uint64_t size = 1; size < fullSize; size += 1021)
+	{
+		CAPTURE(size);
+		Disk disk;
+		const Bytes original = disk.contents;
+		const fs::path path = disk.crash();
+		fs::resize_file(path, size);
+		if (size >= kPiece)
+			disk.checkRefuses(Kind::Damaged);
+		else
+		{
+			/* We can't know whose it was, but we say so */
+			const auto result = disk.recover();
+			REQUIRE(result);
+			REQUIRE(result->leftAlone.size() == 1);
+			CHECK(result->leftAlone[0].kind == Kind::Damaged);
+		}
+		CHECK_FALSE(CowFile::reopen(path));
+		CHECK(ReadWhole(disk.image) == original);
+		CHECK(disk.cowCount() == 1);
+	}
+}
+
+TEST_CASE("COW: a damaged header")
+{
+	/* Magic, version, mode, state, disk size, date, checksum, path */
+	for (const size_t offset : {0, 8, 12, 16, 40, 48, 60, 96, 260, 4000})
+	{
+		CAPTURE(offset);
+		Disk disk;
+		const Bytes original = disk.contents;
+		const fs::path path = disk.crash();
+		Patch(path, offset, {static_cast<uint8_t>(ReadWhole(path)[offset] ^ 2)});
+		const auto result = disk.recover();
+		REQUIRE(result);
+		CHECK(result->flushed == 0);
+		REQUIRE(result->leftAlone.size() == 1);
+		CHECK(result->leftAlone[0].kind == Kind::Damaged);
+		CHECK(CowFile::reopen(path).error().kind == Kind::Damaged);
+		CHECK(ReadWhole(disk.image) == original);
+		CHECK(disk.cowCount() == 1);
+	}
+}
+
+TEST_CASE("COW: a damaged table")
+{
+	const Bytes tooFar = {0xff, 0xff, 0xff, 0x7f};
+	const Bytes twice = {1, 0, 0, 0}; // the place of the first change
+	for (const Bytes &entry : {tooFar, twice})
+	{
+		Disk disk;
+		const fs::path path = disk.crash();
+		Patch(path, kPiece + 3 * 4, entry);
+		CHECK(CowFile::reopen(path).error().kind == Kind::Damaged);
+		disk.checkRefuses(Kind::Damaged);
+	}
+}
+
+/* ── Large disks ──────────────────────────────────────── */
+
+TEST_CASE("COW: a disk above 4 GB")
+{
+	Disk disk;
+	constexpr uint64_t kSize = (5ull << 30) + 1000;
+	if (!MakeSparse(disk.image, kSize))
+	{
+		MESSAGE("skipped: no sparse files here");
+		return;
+	}
+	const uint64_t at = (4ull << 30) + 5 * kPiece - 50;
+	const Bytes data = Pattern(100, 2);
+	Bytes buffer(100);
+	{
+		auto cow = disk.open();
+		CHECK(cow->size() == kSize);
+		CHECK(cow->write(at, data).done == 100);
+		CHECK(cow->write(kSize - 100, data).done == 100);
+		CHECK(cow->read(at, buffer).done == 100);
+		CHECK(buffer == data);
+		REQUIRE(cow->flush());
+	}
+	auto cow = disk.open(CowMode::Discard);
+	for (const uint64_t offset : {at, kSize - 100})
+	{
+		CHECK(cow->read(offset, buffer).done == 100);
+		CHECK(buffer == data);
+	}
+	/* Where it would be with 32 bits: still the image of before */
+	CHECK(cow->read(5 * kPiece - 50, buffer).done == 100);
+	CHECK(std::equal(buffer.begin(), buffer.end(), disk.contents.begin() + 5 * kPiece - 50));
+}
+
+TEST_CASE("COW: a COW file above 4 GB")
+{
+	/* Without writing that much: a table entry that says so, in a file with
+	   nothing before it */
+	Disk disk;
+	fs::path path;
+	{
+		auto cow = disk.open();
+		path = cow->path();
+	}
+	constexpr uint32_t kPlace = 1'100'000;
+	constexpr uint64_t kOffset = (uint64_t{kPlace} + 1) * kPiece; // after header and table
+	static_assert(kOffset > (4ull << 30));
+	if (!MakeSparse(path, kOffset + kPiece))
+	{
+		MESSAGE("skipped: no sparse files here");
+		return;
+	}
+	const Bytes piece = Pattern(kPiece, 7);
+	{
+		auto file = storage::HostFile::open(path, storage::HostFile::Access::ReadWrite,
+											storage::HostFile::Lock::Exclusive);
+		REQUIRE(file);
+		REQUIRE_FALSE(file->write(kOffset, piece));
+		const Bytes entry = {kPlace & 255, (kPlace >> 8) & 255, (kPlace >> 16) & 255, 0};
+		REQUIRE_FALSE(file->write(kPiece + 3 * 4, entry));
+	}
+	std::ranges::copy(piece, disk.contents.begin() + 3 * kPiece);
+
+	auto cow = CowFile::reopen(path);
+	REQUIRE(cow);
+	CHECK(ReadDisk(**cow) == disk.contents);
+	disk.makeChanges(**cow);
+	CHECK(fs::file_size(path) > kOffset + kPiece);
+	CHECK(ReadDisk(**cow) == disk.contents);
+	REQUIRE((*cow)->flush());
+	CHECK(disk.imageIsRight());
+}
+
+/* ── Several users ────────────────────────────────────── */
+
+TEST_CASE("COW: two openings of one image in discard mode")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	auto first = disk.open(CowMode::Discard);
+	auto second = disk.open(CowMode::Discard);
+	CHECK(first->write(0, Pattern(kPiece, 2)).done == kPiece);
+	CHECK(second->write(100, Pattern(kPiece, 3)).done == kPiece);
+
+	Bytes expected = original;
+	std::ranges::copy(Pattern(kPiece, 2), expected.begin());
+	CHECK(ReadDisk(*first) == expected);
+	REQUIRE(first->discard());
+
+	expected = original;
+	std::ranges::copy(Pattern(kPiece, 3), expected.begin() + 100);
+	CHECK(ReadDisk(*second) == expected);
+	REQUIRE(second->discard());
+	CHECK(ReadWhole(disk.image) == original);
+	CHECK(disk.cowCount() == 0);
+}
+
+TEST_CASE("COW: an image in use is refused")
+{
+	Disk disk;
+	const auto errorOf = [&](CowMode mode)
+	{
+		const auto cow = CowFile::open(disk.image, disk.cows, mode);
+		REQUIRE_FALSE(cow);
+		CHECK(cow.error().message.find("in use") != std::string::npos);
+		return cow.error().kind;
+	};
+	{
+		auto cow = disk.open(CowMode::Flush);
+		CHECK(errorOf(CowMode::Flush) == Kind::InUse);
+		CHECK(errorOf(CowMode::Discard) == Kind::InUse);
+		CHECK(disk.cowCount() == 1); // the refused ones leave nothing
+
+		/* Its changes are not leftovers */
+		disk.makeChanges(*cow);
+		const auto result = disk.recover();
+		REQUIRE_FALSE(result);
+		CHECK(result.error().kind == Kind::InUse);
+		CHECK(CowFile::reopen(cow->path()).error().kind == Kind::InUse);
+		CHECK(ReadDisk(*cow) == disk.contents);
+		REQUIRE(cow->flush());
+		CHECK(disk.imageIsRight());
+	}
+	auto cow = disk.open(CowMode::Discard);
+	CHECK(errorOf(CowMode::Flush) == Kind::InUse);
+	REQUIRE(cow->discard());
+	CHECK(disk.open(CowMode::Flush)->flush());
+}
+
+TEST_CASE("COW: another emulator starts while a COW file is being created")
+{
+	Disk disk;
+	const fs::path other = disk.folder.path / "other.img";
+	WriteWhole(other, Pattern(kPiece, 9));
+	{
+		/* Created, but not locked yet: it looks like an abandoned file */
+		const auto interruption = Interruption::before(
+			storage::HostFileOp::Lock, [&] { CHECK(CowFile::recover(other, disk.cows)); });
+		auto cow = disk.open();
+		CHECK(fs::exists(cow->path()));
+		disk.makeChanges(*cow);
+	}
+	CHECK(disk.cowCount() == 1);
+	disk.checkRecovers();
+}
+
+#ifndef _WIN32 // where an open file can't be deleted
+TEST_CASE("COW: a file stays locked until it is deleted")
+{
+	Disk disk;
+	disk.open(CowMode::Discard).reset();
+	const fs::path path = fs::directory_iterator(disk.cows)->path();
+	bool wasLocked = false;
+	const auto interruption = Interruption::before(
+		storage::HostFileOp::Delete,
+		[&]
+		{
+			const auto file = storage::HostFile::open(path, storage::HostFile::Access::ReadWrite,
+													  storage::HostFile::Lock::Exclusive);
+			wasLocked = !file && storage::IsInUse(file.error());
+		});
+	REQUIRE(disk.recover());
+	CHECK(wasLocked);
+	CHECK(disk.cowCount() == 0);
+}
+#endif
+
+/* ── Based on another COW file ────────────────────────── */
+
+TEST_CASE("COW: on top of other COW files")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	std::shared_ptr<CowFile> bottom = disk.open();
+	disk.makeChanges(*bottom);
+	const Bytes frozen = disk.contents;
+
+	auto opened = CowFile::openOn(bottom, disk.cows);
+	REQUIRE(opened);
+	std::shared_ptr<CowFile> middle = std::move(*opened);
+	CHECK(middle->mode() == CowMode::Discard);
+	CHECK(ReadDisk(*middle) == frozen);
+	disk.write(*middle, 90, Pattern(kPiece, 11)); // over a changed piece and another
+	disk.write(*middle, kDiskSize - 3, Pattern(3, 12));
+	const Bytes middleContents = disk.contents;
+
+	auto top = CowFile::openOn(middle, disk.cows);
+	auto sibling = CowFile::openOn(middle, disk.cows);
+	REQUIRE(top);
+	REQUIRE(sibling);
+	disk.write(**top, 6 * kPiece + 1, Pattern(kPiece, 13));
+
+	CHECK(ReadDisk(**top) == disk.contents);
+	CHECK(ReadDisk(**sibling) == middleContents);
+	CHECK(ReadDisk(*middle) == middleContents);
+	CHECK(ReadDisk(*bottom) == frozen);
+	CHECK(ReadWhole(disk.image) == original);
+
+	/* Frozen, and kept while something needs it */
+	CHECK(bottom->write(0, Bytes(10)).done == 0);
+	CHECK(bottom->write(0, Bytes(10)).error);
+	CHECK(bottom->flush().error().kind == Kind::NotAllowed);
+	CHECK(middle->discard().error().kind == Kind::NotAllowed);
+
+	REQUIRE((*top)->discard());
+	REQUIRE((*sibling)->discard());
+	REQUIRE(middle->discard());
+	CHECK(bottom->write(0, Bytes(10)).error); // still
+	REQUIRE(bottom->flush());
+	CHECK(ReadWhole(disk.image) == frozen);
+	CHECK(disk.cowCount() == 0);
+	CHECK(CowFile::openOn(bottom, disk.cows).error().kind == Kind::NotAllowed);
+}
+
+namespace
+{
+
+/* Two COW files on top of the image, closed as by a crash */
+struct Chain : Disk
+{
+	fs::path bottom, top;
+	Bytes bottomContents;
+	Chain()
+	{
+		std::shared_ptr<CowFile> first = open();
+		makeChanges(*first);
+		first->finishChecksum();
+		bottom = first->path();
+		bottomContents = contents;
+		auto second = CowFile::openOn(first, cows);
+		REQUIRE(second);
+		top = (*second)->path();
+		write(**second, 0, Pattern(2 * kPiece, 21));
+	}
+};
+
+} // namespace
+
+TEST_CASE("COW: a chain found again on the disk")
+{
+	Chain chain;
+	SUBCASE("as it was") {}
+	SUBCASE("its original has another name")
+	{
+		fs::rename(chain.bottom, chain.cows / "renamed.cow");
+	}
+	{
+		auto cow = CowFile::reopen(chain.top);
+		REQUIRE_MESSAGE(cow, (cow ? "" : cow.error().message));
+		CHECK(ReadDisk(**cow) == chain.contents);
+		chain.write(**cow, 5 * kPiece, Pattern(kPiece, 22));
+		CHECK(ReadDisk(**cow) == chain.contents);
+	}
+	auto cow = CowFile::reopen(chain.top);
+	REQUIRE(cow);
+	CHECK(ReadDisk(**cow) == chain.contents);
+}
+
+TEST_CASE("COW: a chain whose original is not the same")
+{
+	Chain chain;
+	SUBCASE("deleted")
+	{
+		fs::remove(chain.bottom);
+		CHECK(CowFile::reopen(chain.top).error().kind == Kind::OriginalMissing);
+	}
+	SUBCASE("replaced by another COW file")
+	{
+		fs::remove(chain.bottom);
+		const fs::path other = chain.open(CowMode::Discard)->path();
+		fs::rename(other, chain.bottom);
+		CHECK(CowFile::reopen(chain.top).error().kind == Kind::OriginalMissing);
+	}
+	SUBCASE("damaged")
+	{
+		fs::resize_file(chain.bottom, 3 * kPiece);
+		CHECK(CowFile::reopen(chain.top).error().kind == Kind::Damaged);
+	}
+	SUBCASE("on an image that changed")
+	{
+		Patch(chain.image, 0, {1, 2, 3});
+		CHECK(CowFile::reopen(chain.top).error().kind == Kind::OriginalChanged);
+	}
+}
+
+TEST_CASE("COW: recovery after a crash with a chain")
+{
+	/* As for "checkpoint": what was written before it is kept */
+	Chain chain;
+	const auto result = chain.recover();
+	REQUIRE(result);
+	CHECK(result->flushed == 1);
+	CHECK(result->deleted == 1);
+	CHECK(ReadWhole(chain.image) == chain.bottomContents);
+	CHECK(chain.cowCount() == 0);
+}
