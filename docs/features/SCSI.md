@@ -150,5 +150,7 @@ licence, and can be used. Check the header of each file before taking anything.
 The network card can come at any time after the bus.
 
 SCSI and [COW files](COW.md) don't depend on each other, and can come in either order. A
-disk only asks to read or write blocks, through the same few functions as the `.Sony`
-driver, so COW can be added under both without touching the SCSI code much.
+disk only asks to read or write blocks, and says when it is done with the image, through the
+same few functions as the `.Sony` driver. COW can then be added under both without touching
+the SCSI code much. "Done" is when the changes are flushed or discarded: at eject for a CD or
+a cartridge, but a hard disk is never ejected (see the open questions).
