@@ -13,6 +13,14 @@ env:
   CI_LINUX_ENABLED: ${{ vars.CI_LINUX_ENABLED || 'true' }}
   CI_MACOS_ENABLED: ${{ vars.CI_MACOS_ENABLED || 'true' }}
   CI_WINDOWS_ENABLED: ${{ vars.CI_WINDOWS_ENABLED || 'true' }}
+  # Every job compiles through ccache.  Its cache is kept for one compiler version and one
+  # state of the sources.  A job starts from the latest one of its compiler: on a pull
+  # request, its own or that of master.  Without any, it compiles everything.
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 100M
 
 jobs:
   build-linux:
@@ -28,7 +36,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y \
-          cmake ninja-build \
+          cmake ninja-build ccache \
           libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
           libxi-dev libxinerama-dev libxss-dev \
           libgl-dev libgles-dev libegl-dev \
@@ -37,6 +45,8 @@ jobs:
           libdbus-1-dev libdecor-0-dev
 
     - name: Build SDL3 from source
+      env:
+        CCACHE_DISABLE: 1
       run: |
         git clone --depth 1 --branch release-3.2.14 https://github.com/libsdl-org/SDL.git /tmp/SDL3
         cmake -S /tmp/SDL3 -B /tmp/SDL3/build -G Ninja \
@@ -45,12 +55,26 @@ jobs:
         cmake --build /tmp/SDL3/build
         sudo cmake --install /tmp/SDL3/build
 
+    - name: Compiler version
+      id: compiler
+      run: echo "id=$(c++ --version | cksum | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+    - name: Compiler cache
+      uses: actions/cache@v6
+      with:
+        path: .ccache
+        key: ccache-linux-${{ steps.compiler.outputs.id }}-${{ hashFiles('src/**', 'libs/**', 'test/**', 'tools/**', 'CMakeLists.txt', 'CMakePresets.json') }}
+        restore-keys: ccache-linux-${{ steps.compiler.outputs.id }}-
+
     - name: Configure
       run: cmake --preset linux
 
     - name: Build
       id: build
       run: cmake --build --preset linux -- -k 0
+
+    - name: Compiler cache hits
+      run: ccache --show-stats && ccache --evict-older-than 900s # keep what this build used
 
     - name: Unit tests
       run: ctest --test-dir bld/linux --output-on-failure
@@ -70,7 +94,18 @@ jobs:
         fetch-depth: 0
 
     - name: Install dependencies
-      run: brew install ninja sdl3
+      run: brew install ninja sdl3 ccache
+
+    - name: Compiler version
+      id: compiler
+      run: echo "id=$(c++ --version | cksum | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+    - name: Compiler cache
+      uses: actions/cache@v6
+      with:
+        path: .ccache
+        key: ccache-macos-${{ steps.compiler.outputs.id }}-${{ hashFiles('src/**', 'libs/**', 'test/**', 'tools/**', 'CMakeLists.txt', 'CMakePresets.json') }}
+        restore-keys: ccache-macos-${{ steps.compiler.outputs.id }}-
 
     - name: Configure
       run: cmake --preset macos
@@ -78,6 +113,9 @@ jobs:
     - name: Build
       id: build
       run: cmake --build --preset macos -- -k 0
+
+    - name: Compiler cache hits
+      run: ccache --show-stats && ccache --evict-older-than 900s # keep what this build used
 
     - name: Unit tests
       run: ctest --test-dir bld/macos --output-on-failure
@@ -113,6 +151,7 @@ jobs:
           ${{ matrix.pkg-prefix }}-cc
           ${{ matrix.pkg-prefix }}-cmake
           ${{ matrix.pkg-prefix }}-ninja
+          ${{ matrix.pkg-prefix }}-ccache
           ${{ matrix.pkg-prefix }}-sdl3
           git
           diffutils
@@ -122,12 +161,26 @@ jobs:
       with:
         fetch-depth: 0
 
+    - name: Compiler version
+      id: compiler
+      run: echo "id=$(c++ --version | cksum | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+    - name: Compiler cache
+      uses: actions/cache@v6
+      with:
+        path: .ccache
+        key: ccache-${{ matrix.msystem }}-${{ steps.compiler.outputs.id }}-${{ hashFiles('src/**', 'libs/**', 'test/**', 'tools/**', 'CMakeLists.txt', 'CMakePresets.json') }}
+        restore-keys: ccache-${{ matrix.msystem }}-${{ steps.compiler.outputs.id }}-
+
     - name: Configure
       run: cmake --preset windows
 
     - name: Build
       id: build
       run: cmake --build --preset windows -- -k 0
+
+    - name: Compiler cache hits
+      run: ccache --show-stats && ccache --evict-older-than 900s # keep what this build used
 
     - name: Unit tests
       run: ctest --test-dir bld/windows --output-on-failure
