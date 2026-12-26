@@ -40,8 +40,10 @@ constexpr size_t kHeader = 14;
 constexpr size_t kMinFrame = 60;
 constexpr size_t kMaxFrame = 1514;
 
+#if HAVE_SLIRP
 /* A real card has little memory: it drops what the guest doesn't take in time */
 constexpr size_t kMaxWaiting = 32;
+#endif
 
 /* The address the SLIP network uses for the guest too */
 constexpr uint8_t kGuestMAC[6] = {0x52, 0x55, 0x0A, 0x00, 0x02, 0x0F};
