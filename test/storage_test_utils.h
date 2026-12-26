@@ -80,25 +80,24 @@ inline Bytes Pattern(size_t size, uint32_t seed)
 	return bytes;
 }
 
-/* False if this disk can't: the caller should skip its test.  Windows would
-   write all the zeros of a file that isn't marked as sparse. */
+/* False if this disk can't: the caller should skip its test.  Not with
+   resize_file(), which writes all the zeros in the C library of Windows x64. */
 inline bool MakeSparse(const std::filesystem::path &path, uint64_t size)
 {
+	std::ofstream(path, std::ios::binary | std::ios::app).flush(); // create it if needed
 #ifdef _WIN32
 	const HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-									  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+									  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (handle == INVALID_HANDLE_VALUE) return false;
 	DWORD unused = 0;
 	const bool ok =
 		DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &unused, nullptr);
 	CloseHandle(handle);
 	if (!ok) return false;
-#else
-	std::ofstream(path, std::ios::binary | std::ios::app).flush();
 #endif
-	std::error_code ec;
-	std::filesystem::resize_file(path, size, ec);
-	return !ec;
+	auto file = storage::HostFile::open(path, storage::HostFile::Access::ReadWrite,
+										storage::HostFile::Lock::None);
+	return file && !file->resize(size);
 }
 
 /* What a killed program does: nothing more */
