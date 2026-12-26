@@ -1,0 +1,160 @@
+/* Copy-on-write disks: what is written to a disk goes to a file of its own,
+   the COW file, and its image stays as it is until flush().
+
+	   recover()  first: applies what a crash left behind for this image
+	   open()     then read() and write() instead of using the image
+	   flush()    or discard(), at the end
+
+   Destroying a CowFile without either is what a crash does: the file stays, and
+   recover() deals with it.  See docs/features/COW.md. */
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <system_error>
+#include <thread>
+#include <vector>
+
+#include "storage/cow_header.h"
+#include "storage/host_file.h"
+
+namespace storage
+{
+
+struct CowError
+{
+	enum class Kind
+	{
+		Failed, // the host refused something, see code
+		InUse,	// by another program
+		Damaged,
+		OriginalMissing,
+		OriginalChanged,
+		NeedsRecovery, // changes are left from before: recover() first
+		NotAllowed
+	};
+	Kind kind = Kind::Failed;
+	std::string message; // for the user; names the files
+	std::error_code code;
+};
+
+template <typename T> using CowResult = std::expected<T, CowError>;
+
+class CowFile
+{
+public:
+	// Starts with no changes.  The COW file goes in the folder, which is created
+	// if needed.
+	static CowResult<std::unique_ptr<CowFile>>
+	open(const std::filesystem::path &image, const std::filesystem::path &folder, CowMode mode);
+	// Based on another COW file, which is frozen: it can't be written any more.
+	// In discard mode, because flushing would change the image under the others
+	// that are based on it (COW.md, section 9).
+	static CowResult<std::unique_ptr<CowFile>> openOn(std::shared_ptr<CowFile> original,
+													  const std::filesystem::path &folder);
+	// Goes on with an existing COW file, if what it is based on is still the same
+	static CowResult<std::unique_ptr<CowFile>> reopen(const std::filesystem::path &path);
+
+	struct Recovery
+	{
+		int flushed = 0;
+		int deleted = 0;
+		// Not for this image, as far as we can tell, but the user should know:
+		// damaged files, and changes whose image is gone
+		std::vector<CowError> leftAlone;
+	};
+	// Flushes the changes left for this image, and deletes the discarded ones of
+	// any image.  After an error, the image must not be used: it would lose them.
+	static CowResult<Recovery> recover(const std::filesystem::path &image,
+									   const std::filesystem::path &folder);
+
+	~CowFile();
+	CowFile(const CowFile &) = delete;
+	CowFile &operator=(const CowFile &) = delete;
+
+	// An error comes with how much was done before it.  Disks don't grow: past
+	// the end is an error too.
+	struct Transfer
+	{
+		size_t done = 0;
+		std::error_code error;
+	};
+	Transfer read(uint64_t offset, std::span<uint8_t> buffer) const;
+	Transfer write(uint64_t offset, std::span<const uint8_t> data);
+
+	uint64_t size() const { return header_.diskSize; }
+	CowMode mode() const { return isReadOnly_ ? CowMode::Flush : header_.mode; }
+	// Flush mode, with an image that can't be written.  flush() has nothing to do.
+	bool isReadOnly() const { return isReadOnly_; }
+	const std::filesystem::path &path() const { return path_; }
+
+	// Both end the use of this disk, and are refused while others are based on it.
+	// After a failed flush, nothing is lost: it can be done again, here or by
+	// recover().
+	CowResult<void> flush();
+	CowResult<void> discard();
+
+	// The checksum of the image is computed by a thread, from the first write on.
+	// This waits for it.
+	void finishChecksum();
+
+private:
+	explicit CowFile(HostFile file);
+
+	static CowResult<std::unique_ptr<CowFile>> create(const std::filesystem::path &folder,
+													  CowHeader header);
+	static CowResult<std::unique_ptr<CowFile>> load(const std::filesystem::path &path,
+													bool asOriginal);
+	static CowResult<bool> flushLeftover(const std::filesystem::path &path,
+										 const std::filesystem::path &image);
+	CowResult<void> loadTable();
+	CowResult<void> attachImage(const std::filesystem::path &image, bool asOriginal);
+	CowResult<void> attachCowFile();
+	void attach(std::shared_ptr<CowFile> original);
+	CowResult<void> checkImage() const;
+
+	uint64_t pieceCount() const;
+	uint64_t placeOffset(uint32_t place) const;
+	size_t runLength(uint64_t offset, size_t wanted) const;
+	std::error_code readRun(uint64_t offset, std::span<uint8_t> buffer) const;
+	std::error_code readOriginal(uint64_t offset, std::span<uint8_t> buffer) const;
+	std::error_code writePart(uint64_t offset, std::span<const uint8_t> data);
+	std::error_code addPiece(uint64_t offset, std::span<const uint8_t> data);
+
+	CowResult<void> checkEnd() const;
+	std::error_code applyChanges();
+	CowResult<void> finish();
+	void release();
+
+	void startChecksum();
+	void stopChecksum();
+	void computeChecksum();
+
+	std::filesystem::path path_;
+	std::optional<HostFile> file_; // none once flushed or discarded
+	CowHeader header_;
+	std::vector<uint32_t> table_; // for each piece: 0, or its place counted from 1
+	uint32_t usedPlaces_ = 0;
+
+	/* One of the two */
+	std::optional<HostFile> image_;
+	std::shared_ptr<CowFile> original_;
+
+	bool canWriteImage_ = false;
+	bool isReadOnly_ = false;
+	bool isFrozen_ = false;
+	int basedOnThis_ = 0;
+
+	/* While it runs, only this thread writes the header */
+	std::thread checksumThread_;
+	std::atomic<bool> stopChecksum_ = false;
+};
+
+} // namespace storage

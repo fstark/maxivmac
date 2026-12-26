@@ -1,0 +1,760 @@
+/*
+	cow_file.cpp — copy-on-write disks.
+
+	The file is a header (cow_header.h), a table with one 32-bit entry per
+	piece of the disk, then the changed pieces in the order they were first
+	written.  A piece is written before its table entry, so a kill between the
+	two leaves a piece that nobody refers to, and nothing wrong.
+*/
+
+#include "storage/cow_file.h"
+#include "core/md5.h"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <string_view>
+#include <utility>
+
+namespace fs = std::filesystem;
+
+namespace storage
+{
+
+namespace
+{
+
+constexpr uint32_t kPieceSize = 4096;
+constexpr uint64_t kEntrySize = 4;
+constexpr uint64_t kTableOffset = CowHeader::kSize;
+/* How much of an image is read or written at once */
+constexpr size_t kLargeTransfer = 1024 * 1024;
+constexpr std::string_view kExtension = ".cow";
+
+using Kind = CowError::Kind;
+using Problem = CowHeader::Problem;
+using State = CowHeader::State;
+using OriginalKind = CowHeader::OriginalKind;
+
+/* ── Paths and errors ─────────────────────────────────── */
+
+/* path::string() depends on the code page on Windows */
+std::string Utf8FromPath(const fs::path &path)
+{
+	const std::u8string text = path.u8string();
+	return {text.begin(), text.end()};
+}
+
+fs::path PathFromUtf8(std::string_view text)
+{
+	return {std::u8string(text.begin(), text.end())};
+}
+
+std::string Quoted(const fs::path &path)
+{
+	return "'" + Utf8FromPath(path) + "'";
+}
+
+fs::path FullPath(const fs::path &path)
+{
+	std::error_code ec;
+	fs::path full = fs::canonical(path, ec);
+	if (!ec) return full;
+	full = fs::absolute(path, ec);
+	return ec ? path : full;
+}
+
+std::unexpected<CowError> Fail(Kind kind, std::string message, std::error_code code = {})
+{
+	if (code) message += ": " + code.message();
+	return std::unexpected(CowError{kind, std::move(message), code});
+}
+
+/* For a file that can't be opened */
+std::unexpected<CowError> FailToOpen(std::string_view what, const fs::path &path,
+									 std::error_code code, Kind ifMissing)
+{
+	const std::string name = std::string(what) + " " + Quoted(path);
+	if (IsInUse(code)) return Fail(Kind::InUse, name + " is in use by another program");
+	if (code == std::errc::no_such_file_or_directory) return Fail(ifMissing, name + " is missing");
+	return Fail(Kind::Failed, "Cannot open " + name, code);
+}
+
+CowError ErrorFor(Problem problem, const fs::path &path)
+{
+	const std::string name = "The file of disk changes " + Quoted(path);
+	switch (problem)
+	{
+		case Problem::Unfinished:
+			return {Kind::Damaged, name + " is empty", {}};
+		case Problem::NewerVersion:
+			return {Kind::Damaged, name + " was made by another version of maxivmac", {}};
+		case Problem::Unreadable:
+			return {Kind::Failed, name + " can't be read", {}};
+		case Problem::Damaged:
+			break;
+	}
+	return {Kind::Damaged, name + " is damaged", {}};
+}
+
+/* ── Images ───────────────────────────────────────────── */
+
+struct OpenedImage
+{
+	HostFile file;
+	bool canWrite;
+};
+
+bool IsWriteRefused(std::error_code ec)
+{
+	return ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted ||
+		   ec == std::errc::read_only_file_system;
+}
+
+CowResult<OpenedImage> OpenImage(const fs::path &path, bool wantWrite)
+{
+	if (wantWrite)
+	{
+		auto file = HostFile::open(path, HostFile::Access::ReadWrite, HostFile::Lock::Exclusive);
+		if (file) return OpenedImage{std::move(*file), true};
+		if (!IsWriteRefused(file.error()))
+			return FailToOpen("The disk image", path, file.error(), Kind::OriginalMissing);
+	}
+	auto file = HostFile::open(path, HostFile::Access::ReadOnly, HostFile::Lock::Shared);
+	if (!file) return FailToOpen("The disk image", path, file.error(), Kind::OriginalMissing);
+	return OpenedImage{std::move(*file), false};
+}
+
+/* Nothing if it can't be read, or was told to stop */
+std::optional<CowHeader::Checksum> ChecksumOf(const HostFile &file,
+											  const std::atomic<bool> *stop = nullptr)
+{
+	const auto size = file.size();
+	if (!size) return std::nullopt;
+
+	md5_impl::MD5Context context;
+	md5_impl::md5_init(&context);
+	std::vector<uint8_t> buffer(kLargeTransfer);
+	for (uint64_t offset = 0; offset < *size; offset += buffer.size())
+	{
+		if (stop != nullptr && *stop) return std::nullopt;
+		buffer.resize(static_cast<size_t>(std::min<uint64_t>(kLargeTransfer, *size - offset)));
+		if (file.read(offset, buffer)) return std::nullopt;
+		md5_impl::md5_update(&context, buffer.data(), buffer.size());
+	}
+	CowHeader::Checksum sum{};
+	md5_impl::md5_final(&context, sum.data());
+	return sum;
+}
+
+/* ── The folder ───────────────────────────────────────── */
+
+struct FoundFile
+{
+	fs::path path;
+	std::expected<CowHeader, Problem> header;
+};
+
+/* Reads the headers without a lock: the files may be in use */
+CowResult<std::vector<FoundFile>> ListCowFiles(const fs::path &folder)
+{
+	std::vector<FoundFile> found;
+	std::error_code ec;
+	fs::directory_iterator it(folder, ec);
+	if (ec == std::errc::no_such_file_or_directory) return found;
+	for (; !ec && it != fs::directory_iterator(); it.increment(ec))
+	{
+		const fs::path &path = it->path();
+		if (path.extension() != kExtension) continue;
+		auto file = HostFile::open(path, HostFile::Access::ReadOnly, HostFile::Lock::None);
+		if (file)
+			found.push_back({path, CowHeader::readFrom(*file)});
+		else if (file.error() != std::errc::no_such_file_or_directory) // just deleted
+			found.push_back({path, std::unexpected(Problem::Unreadable)});
+	}
+	if (ec) return Fail(Kind::Failed, "Cannot read the folder " + Quoted(folder), ec);
+	return found;
+}
+
+/* Holds nothing that anybody could want, unless a program is using it */
+bool IsDisposable(const std::expected<CowHeader, Problem> &header)
+{
+	if (!header) return header.error() == Problem::Unfinished;
+	return header->mode == CowMode::Discard || header->state == State::Done;
+}
+
+bool DeleteIfDisposable(const fs::path &path)
+{
+	{
+		auto file = HostFile::open(path, HostFile::Access::ReadWrite, HostFile::Lock::Exclusive);
+		if (!file || !file->isLocked()) return false;
+		/* Again, now that nobody can change it */
+		if (!IsDisposable(CowHeader::readFrom(*file))) return false;
+	}
+	return !DeleteHostFile(path);
+}
+
+enum class Owner
+{
+	ThisImage,
+	OtherImage,
+	MissingImage
+};
+
+/* Whose changes are they?  By path, or by contents if the image was moved. */
+Owner OwnerOf(const CowHeader &header, const fs::path &image)
+{
+	/* Never flushed, see openOn() */
+	if (header.originalKind == OriginalKind::CowFile) return Owner::OtherImage;
+
+	std::error_code ec;
+	const fs::path recorded = PathFromUtf8(header.originalPath);
+	if (fs::exists(recorded, ec))
+		return fs::equivalent(recorded, image, ec) ? Owner::ThisImage : Owner::OtherImage;
+
+	if (!header.originalChecksum) return Owner::MissingImage;
+	const auto file = HostFile::open(image, HostFile::Access::ReadOnly, HostFile::Lock::None);
+	if (!file || file->size() != header.diskSize) return Owner::MissingImage;
+	return ChecksumOf(*file) == header.originalChecksum ? Owner::ThisImage : Owner::MissingImage;
+}
+
+CowError ErrorForMissingImage(const FoundFile &found)
+{
+	return {Kind::OriginalMissing,
+			"The disk image " + Quoted(PathFromUtf8(found.header->originalPath)) +
+				" is missing. Its changes are in " + Quoted(found.path),
+			{}};
+}
+
+std::string FileNameFor(const CowHeader::ID &id)
+{
+	constexpr std::string_view kDigits = "0123456789abcdef";
+	std::string name;
+	for (const uint8_t byte : id)
+	{
+		name += kDigits[byte >> 4];
+		name += kDigits[byte & 15];
+	}
+	return name.append(kExtension);
+}
+
+/* Where the original with this ID is: normally where it was */
+CowResult<fs::path> FindByID(const CowHeader::ID &id, const fs::path &recorded,
+							 const fs::path &folder)
+{
+	const auto file = HostFile::open(recorded, HostFile::Access::ReadOnly, HostFile::Lock::None);
+	if (file)
+	{
+		const auto header = CowHeader::readFrom(*file);
+		if (header && header->id == id) return recorded;
+	}
+	const auto files = ListCowFiles(folder);
+	if (!files) return std::unexpected(files.error());
+	for (const FoundFile &found : *files)
+	{
+		if (found.header && found.header->id == id) return found.path;
+	}
+	return Fail(Kind::OriginalMissing,
+				"The file of disk changes " + Quoted(recorded) + " is missing");
+}
+
+} // namespace
+
+/* ── Opening ──────────────────────────────────────────── */
+
+CowFile::CowFile(HostFile file) : path_(file.path()), file_(std::move(file)) {}
+
+CowFile::~CowFile()
+{
+	stopChecksum();
+	release();
+}
+
+/* A new COW file, with no changes and nothing attached yet */
+CowResult<std::unique_ptr<CowFile>> CowFile::create(const fs::path &folder, CowHeader header)
+{
+	std::error_code ec;
+	fs::create_directories(folder, ec);
+	if (ec) return Fail(Kind::Failed, "Cannot create the folder " + Quoted(folder), ec);
+
+	header.id = CowHeader::newID();
+	const fs::path path = FullPath(folder) / FileNameFor(header.id);
+	auto file = HostFile::open(path, HostFile::Access::CreateNew, HostFile::Lock::Exclusive);
+	if (!file) return Fail(Kind::Failed, "Cannot create " + Quoted(path), file.error());
+
+	std::unique_ptr<CowFile> cow(new CowFile(std::move(*file)));
+	cow->header_ = std::move(header);
+	cow->table_.resize(static_cast<size_t>(cow->pieceCount()));
+	/* The header last: until then, the file is known to hold nothing */
+	ec = cow->file_->resize(cow->placeOffset(1));
+	if (!ec) ec = cow->header_.writeTo(*cow->file_);
+	if (!ec) return cow;
+
+	cow.reset();
+	(void)DeleteHostFile(path);
+	return Fail(Kind::Failed, "Cannot create " + Quoted(path), ec);
+}
+
+CowResult<std::unique_ptr<CowFile>> CowFile::open(const fs::path &image, const fs::path &folder,
+												  CowMode mode)
+{
+	const fs::path fullPath = FullPath(image);
+	auto opened = OpenImage(fullPath, mode == CowMode::Flush);
+	if (!opened) return std::unexpected(opened.error());
+
+	/* Now that the image is locked, nobody else can leave changes for it */
+	const auto files = ListCowFiles(folder);
+	if (!files) return std::unexpected(files.error());
+	for (const FoundFile &found : *files)
+	{
+		if (found.header && !IsDisposable(found.header) &&
+			OwnerOf(*found.header, fullPath) == Owner::ThisImage)
+			return Fail(Kind::NeedsRecovery, "The disk image " + Quoted(fullPath) +
+												 " has unsaved changes in " + Quoted(found.path));
+	}
+
+	const auto size = opened->file.size();
+	const auto date = opened->file.modified();
+	if (!size) return Fail(Kind::Failed, "Cannot read " + Quoted(fullPath), size.error());
+	if (!date) return Fail(Kind::Failed, "Cannot read " + Quoted(fullPath), date.error());
+
+	CowHeader header;
+	/* Several emulators can use a read-only image.  Its COW file stays empty, and
+	   must not be taken for changes to flush. */
+	const bool isReadOnly = mode == CowMode::Flush && !opened->canWrite;
+	header.mode = isReadOnly ? CowMode::Discard : mode;
+	header.diskSize = *size;
+	header.originalPath = Utf8FromPath(fullPath);
+	header.originalDate = *date;
+	auto cow = create(folder, std::move(header));
+	if (!cow) return cow;
+	(*cow)->image_ = std::move(opened->file);
+	(*cow)->canWriteImage_ = opened->canWrite;
+	(*cow)->isReadOnly_ = isReadOnly;
+	return cow;
+}
+
+CowResult<std::unique_ptr<CowFile>> CowFile::openOn(std::shared_ptr<CowFile> original,
+													const fs::path &folder)
+{
+	if (!original->file_)
+		return Fail(Kind::NotAllowed, Quoted(original->path_) + " was flushed or discarded");
+
+	CowHeader header;
+	header.mode = CowMode::Discard;
+	header.diskSize = original->size();
+	header.originalKind = OriginalKind::CowFile;
+	header.originalPath = Utf8FromPath(original->path_);
+	header.originalID = original->header_.id;
+	auto cow = create(folder, std::move(header));
+	if (cow) (*cow)->attach(std::move(original));
+	return cow;
+}
+
+CowResult<std::unique_ptr<CowFile>> CowFile::reopen(const fs::path &path)
+{
+	return load(path, false);
+}
+
+/* "asOriginal": something else is based on it, so it is only read, and others
+   can read it too */
+CowResult<std::unique_ptr<CowFile>> CowFile::load(const fs::path &path, bool asOriginal)
+{
+	auto file =
+		HostFile::open(path, asOriginal ? HostFile::Access::ReadOnly : HostFile::Access::ReadWrite,
+					   asOriginal ? HostFile::Lock::Shared : HostFile::Lock::Exclusive);
+	if (!file)
+		return FailToOpen("The file of disk changes", path, file.error(), Kind::OriginalMissing);
+	auto header = CowHeader::readFrom(*file);
+	if (!header) return std::unexpected(ErrorFor(header.error(), path));
+	if (header->state == State::Done)
+		return Fail(Kind::NotAllowed, Quoted(path) + " was flushed or discarded");
+
+	std::unique_ptr<CowFile> cow(new CowFile(std::move(*file)));
+	cow->header_ = std::move(*header);
+	cow->isFrozen_ = asOriginal;
+	auto result = cow->loadTable();
+	if (result)
+	{
+		result = cow->header_.originalKind == OriginalKind::CowFile
+					 ? cow->attachCowFile()
+					 : cow->attachImage(PathFromUtf8(cow->header_.originalPath), asOriginal);
+	}
+	if (!result) return std::unexpected(result.error());
+	return cow;
+}
+
+CowResult<void> CowFile::loadTable()
+{
+	const CowError damaged = ErrorFor(Problem::Damaged, path_);
+	const auto fileSize = file_->size();
+	if (!fileSize) return Fail(Kind::Failed, "Cannot read " + Quoted(path_), fileSize.error());
+	/* Before allocating anything of that size */
+	if (*fileSize < placeOffset(1)) return std::unexpected(damaged);
+
+	std::vector<uint8_t> bytes(static_cast<size_t>(pieceCount() * kEntrySize));
+	if (auto ec = file_->read(kTableOffset, bytes))
+		return Fail(Kind::Failed, "Cannot read " + Quoted(path_), ec);
+
+	const uint64_t places = (*fileSize - placeOffset(1)) / kPieceSize;
+	std::vector<bool> isUsed(static_cast<size_t>(places) + 1);
+	table_.resize(static_cast<size_t>(pieceCount()));
+	for (size_t i = 0; i < table_.size(); ++i)
+	{
+		const uint8_t *entry = &bytes[i * kEntrySize];
+		const uint32_t place = uint32_t{entry[0]} | (uint32_t{entry[1]} << 8) |
+							   (uint32_t{entry[2]} << 16) | (uint32_t{entry[3]} << 24);
+		if (place == 0) continue;
+		/* Past the end if the file was cut off, twice if it is damaged */
+		if (place > places || isUsed[place]) return std::unexpected(damaged);
+		isUsed[place] = true;
+		table_[i] = place;
+		usedPlaces_ = std::max(usedPlaces_, place);
+	}
+	return {};
+}
+
+CowResult<void> CowFile::attachImage(const fs::path &image, bool asOriginal)
+{
+	auto opened = OpenImage(image, mode() == CowMode::Flush && !asOriginal);
+	if (!opened) return std::unexpected(opened.error());
+	image_ = std::move(opened->file);
+	canWriteImage_ = opened->canWrite;
+	return checkImage();
+}
+
+CowResult<void> CowFile::attachCowFile()
+{
+	const auto path =
+		FindByID(header_.originalID, PathFromUtf8(header_.originalPath), path_.parent_path());
+	if (!path) return std::unexpected(path.error());
+	auto original = load(*path, true);
+	if (!original) return std::unexpected(original.error());
+	if ((*original)->size() != size()) return std::unexpected(ErrorFor(Problem::Damaged, path_));
+	attach(std::move(*original));
+	return {};
+}
+
+void CowFile::attach(std::shared_ptr<CowFile> original)
+{
+	original_ = std::move(original);
+	original_->isFrozen_ = true;
+	++original_->basedOnThis_;
+}
+
+/* Is it still the image that the changes were made for? */
+CowResult<void> CowFile::checkImage() const
+{
+	const auto changed = [this]
+	{
+		return Fail(Kind::OriginalChanged, "The disk image " + Quoted(image_->path()) +
+											   " was changed since " + Quoted(path_) +
+											   " was made from it");
+	};
+	if (image_->size() != size()) return changed();
+	/* An interrupted flush has changed the date and the contents */
+	if (header_.state == State::Flushing) return {};
+	if (image_->modified() == header_.originalDate) return {};
+	if (header_.originalChecksum && ChecksumOf(*image_) == header_.originalChecksum) return {};
+	return changed();
+}
+
+/* ── Reading and writing ──────────────────────────────── */
+
+uint64_t CowFile::pieceCount() const
+{
+	return size() / kPieceSize + (size() % kPieceSize != 0 ? 1 : 0);
+}
+
+/* The pieces start at a multiple of their size, after the table */
+uint64_t CowFile::placeOffset(uint32_t place) const
+{
+	const uint64_t tablePieces = (pieceCount() * kEntrySize + kPieceSize - 1) / kPieceSize;
+	return kTableOffset + (tablePieces + place - 1) * kPieceSize;
+}
+
+/* How much can be read at once: pieces that are together in the COW file, or
+   that are all unchanged */
+size_t CowFile::runLength(uint64_t offset, size_t wanted) const
+{
+	auto piece = static_cast<size_t>(offset / kPieceSize);
+	size_t length = kPieceSize - static_cast<size_t>(offset % kPieceSize);
+	while (length < wanted)
+	{
+		const uint32_t next = table_[piece] == 0 ? 0 : table_[piece] + 1;
+		if (table_[++piece] != next) break;
+		length += kPieceSize;
+	}
+	return std::min(length, wanted);
+}
+
+std::error_code CowFile::readOriginal(uint64_t offset, std::span<uint8_t> buffer) const
+{
+	return image_ ? image_->read(offset, buffer) : original_->read(offset, buffer).error;
+}
+
+std::error_code CowFile::readRun(uint64_t offset, std::span<uint8_t> buffer) const
+{
+	const uint32_t place = table_[static_cast<size_t>(offset / kPieceSize)];
+	if (place == 0) return readOriginal(offset, buffer);
+	return file_->read(placeOffset(place) + offset % kPieceSize, buffer);
+}
+
+CowFile::Transfer CowFile::read(uint64_t offset, std::span<uint8_t> buffer) const
+{
+	Transfer transfer;
+	if (!file_) return {0, std::make_error_code(std::errc::bad_file_descriptor)};
+	while (transfer.done < buffer.size())
+	{
+		const uint64_t at = offset + transfer.done;
+		if (at >= size()) return {transfer.done, std::make_error_code(std::errc::invalid_argument)};
+		const auto wanted =
+			static_cast<size_t>(std::min<uint64_t>(buffer.size() - transfer.done, size() - at));
+		const size_t length = runLength(at, wanted);
+		transfer.error = readRun(at, buffer.subspan(transfer.done, length));
+		if (transfer.error) break;
+		transfer.done += length;
+	}
+	return transfer;
+}
+
+/* The first write to a piece: "data" is inside it, the rest is copied */
+std::error_code CowFile::addPiece(uint64_t offset, std::span<const uint8_t> data)
+{
+	const uint64_t index = offset / kPieceSize;
+	const uint64_t start = index * kPieceSize;
+	std::array<uint8_t, kPieceSize> piece{};
+	/* The last piece may go past the end of the disk */
+	const auto inDisk = static_cast<size_t>(std::min<uint64_t>(kPieceSize, size() - start));
+	if (data.size() < inDisk)
+	{
+		if (auto ec = readOriginal(start, std::span(piece).first(inDisk))) return ec;
+	}
+	std::memcpy(piece.data() + (offset - start), data.data(), data.size());
+
+	const uint32_t place = usedPlaces_ + 1;
+	if (auto ec = file_->write(placeOffset(place), piece)) return ec;
+	/* From here on the place is taken, even if its entry can't be written: we
+	   don't know how much of it was */
+	usedPlaces_ = place;
+	const std::array<uint8_t, kEntrySize> entry = {
+		static_cast<uint8_t>(place), static_cast<uint8_t>(place >> 8),
+		static_cast<uint8_t>(place >> 16), static_cast<uint8_t>(place >> 24)};
+	if (auto ec = file_->write(kTableOffset + index * kEntrySize, entry)) return ec;
+	table_[static_cast<size_t>(index)] = place;
+	startChecksum();
+	return {};
+}
+
+std::error_code CowFile::writePart(uint64_t offset, std::span<const uint8_t> data)
+{
+	const uint32_t place = table_[static_cast<size_t>(offset / kPieceSize)];
+	if (place == 0) return addPiece(offset, data);
+	return file_->write(placeOffset(place) + offset % kPieceSize, data);
+}
+
+CowFile::Transfer CowFile::write(uint64_t offset, std::span<const uint8_t> data)
+{
+	Transfer transfer;
+	if (!file_) return {0, std::make_error_code(std::errc::bad_file_descriptor)};
+	if (isReadOnly_ || isFrozen_)
+		return {0, std::make_error_code(std::errc::read_only_file_system)};
+	while (transfer.done < data.size())
+	{
+		const uint64_t at = offset + transfer.done;
+		if (at >= size()) return {transfer.done, std::make_error_code(std::errc::invalid_argument)};
+		const uint64_t length = std::min(
+			{uint64_t{data.size() - transfer.done}, size() - at, kPieceSize - at % kPieceSize});
+		transfer.error = writePart(at, data.subspan(transfer.done, static_cast<size_t>(length)));
+		if (transfer.error) break;
+		transfer.done += static_cast<size_t>(length);
+	}
+	return transfer;
+}
+
+/* ── The checksum of the image ────────────────────────── */
+
+void CowFile::startChecksum()
+{
+	if (checksumThread_.joinable() || !image_ || mode() != CowMode::Flush ||
+		header_.state != State::Open || header_.originalChecksum)
+		return;
+	checksumThread_ = std::thread(&CowFile::computeChecksum, this);
+}
+
+void CowFile::computeChecksum()
+{
+	const auto sum = ChecksumOf(*image_, &stopChecksum_);
+	/* A program that ignores our lock may have changed the image: the checksum
+	   would then accept what the date refuses */
+	if (!sum || image_->modified() != header_.originalDate) return;
+	header_.originalChecksum = sum;
+	(void)header_.writeTo(*file_); // without it, the date alone decides
+}
+
+void CowFile::finishChecksum()
+{
+	if (checksumThread_.joinable()) checksumThread_.join();
+}
+
+void CowFile::stopChecksum()
+{
+	stopChecksum_ = true;
+	finishChecksum();
+	stopChecksum_ = false;
+}
+
+/* ── The end ──────────────────────────────────────────── */
+
+CowResult<void> CowFile::checkEnd() const
+{
+	if (!file_) return Fail(Kind::NotAllowed, Quoted(path_) + " was already flushed or discarded");
+	if (basedOnThis_ > 0)
+		return Fail(Kind::NotAllowed, "Other disk changes are based on " + Quoted(path_));
+	return {};
+}
+
+/* Copies the changed pieces to the image, in the order of the disk */
+std::error_code CowFile::applyChanges()
+{
+	std::vector<uint8_t> buffer;
+	for (size_t i = 0; i < table_.size();)
+	{
+		size_t end = i;
+		while (end < table_.size() && table_[end] != 0 && end - i < kLargeTransfer / kPieceSize)
+			++end;
+		if (end == i)
+		{
+			++i;
+			continue;
+		}
+		const uint64_t offset = uint64_t{i} * kPieceSize;
+		const uint64_t length = std::min<uint64_t>((end - i) * kPieceSize, size() - offset);
+		buffer.resize(static_cast<size_t>(length));
+		if (auto ec = read(offset, buffer).error) return ec;
+		if (auto ec = image_->write(offset, buffer)) return ec;
+		i = end;
+	}
+	return image_->sync();
+}
+
+CowResult<void> CowFile::flush()
+{
+	if (isReadOnly_) return discard();
+	if (auto allowed = checkEnd(); !allowed) return allowed;
+	if (mode() != CowMode::Flush)
+		return Fail(Kind::NotAllowed, "The changes in " + Quoted(path_) + " are to be discarded");
+	stopChecksum();
+	/* An image that didn't change keeps its date */
+	if (usedPlaces_ == 0) return finish();
+	if (!canWriteImage_)
+		return Fail(Kind::Failed,
+					"Cannot write the changes in " + Quoted(path_) + " to the disk image " +
+						Quoted(image_->path()),
+					std::make_error_code(std::errc::permission_denied));
+	if (auto same = checkImage(); !same) return same;
+
+	const auto failed = [this](std::error_code ec)
+	{
+		return Fail(Kind::Failed,
+					"Cannot write to the disk image " + Quoted(image_->path()) +
+						". The changes are still in " + Quoted(path_),
+					ec);
+	};
+	header_.state = State::Flushing;
+	if (auto ec = header_.writeTo(*file_)) return failed(ec);
+	if (auto ec = file_->sync()) return failed(ec);
+	(void)SyncFolder(path_.parent_path()); // some file systems can't
+	if (auto ec = applyChanges()) return failed(ec);
+	return finish();
+}
+
+CowResult<void> CowFile::discard()
+{
+	if (auto allowed = checkEnd(); !allowed) return allowed;
+	stopChecksum();
+	return finish();
+}
+
+/* The changes must never be applied after this, even if the deletion fails:
+   somebody may use the image in between.  Hence the mark. */
+CowResult<void> CowFile::finish()
+{
+	header_.state = State::Done;
+	const bool isMarked = !header_.writeTo(*file_);
+	file_.reset();
+	/* The image stays locked until the COW file is gone */
+	const std::error_code ec = DeleteHostFile(path_);
+	release();
+	if (ec && !isMarked) return Fail(Kind::Failed, "Cannot delete " + Quoted(path_), ec);
+	return {};
+}
+
+void CowFile::release()
+{
+	file_.reset();
+	image_.reset();
+	if (original_) --original_->basedOnThis_;
+	original_.reset();
+}
+
+/* ── After a crash ────────────────────────────────────── */
+
+/* True if there were changes to flush */
+CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &image)
+{
+	auto file = HostFile::open(path, HostFile::Access::ReadWrite, HostFile::Lock::Exclusive);
+	if (!file && file.error() == std::errc::no_such_file_or_directory)
+		return false; // another program was faster
+	if (!file) return FailToOpen("The file of disk changes", path, file.error(), Kind::Failed);
+	if (!file->isLocked())
+		return Fail(Kind::InUse, "Cannot know if another program uses " + Quoted(path) +
+									 ": its disk has no locks");
+	auto header = CowHeader::readFrom(*file);
+	if (!header) return std::unexpected(ErrorFor(header.error(), path));
+
+	std::unique_ptr<CowFile> cow(new CowFile(std::move(*file)));
+	cow->header_ = std::move(*header);
+	if (auto loaded = cow->loadTable(); !loaded) return std::unexpected(loaded.error());
+	/* Without changes, it doesn't matter what became of the image */
+	const bool hasChanges = cow->usedPlaces_ != 0 && cow->header_.state != State::Done;
+	CowResult<void> result;
+	if (hasChanges) result = cow->attachImage(image, false);
+	if (result) result = hasChanges ? cow->flush() : cow->finish();
+	if (!result) return std::unexpected(result.error());
+	return hasChanges;
+}
+
+CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::path &folder)
+{
+	const fs::path fullPath = FullPath(image);
+	const auto files = ListCowFiles(folder);
+	if (!files) return std::unexpected(files.error());
+
+	Recovery recovery;
+	for (const FoundFile &found : *files)
+	{
+		if (IsDisposable(found.header))
+		{
+			recovery.deleted += DeleteIfDisposable(found.path) ? 1 : 0;
+			continue;
+		}
+		if (!found.header)
+		{
+			recovery.leftAlone.push_back(ErrorFor(found.header.error(), found.path));
+			continue;
+		}
+		const Owner owner = OwnerOf(*found.header, fullPath);
+		if (owner == Owner::ThisImage)
+		{
+			const auto flushed = flushLeftover(found.path, fullPath);
+			if (!flushed) return std::unexpected(flushed.error());
+			++(*flushed ? recovery.flushed : recovery.deleted);
+		}
+		else if (owner == Owner::MissingImage)
+			recovery.leftAlone.push_back(ErrorForMissingImage(found));
+	}
+	return recovery;
+}
+
+} // namespace storage
