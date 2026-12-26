@@ -40,6 +40,13 @@ static uint16_t s_ascFifoOut = 0;
 static uint16_t s_ascFifoInA = 0;
 static uint16_t s_ascFifoInB = 0;
 static bool s_ascPlaying = false;
+static uint16_t s_lastSample = kCenterSound; /* before the volume */
+
+bool ASCDevice::playingStartupSound() const
+{
+	auto *via1 = rig_->findDevice<VIA1Device>();
+	return 2 == s_soundReg801 && via1 && via1->measuringCPU();
+}
 
 static void ASC_RecalcStatus()
 {
@@ -633,7 +640,12 @@ void ASCDevice::subTick(int SubTick)
 					s_ascSampBuff[0x0600 + i3];
 
 
-				*p++ = v << 6; /* four 8-bit samples to one of 16 bits */
+				/*
+					Software for this version of the chip stores each voice at
+					a quarter of the range, centred on 0x20, so the sum of the
+					four is one 8-bit sample.
+				*/
+				*p++ = (v > 0xFF ? 0xFF : v) << 8;
 			}
 
 			do_put_mem_long(s_ascChanA[0].phase, phase0);
@@ -643,11 +655,15 @@ void ASCDevice::subTick(int SubTick)
 		}
 		else
 		{
+			/* Often switched off in the middle of a wave: fade, don't jump */
+			int32_t level = (int32_t)s_lastSample - kCenterSound;
 			for (i = 0; i < actL; i++)
 			{
-				*p++ = kCenterSound;
+				level = level * 31 / 32;
+				*p++ = (RawSoundSample)(kCenterSound + level);
 			}
 		}
+		if (actL > 0) s_lastSample = p[-1];
 
 
 		if (SoundVolume < 7)

@@ -600,6 +600,21 @@ t_audio_out() {
 }
 run audio_out t_audio_out
 
+# The Mac II ROM fades its startup sound with a CPU loop, so it must play at 1x
+# even when the Mac is faster.  It lasts 1.5 s, or 92 ticks, around silence.
+t_startup_sound() {
+	begin startup_sound time
+	emu MacII time --audio-out=boot.wav
+	expect_rc 0
+	[ "$(loud "$T/cwd/boot.wav" 80 8)" -gt 2000 ] || fail "the startup sound is too short"
+	[ "$(loud "$T/cwd/boot.wav" 100 20)" = 0 ] || fail "the startup sound doesn't stop"
+	mean="$(tail -c +45 "$T/cwd/boot.wav" | head -c $((20 * 740)) | od -An -v -t d2 |
+		awk '{ for (i = 1; i <= NF; i++) { s += $i; n++ } } END { printf "%d", s / n }')"
+	near "$mean" 0 1000 "average level of the startup sound"
+	end
+}
+run startup_sound t_startup_sound
+
 # ── Disk cost (#40) ────────────────────────────────────────────────────
 
 # The script times, on an idle Mac: a read of 100 KB, a write, a read of 512
