@@ -823,6 +823,26 @@ TEST_CASE("duration parse invalid")
 	CHECK_FALSE(ParseDuration("5x", 8'000'000, c));
 }
 
+TEST_CASE("duration too long is refused, not wrapped")
+{
+	uint64_t c = 7;
+	const uint64_t hz = 501'000'000;
+	for (const char *text : {"40000000000s", "99999999999999999999", "18446744073709551615",
+							 "9223372036855M", "-5s", " 5s", "+5s"})
+		CHECK_FALSE(ParseDuration(text, hz, c));
+	for (const char *text : {"40000000000s", "99999999999999999999s", "$FFFFFFFFFFFFFFFF"})
+		CHECK(ParseDurationArg(Tokenize(text), 0, hz, c) == 0);
+	CHECK(c == 7);
+
+	// Milliseconds go as far as seconds
+	uint64_t s = 0;
+	REQUIRE(ParseDuration("10000000000s", hz, s));
+	CHECK(ParseDuration("10000000000000ms", hz, c));
+	CHECK(c == s);
+	CHECK(ParseDuration("1500ms", hz, c));
+	CHECK(c == 751'500'000);
+}
+
 TEST_CASE("duration format seconds")
 {
 	CHECK(FormatDuration(40'000'000, 8'000'000) == "5s");

@@ -5,6 +5,7 @@
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
 #include "debugger/cmd_util.h"
+#include "debugger/duration.h"
 #include "debugger/symbols.h"
 #include "debugger/settings.h"
 #include "debugger/bp_text.h"
@@ -138,7 +139,7 @@ static bool BreakOnCount(Debugger &dbg, const std::vector<Token> &args)
 	{
 		const bool relative = args.size() >= 2 && args[1].isOperator("+");
 		const size_t i = relative ? 2 : 1;
-		if (i >= args.size() || !args[i].isNumber())
+		if (i >= args.size() || !args[i].isNumberUpTo(kMaxDuration))
 		{
 			dbg.usage("break cycle <N> or break cycle +<N>");
 			return true;

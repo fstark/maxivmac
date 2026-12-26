@@ -16,13 +16,17 @@
 #include <string_view>
 #include <vector>
 
+// The longest duration, in scaled cycles: centuries.  Added to the current time, it
+// can't wrap round.
+inline constexpr uint64_t kMaxDuration = UINT64_MAX / 2;
+
 // Parse a human-readable duration into a scaled cycle count.
 // Accepts:
 //   "5s", "500ms"    — emulated time, converted with clockHz
 //   "5M", "100k"     — SI multipliers on raw scaled cycle counts
 //   "40000000"       — raw scaled cycle count
 //   "off", "none", "0" — returns 0 (meaning infinite/disabled)
-// Returns true on success.
+// Returns true on success, false for anything else or above kMaxDuration.
 bool ParseDuration(std::string_view text, uint64_t clockHz,
 				   uint64_t &outCycles);
 
