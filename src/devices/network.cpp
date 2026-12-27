@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
 
 EthernetAddress Network::plug(NetworkAdapter &adapter)
 {
@@ -43,5 +44,7 @@ void Network::poll()
 
 bool Network::openPort(const PortForward &forward)
 {
-	return gateway_ && gateway_->openPort(forward);
+	if (gateway_) return gateway_->openPort(forward);
+	fprintf(stderr, "[NET] this build has no libslirp: no port is forwarded\n");
+	return false;
 }

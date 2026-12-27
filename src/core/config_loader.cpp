@@ -135,7 +135,7 @@ static unsigned parseTimeLimit(const std::string &s)
 	return static_cast<unsigned>(seconds);
 }
 
-// "--scsiN=PATH" or "--scsiN=cd:PATH", where arg starts with "--scsi"
+// "--scsiN=PATH", "--scsiN=cd:PATH" or "--scsiN=daynaport", where arg starts with "--scsi"
 static void parseScsiDevice(const char *arg, std::array<std::string, 7> &devices)
 {
 	const std::string_view option = arg;
@@ -146,8 +146,8 @@ static void parseScsiDevice(const char *arg, std::array<std::string, 7> &devices
 	if (path.empty())
 	{
 		fprintf(stderr,
-				"Error: a SCSI disk is --scsi0=PATH to --scsi6=PATH, or cd:PATH for a CD-ROM, "
-				"not '%s'\n",
+				"Error: a SCSI disk is --scsi0=PATH to --scsi6=PATH, cd:PATH for a CD-ROM, or "
+				"daynaport for an Ethernet card, not '%s'\n",
 				arg);
 		exit(kExitBadOption);
 	}
@@ -263,6 +263,8 @@ void PrintUsage(const char *progname)
 			"  --scsi3=cd:PATH  A SCSI CD-ROM drive, with a data disc: an ISO image, which is\n"
 			"                   never written.  --scsi3=cd: is an empty drive.  \"guest cd\" in\n"
 			"                   the debugger changes the disc.  The Mac needs Apple's driver\n"
+			"  --scsi4=daynaport  A DaynaPORT SCSI/Link: an Ethernet card, for a Mac that has\n"
+			"                   SCSI.  The Mac needs Dayna's driver\n"
 			"  --disk-cost=LATENCYms,RATE  Time of each disk read or write, e.g. 5ms,250 for\n"
 			"                   5 ms, then 250 KB/s (default: none).  \"off\" lets a script set\n"
 			"                   it later, with: set disk-cost 5ms,250\n"

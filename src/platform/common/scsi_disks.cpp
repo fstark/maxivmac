@@ -5,7 +5,11 @@
 #include "platform/common/scsi_disks.h"
 #include "core/config_loader.h"
 #include "core/rig.h"
+#include "core/ict_scheduler.h"
+#include "debugger/cmd_script.h"
+#include "devices/network.h"
 #include "devices/scsi.h"
+#include "devices/scsi_daynaport.h"
 #include "devices/scsi_disk.h"
 #include "platform/common/cd_drives.h"
 #include "platform/common/disk_image.h"
@@ -13,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -107,6 +112,20 @@ static bool AttachDisk(int id, const std::string &path)
 	return true;
 }
 
+/* An Ethernet adapter, on the network of the Mac */
+static bool AttachDaynaPort(int id)
+{
+	Network &network = TheNetwork();
+	if (!network.hasGateway())
+		fprintf(stderr, "[NET] --scsi%d=daynaport: this build has no libslirp, so the network "
+						"leads nowhere\n", id);
+	const auto now = []
+	{ return g_ict.getCurrent() / (ScriptCyclesPerSecond() / 1'000'000); };
+	g_rig->findDevice<SCSIDevice>()->attachTarget(id,
+												  std::make_unique<DaynaPort>(id, network, now));
+	return true;
+}
+
 bool AttachScsiDevice(int id, const std::string &what)
 {
 	if (const std::string reason = WhyNoScsi(g_rig->config().model); !reason.empty())
@@ -114,6 +133,7 @@ bool AttachScsiDevice(int id, const std::string &what)
 		NoteDiskProblem("--scsi" + std::to_string(id) + " can't be used: " + reason + ".");
 		return false;
 	}
+	if (what == "daynaport") return AttachDaynaPort(id);
 	static constexpr std::string_view kCd = "cd:";
 	if (!what.starts_with(kCd)) return AttachDisk(id, what);
 	AttachCdDrive(id);

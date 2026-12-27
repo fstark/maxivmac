@@ -1,0 +1,176 @@
+# Two DaynaPORT cards, at IDs 3 and 4, exchange a frame each.  Without Dayna's driver: 68000 code
+# in RAM drives the SCSI chip as a driver would.  It is entered as the level 1 interrupt, with
+# the others masked, so that nothing else uses the bus.  For a MacPlus.
+# From an idea of Matthew Deaves (guest_packet.dbg in matthewdeaves/maxivmac).
+set default-timeout 600s
+wait for 30s
+
+# The program runs the commands of a table: for each, a word with the IDs of the Mac and the card,
+# a word that isn't 0 to try again until something is read, then where the bytes to send are, and
+# where to put those that come.
+#
+#   $100000         move #$2700,sr
+#   $100004         lea $580000,a3
+#   $10000A         lea $100200,a2
+#   $100010  loop:  move.w (a2)+,d0
+#   $100012         beq done
+#   $100014         move.w (a2)+,d1
+#   $100016  again: movea.l (a2),a0
+#   $100018         movea.l 4(a2),a1
+#   $10001C         bsr xact
+#   $10001E         tst.w d1
+#   $100020         beq ok
+#   $100022         movea.l 4(a2),a1
+#   $100026         tst.w (a1)
+#   $100028         beq again
+#   $10002A  ok:    addq.l #8,a2
+#   $10002C         bra loop
+#   $10002E  done:  bra done
+#   $100030  xact:  move.b #$80,1(a3)
+#   $100036         move.b #1,$21(a3)
+#   $10003C         move.b #4,$11(a3)
+#   $100042         move.b d0,1(a3)
+#   $100046         move.b #0,$21(a3)
+#   $10004C         move.b #$0D,$11(a3)
+#   $100052         move.b #5,$11(a3)
+#   $100058  sel:   btst #6,$40(a3)
+#   $10005E         beq sel
+#   $100060         move.b #0,$11(a3)
+#   $100066  next:  btst #6,$40(a3)
+#   $10006C         beq ret
+#   $10006E         btst #5,$40(a3)
+#   $100074         beq next
+#   $100076         btst #2,$40(a3)
+#   $10007C         bne in
+#   $10007E         move.b (a0)+,1(a3)
+#   $100082         move.b #$11,$11(a3)
+#   $100088  w1:    btst #5,$40(a3)
+#   $10008E         bne w1
+#   $100090         move.b #0,$11(a3)
+#   $100096         bra next
+#   $100098  in:    move.b (a3),(a1)+
+#   $10009A         move.b #$10,$11(a3)
+#   $1000A0  w2:    btst #5,$40(a3)
+#   $1000A6         bne w2
+#   $1000A8         move.b #0,$11(a3)
+#   $1000AE         bra next
+#   $1000B0  ret:   rts
+set *$100000.l = $46FC2700
+set *$100004.l = $47F90058
+set *$100008.l = $000045F9
+set *$10000C.l = $00100200
+set *$100010.l = $301A671A
+set *$100014.l = $321A2052
+set *$100018.l = $226A0004
+set *$10001C.l = $61124A41
+set *$100020.l = $6708226A
+set *$100024.l = $00044A51
+set *$100028.l = $67EC508A
+set *$10002C.l = $60E260FE
+set *$100030.l = $177C0080
+set *$100034.l = $0001177C
+set *$100038.l = $00010021
+set *$10003C.l = $177C0004
+set *$100040.l = $00111740
+set *$100044.l = $0001177C
+set *$100048.l = $00000021
+set *$10004C.l = $177C000D
+set *$100050.l = $0011177C
+set *$100054.l = $00050011
+set *$100058.l = $082B0006
+set *$10005C.l = $004067F8
+set *$100060.l = $177C0000
+set *$100064.l = $0011082B
+set *$100068.l = $00060040
+set *$10006C.l = $6742082B
+set *$100070.l = $00050040
+set *$100074.l = $67F0082B
+set *$100078.l = $00020040
+set *$10007C.l = $661A1758
+set *$100080.l = $0001177C
+set *$100084.l = $00110011
+set *$100088.l = $082B0005
+set *$10008C.l = $004066F8
+set *$100090.l = $177C0000
+set *$100094.l = $001160CE
+set *$100098.l = $12D3177C
+set *$10009C.l = $00100011
+set *$1000A0.l = $082B0005
+set *$1000A4.l = $004066F8
+set *$1000A8.l = $177C0000
+set *$1000AC.l = $001160B6
+set *$1000B0.l = $4E750000
+
+# The table
+# ENABLE both cards
+set *$100200.l = $00880000
+set *$100204.l = $00100300
+set *$100208.l = $00100400
+set *$10020C.l = $00900000
+set *$100210.l = $00100300
+set *$100214.l = $00100400
+# 3 sends "ping" to everyone, 4 reads it
+set *$100218.l = $00880000
+set *$10021C.l = $00100310
+set *$100220.l = $00100400
+set *$100224.l = $00900001
+set *$100228.l = $001003B0
+set *$10022C.l = $00100500
+# 4 sends "pong" to 3 alone, 3 reads it
+set *$100230.l = $00900000
+set *$100234.l = $00100360
+set *$100238.l = $00100400
+set *$10023C.l = $00880001
+set *$100240.l = $001003B0
+set *$100244.l = $00100600
+set *$100248.l = $00000000
+
+# ENABLE
+set *$100300.l = $0E000000
+set *$100304.l = $00800000
+# WRITE, and the frame, of type 88B5
+set *$100310.l = $0A000000
+set *$100314.l = $3C00FFFF
+set *$100318.l = $FFFFFFFF
+set *$10031C.l = $52550A00
+set *$100320.l = $020F88B5
+set *$100324.l = $70696E67
+set *$100328.l = $00000000
+set *$10032C.l = $00000000
+set *$100330.l = $00000000
+set *$100334.l = $00000000
+set *$100338.l = $00000000
+set *$10033C.l = $00000000
+set *$100340.l = $00000000
+set *$100344.l = $00000000
+set *$100348.l = $00000000
+set *$10034C.l = $00000000
+set *$100350.l = $00000000
+# WRITE, and the answer
+set *$100360.l = $0A000000
+set *$100364.l = $3C005255
+set *$100368.l = $0A00020F
+set *$10036C.l = $52550A00
+set *$100370.l = $021088B5
+set *$100374.l = $706F6E67
+set *$100378.l = $00000000
+set *$10037C.l = $00000000
+set *$100380.l = $00000000
+set *$100384.l = $00000000
+set *$100388.l = $00000000
+set *$10038C.l = $00000000
+set *$100390.l = $00000000
+set *$100394.l = $00000000
+set *$100398.l = $00000000
+set *$10039C.l = $00000000
+set *$1003A0.l = $00000000
+# READ, up to 1524 bytes
+set *$1003B0.l = $08000005
+set *$1003B4.l = $F4C00000
+
+set *$64.l = $00100000
+wait $10002E
+# The size and the flags, then the frame
+x/24bx $100500
+x/24bx $100600
+exit 0

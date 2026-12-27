@@ -135,13 +135,19 @@ static void SubTickNotify(int SubTick)
 #define CYCLES_SCALED_PER_TICK (130240UL * g_rig->config().clockMult * kCycleScale)
 #define CYCLES_SCALED_PER_SUB_TICK (CYCLES_SCALED_PER_TICK / kNumSubTicks)
 
+static void PollNetwork()
+{
+	EthernetPoll();
+	if (auto *scsi = g_rig->findDevice<SCSIDevice>()) scsi->tick();
+}
+
 static uint16_t s_subTickCounter;
 
 // Advance sub-tick counter; reschedule unless final sub-tick.
 static void SubTickTaskDo()
 {
 	SubTickNotify(s_subTickCounter);
-	EthernetPoll();
+	PollNetwork();
 	++s_subTickCounter;
 	if (s_subTickCounter < (kNumSubTicks - 1))
 	{
@@ -164,7 +170,7 @@ static void SubTickTaskStart()
 static void SubTickTaskEnd()
 {
 	SubTickNotify(kNumSubTicks - 1);
-	EthernetPoll();
+	PollNetwork();
 }
 
 static int s_ticksSinceSecond = 0;

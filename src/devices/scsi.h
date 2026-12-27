@@ -18,6 +18,7 @@ public:
 	void zap() override {}
 	void reset() override;
 	const char *name() const override { return "SCSI"; }
+	void tick(); // 16 times per tick of the Mac
 
 	// Attach a target at SCSI ID 0..6 (takes ownership; nullptr removes).
 	void attachTarget(int id, std::unique_ptr<scsi::ScsiTarget> target);
