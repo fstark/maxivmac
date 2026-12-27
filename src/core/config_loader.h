@@ -11,6 +11,7 @@
 #include "core/emulator_config.h"
 #include "devices/disk_cost.h"
 #include "devices/port_forward.h"
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +23,7 @@ struct LaunchConfig
 	bool modelExplicit = false; // true only if --model was passed
 	std::string romPath;
 	std::vector<std::string> diskPaths;
+	std::array<std::string, 7> scsiDisks; // --scsiN=PATH, by ID.  Empty: none
 	uint32_t ramMB = 0;	  // 0 = use model default
 	uint16_t screenW = 0; // 0 = use model default
 	uint16_t screenH = 0;

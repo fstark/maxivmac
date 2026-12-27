@@ -185,6 +185,7 @@ set(MINIVMAC_SOURCES
     src/platform/common/tick_timer.cpp
     src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
+    src/platform/common/scsi_disks.cpp
     src/platform/common/rom_loader.cpp
     src/platform/screen_convert.cpp
     src/platform/emulator_shell.cpp
