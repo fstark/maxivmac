@@ -136,10 +136,10 @@ TEST_CASE("Disk Copy: an image is recognised by its header")
 		bytes[at] = value;
 		return storage::FindDiskCopyImage(bytes, bytes.size()).has_value();
 	};
-	CHECK_FALSE(isFound(0, 64));		 // the length of the name
-	CHECK_FALSE(isFound(82, 0));		 // the signature
-	CHECK_FALSE(isFound(64, 1));		 // larger than the file
-	CHECK_FALSE(isFound(67, 1));		 // not whole sectors
+	CHECK_FALSE(isFound(0, 64)); // the length of the name
+	CHECK_FALSE(isFound(82, 0)); // the signature
+	CHECK_FALSE(isFound(64, 1)); // larger than the file
+	CHECK_FALSE(isFound(67, 1)); // not whole sectors
 	CHECK_FALSE(isFound(71, 1)); // not 12 bytes for each sector
 	CHECK_FALSE(storage::FindDiskCopyImage(good, good.size() - 1));
 	CHECK_FALSE(storage::FindDiskCopyImage(std::span(good).first(83), good.size()));
