@@ -667,7 +667,7 @@ At INIT time, for each drive reported by `kExtFSVersion`, and on each
 
 1. Calls `kExtFSGetVolName(slot)` → gets the name.
 2. Allocates a new 178-byte VCB in the system heap (`NewPtrSysClear`).
-3. Fills vRefNum = -(32000 + slot), driveNum = 8 + slot.
+3. Fills vRefNum = -(32000 + slot), driveNum = 40 + slot.
 4. Writes the volume name.
 5. Enqueues in VCBQHdr.
 6. Allocates a 20-byte DQE, calls AddDrive.

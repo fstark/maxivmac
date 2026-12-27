@@ -1118,7 +1118,7 @@ TEST_CASE("HostVolume: slot identity")
 	vol.setSlot(3);
 	CHECK(vol.slot() == 3);
 	CHECK(vol.guestVRefNum() == -32003);
-	CHECK(vol.guestDriveNum() == 11);
+	CHECK(vol.guestDriveNum() == storage::kBaseDriveNum + 3);
 }
 
 TEST_CASE("HostVolume: slot zero matches legacy constants")
@@ -1126,7 +1126,7 @@ TEST_CASE("HostVolume: slot zero matches legacy constants")
 	storage::HostVolume vol;
 	vol.setSlot(0);
 	CHECK(vol.guestVRefNum() == -32000);
-	CHECK(vol.guestDriveNum() == 8);
+	CHECK(vol.guestDriveNum() == storage::kBaseDriveNum);
 }
 
 TEST_CASE("HostVolume: closeAllForks")

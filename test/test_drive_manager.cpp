@@ -367,7 +367,7 @@ TEST_CASE("DriveManager: resolveDir drive number")
 	dm.mount(td.path);
 
 	int slot = -1;
-	uint32_t dir = dm.resolveDir(8, 0, slot); // driveNum 8 = slot 0
+	uint32_t dir = dm.resolveDir(storage::kBaseDriveNum, 0, slot);
 	CHECK(dir == storage::HostVolume::kRootDirID);
 	CHECK(slot == 0);
 }
