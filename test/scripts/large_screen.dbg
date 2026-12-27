@@ -1,0 +1,12 @@
+# Without a disk the ROM draws a disk with a question mark.  Then an odd jump, made by a
+# small program on the free part of the stack, gets a sad Mac.  Any other address error is
+# in what the ROM draws.
+set default-timeout 60s
+wait for 14s
+set stop-on-address-error off
+set *(sp - $400).w = $4EF9
+set *(sp - $3FE).w = $0040
+set *(sp - $3FC).w = $0001
+set pc = sp - $400
+wait for 3s
+exit 0

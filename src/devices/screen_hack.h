@@ -15,6 +15,10 @@ static void ApplyScreenHack(uint8_t *pto)
 	}
 
 	uint8_t *patchp = pto;
+	/* Left edge of the disk and Mac icons, in the center.  The ROM draws them a long at
+	   a time, which a 68000 can only do at an even address: a multiple of 16 pixels.
+	   What goes in or under them moves along, and is drawn a byte at a time. */
+	const int iconX = (VMAC_SCREEN_WIDTH / 2 - 16) & ~15;
 	const uint32_t kVidMem_Base =
 		(g_rig->config().model == MacModel::PB100) ? 0x00FA0000u : 0x00540000u;
 
@@ -23,9 +27,9 @@ static void ApplyScreenHack(uint8_t *pto)
 		do_put_mem_long(112 + g_rom, kVidMem_Base);
 		do_put_mem_long(260 + g_rom, kVidMem_Base);
 		do_put_mem_long(292 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 + 9) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 24)) /
-										   8);
+						kVidMem_Base +
+							(((VMAC_SCREEN_HEIGHT / 4) * 2 + 9) * VMAC_SCREEN_WIDTH + (iconX - 8)) /
+								8);
 
 		/* sad mac, error code */
 		do_put_mem_word(330 + g_rom, VMAC_SCREEN_WIDTH / 8);
@@ -58,28 +62,26 @@ static void ApplyScreenHack(uint8_t *pto)
 
 		/* blink floppy, disk icon */
 		do_put_mem_long(1388 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 16)) /
-										   8);
+						kVidMem_Base +
+							(((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH + iconX) / 8);
 		/* blink floppy, question mark */
-		do_put_mem_long(1406 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 10) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 8)) /
-										   8);
+		do_put_mem_long(
+			1406 + g_rom,
+			kVidMem_Base +
+				(((VMAC_SCREEN_HEIGHT / 4) * 2 - 10) * VMAC_SCREEN_WIDTH + (iconX + 8)) / 8);
 
 		/* blink floppy and sadmac, position */
 		do_put_mem_word(1966 + g_rom, VMAC_SCREEN_WIDTH / 8 - 4);
 		do_put_mem_word(1982 + g_rom, VMAC_SCREEN_WIDTH / 8);
 		/* sad mac, mac icon */
 		do_put_mem_long(2008 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 16)) /
-										   8);
+						kVidMem_Base +
+							(((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH + iconX) / 8);
 		/* sad mac, frown */
-		do_put_mem_long(2020 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 19) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 8)) /
-										   8);
+		do_put_mem_long(
+			2020 + g_rom,
+			kVidMem_Base +
+				(((VMAC_SCREEN_HEIGHT / 4) * 2 - 19) * VMAC_SCREEN_WIDTH + (iconX + 8)) / 8);
 		do_put_mem_word(2052 + g_rom, VMAC_SCREEN_WIDTH / 8 - 2);
 
 		/* cursor handling */
@@ -145,19 +147,19 @@ static void ApplyScreenHack(uint8_t *pto)
 		do_put_mem_long(138 + g_rom, kVidMem_Base);
 		do_put_mem_long(326 + g_rom, kVidMem_Base);
 		do_put_mem_long(356 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 + 9) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 24)) /
-										   8);
+						kVidMem_Base +
+							(((VMAC_SCREEN_HEIGHT / 4) * 2 + 9) * VMAC_SCREEN_WIDTH + (iconX - 8)) /
+								8);
 
 		/* sad mac, error code */
 		do_put_mem_word(392 + g_rom, VMAC_SCREEN_WIDTH / 8);
 		do_put_mem_word(404 + g_rom, VMAC_SCREEN_WIDTH / 8);
 		do_put_mem_word(412 + g_rom, VMAC_SCREEN_WIDTH / 4 * 3 - 1);
 		/* sad mac, blink pixels */
-		do_put_mem_long(420 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 + 17) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 8)) /
-										   8);
+		do_put_mem_long(
+			420 + g_rom,
+			kVidMem_Base +
+				(((VMAC_SCREEN_HEIGHT / 4) * 2 + 17) * VMAC_SCREEN_WIDTH + (iconX + 8)) / 8);
 
 		do_put_mem_word(494 + g_rom, (VMAC_SCREEN_HEIGHT * VMAC_SCREEN_WIDTH / 32) - 1);
 
@@ -184,14 +186,13 @@ static void ApplyScreenHack(uint8_t *pto)
 
 		/* blink floppy, disk icon */
 		do_put_mem_long(2016 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 16)) /
-										   8);
+						kVidMem_Base +
+							(((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH + iconX) / 8);
 		/* blink floppy, question mark */
-		do_put_mem_long(2034 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 10) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 8)) /
-										   8);
+		do_put_mem_long(
+			2034 + g_rom,
+			kVidMem_Base +
+				(((VMAC_SCREEN_HEIGHT / 4) * 2 - 10) * VMAC_SCREEN_WIDTH + (iconX + 8)) / 8);
 
 		do_put_mem_word(2574 + g_rom, VMAC_SCREEN_HEIGHT);
 		do_put_mem_word(2576 + g_rom, VMAC_SCREEN_WIDTH);
@@ -201,14 +202,13 @@ static void ApplyScreenHack(uint8_t *pto)
 		do_put_mem_word(3826 + g_rom, VMAC_SCREEN_WIDTH / 8);
 		/* sad mac, mac icon */
 		do_put_mem_long(3852 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 16)) /
-										   8);
+						kVidMem_Base +
+							(((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH + iconX) / 8);
 		/* sad mac, frown */
-		do_put_mem_long(3864 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 19) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 8)) /
-										   8);
+		do_put_mem_long(
+			3864 + g_rom,
+			kVidMem_Base +
+				(((VMAC_SCREEN_HEIGHT / 4) * 2 - 19) * VMAC_SCREEN_WIDTH + (iconX + 8)) / 8);
 		do_put_mem_word(3894 + g_rom, VMAC_SCREEN_WIDTH / 8 - 2);
 
 		/* cursor handling */
@@ -297,14 +297,13 @@ static void ApplyScreenHack(uint8_t *pto)
 
 		/* blink floppy, disk icon */
 		do_put_mem_long(3916 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 16)) /
-										   8);
+						kVidMem_Base +
+							(((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH + iconX) / 8);
 		/* blink floppy, question mark */
-		do_put_mem_long(3934 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 10) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 8)) /
-										   8);
+		do_put_mem_long(
+			3934 + g_rom,
+			kVidMem_Base +
+				(((VMAC_SCREEN_HEIGHT / 4) * 2 - 10) * VMAC_SCREEN_WIDTH + (iconX + 8)) / 8);
 
 		do_put_mem_long(4258 + g_rom, kVidMem_Base);
 		do_put_mem_word(4264 + g_rom, VMAC_SCREEN_HEIGHT);
@@ -314,14 +313,13 @@ static void ApplyScreenHack(uint8_t *pto)
 
 		/* sad mac, mac icon */
 		do_put_mem_long(4490 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 16)) /
-										   8);
+						kVidMem_Base +
+							(((VMAC_SCREEN_HEIGHT / 4) * 2 - 25) * VMAC_SCREEN_WIDTH + iconX) / 8);
 		/* sad mac, frown */
-		do_put_mem_long(4504 + g_rom,
-						kVidMem_Base + (((VMAC_SCREEN_HEIGHT / 4) * 2 - 19) * VMAC_SCREEN_WIDTH +
-										(VMAC_SCREEN_WIDTH / 2 - 8)) /
-										   8);
+		do_put_mem_long(
+			4504 + g_rom,
+			kVidMem_Base +
+				(((VMAC_SCREEN_HEIGHT / 4) * 2 - 19) * VMAC_SCREEN_WIDTH + (iconX + 8)) / 8);
 		do_put_mem_word(4528 + g_rom, VMAC_SCREEN_WIDTH / 8);
 		/* blink floppy and sadmac, position */
 		do_put_mem_word(4568 + g_rom, VMAC_SCREEN_WIDTH / 8);

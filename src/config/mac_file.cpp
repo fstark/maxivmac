@@ -441,6 +441,15 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 	}
 	entry.romAvailable = true;
 
+	// Check the screen
+	if (const std::string problem = ScreenWidthProblem(entry.model, entry.screenW);
+		!problem.empty())
+	{
+		entry.screenPossible = false;
+		entry.validationError = problem;
+		return;
+	}
+
 	// Check disks
 	for (const auto &disk : entry.disks)
 	{

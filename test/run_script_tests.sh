@@ -203,6 +203,24 @@ t_boot_wait() {
 run boot_wait-MacPlus t_boot_wait MacPlus
 run boot_wait-MacII t_boot_wait MacII
 
+# On a larger screen, the ROM is patched to draw its icons elsewhere (#78).  720 puts the
+# center of the screen at an odd address, and 736 at an even one.
+t_large_screen() {
+	begin "$3" large_screen no-disk
+	DISK_ARG=""
+	emu "$1" large_screen --unthrottled --screen="$2x474x1"
+	expect_rc 0
+	expect_out 'address error: jump to \$00400001'
+	errors=$(grep -c 'address error' "$T/out.txt")
+	[ "$errors" = 1 ] || fail "$errors address errors, expected only the jump"
+	end
+}
+for model in Mac128K MacPlus MacSE; do
+	for width in 720 736; do
+		run large_screen-$model-$width t_large_screen $model $width
+	done
+done
+
 # The delays the ROM measures at startup must not depend on --speed
 t_cpu_timing() {
 	begin "$4" cpu_timing
@@ -855,6 +873,11 @@ run no_disk_mac t_no_start 3 "The disk image '$WORK/nope.hfs' can't be opened: N
 	"--datadir=$DIR/data $WORK/no-disk.mac"
 
 run bad_option t_no_start 2 "unknown option '--bogus'" "--model=MacPlus --bogus disk.hfs"
+run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736" \
+	"--model=MacPlus --screen=728x474x1 disk.hfs"
+printf 'name = X\nmodel = Plus\nscreen = 728x474x1\n' >"$WORK/bad-width.mac"
+run bad_width_mac t_no_start 2 "can't be 728 pixels wide on a MacPlus" \
+	"--datadir=$DIR/data $WORK/bad-width.mac"
 run bad_redir t_no_start 2 "slip-redir is tcp:.* not 'tcp:8080'" \
 	"--model=MacPlus --ethernet --slip-redir=tcp:8080 disk.hfs"
 

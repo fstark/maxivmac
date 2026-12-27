@@ -342,6 +342,45 @@ TEST_CASE("ValidateMacEntry: ROM present")
 	// Just check it doesn't crash
 }
 
+TEST_CASE("ScreenWidthProblem: a line is a whole number of words on a 68000")
+{
+	for (uint16_t width : {512, 640, 720, 736, 1024})
+		CHECK(ScreenWidthProblem(MacModel::Plus, width).empty());
+	CHECK(ScreenWidthProblem(MacModel::Plus, 728) ==
+		  "a screen can't be 728 pixels wide on a MacPlus: use a multiple of 16, such as 720 or "
+		  "736");
+	CHECK_FALSE(ScreenWidthProblem(MacModel::Mac128K, 721).empty());
+	CHECK_FALSE(ScreenWidthProblem(MacModel::Classic, 728).empty());
+	CHECK(ScreenWidthProblem(MacModel::Classic, 8).ends_with("such as 16"));
+	CHECK(ScreenWidthProblem(MacModel::PB100, 728).empty());
+	CHECK(ScreenWidthProblem(MacModel::II, 728).empty());
+}
+
+TEST_CASE("ValidateMacEntry: a screen the Mac can't have")
+{
+	if (!fs::is_directory("data/roms"))
+	{
+		MESSAGE("Skipping: data/roms not found");
+		return;
+	}
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse("name = Test\nmodel = Plus\nscreen = 728x474x1\n", e, err));
+	ValidateMacEntry(e, "data");
+	CHECK(e.romAvailable);
+	CHECK_FALSE(e.screenPossible);
+	CHECK(e.validationError.starts_with("a screen can't be 728 pixels wide"));
+}
+
+TEST_CASE("The screens of the shipped machines are possible")
+{
+	for (const MacFileEntry &e : ScanMacDirectory("data/macs"))
+	{
+		CAPTURE(e.filePath);
+		CHECK(ScreenWidthProblem(e.model, e.screenW).empty());
+	}
+}
+
 TEST_CASE("ValidateMacEntry: ROM missing")
 {
 	MacFileEntry e;

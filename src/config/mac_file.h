@@ -55,6 +55,7 @@ struct MacFileEntry
 	bool romAvailable = false;
 	std::string romPath;
 	bool allDisksAvailable = false;
+	bool screenPossible = true;
 	std::string validationError;
 };
 
@@ -69,7 +70,7 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 // Scan a directory for .mac files, parse each, return all entries.
 std::vector<MacFileEntry> ScanMacDirectory(std::string_view dirPath);
 
-// Validate ROM and disk availability for a single entry.
+// Validate ROM and disk availability, and the screen, for a single entry.
 void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir);
 
 // Resolve a path from a .mac file value.
