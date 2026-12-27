@@ -25,14 +25,14 @@ struct Step
 {
 	enum Kind : uint8_t
 	{
-		DataIn,		 // bus sends `in` to the initiator
-		DataOut,	 // bus fills `out` from the initiator, then calls dataOutDone()
-		StatusPhase	 // bus sends `status` then COMMAND COMPLETE
+		DataIn,		// bus sends `in` to the initiator
+		DataOut,	// bus fills `out` from the initiator, then calls dataOutDone()
+		StatusPhase // bus sends `status` then COMMAND COMPLETE
 	} kind = StatusPhase;
 	// DataIn: target-owned.  Valid until the target's next command(),
 	// dataInDone(), dataOutDone(), busReset() or abort().
 	std::span<const uint8_t> in;
-	std::span<uint8_t> out;		  // DataOut: target-owned, filled by the bus (same lifetime)
+	std::span<uint8_t> out; // DataOut: target-owned, filled by the bus (same lifetime)
 	Status status = Status::Good;
 };
 

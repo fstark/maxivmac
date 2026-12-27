@@ -23,7 +23,7 @@ struct Rig
 		REQUIRE(h.select(id, true));
 		CHECK(h.phase() == P_MSGOUT);
 		h.c.write(ODR, 0xC0, false);
-		h.c.write(ICR, I_DATA, false);		 // drop ATN
+		h.c.write(ICR, I_DATA, false); // drop ATN
 		h.c.write(ICR, I_DATA | I_ACK, false);
 		h.c.write(ICR, I_DATA, false);
 		h.c.write(ICR, 0, false);
@@ -36,7 +36,8 @@ TEST_CASE("ncr5380 legacy: all registers read zero after reset()")
 {
 	Ncr5380 c;
 	c.reset();
-	for (uint8_t r = 0; r < 8; r++) CHECK(c.read(r, false) == 0);
+	for (uint8_t r = 0; r < 8; r++)
+		CHECK(c.read(r, false) == 0);
 }
 
 TEST_CASE("ncr5380 legacy: reset() clears what a bus reset left behind")
@@ -109,7 +110,8 @@ TEST_CASE("ncr5380 legacy: selecting any ID never raises BSY")
 	c.write(ODR, 0x90, false);
 	c.write(MR, 0x01, false);
 	c.write(ICR, 0x04 | 0x08, false);
-	for (int i = 0; i < 100; i++) CHECK((c.read(CSR, false) & 0x40) == 0);
+	for (int i = 0; i < 100; i++)
+		CHECK((c.read(CSR, false) & 0x40) == 0);
 }
 
 TEST_CASE("scsi_addr: register comes from A4-A6")
@@ -184,7 +186,8 @@ TEST_CASE("ncr5380 bus: data in by manual handshake")
 	r.connect();
 	r.h.sendCdb({0x12, 0, 0, 0, 4, 0});
 	CHECK(r.h.phase() == P_DATAIN);
-	for (uint8_t i = 1; i <= 4; i++) CHECK(r.h.recvByte() == i);
+	for (uint8_t i = 1; i <= 4; i++)
+		CHECK(r.h.recvByte() == i);
 	r.h.finish();
 }
 
@@ -230,7 +233,8 @@ TEST_CASE("ncr5380 bus: pseudo-DMA data in")
 	CHECK((r.c.read(BSR, false) & 0x40) == 0); // no DRQ before DMA start
 	r.c.write(IDMARX, 0, false);
 	CHECK((r.c.read(BSR, false) & 0x40) != 0);
-	for (uint8_t v : {10, 20, 30, 40, 50}) CHECK(r.c.read(CDR, true) == v);
+	for (uint8_t v : {10, 20, 30, 40, 50})
+		CHECK(r.c.read(CDR, true) == v);
 	CHECK((r.c.read(BSR, false) & 0x40) == 0); // DRQ gone: phase changed to status
 	CHECK((r.c.read(BSR, false) & 0x08) == 0);
 	r.c.write(MR, 0, false);
@@ -248,7 +252,8 @@ TEST_CASE("ncr5380 bus: pseudo-DMA data out")
 	r.c.write(MR, 0x02, false);
 	r.c.write(DMATX, 0, false);
 	CHECK((r.c.read(BSR, false) & 0x40) != 0);
-	for (uint8_t v : {1, 2, 3, 4}) r.c.write(ODR, v, true);
+	for (uint8_t v : {1, 2, 3, 4})
+		r.c.write(ODR, v, true);
 	REQUIRE(r.t.received.size() == 1);
 	CHECK(r.t.received[0] == std::vector<uint8_t>{1, 2, 3, 4});
 	r.c.write(MR, 0, false);
@@ -260,7 +265,8 @@ TEST_CASE("ncr5380 bus: selecting an empty ID never raises BSY")
 {
 	Rig r(4);
 	CHECK_FALSE(r.h.select(2, true));
-	for (int i = 0; i < 1000; i++) CHECK_FALSE(r.h.bsy());
+	for (int i = 0; i < 1000; i++)
+		CHECK_FALSE(r.h.bsy());
 	CHECK(r.t.calls.empty());
 	// the real target is still selectable afterwards
 	CHECK(r.h.select(4, true));
@@ -335,7 +341,7 @@ TEST_CASE("ncr5380 bus: ATN during DATA IN, ABORT message frees the bus")
 	CHECK(r.h.phase() == P_DATAIN);
 	CHECK(r.c.read(CDR, false) == 1);
 	r.c.write(ICR, I_ATN | I_ACK, false); // ATN asserted while taking byte 1
-	r.c.write(ICR, I_ATN, false);		   // target would now present byte 2
+	r.c.write(ICR, I_ATN, false);		  // target would now present byte 2
 	CHECK(r.h.phase() == P_MSGOUT);
 	r.c.write(ODR, 0x06, false);
 	r.c.write(ICR, I_DATA, false);
@@ -472,7 +478,7 @@ TEST_CASE("ncr5380 arbitration: waits for bus free")
 	CHECK((r.c.read(ICR, false) & 0x40) == 0);
 	CHECK(r.h.recvByte() == 0); // status
 	CHECK((r.c.read(ICR, false) & 0x40) == 0);
-	CHECK(r.h.recvByte() == 0); // COMMAND COMPLETE: bus goes free
+	CHECK(r.h.recvByte() == 0);				   // COMMAND COMPLETE: bus goes free
 	CHECK((r.c.read(ICR, false) & 0x40) != 0); // arbitration now proceeds
 }
 
@@ -781,7 +787,8 @@ TEST_CASE("ncr5380 bus: ATN is answered each time it is raised, and in STATUS")
 {
 	Rig r;
 	r.connect();
-	auto nop = [&] {
+	auto nop = [&]
+	{
 		CHECK(r.h.phase() == P_MSGOUT);
 		r.h.sendByte(0x08);
 	};
@@ -790,7 +797,8 @@ TEST_CASE("ncr5380 bus: ATN is answered each time it is raised, and in STATUS")
 	CHECK(r.h.phase() == P_CMD);
 	r.h.sendByte(0, I_ATN);
 	nop();
-	for (int i = 0; i < 3; i++) r.h.sendByte(0);
+	for (int i = 0; i < 3; i++)
+		r.h.sendByte(0);
 	r.h.sendByte(0, I_ATN); // the last CDB byte: the status is next
 	nop();
 	r.h.finish();
@@ -903,7 +911,7 @@ TEST_CASE("ncr5380 reset: a bus reset in DMA leaves no request and no DMA")
 	b.c.write(ICR, 0, false);
 	CHECK(b.c.read(CSR, false) == 0);
 	b.c.write(MR, 0x02, false); // DMA mode again, nothing started
-	CHECK(b.bsr() == 0x18); // the reset interrupt and the phase match of a free bus
+	CHECK(b.bsr() == 0x18);		// the reset interrupt and the phase match of a free bus
 }
 
 TEST_CASE("ncr5380 reset: the interrupt line drops")

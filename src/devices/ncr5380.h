@@ -27,9 +27,9 @@ class Ncr5380
 public:
 	struct Lines
 	{
-		std::function<void(bool)> irq;	   // IRQ output level changed
-		std::function<void(bool)> drq;	   // DRQ output level changed
-		std::function<void()> onBusReset;  // RST asserted via ICR (host kludge hook)
+		std::function<void(bool)> irq;	  // IRQ output level changed
+		std::function<void(bool)> drq;	  // DRQ output level changed
+		std::function<void()> onBusReset; // RST asserted via ICR (host kludge hook)
 	};
 
 	explicit Ncr5380(Lines lines = {});
@@ -52,7 +52,17 @@ private:
 	void legacyCheck();
 
 	// ---- real bus (used only while a target is attached) ----
-	enum class Phase : uint8_t { Free, Selected, MsgOut, Command, DataIn, DataOut, Status, MsgIn };
+	enum class Phase : uint8_t
+	{
+		Free,
+		Selected,
+		MsgOut,
+		Command,
+		DataIn,
+		DataOut,
+		Status,
+		MsgIn
+	};
 
 	uint8_t realRead(uint8_t reg, bool dack);
 	void realWrite(uint8_t reg, uint8_t v, bool dack);
@@ -62,7 +72,7 @@ private:
 	void writeMode(uint8_t v);
 	void realReset();
 	void realBusReset();
-	uint8_t phaseBits() const;	// MSG<<2 | C/D<<1 | I/O of the current bus phase
+	uint8_t phaseBits() const; // MSG<<2 | C/D<<1 | I/O of the current bus phase
 	uint8_t busData() const;
 	bool phaseMatch() const { return phaseBits() == (tcr_ & 7); }
 	bool dmaRequest() const;
@@ -86,7 +96,7 @@ private:
 	bool irqOut_ = false, drqOut_ = false; // last levels sent to Lines
 	int sel_ = -1;
 	uint8_t lun_ = 0;
-	bool atnResume_ = false;		 // MESSAGE OUT was entered because ATN was asserted
+	bool atnResume_ = false;		  // MESSAGE OUT was entered because ATN was asserted
 	Phase resumePhase_ = Phase::Free; // phase to return to afterwards
 	bool identified_ = false;
 	std::vector<uint8_t> cdb_;

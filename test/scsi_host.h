@@ -15,8 +15,19 @@ namespace scsit
 // Register numbers (A0-A2).
 enum : uint8_t
 {
-	CDR = 0, ODR = 0, ICR = 1, MR = 2, TCR = 3, CSR = 4, SER = 4, BSR = 5, IDR = 6,
-	RESETR = 7, DMATX = 5, TDMARX = 6, IDMARX = 7
+	CDR = 0,
+	ODR = 0,
+	ICR = 1,
+	MR = 2,
+	TCR = 3,
+	CSR = 4,
+	SER = 4,
+	BSR = 5,
+	IDR = 6,
+	RESETR = 7,
+	DMATX = 5,
+	TDMARX = 6,
+	IDMARX = 7
 };
 
 // ICR bits
@@ -41,7 +52,7 @@ struct Host
 		c.write(ODR, 0x80, false);
 		c.write(MR, 0x01, false);
 		if (!(c.read(ICR, false) & 0x40)) return false; // AIP
-		if (c.read(ICR, false) & 0x20) return false;	 // LA
+		if (c.read(ICR, false) & 0x20) return false;	// LA
 		c.write(ICR, I_SEL, false);
 		c.write(ODR, uint8_t(0x80 | (1 << id)), false);
 		c.write(MR, 0x00, false);
@@ -77,7 +88,8 @@ struct Host
 	}
 	void sendCdb(std::initializer_list<uint8_t> cdb)
 	{
-		for (uint8_t b : cdb) sendByte(b);
+		for (uint8_t b : cdb)
+			sendByte(b);
 	}
 	void finish()
 	{
