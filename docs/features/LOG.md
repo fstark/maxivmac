@@ -22,6 +22,7 @@ square brackets:
 | NET | Networking | libslirp / network backend |
 | SLIP | SLIP | Serial Line IP codec |
 | VID | Video | Video card emulation (Mac II) |
+| SCSI | SCSI disks | Every command that a disk receives, and the errors |
 
 ## Enabling channels
 

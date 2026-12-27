@@ -2,19 +2,34 @@
 
 What we want from SCSI, and what we know about getting there.
 
-**Status:** step 1 of the [order](#8-order) is done: the chip and the interface for devices.
-There is no device yet, and no option to add one, so nothing changes for the Mac.
+**Status:** steps 1 and 2 of the [order](#8-order) are done: the chip, and a hard disk that the
+Plus, SE, SE FDHD and Classic start from. It is on the command line only: `--scsi0=PATH` to
+`--scsi6=PATH`.
 
 ---
 
 ## 1. Today
 
-The chip is emulated (section 4), but it only answers once a device is attached, and
-nothing attaches one. Until then the stub from Mini vMac answers
-(`src/devices/ncr5380_legacy.cpp`). It lets a Mac's ROM look for SCSI devices at start-up
-and find none. It could go: see the [open questions](#6-open-questions).
+```sh
+imgutil mkdisk system.hfs -o disk.img      # partitions and a driver around a volume
+maxivmac --model=MacPlus --scsi0=disk.img
+```
 
-Disks go through the ROM's floppy driver (`.Sony`), which we patch: the Mac sees each
+The number is the SCSI ID. The image must be a whole disk, as [`imgutil`](../IMGUTIL.md) makes
+them, with Apple's driver in it: the Mac loads the driver from there. All its HFS partitions
+appear.
+
+| | |
+|---|---|
+| Restart | The disk stays, as it is never ejected |
+| When the image is written | When the emulator ends. Everything in [COW.md](COW.md) applies, `--discard-disks` too |
+| With `.Sony` disks | The Mac tries those first. It ejects one that it can't start from, even a data disk: add it once the Mac runs |
+| Refused | Macs without SCSI, the Mac II for now, an image without a driver descriptor, such as a plain volume, and a read-only file |
+
+A **read-only file** is refused because Apple's driver never asks whether a disk is locked. The
+Mac would seem to write to it, and lose everything. `--discard-disks` works with one.
+
+The other disks go through the ROM's floppy driver (`.Sony`), which we patch: the Mac sees each
 image as a big floppy. In a partitioned image, only the first HFS partition is used.
 
 ---
@@ -79,15 +94,16 @@ Mac ROM and drivers
 
 - The **bus** carries commands and data. It doesn't know what they mean.
 - A **device** gets a command and answers it. It knows nothing about the chip.
-- **Disks** read and write their image through the same layer as the `.Sony` driver. Once that
-  layer uses COW files, flush and discard work the same for both.
+- **Disks** read and write their image through the same layer as the `.Sony` driver,
+  `DiskImage`, so flush and discard work the same for both. `scsi_disks.cpp`, next to it in
+  `src/platform/common/`, checks the image and connects the disk.
 
 | File in `src/devices/` | Role |
 |---|---|
 | `scsi.{h,cpp}` | Connects the chip to the Mac's memory, and owns the devices |
 | `ncr5380.{h,cpp}` | The chip and the bus. Needs nothing else of the emulator |
-| `ncr5380_legacy.cpp` | The old stub |
 | `scsi_target.h` | What a device implements, `ScsiTarget` |
+| `scsi_disk.{h,cpp}` | The hard disk: its commands. It gets its blocks from two functions |
 | `scsi_addr.h` | From an address to a register |
 
 ### How the chip and a device talk
@@ -114,6 +130,25 @@ The chip keeps all its state in `Ncr5380State`, as [SNAPSHOTS.md](SNAPSHOTS.md) 
 data, without pointers, so it can be copied in the middle of a transfer. A device must do
 the same, and its buffer is part of its state. Which devices are attached isn't state.
 
+### The hard disk
+
+| Commands | Who sends them |
+|---|---|
+| READ(6), READ(10), WRITE(10) | The ROMs, Apple's driver, and Systems 6.0.8 and 7.1. That is all they use to start, write and restart |
+| TEST UNIT READY, REQUEST SENSE, INQUIRY, WRITE(6), READ CAPACITY, MODE SENSE(6) | Nobody yet. Every disk has them |
+| Any other | An error: CHECK CONDITION, then "illegal request" |
+
+- `--diag=scsi` shows every command, and the errors.
+- **An error of the host**, such as a full disk, is a medium error for the Mac, and a message
+  for the user.
+- MODE SENSE gives the size of the disk, but none of the pages with more details.
+
+### The end of a fast write
+
+After the last byte, the ROM of the Plus waits until the chip asks for one more (DRQ), although
+the disk is already in its next phase. The real chip does ask, until the next byte or the end of
+DMA mode. It doesn't after a read. Without this, a Plus hangs at its first write.
+
 ### What is not emulated
 
 | Missing | Consequence |
@@ -136,8 +171,8 @@ transfer. The data sheet ties that bit to another signal.
 
 | Models | What it takes |
 |---|---|
-| Plus | The first target |
-| SE, SE FDHD, Classic | Same chip. Their ROMs move data in larger blocks, so test them early |
+| Plus | Done |
+| SE, SE FDHD, Classic | Done. Same chip, and their ROMs only use single bytes too |
 | Mac II | Same chip, other ways to reach it: see below |
 | 128K, 512K, 512Ke | No SCSI |
 | PowerBook 100 | Doesn't start today (DEV-14) |
@@ -167,16 +202,11 @@ The IIx, IIcx and SE/30 need a 68030 first
 - **Which way by default?** A plain volume should keep using the `.Sony` driver. For a
   partitioned image, SCSI makes more sense, but it would change how existing Macs start.
 - **When has the Mac shut down?** A Mac ejects its floppies, and so our disks, when it shuts
-  down, and the emulator can use that to stop. A SCSI hard disk isn't ejected. A Plus can't
-  switch itself off either, so its disks would be flushed only when the emulator quits.
+  down. A tool in the Mac can ask the emulator to stop at the last one. SCSI disks don't count,
+  so they don't prevent it. But with SCSI disks only, nothing is ejected, and the emulator stays
+  at "You may now switch off your Macintosh". The disks are flushed when the user quits.
 - **Apple's formatting tool** is known to refuse drives that Apple didn't sell. Snow answers
   a special request (MODE SENSE, page `$30`) with `APPLE COMPUTER, INC.`. To be tested.
-- **Can the old stub go?** Probably. We tried the real chip without any device: the Plus, SE,
-  SE FDHD, Classic and Mac II start in exactly the same time. The goldens would have to be
-  recorded again, because a few registers read differently.
-- **The 512Ke has SCSI registers,** and shouldn't. On a bus reset, the stub also sets the bit
-  of low memory that says "this Mac has SCSI" (`$0B22`), so a 512Ke looks for devices. Real
-  Macs don't need this: their ROM sets the bit. The real chip doesn't do it.
 
 ---
 
@@ -197,17 +227,11 @@ licence, and can be used. Check the header of each file before taking anything.
 
 ## 8. Order
 
-1. The bus, from the fork: done. No device yet, so nothing changes for the Mac.
-2. A hard disk, and a Plus that starts from it. [`imgutil`](../IMGUTIL.md) makes the images.
-3. SE and Classic, then blank disks and formatting.
+1. The bus, from the fork: done.
+2. A hard disk, for the 68000 Macs: done. [`imgutil`](../IMGUTIL.md) makes the images.
+3. Blank disks and formatting.
 4. Mac II.
 5. CD-ROM, and changing it while the Mac runs.
 6. Scanner.
 
 The network card can come at any time after the bus.
-
-SCSI and [COW files](COW.md) don't depend on each other, and can come in either order. A
-disk only asks to read or write blocks, and says when it is done with the image, through the
-same few functions as the `.Sony` driver. COW can then be added under both without touching
-the SCSI code much. "Done" is when the changes are flushed or discarded: at eject for a CD or
-a cartridge, but a hard disk is never ejected (see the open questions).

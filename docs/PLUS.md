@@ -604,8 +604,8 @@ class SCSIDevice : public Device {
 ```
 
 The SCSI device handles register reads/writes from the emulated 68000.
-Hard disk images are accessed through extension traps similar to the Sony
-floppy mechanism.
+Hard disk images can be connected to it, with `--scsi0=PATH`: see
+[SCSI.md](features/SCSI.md).
 
 ---
 
