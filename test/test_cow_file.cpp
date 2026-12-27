@@ -1140,6 +1140,7 @@ TEST_CASE("COW: an image that can't be written")
 		CHECK(ReadDisk(*cow) == original);
 		CHECK(cow->write(0, Bytes(10)).done == 0);
 		CHECK(cow->write(0, Bytes(10)).error);
+		CHECK(cow->setMode(CowMode::Discard).error().kind == Kind::NotAllowed);
 		CHECK(cow->flush());
 		CHECK(other->flush());
 	}
@@ -1147,6 +1148,8 @@ TEST_CASE("COW: an image that can't be written")
 		auto cow = disk.open(CowMode::Discard);
 		CHECK_FALSE(cow->isReadOnly());
 		disk.makeChanges(*cow);
+		CHECK(cow->setMode(CowMode::Flush).error().kind == Kind::Failed);
+		CHECK(cow->mode() == CowMode::Discard);
 		CHECK(ReadDisk(*cow) == disk.contents);
 		CHECK(cow->discard());
 	}
@@ -1324,6 +1327,112 @@ TEST_CASE("COW: two openings of one image in discard mode")
 	REQUIRE(second->discard());
 	CHECK(ReadWhole(disk.image) == original);
 	CHECK(disk.cowCount() == 0);
+}
+
+TEST_CASE("COW: from flush to discard")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	auto cow = disk.open();
+	disk.makeChanges(*cow);
+	REQUIRE(cow->setMode(CowMode::Discard));
+	CHECK(cow->mode() == CowMode::Discard);
+	CHECK(ReadDisk(*cow) == disk.contents); // the running Mac sees no difference
+	disk.write(*cow, 3 * kPiece, Pattern(kPiece, 7));
+
+	/* The image can be shared from now on */
+	CHECK(disk.open(CowMode::Discard)->discard());
+	CHECK(CowFile::open(disk.image, disk.cows, CowMode::Flush).error().kind == Kind::InUse);
+
+	SUBCASE("closed")
+	{
+		CHECK(cow->flush().error().kind == Kind::NotAllowed);
+		REQUIRE(cow->discard());
+	}
+	SUBCASE("killed")
+	{
+		cow.reset();
+		const auto result = disk.recover();
+		REQUIRE(result);
+		CHECK(result->deleted == 1);
+	}
+	CHECK(ReadWhole(disk.image) == original);
+	CHECK(disk.cowCount() == 0);
+}
+
+TEST_CASE("COW: from discard to flush")
+{
+	Disk disk;
+	auto cow = disk.open(CowMode::Discard);
+	disk.makeChanges(*cow);
+	REQUIRE(cow->setMode(CowMode::Flush));
+	CHECK(cow->mode() == CowMode::Flush);
+	CHECK(CowFile::open(disk.image, disk.cows, CowMode::Discard).error().kind == Kind::InUse);
+	disk.write(*cow, 3 * kPiece, Pattern(kPiece, 7));
+
+	SUBCASE("closed")
+	{
+		REQUIRE(cow->flush());
+	}
+	SUBCASE("closed, after changing it back and forth")
+	{
+		REQUIRE(cow->setMode(CowMode::Discard));
+		REQUIRE(cow->setMode(CowMode::Flush));
+		REQUIRE(cow->flush());
+	}
+	SUBCASE("killed")
+	{
+		cow.reset();
+		REQUIRE(disk.recover());
+	}
+	CHECK(disk.imageIsRight());
+	CHECK(disk.cowCount() == 0);
+}
+
+TEST_CASE("COW: from discard to flush, refused")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	auto cow = disk.open(CowMode::Discard);
+	disk.makeChanges(*cow);
+	Kind expected = Kind::InUse;
+	std::unique_ptr<CowFile> other;
+	SUBCASE("another emulator uses the image")
+	{
+		other = disk.open(CowMode::Discard);
+	}
+	SUBCASE("the header can't be written")
+	{
+		expected = Kind::Failed;
+		const auto interruption = Interruption::fullDisk(disk.cows);
+		CHECK(cow->setMode(CowMode::Flush).error().kind == expected);
+	}
+#ifndef _WIN32 // where the lock stops everybody
+	SUBCASE("the image was changed")
+	{
+		expected = Kind::OriginalChanged;
+		Disk::age(disk.image, -1);
+	}
+	SUBCASE("the image was replaced")
+	{
+		expected = Kind::OriginalMissing;
+		fs::rename(disk.image, disk.folder.path / "away.img");
+		WriteWhole(disk.image, original);
+	}
+#endif
+	if (expected != Kind::Failed)
+	{
+		const auto result = cow->setMode(CowMode::Flush);
+		REQUIRE_FALSE(result);
+		CHECK(result.error().kind == expected);
+		CHECK_FALSE(result.error().message.empty());
+	}
+	/* The Mac goes on, and nothing is written */
+	CHECK(cow->mode() == CowMode::Discard);
+	CHECK(ReadDisk(*cow) == disk.contents);
+	disk.write(*cow, 0, Pattern(100, 9));
+	REQUIRE(cow->discard());
+	CHECK(ReadWhole(disk.image) == original);
 }
 
 TEST_CASE("COW: an image in use is refused")

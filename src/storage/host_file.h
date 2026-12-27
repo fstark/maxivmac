@@ -56,6 +56,10 @@ public:
 	static std::expected<HostFile, std::error_code> open(const std::filesystem::path &path,
 														 Access access, Lock lock);
 
+	// Another access and lock for the same file.  If that is refused, the file can still
+	// be read, with its lock if nobody took it meanwhile.
+	std::error_code relock(Access access, Lock lock);
+
 	HostFile(HostFile &&other) noexcept;
 	HostFile &operator=(HostFile &&other) noexcept;
 	HostFile(const HostFile &) = delete;
