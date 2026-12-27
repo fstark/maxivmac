@@ -20,6 +20,12 @@ void SCSIDevice::reset()
 	bus_.reset();
 }
 
+void SCSIDevice::tick()
+{
+	for (const auto &target : targets_)
+		if (target) target->tick();
+}
+
 uint32_t SCSIDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 {
 	/* The Mac II moves words and longs, and its hardware hands them to the chip byte by byte,

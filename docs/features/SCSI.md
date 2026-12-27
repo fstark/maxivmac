@@ -4,7 +4,8 @@ What we want from SCSI, and what we know about getting there.
 
 **Status:** steps 1 to 5 of the [order](#8-order) are done: the chip, a hard disk that the Plus,
 SE, SE FDHD, Classic and Mac II start from, blank disks that the Mac formats, and a CD-ROM drive
-for data discs. It is on the command line only: `--scsi0=PATH` to `--scsi6=PATH`.
+for data discs. There is also an Ethernet card. It is on the command line only: `--scsi0=PATH` to
+`--scsi6=PATH`.
 
 ---
 
@@ -91,7 +92,13 @@ work when copied to 6.0.8 or 7.1.
 The ROM prefers the highest ID, for a CD too. If a disc gets in the way, give the hard disk a
 higher ID than the CD-ROM drive, or insert the disc once the Mac runs.
 
-The other disks go through the ROM's floppy driver (`.Sony`), which we patch: the Mac sees each
+### An Ethernet card
+
+`--scsi4=daynaport` is a DaynaPORT SCSI/Link. See [ETHERNET.md](ETHERNET.md#2-the-scsi-card).
+
+### The other disks
+
+They go through the ROM's floppy driver (`.Sony`), which we patch: the Mac sees each
 image as a big floppy. In a partitioned image, only the first HFS partition is used.
 
 ---
@@ -107,7 +114,7 @@ image as a big floppy. In a partitioned image, only the first HFS partition is u
    mixing into the Mac's sound.
 5. **Changing media** while the Mac runs, from the UI: CDs first. Cartridges such as Zip or
    SyQuest would work the same way.
-6. **A network card.** See [NETWORKING.md](NETWORKING.md) for what we have today.
+6. **A network card.** See [ETHERNET.md](ETHERNET.md).
 7. **A popular image scanner,** last. It would "scan" a picture from the host. The hard part
    is finding the documentation of its commands.
 
@@ -168,6 +175,7 @@ Mac ROM and drivers
 | `scsi_block_device.{h,cpp}` | What a hard disk and a CD-ROM drive share: errors, reads, how they describe themselves |
 | `scsi_disk.{h,cpp}` | The hard disk: its commands. It gets its blocks from two functions |
 | `scsi_cdrom.{h,cpp}` | The CD-ROM drive, the same. `cd_drives.cpp`, next to `scsi_disks.cpp`, opens the images |
+| `scsi_daynaport.{h,cpp}` | The Ethernet card |
 | `scsi_addr.h` | From an address to a register |
 
 ### How the chip and a device talk
@@ -187,6 +195,7 @@ So a disk needs a buffer of one block only: a read of ten blocks is ten `DataIn`
 - **Everything is immediate:** a device answers before the Mac's next instruction.
 - `busReset()` and `abort()` end a command at any point.
 - `cdbLength()` is for commands whose length the standard doesn't give.
+- `tick()` is called 16 times per tick of the Mac, for a device that has something to watch.
 
 ### State
 
@@ -259,6 +268,26 @@ all the others the standard ones below.
   | $0E | Sound: channels and volumes. There is no sound yet |
   | $30 | `APPLE COMPUTER, INC` |
   | $31 | Speed: 0, 1 or $FF, which is the value at the start and the one that Apple's driver sets. The firmware's command $DA sets it too; we don't have that one |
+
+### The network card
+
+A DaynaPORT SCSI/Link. Its commands come from the fork ([section 7](#7-existing-work)). What Dayna's
+driver 1.2.5 sends:
+
+| Command | What it does |
+|---|---|
+| READ (`$08`) of 1 byte, and INQUIRY (`$12`) | While the Mac starts, to find the card. The READ must fail: it isn't a disk |
+| ENABLE (`$0E`) | On and off. Both drop the frames that wait |
+| `$09` | The hardware address, and three counters. The last is the frames that were lost |
+| SET MULTICAST (`$0D`) | The groups that the Mac listens to |
+| WRITE (`$0A`) | Sends frames, each after its size, until a size of 0 |
+| READ (`$08`) of 1524 bytes, every 4 to 10 ms | The next frame, or a size of 0 |
+
+- **A frame** in a READ comes after 6 bytes, its size and flags, and ends with its checksum. Flag
+  `$10` says that another one is ready. The real card can send several in one READ: ours sends one.
+- **Also answered,** from the fork, but not seen: SET MODE (`$0C`), which changes the hardware
+  address, WRITE of one frame without its size, `$80`, MODE SENSE and TEST UNIT READY.
+- **The frames that wait** aren't in the state: a checkpoint loses them, as a real network can.
 
 ### Fast reads and writes
 
@@ -353,7 +382,7 @@ The IIx, IIcx and SE/30 need a 68030 first
 
 | Project | Licence | What is useful |
 |---|---|---|
-| [The fork by matthewdeaves](https://github.com/matthewdeaves/maxivmac) | GPL 2 | The bus, for the Plus and SE type of Mac, written for our code. One device, a DaynaPORT network card. No disk, no Mac II. See [INTEL.md](../INTEL.md#scsi) |
+| [The fork by matthewdeaves](https://github.com/matthewdeaves/maxivmac) | GPL 2 | The bus, for the Plus and SE type of Mac, written for our code. One device, the network card: Mikhail Kandel's [DaynaPORT for Mini vMac](https://github.com/MikhailKandel/minivmac). No disk, no Mac II. See [INTEL.md](../INTEL.md#scsi) |
 | [Snow](https://github.com/twvd/snow) | MIT | The Plus to the Mac II and later. Hard disk, CD-ROM with audio, DaynaPORT, printer. In Rust, so a reference rather than code to copy |
 | [MAME](https://github.com/mamedev/mame) | BSD, for the two files read | Mac II addresses (`macii.cpp`), and a clear description of fast transfers (`macscsi.cpp`) |
 | [BlueSCSI](https://github.com/BlueSCSI/BlueSCSI-v2) | GPL 3 | Behaviour of real devices |
@@ -373,4 +402,4 @@ licence, and can be used. Check the header of each file before taking anything.
 5. CD-ROM, and changing it while the Mac runs: done, with data only.
 6. Scanner.
 
-The network card can come at any time after the bus.
+The network card is done too.

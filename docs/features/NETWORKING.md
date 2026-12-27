@@ -8,10 +8,12 @@ software development for a **Macintosh SE/30 with an Asante Ethernet card**,
 so the emulator must produce disk images whose networking stack works
 identically on real hardware.
 
-## Two ways
+## Three ways
 
 - **Ethernet** (`--ethernet`): fast, for MacTCP, with an extension in the Mac. See
   [ETHERNET.md](../../macsrc/ethernet/ETHERNET.md).
+- **A SCSI card** (`--scsi4=daynaport`): with Dayna's own driver, so the same disk works on a real
+  Mac with that card. See [ETHERNET.md](ETHERNET.md#2-the-scsi-card).
 - **SLIP** (`--serial-a=slip`): needs nothing from maxivmac in the Mac, but
   InterSLIP reads about 15 KB/s at best. The rest of this document is about it.
 

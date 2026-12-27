@@ -150,13 +150,13 @@ sent the question ends. They hold frames for 10 ms (`--eth-latency`) and measure
 
 **Our driver stays the simple choice.** Theirs matters in two cases: EtherTalk, and
 preparing a disk for a real Mac, which is the need of Beatrix in
-[NETWORKING.md](features/NETWORKING.md). Once the SCSI bus is in, the DaynaPORT is cheap to
-add: its commits also apply cleanly, except those that rework libslirp, where our
-`SlirpNet` does the same job.
+[NETWORKING.md](features/NETWORKING.md). We took it since, on our own network, and it works on
+a Mac II too: see [ETHERNET.md](features/ETHERNET.md#2-the-scsi-card).
 
 **AppleTalk above 1x.** On their SE, starting AppleTalk on the DaynaPORT stops with "divide
 by zero" unless `--speed=0`. It measures the CPU against a timer that stands still during
-our extra cycles. DEV-18 only covers startup, so we would probably see this too.
+our extra cycles. We have it too, on the SE and Mac II, with AppleTalk 58 and even without the
+card. DEV-18 only covers startup.
 
 **Access to the host, on both sides.** From the Mac, `10.0.2.2` is the host's own
 `127.0.0.1`, so programs in the Mac can reach services meant to be private to the host. It

@@ -56,6 +56,9 @@ public:
 	// ended by busReset() or abort().
 	virtual std::span<uint8_t> buffer() = 0;
 
+	// Called about a thousand times per second, for a device with something to watch
+	virtual void tick() {}
+
 	virtual void busReset() = 0;
 	virtual void abort() {}
 };

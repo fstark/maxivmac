@@ -1494,9 +1494,22 @@ t_scsi_diag() {
 }
 run scsi_diag with_scsi "$WORK/6.0.8.img" t_scsi_diag
 
+# Two DaynaPORT cards: each sends a frame to the other
+t_daynaport() {
+	begin "$1" daynaport
+	emu MacPlus daynaport --unthrottled --discard-disks --scsi3=daynaport --scsi4=daynaport disk.hfs
+	expect_rc 0
+	expect_out '^\$00100500: 00 40 00 00 00 00 FF FF FF FF FF FF 52 55 0A 00'
+	expect_out '^\$00100510: 02 0F 88 B5 70 69 6E 67'
+	expect_out '^\$00100600: 00 40 00 00 00 00 52 55 0A 00 02 0F 52 55 0A 00'
+	expect_out '^\$00100610: 02 10 88 B5 70 6F 6E 67'
+	end
+}
+run daynaport t_daynaport
+
 disk="--scsi0=$WORK/6.0.8.img"
 run scsi_no_scsi t_no_start 3 "scsi0 can't be used: Mac512Ke has no SCSI" "--model=Mac512Ke $disk"
-run scsi_id t_no_start 2 "to --scsi6=PATH, or cd:PATH for a CD-ROM, not '--scsi7=x'" \
+run scsi_id t_no_start 2 "to --scsi6=PATH, .* not '--scsi7=x'" \
 	"--model=MacPlus --scsi7=x"
 run scsi_two_same_id t_no_start 2 "two devices for --scsi0" "--model=MacPlus $disk $disk"
 run scsi_volume t_no_start 3 'can.t be a SCSI disk: it is a volume.*"imgutil mkdisk"' \
