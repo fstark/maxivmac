@@ -24,6 +24,7 @@ appear.
 | Restart | The disk stays, as it is never ejected |
 | When the image is written | When the emulator ends. Everything in [COW.md](COW.md) applies, `--discard-disks` too |
 | With `.Sony` disks | The Mac tries those first. It ejects one that it can't start from, even a data disk: add it once the Mac runs |
+| Several partitions | The startup volume appears first. In 7.1, the others can come over 10 s later: the driver announces them once the Finder runs |
 | Refused | Macs without SCSI, the Mac II for now, an image without a driver descriptor, such as a plain volume, and a read-only file |
 
 A **read-only file** is refused because Apple's driver never asks whether a disk is locked. The
