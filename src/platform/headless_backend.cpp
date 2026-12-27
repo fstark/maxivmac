@@ -7,6 +7,7 @@
 
 #include "platform/headless_backend.h"
 #include "platform/emulator_shell.h"
+#include "util/stop_signal.h"
 
 #include <SDL3/SDL.h>
 #include <cstdlib>
@@ -31,6 +32,7 @@ void HeadlessBackend::runLoop()
 
 	while (!shell_->shouldQuit())
 	{
+		ExitIfStopped();
 		shell_->processSavedTasks();
 		if (shell_->shouldQuit()) break;
 

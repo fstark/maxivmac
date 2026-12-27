@@ -18,10 +18,11 @@ headless and drives it with the `.dbg` scripts in `test/scripts/`: boot
 on a Plus and a Mac II, the CPU speed the ROM measures at each `--speed`, timeouts and durations, errors that must stop the
 script, scripts that call scripts, breakpoint commands in a script, screen matching, choosing a menu item with `guest drag`, finding
 the data directory (and `--datadir`), restarting from the Finder and with
-`guest reset`, `guest clipboard`, Max speed, `--unthrottled`, `set unthrottled`, `info time`, sound recording, `--disk-cost`, the host clock, the watchdog signals, `--time-limit`, and disk
-image locking.  Each test runs in its own temporary directory, from a
+`guest reset`, `guest clipboard`, Max speed, `--unthrottled`, `set unthrottled`, `info time`, sound recording, `--disk-cost`, the host clock, the watchdog signals, `--time-limit`, and disks: locking, `kill -9` while
+the Mac writes, every way out of the emulator, and images that changed after a crash.  Each test runs in its own temporary directory, from a
 different current directory, so script-relative paths are checked too.
-The tests run in parallel, one per CPU; `JOBS=1` runs them one at a time.
+Each has its own user data folder.  The tests run in parallel, one per CPU; `JOBS=1`
+runs them one at a time.
 `KEEP=1` keeps the work directory (screenshots, logs) for inspection.
 
 # Non-Regression Tests

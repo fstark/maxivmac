@@ -57,6 +57,11 @@ public:
 	{
 		fprintf(stderr, "%s: %s\n", title, message);
 	}
+	bool confirm(const char *title, const char *message, const char *) override
+	{
+		showMessageBox(title, message);
+		return false;
+	}
 
 	/* Query — no display */
 	bool getDisplayBounds(PlatformDisplayBounds *) override { return false; }

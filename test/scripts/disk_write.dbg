@@ -1,0 +1,35 @@
+# The Mac writes to its disk for ever.  Every 8 KB from 1 MB on, a sector gets its number,
+# counted from 1, then "WRIT".  Sourced, or followed by lines that the test adds.
+wait text "Trash" 120s
+wait for 2s
+wait trap SystemTask 10s
+wait for 1
+# Code in free memory.  Again: LEA $310000,A1; ADDQ.L #1,(A1); LEA $300040,A0; Write;
+# LEA $300040,A0; ADDI.L #$2000,$2E(A0); BRA Again
+set *0x300000.l = 0x43F90031
+set *0x300004.l = 0x00005291
+set *0x300008.l = 0x41F90030
+set *0x30000c.l = 0x0040A003
+set *0x300010.l = 0x41F90030
+set *0x300014.l = 0x004006A8
+set *0x300018.l = 0x00002000
+set *0x30001c.l = 0x002E60E0
+# The parameter block: drive 1, .Sony, 512 bytes from $310000, at 1 MB
+set *0x300040.l = 0
+set *0x300044.l = 0
+set *0x300048.l = 0
+set *0x30004c.l = 0
+set *0x300050.l = 0
+set *0x300054.l = 1
+set *0x300058.l = 0xfffb0000
+set *0x30005c.l = 0
+set *0x300060.l = 0x310000
+set *0x300064.l = 512
+set *0x300068.l = 0
+set *0x30006c.l = 0x00010010
+set *0x300070.l = 0
+set *0x310000.l = 0
+set *0x310004.l = 0x57524954
+set disk-cost 5ms,250
+set pc = 0x300000
+wait for 1s

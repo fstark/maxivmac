@@ -29,6 +29,8 @@ fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-verify.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' INT TERM
+# Not the user's own data folder: disk changes go there during a run
+export HOME="$WORK" XDG_DATA_HOME="$WORK" APPDATA="$WORK"
 
 if [ $# -gt 0 ]; then
     MODELS="$*"

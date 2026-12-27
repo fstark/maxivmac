@@ -95,6 +95,7 @@ public:
 	void restoreKeyRepeat() override;
 
 	void showMessageBox(const char *title, const char *message) override;
+	bool confirm(const char *title, const char *message, const char *action) override;
 	bool getDisplayBounds(PlatformDisplayBounds *bounds) override;
 	void onResolutionChanged(uint16_t newW, uint16_t newH) override;
 

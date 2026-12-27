@@ -2,9 +2,9 @@
 
 Design for keeping what the Mac writes apart from its disk images.
 
-**Status:** step 1 of section 8 is done: the library, `src/storage/cow_file.h`, with its
-tests. Nothing in the emulator uses it yet. Points marked *(proposed)* were
-not discussed yet; the others are decided.
+**Status:** steps 1 and 2 of section 8 are done: the library, `src/storage/cow_file.h`, and
+every disk goes through it in flush mode. There is no discard mode for users yet. Points
+marked *(proposed)* were not discussed yet; the others are decided.
 
 ---
 
@@ -180,8 +180,8 @@ based on B stays valid.
    are not applied again later, over newer ones.
 
 If a flush fails or is interrupted, the COW file is still there and still complete,
-so the flush is simply done again. The changes can't be discarded any more: they are the
-only way to complete the image.
+so the flush is simply done again, at the next mount. The user gets a message. The changes
+can't be discarded any more: they are the only way to complete the image.
 
 **An interrupted flush changes the image**, so its date and checksum no longer match
 the header. That is what the *flushing* state is for: in that state, only the size is
@@ -189,12 +189,15 @@ checked. The limit is that we can't notice if someone replaces the image by anot
 one of the same size between the interruption and the next mount.
 
 **If the image is moved to another volume after an interrupted flush**, we can't recognise
-it, and it is mounted half-written. We accept this: the message says that an image is missing, and which
-file has its changes.
+it by its file, and mounted it would be half-written. So while the original is missing, an
+image that looks like it is refused, and the message says that it may be incomplete. It looks
+like it if it has the same size and the first changed piece: a flush writes in the order of the
+disk, so that piece is there. On a Mac's disk it usually holds the name and dates of the volume,
+so another floppy of the same size is mounted normally, and so is a fresh copy. The limit is a
+power cut on the host, which can keep later pieces and lose the first.
 
 **If another program changes the image while the Mac runs**, despite the lock, the flush is
-refused and the changes stay in the COW file. The disk is then not mounted until the user
-deletes that file, as below.
+refused and the changes stay in the COW file. The next mount refuses the disk, as below.
 
 ### After a crash
 
@@ -204,31 +207,46 @@ When an image is mounted, in either mode, we first look for a COW file left behi
 2. Discard files are deleted.
 3. A flush file for this image is flushed, and then the image is mounted.
 4. If the image changed since, nothing is applied and **the disk is not mounted**. The
-   message names both files. To go on without the changes, the user deletes the COW file.
-   *(proposed)* Mounting anyway would create a second set of changes for the same image.
+   message names both files, and the user can discard the changes, see below. Mounting
+   anyway would create a second set of changes for the same image.
 
 A flush file is found by the path of its image, or by which file it is on the host, so an
 image that was renamed or moved on the same volume is still recognised. Changes are never
 applied to a copy, even an identical one: every user's disk starts as a copy of a shipped one.
 
 If the original is gone and an image looks like it (same size, and same date or checksum),
-we can't know if it was moved from another volume or is just a copy. **It is not mounted**,
-and the message names both files. There is no way to apply the changes anyway. While the original is still there, its copies are mounted
-normally.
+we can't know if it was moved from another volume or is just a copy. The changes are not
+applied, the message names both files, and there is no way to apply them anyway. The same goes
+for another file at the place of the original. While the original is still there, its copies are
+mounted normally.
+
+- **With a window**, the disk is not mounted until the user has answered, see below.
+- **Without one, it is mounted as it is**, with a warning, and the changes are kept. Scripts run
+  on fresh copies of a disk, and one that was killed must not stop the next. The warning comes
+  back at each run until the COW file is deleted. An image that looks half-written is refused.
 
 Not every disk has lasting file numbers. On Linux, FAT and exFAT make them up each time the
 disk is mounted, so there we rely on the creation time. Files copied together can have the
 same one, so it only confirms an image at its own path: one that was renamed on a USB stick
-is not recognised, and is refused. The same goes for disks without creation times.
+is not recognised, and is treated as a copy. The same goes for disks without creation times.
 
-**The offer to discard.** When a disk is refused because of changes left for another file, the
-window shows the message and offers to discard them, then mounts the disk. The library does it
-with `discardLeftover()`, which checks again: if the original is back, the changes are kept.
-Without a window, only the message is shown, and names the COW file to delete. There is no
-such offer when the image is the right file but its contents changed (point 4 above).
+**The offer to discard.** In two cases the changes can't be added to the disk, and the window
+asks what to do:
 
-A flush file is never deleted because its image is missing: it may be
-the only copy of someone's work.
+- They were left for another file.
+- It is the right file, but another program changed it after the crash. What the Mac wrote in
+  its last session can't be added any more.
+
+*Discard* deletes the changes and mounts the disk as it is now. *Cancel*, the default, keeps
+both files and doesn't mount the disk. The library does it with `discardLeftover()`, which
+checks again: if the changes can be used after all, they are kept. Without a window, a disk that
+was changed is refused, and the message names the COW file to delete.
+
+**If the image is missing**, its changes are never deleted without asking: they may be the only
+copy of someone's work. The window offers to discard them, once per run, when another disk is
+mounted. *Cancel* keeps them, for instance if the image is on a drive that isn't connected, and
+the question comes back at the next start. The other disk is mounted either way. Without a
+window, there is only a message. A file without any changes is deleted.
 
 **If the header of a COW file is damaged**, we can't tell which image it is for. The disk is
 mounted, and the file is kept and reported: refusing would block every disk.
@@ -237,10 +255,17 @@ The search covers one user on one computer, since that is where the data folder 
 
 ### Every way out must flush
 
-Scripts, `--verify`, time limits and the debugger leave through `std::exit()`, without
-going through `UnInitDrives()`. That is harmless today because the image already has
-the changes. *(proposed)* Flush from one function, called by `UnInitDrives()` and
-registered with `std::atexit()`.
+One function in `disk_io.cpp` flushes all disks. A second call finds nothing to do.
+
+| Way out | How it gets there |
+|---|---|
+| Closing the window, the Mac shuts down | `UnInitDrives()` |
+| Scripts, `--verify`, the debugger, `--time-limit` | `std::exit()`, with `std::atexit()` |
+| `SIGTERM`, `SIGHUP`, `SIGINT`, or closing the console on Windows | A flag, seen by the main thread, which calls `std::exit()`: `src/util/stop_signal.h` |
+| `--time-limit` when the main thread is blocked, for instance at a prompt | The thread that ends the program flushes first. It waits up to 10 s for a disk access to finish |
+
+A second signal ends the program at once, and then the changes are added at the next mount, as
+after a crash.
 
 ---
 
@@ -267,9 +292,8 @@ it for an abandoned file and delete it. So once the lock is held, we check that 
 leads to this file, and take another name if not. A file is deleted before its lock is released.
 
 The locks are advisory: they stop programs that check them, such as hfsutils and us.
-Windows has none today, and needs them, or a running emulator's COW file could be taken
-for one left behind. *(proposed)* Open the files there with a sharing mode that denies
-the others.
+On Windows, files are opened with a sharing mode that denies the others, so there no
+program can write to the image of a mounted disk.
 
 ---
 
@@ -280,7 +304,25 @@ the others.
 - **Copying an image while the Mac runs** gives the disk as it was at mount, which is
   consistent. Today it can be anything.
 - **Quitting takes longer** after large changes, since they are copied to the image.
-- **Free space is needed in the data folder**, even if the image is on another volume.
+- **Free space is needed in the data folder**, even if the image is on another volume. If it
+  is full, the Mac gets a write error, and the user a message.
+- **Images are files.** A device such as `/dev/sdb` can't be mounted any more.
+
+### Speed
+
+Measured in step 2 on one Mac, with a loop of driver calls at Max speed. Total time in
+seconds, from the start of the emulator to its end, flush included. The best of five:
+
+| | Before | With COW files |
+|---|---|---|
+| Start and boot, nothing else | 0.12 | 0.13 |
+| Write 51 MB, 512 bytes at a time | 0.62 | 0.63 |
+| Read 51 MB, 512 bytes at a time | 0.58 | 0.50 |
+| Write 98 MB, 32 KB at a time | 0.15 | 0.31 |
+| Read 98 MB, 32 KB at a time | 0.14 | 0.15 |
+
+Large writes are slower because the data is written twice. That is still 300 MB/s, far more
+than any of these Macs could use.
 
 ---
 
@@ -311,16 +353,19 @@ two processes can't add to the same file, so at each checkpoint:
 exist in the new process.
 
 As today, disk changes after the first `checkpoint` are not written to the image.
-What the Mac wrote before it is: the image has it today, so the first frozen file must
-still be flushed at the end.
+What the Mac wrote before it is, so the first frozen file must still be flushed at the end.
+
+Until step 5, `s_changes` works on top of the COW files. The first checkpoint freezes them,
+and later changes stay in memory. The process that runs flushes them when it ends. The ones that
+keep a checkpoint, or go back to one, end without flushing.
 
 ### Steps
 
 Each step leaves the emulator working:
 
-1. The library, with unit tests.
-2. Every disk through it, in flush mode, with recovery, `std::exit()` and Windows locks. The
-   window offers to discard changes left for another file.
+1. The library, with unit tests. Done.
+2. Every disk through it, in flush mode, with recovery, every way out, and Windows locks. The
+   window offers to discard changes that can't be added. Done.
 3. Disk Copy checksums at flush.
 4. Discard: the command-line option, changing the mode during a run, shipped disks
    without a copy. The `.mac` setting follows once its syntax is decided.
@@ -377,8 +422,8 @@ further up read through those, so they stay right too.
 - **The frozen file of a snapshot** looks like one left by a crash, so it would be flushed or
   deleted at the next mount. It needs a mark of its own in the header.
 
-Apart from that mark, the file format doesn't change. This is needed only once snapshots outlive the emulator:
-those of `checkpoint` don't.
+Apart from that mark, the file format doesn't change. This is needed only once snapshots
+outlive the emulator: those of `checkpoint` don't.
 
 "Snapshot" already names the pictures on the launcher's icons
 (`src/launcher/snapshots.h`). One of the two will need another name.

@@ -18,6 +18,7 @@
 #include "platform/keycodes.h"
 #include "platform/common/event_queue.h"
 #include "util/macroman.h"
+#include "util/stop_signal.h"
 #include "util/time_limit.h"
 
 #include <algorithm>
@@ -296,6 +297,7 @@ static std::string WaitingAt(Debugger &dbg)
 void CheckScriptSignals()
 {
 	if (CheckpointKeeperGone()) std::exit(kExitFailed);
+	ExitIfStopped();
 	if (!s_sigUsr1 && !s_sigTerm) return;
 	auto *dbg = Debugger::instance();
 	if (!dbg) return;

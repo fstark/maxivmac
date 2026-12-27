@@ -36,15 +36,17 @@ struct CowError
 		InUse,	// by another program
 		Damaged,
 		OriginalMissing,
-		OriginalChanged, // or another file, perhaps a copy
+		OriginalChanged, // the right file, but something else wrote to it
+		OtherFile,		 // the changes are for another image, perhaps this one, moved
+		Incomplete,		 // the same, and this image looks half-written by their flush
 		NeedsRecovery,	 // changes are left from before: recover() first
 		NotAllowed
 	};
 	Kind kind = Kind::Failed;
 	std::string message; // for the user; names the files
 	std::error_code code;
-	// The changes in this COW file were left for another image, so the user can be
-	// offered to discard them: discardLeftover()
+	// The changes in this COW file can't be applied to the image, or their own is
+	// missing, so the user can be offered to discard them: discardLeftover()
 	std::filesystem::path leftover{};
 };
 
@@ -54,9 +56,12 @@ class CowFile
 {
 public:
 	// Starts with no changes.  The COW file goes in the folder, which is created
-	// if needed.
-	static CowResult<std::unique_ptr<CowFile>>
-	open(const std::filesystem::path &image, const std::filesystem::path &folder, CowMode mode);
+	// if needed.  "leftAlone" is what recover() returned: without it, changes left for
+	// another file are in the way.
+	static CowResult<std::unique_ptr<CowFile>> open(const std::filesystem::path &image,
+													const std::filesystem::path &folder,
+													CowMode mode,
+													std::span<const CowError> leftAlone = {});
 	// Based on another COW file, which is frozen: it can't be written any more.
 	// In discard mode, because flushing would change the image under the others
 	// that are based on it (COW.md, section 9).
@@ -70,16 +75,24 @@ public:
 		int flushed = 0;
 		int deleted = 0;
 		// Not for this image, as far as we can tell, but the user should know:
-		// damaged files, and changes whose image is gone
+		// damaged files, changes whose image is gone, and those of IfOtherFile::LeaveAlone
 		std::vector<CowError> leftAlone;
+	};
+	// What to do if this image is not the file that the changes were made for, but is at
+	// its place or looks like it.  One that looks half-written is always refused.
+	enum class IfOtherFile
+	{
+		Refuse,
+		LeaveAlone // the image can be used as it is, and the changes are kept
 	};
 	// Flushes the changes left for this image, and deletes the discarded ones of
 	// any image.  After an error, the image must not be used: it would lose them.
 	static CowResult<Recovery> recover(const std::filesystem::path &image,
-									   const std::filesystem::path &folder);
+									   const std::filesystem::path &folder,
+									   IfOtherFile ifOtherFile = IfOtherFile::Refuse);
 
-	// What the user chose after an error with a "leftover" for this image.  Refused if
-	// the changes are for this image after all, or if their own image is back.
+	// What the user chose after an error with a "leftover", when mounting this image.
+	// Refused if the changes can be applied after all, or if their own image is back.
 	static CowResult<void> discardLeftover(const std::filesystem::path &image,
 										   const std::filesystem::path &leftover);
 
@@ -102,6 +115,10 @@ public:
 	// Flush mode, with an image that can't be written.  flush() has nothing to do.
 	bool isReadOnly() const { return isReadOnly_; }
 	const std::filesystem::path &path() const { return path_; }
+	// False if the disk of the folder or of the image has no locks.  Without the first,
+	// recover() refuses the image after a crash: the COW file may be in use.
+	bool isLocked() const { return file_ && file_->isLocked(); }
+	bool isImageLocked() const { return image_ && image_->isLocked(); }
 
 	// Both end the use of this disk, and are refused while others are based on it.
 	// After a failed flush, nothing is lost: it can be done again, here or by
@@ -123,6 +140,9 @@ private:
 	static CowResult<std::unique_ptr<CowFile>> lockLeftover(const std::filesystem::path &path);
 	static CowResult<bool> flushLeftover(const std::filesystem::path &path,
 										 const std::filesystem::path &image);
+	static std::optional<CowError> findOtherFile(const std::filesystem::path &path,
+												 const std::filesystem::path &image);
+	static bool isWorthKeeping(const std::filesystem::path &path);
 	CowResult<void> loadTable();
 	CowResult<void> attachImage(const std::filesystem::path &image, bool asOriginal);
 	CowResult<void> attachCowFile();

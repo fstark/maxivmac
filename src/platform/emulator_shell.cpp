@@ -23,6 +23,7 @@
 #include "core/extn_extfs.h"
 #include "core/diag.h"
 #include "devices/video.h"
+#include "util/time_limit.h"
 
 #include <filesystem>
 #include "devices/scc.h"
@@ -190,6 +191,15 @@ bool EmulatorShell::initPlatform(int argc, char **argv)
 	/* Initialize paths and drives */
 	zapWinStateVars();
 	InitDrives();
+	SetTimeLimitCleanup(FlushDisksOfBlockedProgram);
+	if (!lc.headless)
+		SetDiscardQuestion(
+			[this](const std::string &question)
+			{
+				ungrabMachine();
+				forceShowCursor();
+				return backend_->confirm("Changes left behind", question.c_str(), "Discard");
+			});
 
 	if (!backend_->init(this)) return false;
 	if (!initWhereAmI()) return false;
@@ -270,7 +280,12 @@ bool EmulatorShell::initMachine()
 	bool allInserted = true;
 	for (const auto &diskPath : lc.diskPaths)
 		allInserted &= Sony_Insert1(const_cast<char *>(diskPath.c_str()), false);
-	if (!allInserted) return CannotStart(TakeDiskProblems());
+	if (!allInserted)
+	{
+		/* None if the user was asked, and chose Cancel */
+		std::string problems = TakeDiskProblems();
+		return !problems.empty() && CannotStart(std::move(problems));
+	}
 
 	if (!ProgramMain()) return false;
 
@@ -352,6 +367,10 @@ void EmulatorShell::shutdown()
 	forceShowCursor();
 
 	dbglog_close();
+
+	/* A disk that couldn't be flushed */
+	if (const std::string problems = TakeDiskProblems(); !problems.empty())
+		backend_->showMessageBox("Problem with a disk", problems.c_str());
 
 	/* Show any pending error message */
 	if (hasQueuedMessage())
@@ -473,12 +492,12 @@ void EmulatorShell::dispatchEvent(const PlatformEvent &evt)
 
 void EmulatorShell::processSavedTasks()
 {
-	/* A disk that was dropped, chosen, or put back after a restart */
+	/* A disk that was dropped, chosen, put back after a restart, or can't be written */
 	if (const std::string problems = TakeDiskProblems(); !problems.empty())
 	{
 		ungrabMachine();
 		forceShowCursor();
-		backend_->showMessageBox("Cannot open the disk", problems.c_str());
+		backend_->showMessageBox("Problem with a disk", problems.c_str());
 	}
 
 	if (g_requestMacOff)
