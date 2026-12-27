@@ -99,7 +99,7 @@ TEST_CASE("SCSI CD: what it says about itself")
 	const Bytes apple = drive.read({0x1A, 0, 0x30, 0, 0x24, 0});
 	REQUIRE(apple.size() == 0x24);
 	CHECK(std::string(apple.begin() + 14, apple.end()) == "APPLE COMPUTER, INC   ");
-	drive.checkFails({0x1A, 0, 0x0E, 0, 0x1C, 0}, 5, 0x24);		  // about sound
+	drive.checkFails({0x1A, 0, 0x08, 0, 0x1C, 0}, 5, 0x24);		  // the cache: not on this drive
 	drive.checkFails({0x2A, 0, 0, 0, 0, 0, 0, 0, 1, 0}, 5, 0x20); // WRITE(10)
 }
 
@@ -157,6 +157,32 @@ TEST_CASE("SCSI CD: blocks of 512 bytes, if the Mac asks for them")
 	CHECK(select(2) == Status::Good);
 	drive.cd.busReset();
 	CHECK(drive.read(Drive::kReadOne).size() == 2048);
+}
+
+TEST_CASE("SCSI CD: the settings of an AppleCD 300")
+{
+	Drive drive;
+	drive.insert(MakeDisc(4 * 2048));
+	const Bytes all = drive.read({0x1A, 0, 0x3F, 0, 0xFF, 0});
+	REQUIRE(all.size() == 88);
+	CHECK(all[0] == 87);
+	Bytes numbers;
+	for (size_t i = 12; i < all.size(); i += 2 + all[i + 1])
+		numbers.push_back(all[i]);
+	CHECK(numbers == Bytes{0x01, 0x02, 0x0D, 0x0E, 0x30, 0x31});
+	CHECK(Bytes(all.end() - 4, all.end()) == Bytes{0x31, 2, 0xFF, 0});
+}
+
+TEST_CASE("SCSI CD: the driver on a disc reads the settings, and changes the size of the blocks")
+{
+	Drive drive;
+	drive.insert(MakeDisc(4 * 2048));
+	Bytes settings = drive.read({0x1A, 0, 0x01, 0, 0x14, 0});
+	CHECK(settings == Bytes{19, 0, 0, 8, 0, 0, 0, 4, 0, 0, 8, 0, 1, 6, 0, 0, 0, 0, 0, 0});
+	settings[0] = 0;
+	settings[10] = 2; // 512
+	CHECK(drive.run({0x15, 0, 0, 0, 0x14, 0}, settings).status == Status::Good);
+	CHECK(drive.read(Drive::kReadOne) == Bytes(512, 1));
 }
 
 TEST_CASE("SCSI CD: the table of contents, as Apple's driver asks for it")
