@@ -168,6 +168,7 @@ the same, and its buffer is part of its state. Which devices are attached isn't 
 | MODE SENSE(6), pages 1, 3 and $30 | Apple HD SC Setup. It refuses a disk whose page $30 doesn't say `APPLE COMPUTER, INC.` |
 | MODE SELECT(6), FORMAT UNIT | Apple HD SC Setup, to format |
 | VERIFY(10) | Apple HD SC Setup of 7.5.3, after a format |
+| WRITE AND VERIFY(10) | None of those we tested. It is a normal write: the host reports errors |
 | SEEK(6) | Hard Disk ToolKit 1.8, at each start. It reports a disk error without it |
 | Any other | An error: CHECK CONDITION, then "illegal request" |
 

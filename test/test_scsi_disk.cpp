@@ -187,6 +187,16 @@ TEST_CASE("SCSI disk: VERIFY reads the blocks, and sends nothing")
 	disk.checkFails({0x2F, 2, 0, 0, 1, 0, 0, 0, 1, 0}, 5, 0x24); // with data to compare
 }
 
+TEST_CASE("SCSI disk: WRITE AND VERIFY writes")
+{
+	Disk disk;
+	const Bytes write{0x2E, 0, 0, 0, 0, 5, 0, 0, 2, 0};
+	CHECK(disk.run(write).status == Status::Good);
+	CHECK(disk.written == std::vector<std::pair<uint32_t, uint8_t>>{{5, 1}, {6, 2}});
+	disk.badBlock = 6;
+	disk.checkFails(write, 3, 0x0C);
+}
+
 TEST_CASE("SCSI disk: SEEK does nothing, but the block must exist")
 {
 	Disk disk;

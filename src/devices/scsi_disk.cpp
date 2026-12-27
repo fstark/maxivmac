@@ -36,6 +36,7 @@ enum Opcode : uint8_t
 	kReadCapacity = 0x25,
 	kRead10 = 0x28,
 	kWrite10 = 0x2A,
+	kWriteAndVerify10 = 0x2E,
 	kVerify10 = 0x2F,
 };
 
@@ -67,6 +68,8 @@ const char *CommandName(uint8_t opcode)
 			return "READ(10)";
 		case kWrite10:
 			return "WRITE(10)";
+		case kWriteAndVerify10:
+			return "WRITE AND VERIFY(10)";
 		case kVerify10:
 			return "VERIFY(10)";
 		default:
@@ -154,7 +157,8 @@ Step ScsiDisk::command(uint8_t lun, std::span<const uint8_t> cdb)
 			return seek(Get32(cdb) & 0x1FFFFF);
 		case kRead10:
 		case kWrite10:
-			return startTransfer(Get32(cdb.subspan(2)), Get16(cdb.subspan(7)), opcode == kWrite10);
+		case kWriteAndVerify10: // the host tells if a write fails, so there is nothing to verify
+			return startTransfer(Get32(cdb.subspan(2)), Get16(cdb.subspan(7)), opcode != kRead10);
 		case kVerify10:
 			return verify(cdb);
 		case kReadCapacity:
