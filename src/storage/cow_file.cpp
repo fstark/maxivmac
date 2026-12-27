@@ -97,6 +97,26 @@ CowError ErrorFor(Problem problem, const fs::path &path)
 	return {Kind::Damaged, name + " is damaged", {}};
 }
 
+/* ── Where things are ─────────────────────────────────── */
+
+uint64_t PieceCount(uint64_t diskSize)
+{
+	return diskSize / kPieceSize + (diskSize % kPieceSize != 0 ? 1 : 0);
+}
+
+/* The pieces start at a multiple of their size, after the table */
+uint64_t PlaceOffset(uint64_t diskSize, uint32_t place)
+{
+	const uint64_t tablePieces = (PieceCount(diskSize) * kEntrySize + kPieceSize - 1) / kPieceSize;
+	return kTableOffset + (tablePieces + place - 1) * kPieceSize;
+}
+
+uint32_t PlaceFromEntry(const uint8_t *entry)
+{
+	return uint32_t{entry[0]} | (uint32_t{entry[1]} << 8) | (uint32_t{entry[2]} << 16) |
+		   (uint32_t{entry[3]} << 24);
+}
+
 /* ── Images ───────────────────────────────────────────── */
 
 struct OpenedImage
@@ -205,19 +225,47 @@ bool IsFile(const fs::path &path, const FileID &id)
 	return file && file->id() == id;
 }
 
+/* Was the flush of these changes to this image, or to what it is a copy of, interrupted?
+   A flush writes in the order of the disk, so the first changed piece is there.  For a
+   Mac's disk, that one has the name and the dates of the volume: another disk differs. */
+bool LooksHalfWritten(const HostFile &image, const HostFile &cow, const CowHeader &header)
+{
+	if (header.state != State::Flushing || image.size() != header.diskSize) return false;
+	const auto cowSize = cow.size();
+	if (!cowSize || *cowSize < PlaceOffset(header.diskSize, 1)) return false; // damaged
+
+	std::vector<uint8_t> table(static_cast<size_t>(PieceCount(header.diskSize) * kEntrySize));
+	if (cow.read(kTableOffset, table)) return false;
+	const auto entry = std::ranges::find_if(table, [](uint8_t byte) { return byte != 0; });
+	if (entry == table.end()) return false;
+	const uint64_t piece = static_cast<uint64_t>(entry - table.begin()) / kEntrySize;
+	const uint32_t place = PlaceFromEntry(&table[static_cast<size_t>(piece * kEntrySize)]);
+
+	const uint64_t offset = piece * kPieceSize;
+	std::vector<uint8_t> written(
+		static_cast<size_t>(std::min<uint64_t>(kPieceSize, header.diskSize - offset)));
+	std::vector<uint8_t> found(written.size());
+	return !cow.read(PlaceOffset(header.diskSize, place), written) && !image.read(offset, found) &&
+		   found == written;
+}
+
 /* Could it be the image of these changes, or a copy of it? */
-bool LooksLikeOriginal(const HostFile &image, const CowHeader &header)
+bool LooksLikeOriginal(const HostFile &image, const fs::path &cowPath, const CowHeader &header)
 {
 	if (image.size() != header.diskSize) return false;
-	/* Half-written, it looks like nothing we know.  Mounted, it would be damaged. */
-	if (header.state == State::Flushing) return true;
+	if (header.state == State::Flushing)
+	{
+		/* Mounted, it would be damaged */
+		const auto cow = HostFile::open(cowPath, HostFile::Access::ReadOnly, HostFile::Lock::None);
+		if (cow && LooksHalfWritten(image, *cow, header)) return true;
+	}
 	/* Not the date if we can do better: FAT counts in steps of 2 s */
 	if (header.originalChecksum) return ChecksumOf(image) == header.originalChecksum;
 	return image.modified() == header.originalDate;
 }
 
 /* Whose changes are they? */
-Owner OwnerOf(const CowHeader &header, const fs::path &image)
+Owner OwnerOf(const fs::path &cowPath, const CowHeader &header, const fs::path &image)
 {
 	/* Never flushed, see openOn() */
 	if (header.originalKind == OriginalKind::CowFile) return Owner::OtherImage;
@@ -230,16 +278,18 @@ Owner OwnerOf(const CowHeader &header, const fs::path &image)
 		return Owner::ThisImage; // it was renamed
 	/* While the original is there, a copy of it is just another image */
 	if (IsFile(recorded, header.originalFile)) return Owner::OtherImage;
-	if (file && LooksLikeOriginal(*file, header)) return Owner::ThisImage;
+	if (file && LooksLikeOriginal(*file, cowPath, header)) return Owner::ThisImage;
 	return fs::exists(recorded, ec) ? Owner::OtherImage : Owner::MissingImage;
 }
 
 CowError ErrorForMissingImage(const FoundFile &found)
 {
-	return {Kind::OriginalMissing,
-			"The disk image " + Quoted(PathFromUtf8(found.header->originalPath)) +
-				" is missing. Its changes are in " + Quoted(found.path),
-			{}};
+	std::string message = "The disk image " + Quoted(PathFromUtf8(found.header->originalPath)) +
+						  " is missing. Its changes are in " + Quoted(found.path);
+	if (found.header->state == State::Flushing)
+		message += ". They were being written to it when that was interrupted, and only they "
+				   "can complete it";
+	return {Kind::OriginalMissing, std::move(message), {}, found.path};
 }
 
 std::string FileNameFor(const CowHeader::ID &id)
@@ -328,8 +378,14 @@ CowResult<std::unique_ptr<CowFile>> CowFile::create(const fs::path &folder, CowH
 }
 
 CowResult<std::unique_ptr<CowFile>> CowFile::open(const fs::path &image, const fs::path &folder,
-												  CowMode mode)
+												  CowMode mode, std::span<const CowError> leftAlone)
 {
+	const auto isAccepted = [&](const fs::path &path)
+	{
+		return std::ranges::any_of(
+			leftAlone, [&](const CowError &left)
+			{ return left.kind == Kind::OtherFile && left.leftover == path; });
+	};
 	const fs::path fullPath = FullPath(image);
 	auto opened = OpenImage(fullPath, mode == CowMode::Flush);
 	if (!opened) return std::unexpected(opened.error());
@@ -339,8 +395,8 @@ CowResult<std::unique_ptr<CowFile>> CowFile::open(const fs::path &image, const f
 	if (!files) return std::unexpected(files.error());
 	for (const FoundFile &found : *files)
 	{
-		if (found.header && !IsDisposable(found.header) &&
-			OwnerOf(*found.header, fullPath) == Owner::ThisImage)
+		if (found.header && !IsDisposable(found.header) && !isAccepted(found.path) &&
+			OwnerOf(found.path, *found.header, fullPath) == Owner::ThisImage)
 			return Fail(Kind::NeedsRecovery, "The disk image " + Quoted(fullPath) +
 												 " has unsaved changes in " + Quoted(found.path));
 	}
@@ -436,9 +492,7 @@ CowResult<void> CowFile::loadTable()
 	table_.resize(static_cast<size_t>(pieceCount()));
 	for (size_t i = 0; i < table_.size(); ++i)
 	{
-		const uint8_t *entry = &bytes[i * kEntrySize];
-		const uint32_t place = uint32_t{entry[0]} | (uint32_t{entry[1]} << 8) |
-							   (uint32_t{entry[2]} << 16) | (uint32_t{entry[3]} << 24);
+		const uint32_t place = PlaceFromEntry(&bytes[i * kEntrySize]);
 		if (place == 0) continue;
 		/* Past the end if the file was cut off, twice if it is damaged */
 		if (place > places || isUsed[place]) return std::unexpected(damaged);
@@ -498,10 +552,13 @@ std::unexpected<CowError> CowFile::refuseOtherFile() const
 	else
 		message += Quoted(original) + ", which is missing or was replaced. " + Quoted(image) +
 				   " may be that disk, moved, or only a copy";
-	if (header_.state == State::Flushing)
-		message += ". They were being written to the disk when that was interrupted: if " +
-				   Quoted(image) + " is that disk, it may be incomplete";
-	return std::unexpected(CowError{Kind::OtherFile, message, {}, path_});
+	const bool isHalfWritten = LooksHalfWritten(*image_, *file_, header_);
+	if (isHalfWritten)
+		message +=
+			". They were being written to the disk when that was interrupted: " + Quoted(image) +
+			" has some of them, so it may be incomplete";
+	return std::unexpected(
+		CowError{isHalfWritten ? Kind::Incomplete : Kind::OtherFile, message, {}, path_});
 }
 
 /* Is it still the image that the changes were made for? */
@@ -530,14 +587,12 @@ CowResult<void> CowFile::checkImage() const
 
 uint64_t CowFile::pieceCount() const
 {
-	return size() / kPieceSize + (size() % kPieceSize != 0 ? 1 : 0);
+	return PieceCount(size());
 }
 
-/* The pieces start at a multiple of their size, after the table */
 uint64_t CowFile::placeOffset(uint32_t place) const
 {
-	const uint64_t tablePieces = (pieceCount() * kEntrySize + kPieceSize - 1) / kPieceSize;
-	return kTableOffset + (tablePieces + place - 1) * kPieceSize;
+	return PlaceOffset(size(), place);
 }
 
 /* How much can be read at once: pieces that are together in the COW file, or
@@ -804,6 +859,23 @@ CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &ima
 	return hasChanges;
 }
 
+/* The error if there are changes, but for another file than this image.  Without a lock,
+   as several emulators that start together may all look at the same leftover. */
+std::optional<CowError> CowFile::findOtherFile(const fs::path &path, const fs::path &image)
+{
+	auto file = HostFile::open(path, HostFile::Access::ReadOnly, HostFile::Lock::None);
+	auto opened = HostFile::open(image, HostFile::Access::ReadOnly, HostFile::Lock::None);
+	if (!file || !opened) return std::nullopt;
+	auto header = CowHeader::readFrom(*file);
+	if (!header) return std::nullopt;
+
+	CowFile cow(std::move(*file));
+	cow.header_ = std::move(*header);
+	cow.image_ = std::move(*opened);
+	if (!cow.loadTable() || cow.usedPlaces_ == 0 || cow.isSameFile()) return std::nullopt;
+	return cow.refuseOtherFile().error();
+}
+
 /* Changes whose image is missing: false if there are none, or if the emulator that
    made them still runs.  A file without changes is deleted. */
 bool CowFile::isWorthKeeping(const fs::path &path)
@@ -829,14 +901,16 @@ CowResult<void> CowFile::discardLeftover(const fs::path &image, const fs::path &
 	auto file = HostFile::open(fullPath, HostFile::Access::ReadOnly, HostFile::Lock::None);
 	if (!file) return FailToOpen("The disk image", fullPath, file.error(), Kind::OriginalMissing);
 	cow->image_ = std::move(*file);
-	if (OwnerOf(cow->header_, fullPath) != Owner::ThisImage || cow->checkImage())
+	const Owner owner = OwnerOf(leftover, cow->header_, fullPath);
+	if (owner == Owner::OtherImage || (owner == Owner::ThisImage && cow->checkImage()))
 		return Fail(Kind::NotAllowed,
 					"The changes in " + Quoted(leftover) + " can still be used, so they are kept");
 	/* Even if half flushed: the image that needs them is not this one, or not any more */
 	return cow->finish();
 }
 
-CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::path &folder)
+CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::path &folder,
+											  IfOtherFile ifOtherFile)
 {
 	const fs::path fullPath = FullPath(image);
 	const auto files = ListCowFiles(folder);
@@ -855,9 +929,18 @@ CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::p
 			recovery.leftAlone.push_back(ErrorFor(found.header.error(), found.path));
 			continue;
 		}
-		const Owner owner = OwnerOf(*found.header, fullPath);
+		const Owner owner = OwnerOf(found.path, *found.header, fullPath);
 		if (owner == Owner::ThisImage)
 		{
+			if (ifOtherFile == IfOtherFile::LeaveAlone)
+			{
+				auto other = findOtherFile(found.path, fullPath);
+				if (other && other->kind == Kind::OtherFile)
+				{
+					recovery.leftAlone.push_back(std::move(*other));
+					continue;
+				}
+			}
 			const auto flushed = flushLeftover(found.path, fullPath);
 			if (!flushed) return std::unexpected(flushed.error());
 			++(*flushed ? recovery.flushed : recovery.deleted);

@@ -29,6 +29,7 @@ using storage::CowError;
 using storage::CowFile;
 using storage::CowMode;
 using Kind = storage::CowError::Kind;
+using IfOtherFile = storage::CowFile::IfOtherFile;
 
 namespace
 {
@@ -819,17 +820,165 @@ TEST_CASE("COW: an image that may be the half-written one is refused")
 	REQUIRE(CowFile::recover(moved, disk.cows));
 	fs::remove(original);
 	disk.image = moved;
-	disk.checkRefuses(Kind::OtherFile);
+	disk.checkRefuses(Kind::Incomplete);
 	const CowError error = disk.recover().error();
 	CAPTURE(error.message);
 	CHECK(error.message.find("moved.img") != std::string::npos);
 	CHECK(error.message.find("may be incomplete") != std::string::npos);
 	CHECK(error.leftover == path);
+	/* Never used as it is */
+	const auto forced = CowFile::recover(moved, disk.cows, IfOtherFile::LeaveAlone);
+	REQUIRE_FALSE(forced);
+	CHECK(forced.error().kind == Kind::Incomplete);
 
-	/* One of another size can't be it */
-	const auto other = CowFile::recover(smaller, disk.cows);
+	/* Others can't be it: one of another size, or with other contents */
+	const fs::path sameSize = disk.folder.path / "same_size.img";
+	WriteWhole(sameSize, Pattern(kDiskSize, 9));
+	for (const fs::path &image : {smaller, sameSize})
+	{
+		CAPTURE(image.string());
+		const auto other = CowFile::recover(image, disk.cows);
+		REQUIRE(other);
+		REQUIRE(other->leftAlone.size() == 1);
+		CHECK(other->leftAlone[0].kind == Kind::OriginalMissing);
+		CHECK(other->leftAlone[0].message.find("only they can complete it") != std::string::npos);
+		CHECK(CowFile::open(image, disk.cows, CowMode::Flush).value()->flush());
+	}
+
+	/* Back at its old place, but it is still not the same file */
+	fs::copy_file(moved, original);
+	disk.image = original;
+	disk.checkRefuses(Kind::Incomplete);
+}
+
+TEST_CASE("COW: a fresh copy is whole, even after an interrupted flush")
+{
+	for (const bool isSamePlace : {false, true})
+	{
+		CAPTURE(isSamePlace);
+		Disk disk;
+		const fs::path shipped = disk.folder.path / "shipped.img";
+		CopyWithDate(disk.image, shipped);
+		const fs::path path = disk.crash();
+		{
+			const auto interruption = Interruption::killAt(3); // state, sync, one run
+			CHECK_THROWS_AS((void)disk.recover(), Killed);
+		}
+		fs::remove(disk.image);
+		if (!isSamePlace) disk.image = disk.folder.path / "fresh.img";
+		CopyWithDate(shipped, disk.image);
+
+		disk.checkRefuses(Kind::OtherFile);
+		CHECK(disk.recover().error().message.find("incomplete") == std::string::npos);
+		REQUIRE(CowFile::recover(disk.image, disk.cows, IfOtherFile::LeaveAlone));
+	}
+}
+
+TEST_CASE("COW: a fresh copy can be used while the old changes are kept")
+{
+	for (const bool isSamePlace : {false, true})
+	{
+		CAPTURE(isSamePlace);
+		Disk disk;
+		const fs::path shipped = disk.folder.path / "shipped.img";
+		CopyWithDate(disk.image, shipped);
+		const fs::path old = disk.crash();
+		const Bytes oldChanges = ReadWhole(old);
+		fs::remove(disk.image);
+		if (!isSamePlace) disk.image = disk.folder.path / "fresh.img";
+		CopyWithDate(shipped, disk.image);
+		disk.contents = ReadWhole(shipped);
+
+		const auto recover = [&]
+		{
+			auto result = CowFile::recover(disk.image, disk.cows, IfOtherFile::LeaveAlone);
+			REQUIRE_MESSAGE(result, (result ? "" : result.error().message));
+			REQUIRE(result->leftAlone.size() == 1);
+			CHECK(result->leftAlone[0].leftover == old);
+			return std::move(*result);
+		};
+		auto recovery = recover();
+		CHECK(recovery.leftAlone[0].kind == Kind::OtherFile);
+		CHECK(recovery.flushed == 0);
+		CHECK(CowFile::open(disk.image, disk.cows, CowMode::Flush).error().kind ==
+			  Kind::NeedsRecovery);
+		{
+			auto cow =
+				CowFile::open(disk.image, disk.cows, CowMode::Flush, recovery.leftAlone).value();
+			CHECK(ReadDisk(*cow) == disk.contents);
+			disk.write(*cow, 3 * kPiece, Pattern(kPiece, 8));
+			cow->finishChecksum();
+		} // killed too
+
+		/* Its own changes are added, and never the old ones */
+		recovery = recover();
+		CHECK(recovery.flushed == 1);
+		CHECK(disk.imageIsRight());
+		CHECK(ReadWhole(old) == oldChanges);
+		CHECK(disk.cowCount() == 1);
+	}
+}
+
+TEST_CASE("COW: only another file is used as it is")
+{
+	Disk disk;
+	disk.crash();
+	SUBCASE("the right one gets its changes")
+	{
+		REQUIRE(CowFile::recover(disk.image, disk.cows, IfOtherFile::LeaveAlone));
+		CHECK(disk.imageIsRight());
+		CHECK(disk.cowCount() == 0);
+	}
+	SUBCASE("the right one, but changed, is refused")
+	{
+		Patch(disk.image, 9 * kPiece, {1, 2, 3});
+		Disk::age(disk.image, -1);
+		const auto result = CowFile::recover(disk.image, disk.cows, IfOtherFile::LeaveAlone);
+		REQUIRE_FALSE(result);
+		CHECK(result.error().kind == Kind::OriginalChanged);
+		CHECK(disk.cowCount() == 1);
+	}
+}
+
+TEST_CASE("COW: several emulators start on fresh copies at once")
+{
+	/* One of them looking at the old changes doesn't stop the others */
+	Disk disk;
+	const fs::path fresh = disk.folder.path / "fresh.img";
+	CopyWithDate(disk.image, fresh);
+	const fs::path old = disk.crash();
+	fs::remove(disk.image);
+	const auto other = storage::HostFile::open(old, storage::HostFile::Access::ReadWrite,
+											   storage::HostFile::Lock::Exclusive);
 	REQUIRE(other);
-	CHECK(other->leftAlone.size() == 1);
+	CHECK(disk.cowCount() == 1);
+	const auto result = CowFile::recover(fresh, disk.cows, IfOtherFile::LeaveAlone);
+	REQUIRE_MESSAGE(result, (result ? "" : result.error().message));
+	CHECK(result->leftAlone.size() == 1);
+}
+
+TEST_CASE("COW: changes whose image is missing can be discarded")
+{
+	Disk disk;
+	const fs::path path = disk.crash();
+	const fs::path other = disk.folder.path / "other.img";
+	const fs::path away = disk.folder.path / "away.img";
+	WriteWhole(other, Pattern(kPiece, 9));
+	fs::rename(disk.image, away);
+	const auto result = CowFile::recover(other, disk.cows);
+	REQUIRE(result);
+	REQUIRE(result->leftAlone.size() == 1);
+	CHECK(result->leftAlone[0].leftover == path);
+
+	/* It came back between the question and the answer */
+	fs::rename(away, disk.image);
+	CHECK(CowFile::discardLeftover(other, path).error().kind == Kind::NotAllowed);
+	CHECK(disk.cowCount() == 1);
+
+	fs::remove(disk.image);
+	REQUIRE(CowFile::discardLeftover(other, path));
+	CHECK(disk.cowCount() == 0);
+	CHECK(ReadWhole(other) == Pattern(kPiece, 9));
 }
 
 TEST_CASE("COW: a file without changes is not kept for a missing image")
