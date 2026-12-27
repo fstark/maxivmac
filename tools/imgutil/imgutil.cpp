@@ -6,6 +6,8 @@
 	partition map entries, Apple_Driver43, and HFS MDB structures.
 */
 
+#include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -643,6 +645,61 @@ static int cmd_mkdisk(int argc, char *argv[])
     return 0;
 }
 
+/* ── mkblank — an empty disk, to format in the emulated Mac ── */
+
+// "100M" in bytes, or 0 if it isn't a size
+static uint64_t parse_size(std::string_view text)
+{
+    uint64_t number = 0;
+    const char *end = text.data() + text.size();
+    const auto [rest, error] = std::from_chars(text.data(), end, number);
+    if (error != std::errc{} || end - rest != 1) return 0;
+    const int shift = *rest == 'M' ? 20 : *rest == 'G' ? 30 : 0;
+    if (shift == 0 || number > (UINT64_MAX >> shift)) return 0;
+    return number << shift;
+}
+
+/*
+	Create a file of zeros, which --scsi0 takes as a new disk.  On most
+	hosts it takes no room until the Mac writes to it.
+*/
+static int cmd_mkblank(int argc, char *argv[])
+{
+    if (argc != 4)
+    {
+        std::fputs("Usage: imgutil mkblank <size> <file>, with a size such as 100M\n", stderr);
+        return 1;
+    }
+    constexpr uint64_t kSmallest = uint64_t{1} << 20;
+    constexpr uint64_t kLargest  = uint64_t{1} << 40; // a SCSI disk has 32-bit block numbers
+    const uint64_t size = parse_size(argv[2]);
+    if (size < kSmallest || size > kLargest)
+    {
+        println(stderr, "imgutil: the size must be from 1M to 1024G, such as 100M, not '{}'",
+                     argv[2]);
+        return 1;
+    }
+
+    // "x": never replace a file
+    std::FILE *f = std::fopen(argv[3], "wbx");
+    if (!f)
+    {
+        println(stderr, "imgutil: cannot create {}: {}", argv[3], std::strerror(errno));
+        return 1;
+    }
+    std::fclose(f);
+    std::error_code error;
+    fs::resize_file(argv[3], size, error);
+    if (error)
+    {
+        println(stderr, "imgutil: cannot create {}: {}", argv[3], error.message());
+        fs::remove(argv[3], error);
+        return 1;
+    }
+    println("Created {} ({} KB, {} blocks), blank", argv[3], size / 1024, size / 512);
+    return 0;
+}
+
 /* ── Main ──────────────────────────────────────────── */
 
 static void usage()
@@ -651,7 +708,8 @@ static void usage()
         "Usage:\n"
         "  imgutil info <file>\n"
         "  imgutil extract <file> <index> [-o output]\n"
-        "  imgutil mkdisk <part1> [part2 ...] [-o output]\n",
+        "  imgutil mkdisk <part1> [part2 ...] [-o output]\n"
+        "  imgutil mkblank <size> <file>\n",
         stderr);
 }
 
@@ -662,6 +720,7 @@ int main(int argc, char *argv[])
     if (cmd == "info")    return cmd_info(argc, argv);
     if (cmd == "extract") return cmd_extract(argc, argv);
     if (cmd == "mkdisk")  return cmd_mkdisk(argc, argv);
+    if (cmd == "mkblank") return cmd_mkblank(argc, argv);
     usage();
     return 1;
 }
