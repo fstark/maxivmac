@@ -7,6 +7,7 @@
 #include "core/config_loader.h"
 #include "core/model_defs.h"
 #include "core/diag.h"
+#include "core/speed.h"
 #include "core/state_recorder.hpp"
 #include "config/mac_file.h"
 #include "util/exit_status.h"
@@ -135,6 +136,14 @@ static unsigned parseTimeLimit(const std::string &s)
 	return static_cast<unsigned>(seconds);
 }
 
+static uint8_t parseSpeedOption(const char *text)
+{
+	const auto speed = ParseSpeed(text, "--speed");
+	if (speed) return *speed;
+	fprintf(stderr, "Error: --speed: %s\n", SpeedProblem(text).c_str());
+	exit(kExitBadOption);
+}
+
 // "--scsiN=PATH", "--scsiN=cd:PATH" or "--scsiN=daynaport", where arg starts with "--scsi"
 static void parseScsiDevice(const char *arg, std::array<std::string, 7> &devices)
 {
@@ -246,11 +255,12 @@ void PrintUsage(const char *progname)
 			"                   executable, in the app bundle, or ./data)\n"
 			"  --ram=SIZE       RAM size: 1M, 2M, 4M, 8M (default: model-specific)\n"
 			"  --screen=WxHxD   Screen size: 512x342x1, 640x480x8, etc.\n"
-			"  --speed=N        Emulation speed: 0 (1x), 1 (2x), 2 (4x), 3 (8x), 4 (16x), 5 (32x)\n"
+			"  --speed=Nx       CPU speed, compared with a real Mac: 1x to 32x, or max\n"
+			"                   (default: 16x)\n"
 			"  --scale=N        Window scale factor (default: 2)\n"
 			"  --fullscreen     Start in fullscreen mode\n"
 			"  --headless       Run without GUI (for testing/automation)\n"
-			"  --unthrottled    With --headless: don't wait for real time.  Implies --speed=0,\n"
+			"  --unthrottled    With --headless: don't wait for real time.  Implies --speed=1x,\n"
 			"                   so the Mac gets the right CPU time per tick, only sooner\n"
 			"  --silent         Disable audio output\n"
 			"  --audio-out=PATH Write what the Mac plays to a WAV file, even with --silent\n"
@@ -438,7 +448,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		}
 		if (strncmp(arg, "--speed=", 8) == 0)
 		{
-			lc.speed = atoi(arg + 8);
+			lc.speed = parseSpeedOption(arg + 8);
 			continue;
 		}
 		if (strncmp(arg, "--scale=", 8) == 0)
@@ -620,7 +630,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		}
 		if (strcmp(arg, "--speed") == 0 && i + 1 < argc)
 		{
-			lc.speed = atoi(argv[++i]);
+			lc.speed = parseSpeedOption(argv[++i]);
 			continue;
 		}
 		if (strcmp(arg, "--scale") == 0 && i + 1 < argc)
@@ -700,7 +710,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		std::exit(kExitBadOption);
 	}
 	/* Above 1x the Mac gets more CPU time per tick, which is what this avoids */
-	if (lc.unthrottled && lc.speed < 0) lc.speed = 0;
+	if (lc.unthrottled && !lc.speed) lc.speed = 1;
 
 	/* --dbg-script implies --debugger (unless --debugserver is active) */
 	if (!lc.dbgScripts.empty() && !lc.debugger && lc.debugServerPath.empty()) lc.debugger = true;
@@ -815,7 +825,7 @@ EmulatorConfig BuildEmulatorConfig(const LaunchConfig &launch)
 	EmulatorConfig ec;
 	if (launch.fullscreen) ec.fullscreen = true;
 	if (launch.silent) ec.soundEnabled = false;
-	if (launch.speed >= 0) ec.speed = launch.speed;
+	if (launch.speed) ec.speed = *launch.speed;
 	if (launch.scale > 0) ec.windowScale = launch.scale;
 	if (launch.overlayKey) ec.overlayKey = *launch.overlayKey;
 	return ec;
@@ -892,7 +902,7 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.serialA = entry.serialA;
 	lc.macFilePath = entry.filePath;
 
-	if (entry.speed >= 0) lc.speed = entry.speed;
+	lc.speed = entry.speed;
 	lc.overlayKey = entry.overlayKey;
 
 	// Shipped disks of an installed app are used from the user's copies

@@ -45,7 +45,7 @@ struct MacFileEntry
 	uint16_t screenW = 0;
 	uint16_t screenH = 0;
 	uint8_t screenDepth = 0;
-	int speed = -1; // -1 = use default
+	std::optional<uint8_t> speed;
 	std::optional<OverlayKey> overlayKey;
 
 	// Raw file content (for display in launcher)

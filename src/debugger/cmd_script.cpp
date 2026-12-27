@@ -13,6 +13,7 @@
 #include "core/main.h"
 #include "core/ict_scheduler.h"
 #include "core/rig.h"
+#include "core/speed.h"
 #include "cpu/trap_tracer.h"
 #include "platform/platform.h"
 #include "platform/keycodes.h"
@@ -43,15 +44,15 @@ uint64_t ScriptCyclesPerSecond()
 }
 
 // Scaled cycles per guest tick at the current speed.  The mouse and keyboard
-// devices take at most one event per 60 Hz tick, and a speed multiplier runs 2^speed ticks'
-// worth of CPU per tick, so spacing events by guest ticks keeps them apart
+// devices take at most one event per 60 Hz tick, and a speed multiplier runs as many
+// ticks' worth of CPU per tick, so spacing events by guest ticks keeps them apart
 // and gives the guest's own clock (Ticks, VBL tasks) the same time at any speed.
 static ScaledCycleCount CyclesPerGuestTick()
 {
 	const uint64_t clockMult = g_rig ? static_cast<uint64_t>(g_rig->config().clockMult) : 1;
 	const uint64_t base = 130240ULL * clockMult * kCycleScale;
-	const unsigned shift = (g_speedValue == 0xFF) ? 6u : std::min<unsigned>(g_speedValue, 6u);
-	return base << shift;
+	static constexpr unsigned kAtMax = 64; // a guess: it depends on the host
+	return base * (g_speed == kMaxSpeed ? kAtMax : g_speed);
 }
 
 bool RequireTextCapture(Debugger &dbg)

@@ -12,8 +12,10 @@
 #include "platform/platform.h"
 #include "platform/platform_config.h"
 #include "core/extn_system.h"
+#include "core/speed.h"
 #include <imgui.h>
 #include <SDL3/SDL.h>
+#include <algorithm>
 
 /* Globals from various platform headers */
 extern bool g_requestMacOff;
@@ -211,17 +213,20 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 		if (!hoverHelp_ && ImGui::IsItemHovered())
 			hoverHelp_ = "Freeze the emulated Mac completely: no CPU cycles run, and no sound plays. Click Pause again to resume exactly where you left off; the Mac's clock then catches up with the real time.";
 	}
-	static constexpr uint8_t kPresets[] = {0, 1, 2, 3, 4, 5, (uint8_t)-1};
-	static constexpr const char *kLabels[] = {"1x", "2x", "4x", "8x", "16x", "32x", "Max"};
-	for (int i = 0; i < 7; ++i)
+	for (const uint8_t speed : kSpeedPresets)
 	{
 		ImGui::SameLine(0, 4);
-		bool selected = (!g_speedStopped && g_speedValue == kPresets[i]);
+		bool selected = (!g_speedStopped && g_speed == speed);
 		if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.3f, 0.5f, 0.8f, 1.0f));
-		if (ImGui::SmallButton(kLabels[i])) { g_speedValue = kPresets[i]; g_speedStopped = false; }
+		if (ImGui::SmallButton(SpeedName(speed).c_str())) { g_speed = speed; g_speedStopped = false; }
 		if (selected) ImGui::PopStyleColor();
 		if (!hoverHelp_ && ImGui::IsItemHovered())
 			hoverHelp_ = "Set how fast the emulated Mac runs. 1x is authentic vintage speed. Higher values fast-forward the guest; Max runs as fast as your host CPU allows.";
+	}
+	if (std::ranges::find(kSpeedPresets, g_speed) == kSpeedPresets.end())
+	{
+		ImGui::SameLine(0, 4);
+		ImGui::Text("(now %s)", SpeedName(g_speed).c_str());
 	}
 
 	/* Background behaviour: [Pause][Slow][Fast] */

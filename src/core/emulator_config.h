@@ -35,5 +35,5 @@ struct EmulatorConfig
 	OverlayKey overlayKey = OverlayKey::Ctrl;
 
 	// Speed
-	int speed = 4; // shift count: 0=1x, 1=2x, 2=4x, 3=8x, 4=16x, 5=32x
+	uint8_t speed = 16; // see core/speed.h
 };

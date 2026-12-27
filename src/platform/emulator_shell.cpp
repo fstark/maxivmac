@@ -155,7 +155,7 @@ bool EmulatorShell::initPlatform(int argc, char **argv)
 	display_ = s_earlyDisplay;
 
 	windowScale_ = GetEmulatorConfig().windowScale;
-	g_speedValue = GetEmulatorConfig().speed;
+	g_speed = GetEmulatorConfig().speed;
 
 	const LaunchConfig &lc = GetLaunchConfig();
 

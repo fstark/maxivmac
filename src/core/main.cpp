@@ -35,6 +35,7 @@
 #include "util/stop_signal.h"
 #include "util/time_limit.h"
 #include "core/rig.h"
+#include "core/speed.h"
 #include "core/machine_config.h"
 #include "core/emulator_config.h"
 #include "core/ict_scheduler.h"
@@ -418,7 +419,6 @@ static uint32_t s_extraSubTicksToDo = 0;
 	At Max speed, how long a tick may keep the host busy.  A tick is due every
 	16.6 ms; the rest is left for events, drawing and sound.
 */
-static constexpr uint8_t kSpeedMax = 0xFF;
 static constexpr auto kMaxSpeedBudget = std::chrono::milliseconds(12);
 
 /*
@@ -453,13 +453,13 @@ static void DoEmulateOneTick()
 
 	SixtiethEndNotify();
 
-	if (kSpeedMax == g_speedValue)
+	if (g_speed == kMaxSpeed)
 	{
 		s_extraSubTicksToDo = 0; /* limited by time instead */
 	}
 	else
 	{
-		uint32_t ExtraAdd = (kNumSubTicks << g_speedValue) - kNumSubTicks;
+		uint32_t ExtraAdd = kNumSubTicks * (g_speed - 1);
 		uint32_t ExtraLimit = ExtraAdd << 3;
 
 		s_extraSubTicksToDo += ExtraAdd;
@@ -483,7 +483,7 @@ static void DoEmulateExtraTime(std::chrono::steady_clock::time_point tickStart)
 
 	auto moreToDo = [tickStart]()
 	{
-		if (kSpeedMax == g_speedValue)
+		if (g_speed == kMaxSpeed)
 			return std::chrono::steady_clock::now() - tickStart < kMaxSpeedBudget;
 		return s_extraSubTicksToDo > 0;
 	};
@@ -574,7 +574,7 @@ static void UseGoldenSettings(const StateRecorder::HeaderInfo &golden)
 	s_machineConfig.screenWidth = golden.screenWidth;
 	s_machineConfig.screenHeight = golden.screenHeight;
 	s_machineConfig.screenDepth = golden.screenDepth;
-	s_emulatorConfig.speed = golden.speedValue; /* where g_speedValue comes from */
+	s_emulatorConfig.speed = golden.speed; /* where g_speed comes from */
 	g_skipThrottle = true;
 }
 
@@ -611,7 +611,7 @@ static void StartRecorder()
 	if (s_launchConfig.maxInstructions > 0) rc.maxInstructions = s_launchConfig.maxInstructions;
 
 	rc.modelId = static_cast<uint32_t>(s_launchConfig.model);
-	rc.speedValue = static_cast<uint8_t>(s_emulatorConfig.speed);
+	rc.speed = s_emulatorConfig.speed;
 	rc.ramSize = s_machineConfig.ramSize();
 	rc.screenWidth = s_machineConfig.screenWidth;
 	rc.screenHeight = s_machineConfig.screenHeight;
@@ -671,7 +671,7 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	s_launchConfig.modelExplicit = lc.modelExplicit;
 	if (s_launchConfig.romPath.empty()) s_launchConfig.romPath = lc.romPath;
 	if (s_launchConfig.ramMB == 0) s_launchConfig.ramMB = lc.ramMB;
-	if (s_launchConfig.speed < 0) s_launchConfig.speed = lc.speed;
+	if (!s_launchConfig.speed) s_launchConfig.speed = lc.speed;
 	/* Disks and shared folders given on the command line come after the machine's own */
 	auto putFirst = [](std::vector<std::string> &all, const std::vector<std::string> &own)
 	{ all.insert(all.begin(), own.begin(), own.end()); };

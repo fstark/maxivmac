@@ -7,6 +7,7 @@
 #include "doctest/doctest.h"
 #include "config/mac_file.h"
 #include "core/config_loader.h"
+#include "core/speed.h"
 #include "core/model_defs.h"
 #include <filesystem>
 #include <fstream>
@@ -226,31 +227,32 @@ TEST_CASE("ParseMacFile: speed spec")
 	SUBCASE("1x")
 	{
 		REQUIRE(parse("name = T\nmodel = Plus\nspeed = 1x\n", e, err));
-		CHECK(e.speed == 0);
+		CHECK(e.speed == 1);
 	}
 	SUBCASE("8x")
 	{
 		REQUIRE(parse("name = T\nmodel = Plus\nspeed = 8x\n", e, err));
-		CHECK(e.speed == 3);
+		CHECK(e.speed == 8);
 	}
 	SUBCASE("max")
 	{
 		REQUIRE(parse("name = T\nmodel = Plus\nspeed = max\n", e, err));
-		CHECK(e.speed == 255);
+		CHECK(e.speed == kMaxSpeed);
 	}
-	SUBCASE("raw 0")
+	SUBCASE("0, the old way")
 	{
 		REQUIRE(parse("name = T\nmodel = Plus\nspeed = 0\n", e, err));
-		CHECK(e.speed == 0);
+		CHECK(e.speed == 1);
 	}
 	SUBCASE("invalid")
 	{
 		CHECK_FALSE(parse("name = T\nmodel = Plus\nspeed = banana\n", e, err));
+		CHECK(err.find(":3: 'banana' is not a speed") != std::string::npos);
 	}
 	SUBCASE("default")
 	{
 		REQUIRE(parse("name = T\nmodel = Plus\n", e, err));
-		CHECK(e.speed == -1);
+		CHECK_FALSE(e.speed);
 	}
 }
 

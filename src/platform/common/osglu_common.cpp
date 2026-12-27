@@ -44,7 +44,7 @@ bool g_wantMacInterrupt = false;
 
 bool g_wantMacReset = false;
 
-uint8_t g_speedValue = 4;
+uint8_t g_speed = 16;
 
 bool g_skipThrottle = false;
 
