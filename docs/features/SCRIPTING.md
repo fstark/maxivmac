@@ -61,7 +61,7 @@ return to (`--debugger`, `--debugserver`) the script stops there instead.  See
 its normal CPU time per tick, so nothing about timing or performance can be
 tested.  With `--headless --unthrottled` it runs at 1×, one tick after the
 other without waiting for real time: the result is the same as with
-`--speed=0`, about 20 times sooner.  What depends on the outside world (`slip`,
+`--speed=1x`, about 20 times sooner.  What depends on the outside world (`slip`,
 `pty`) may then time out.  `set unthrottled off` goes back to real time from
 there: boot the Mac quickly, then test the network at its normal speed.
 

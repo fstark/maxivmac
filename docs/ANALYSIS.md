@@ -276,7 +276,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | UI-6 | The mouse button sticks if released outside the guest image (`imgui_backend.cpp:637, 743`). | **Done.** The release is always forwarded | C | S |
 | UI-7 | `speed =` in a `.mac` file is ignored when started from the launcher: it is applied before the machine is chosen (`emulator_shell.cpp:201`). | **Done.** Applied when the machine is chosen | C | S |
 | UI-8 | `--fullscreen`, `--scale` and the "Slow" background mode do nothing. "Slow" once dropped the Mac to 1x when idle, measured in emulated time; it was removed with the wall-clock check but can come back without it. Its counters (`main.cpp:396-410, 453-458`) and `model_defs.h` fields are now unused. | Implement or remove | C | S |
-| UI-9 | **Bad options are accepted.** `--ram=3M`, `--screen=640x480` and `--speed=40` give broken setups; an invalid `--speed` word reads as 0 (`config_loader.cpp`). | Make them errors, as is now done for an unknown `--model` | C | S |
+| UI-9 | **Bad options are accepted.** `--ram=3M` and `--screen=640x480` give broken setups (`config_loader.cpp`). | Make them errors, as is now done for an unknown `--model` and `--speed` | C | S |
 | UI-10 | File dialog results are handled in SDL's callback, which may be on another thread (`imgui_backend.cpp:1045`). | Post an event to the main loop | S | S |
 | UI-11 | The audio ring buffer is shared between threads with `volatile` (`sdl_sound.cpp:51`), and holds about 184 ms before playing. | Atomic single-producer queue | C | M |
 | UI-12 | Large machine lists are cut off: a fixed 700×500 launcher window with no scrolling (`imgui_launcher.cpp:187`). It is also mouse-only. | Scroll; add keyboard control | C | S |
@@ -324,7 +324,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | TST-3 | **Hardly any CPU tests, and none for the disassembler.** `test/test_cpu.cpp` runs the CPU core on its own, and so far covers shifts, X, `BFFFO`, `CMP2`/`CHK2`, address errors, and one case for the FPU. | Run public 68000 test vectors (such as github.com/TomHarte/ProcessorTests, JSON), with the same setup | C | M |
 | TST-4 | **No device tests:** VIA, SCC, Sony, RTC, ADB, ASC, video, interrupt and timer logic. | Start with RTC, VIA and Sony | C | M-L |
 | TST-5 | Golden files cover 5 of 11 models and compare registers only. | Add RAM and screen hashes, and the other models | C | S |
-| TST-6 | Some tests check a copy of the code: `test_ui.cpp` has its own speed table, different from the real one. | Test the real code | C | S |
+| TST-6 | ~~Some tests check a copy of the code: `test_ui.cpp` has its own speed table, different from the real one.~~ | **Done:** they test `core/speed.cpp` | C | S |
 | TST-7 | Smoke tests use `\|\| true`, and count missing ROMs or disks as a pass. | Fail or report a skip | C | S |
 | TST-8 | Sanitizers are not in CI, though the CMake option now covers `tests` too. Nothing is fuzzed. | Sanitizer job; fuzz AppleDouble, PICT, `.mac` and SLIP | C | S-M |
 
@@ -686,7 +686,7 @@ Same sources and golden files, different optimisation level:
 
 ### PowerBook 100 (DEV-14)
 
-`--model=PB100 --headless --speed=5` with the 6.0.8 disk stays on the grey startup
+`--model=PB100 --headless --speed=32x` with the 6.0.8 disk stays on the grey startup
 screen. After 300 and after 400 emulated seconds, the PC and all registers are
 identical. The loop is `BTST #5,$15D(A3); BNE`. In the same setup, a Mac SE reaches
 the Finder within 20 emulated seconds.

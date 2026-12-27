@@ -115,7 +115,7 @@ Bundle into **`TimingState`** on Shell.
 
 | Variable | Type | File | Tag | Notes |
 |----------|------|------|-----|-------|
-| `g_speedValue` | `uint8_t` | osglu_common.cpp | **NEEDS WORK** | |
+| `g_speed` | `uint8_t` | osglu_common.cpp | **NEEDS WORK** | |
 | `g_skipThrottle` | `bool` | osglu_common.cpp | **NEEDS WORK** | |
 | `g_wantNotAutoSlow` | `bool` | osglu_common.cpp | **NEEDS WORK** | |
 | `g_speedStopped` | `bool` | keyboard_map.cpp | **NEEDS WORK** | |

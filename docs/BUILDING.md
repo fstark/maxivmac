@@ -101,11 +101,11 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 | `--romdir=DIR` | Directory to search for ROM files |
 | `--ram=SIZE` | RAM size: `1M`, `2M`, `4M`, `8M` (default: model-specific) |
 | `--screen=WxHxD` | Screen geometry: `512x342x1`, `640x480x8`, etc. (D = log₂ bpp) |
-| `--speed=N` | Emulation speed: `0`=1×, `1`=2×, `2`=4×, `3`=8×, `4`=16×, `5`=32× |
+| `--speed=Nx` | CPU speed, compared with a real Mac: any whole number from `1x` to `32x`, or `max` (default: `16x`). The old numbers, `0` to `5` for 1x to 32x, still work with a warning |
 | `--scale=N` | Window scale factor (default: 2) |
 | `--fullscreen` | Start in fullscreen mode |
 | `--headless` | Run without GUI (for testing/automation) |
-| `--unthrottled` | With `--headless`: don't wait for real time. Implies `--speed=0`, so the Mac gets the right CPU time per tick, only sooner |
+| `--unthrottled` | With `--headless`: don't wait for real time. Implies `--speed=1x`, so the Mac gets the right CPU time per tick, only sooner |
 | `--silent` | Disable audio output |
 | `--discard-disks` | Never write to the disk images: what the Mac writes to its disks is lost when it is closed. Several emulators can then use one image. See [COW.md](features/COW.md#2-flush-or-discard) |
 | `--scsi0=PATH` to `--scsi6=PATH` | A SCSI hard disk at this ID, from an image with partitions or a blank one. MacPlus, MacPlusKanji, MacSE, SEFDHD, Classic and MacII. See [SCSI.md](features/SCSI.md) |
