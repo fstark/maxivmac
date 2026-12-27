@@ -245,7 +245,6 @@ compiled. **Port** means doing the same by hand, because the code around it diff
 
 | # | Fault | Seen | Where | Plan |
 |---|---|:---:|---|---|
-| 7 | libslirp's timers are stored but never fired. Only IPv6 is known to use them | | `slirp_net.cpp:42` | Port `f98828d` with `8e1192a` |
 | 8 | A SLIP frame that never ends grows without limit | | `slip.h` | **Pick** `b3447ff`, then port `06ddd9b` (an escape cut off by the end of its frame) |
 
 *Debugger and scripts*
@@ -281,6 +280,7 @@ These repair code we don't have, or that is specific to them.
 | `ethhub` and its tests | `2646e94`, `33f911b`, `9e3a908`, `a4d56e2`, `242bce1`, `1869296`, `946b0d7`, `6bf963a`, `6655453` |
 | Script commands only they have, such as `if` | `85c07d1` |
 | Their debug server's messages without a client; ours are kept for the next one | `f54f269` |
+| libslirp's timers. It only makes one for IPv6, which is off, so we dropped the code that kept them | `f98828d`, `8e1192a` |
 | Order in which the SLIP stack is taken down; ours looks right already, from reading | `8edea8c` |
 | Their smoke test removed other programs' sockets; ours removes its own | `d6cf91b` |
 | `Color TV?.png`, which Windows can't check out; we don't have this file | `dd9209c` |

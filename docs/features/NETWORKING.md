@@ -15,7 +15,7 @@ identically on real hardware.
 - **SLIP** (`--serial-a=slip`): needs nothing from maxivmac in the Mac, but
   InterSLIP reads about 15 KB/s at best. The rest of this document is about it.
 
-Where this is going, with a third way and several at once: [ETHERNET.md](ETHERNET.md).
+They can be used together, on one network. That, and where this is going: [ETHERNET.md](ETHERNET.md).
 
 ## Personas
 
