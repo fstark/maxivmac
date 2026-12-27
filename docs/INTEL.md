@@ -107,7 +107,7 @@ System 6.0.8, so the bus has run real Mac code, not only unit tests.
 
 #### Suggested path
 
-Steps 1 to 4 are done: see [SCSI.md](features/SCSI.md#8-order).
+All five are done: see [SCSI.md](features/SCSI.md#8-order).
 
 1. Cherry-pick the bus, in this order: `cf3a189`, `7787ffe`, `8bca666`, `184c627`,
    `2be7e8e`, `8e1bc71`, `6c28f15`, `12e627e`. All apply cleanly to `5b91d9d`: 13 files,

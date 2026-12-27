@@ -2,9 +2,9 @@
 
 What we want from SCSI, and what we know about getting there.
 
-**Status:** steps 1 to 4 of the [order](#8-order) are done: the chip, a hard disk that the Plus,
-SE, SE FDHD, Classic and Mac II start from, and blank disks that the Mac formats. It is on the
-command line only: `--scsi0=PATH` to `--scsi6=PATH`.
+**Status:** steps 1 to 5 of the [order](#8-order) are done: the chip, a hard disk that the Plus,
+SE, SE FDHD, Classic and Mac II start from, blank disks that the Mac formats, and a CD-ROM drive
+for data discs. It is on the command line only: `--scsi0=PATH` to `--scsi6=PATH`.
 
 ---
 
@@ -25,7 +25,7 @@ appear. It can also be [a blank disk](#a-blank-disk).
 | When the image is written | When the emulator ends. Everything in [COW.md](COW.md) applies, `--discard-disks` too |
 | With `.Sony` disks | The Mac tries those first. It ejects one that it can't start from, even a data disk: add it once the Mac runs |
 | Several partitions | The startup volume appears first. In 7.1, the others can come over 10 s later: the driver announces them once the Finder runs |
-| Refused | Macs without SCSI, an image that is neither blank nor starts with a driver descriptor, such as a plain volume, and a read-only file |
+| Refused | Macs without SCSI, a hard disk image that is neither blank nor starts with a driver descriptor, such as a plain volume, and a read-only file |
 
 A **read-only file** is refused because Apple's driver never asks whether a disk is locked. The
 Mac would seem to write to it, and lose everything. `--discard-disks` works with one.
@@ -57,6 +57,39 @@ makes other partitions.
   [COW file](COW.md).
 - **If the emulator is killed in the middle of a format,** the next start works. The disk is blank
   again, or has a volume that the Finder calls damaged and offers to initialize.
+
+### A CD-ROM
+
+```sh
+maxivmac --model=MacII system.hfs --scsi3=cd:disc.iso
+maxivmac --model=MacII system.hfs --scsi3=cd:           # an empty drive
+```
+
+The Mac needs **Apple's driver**, the *Apple CD-ROM* extension. For ISO 9660 discs it also needs
+*Foreign File Access* and *ISO 9660 File Access*. System 7.5.3 has them all. Those of 7.5.3 also
+work when copied to 6.0.8 or 7.1.
+
+| | |
+|---|---|
+| Discs | HFS, with or without partitions, and ISO 9660. In an image with blocks of 2048 bytes: raw ones, with 2352, are refused |
+| Writing | Never. The image is opened read-only, without a COW file, and several emulators can share it |
+| Eject | In the Mac. It also ejects the disc itself when it restarts |
+| Insert or change | `guest cd insert 3 other.iso` in the [debugger](SCRIPTING.md#guest-cd). There is no UI yet |
+| While the Mac uses a disc | It locks the drive, so the debugger can't take the disc out, as the button of a real drive does nothing |
+| Checkpoints | Going back also brings back the disc that was in the drive |
+
+**System 6** refuses an HFS disc without a *Desktop* file: it wants to make one, and can't write.
+
+**A Mac doesn't start from a CD.** The ROMs count in blocks of 512 bytes, and the drive has blocks
+of 2048, so they look for the driver of the disc at the wrong place:
+
+| | A disc with a driver, in the drive at startup |
+|---|---|
+| SE, Mac II | Ignored: the Mac starts from another disk, or waits for one |
+| Plus | **A sad Mac** (`0F000A`), even with another startup disk: its ROM runs what it found. Insert such a disc once the Mac runs |
+
+With blocks of 512 bytes from the start, tried in a copy, all three start 6.0.8 from a CD. But
+Apple's driver counts on blocks of 2048 without asking for them, so that is what its drives have.
 
 The other disks go through the ROM's floppy driver (`.Sony`), which we patch: the Mac sees each
 image as a big floppy. In a partitioned image, only the first HFS partition is used.
@@ -104,7 +137,7 @@ do the Macs that have no SCSI (128K, 512K, 512Ke).
 |---|---|---|
 | The Mac sees | A floppy, whatever the size | A hard disk or a CD-ROM |
 | Works with | One volume | A whole disk, with partitions and its own driver |
-| Added while the Mac runs | Yes | CD-ROM: yes. Hard disk: to be decided |
+| Added while the Mac runs | Yes | A CD: yes. Hard disk: to be decided |
 | Speed | Fast | Slower, the Mac's own code moves the data |
 
 **Drag and drop** uses the `.Sony` driver today. That is a UX choice, not a limit: a
@@ -132,7 +165,9 @@ Mac ROM and drivers
 | `scsi.{h,cpp}` | Connects the chip to the Mac's memory, and owns the devices |
 | `ncr5380.{h,cpp}` | The chip and the bus. Needs nothing else of the emulator |
 | `scsi_target.h` | What a device implements, `ScsiTarget` |
+| `scsi_block_device.{h,cpp}` | What a hard disk and a CD-ROM drive share: errors, reads, how they describe themselves |
 | `scsi_disk.{h,cpp}` | The hard disk: its commands. It gets its blocks from two functions |
+| `scsi_cdrom.{h,cpp}` | The CD-ROM drive, the same. `cd_drives.cpp`, next to `scsi_disks.cpp`, opens the images |
 | `scsi_addr.h` | From an address to a register |
 
 ### How the chip and a device talk
@@ -157,7 +192,8 @@ So a disk needs a buffer of one block only: a read of ten blocks is ten `DataIn`
 
 The chip keeps all its state in `Ncr5380State`, as [SNAPSHOTS.md](SNAPSHOTS.md) asks: plain
 data, without pointers, so it can be copied in the middle of a transfer. A device must do
-the same, and its buffer is part of its state. Which devices are attached isn't state.
+the same, and its buffer is part of its state. Which devices are attached isn't state, nor which
+disc is in a CD-ROM drive.
 
 ### The hard disk
 
@@ -183,6 +219,34 @@ the same, and its buffer is part of its state. Which devices are attached isn't 
   needs. A list of bad blocks is refused.
 - **READ BUFFER** is refused. The tool asks for it first, and goes on without it.
 
+### The CD-ROM drive
+
+An AppleCD 300 (`SONY CD-ROM CDU-8003A`). What Apple's driver 5.1.7, from System 7.5.3, checks:
+
+| | |
+|---|---|
+| MODE SENSE, page $30 | It must say `APPLE COMPUTER, INC`. Without it, the driver ignores the drive, whatever its name |
+| The name, in INQUIRY | Any. Unknown ones are used like recent drives. It knows `CDU-8001` to `8005`, `CR-8004`, `CR-8005` and `CDR-8004` |
+
+The name chooses the commands: a `CDU-8001` or `CDU-8002` gets some of its own (`$C1`, `$CE`), and
+all the others the standard ones below.
+
+| Commands | When |
+|---|---|
+| READ(6) | The ROM looks for a driver. Then for everything, one block or more at a time |
+| INQUIRY, MODE SENSE(6), MODE SELECT(6) | When the driver starts |
+| TEST UNIT READY | Again and again, until there is a disc |
+| READ TOC, READ CAPACITY | For each new disc |
+| PREVENT ALLOW MEDIUM REMOVAL | To lock the disc, and before ejecting it |
+| START STOP UNIT | To eject |
+| READ(10), REQUEST SENSE | Not specific to CDs |
+
+- **Blocks** are of 2048 bytes, or 512 after a MODE SELECT, which this driver never sends.
+- **A new disc:** the next command fails with "unit attention", once. The driver reads the disc
+  again when it sees that.
+- **READ TOC** always describes one track of data.
+- **MODE SENSE, page $0E,** is about sound, and refused. The driver goes on without it.
+
 ### Fast reads and writes
 
 In a fast transfer, the Mac moves bytes without handling the signals of the bus (pseudo-DMA). Two
@@ -201,6 +265,7 @@ end of DMA mode. It doesn't after a read. Without this, a Plus hangs at its firs
 | Missing | Consequence |
 |---|---|
 | Time | The bus is always ready at once |
+| CD audio | The commands are refused, and there are no images with audio tracks |
 | Disconnect and reselect | A device keeps the bus until its command is over |
 | Other computers on the bus, target mode | The Mac always wins the bus, and is never addressed |
 | Parity | Never an error |
@@ -292,7 +357,7 @@ licence, and can be used. Check the header of each file before taking anything.
 2. A hard disk, for the 68000 Macs: done. [`imgutil`](../IMGUTIL.md) makes the images.
 3. The Mac II: done.
 4. Blank disks and formatting: done.
-5. CD-ROM, and changing it while the Mac runs.
+5. CD-ROM, and changing it while the Mac runs: done, with data only.
 6. Scanner.
 
 The network card can come at any time after the bus.

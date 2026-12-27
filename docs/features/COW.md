@@ -96,7 +96,8 @@ debugger ([SCRIPTING.md](SCRIPTING.md#guest-disk)).
 | The Mac sees | A locked disk, as today | A normal disk |
 
 A SCSI disk is refused in flush mode, because [its driver doesn't ask](SCSI.md#1-today)
-whether it is locked.
+whether it is locked. The disc of a [CD-ROM drive](SCSI.md#a-cd-rom) isn't concerned: it is only
+read, without a COW file.
 
 ### Shipped disks (`@disks/…`)
 

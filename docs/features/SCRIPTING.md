@@ -471,6 +471,27 @@ the image, or after a `checkpoint`.
 A script that must not change its disks is simpler with `--discard-disks`: no need to copy them
 first, and several can run from one image at the same time.
 
+### guest cd
+
+```
+guest cd list
+guest cd insert <id> <path>
+guest cd eject <id>
+```
+
+For the CD-ROM drives of `--scsi3=cd:`. `list` shows them by SCSI ID, e.g. `ID 3: disc.iso`, or
+`ID 3: no disc`. `insert` puts a disc image in the drive, in the place of the one that is there.
+
+It is an error to insert or eject while the guest uses the disc, as it has locked the drive. Eject
+it in the guest first, for example in the Finder:
+
+```
+guest click text "My Disc"
+guest key cmd-Y
+wait for 5s
+guest cd insert 3 other.iso
+```
+
 ### guest showtext
 
 ```
