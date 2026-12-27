@@ -5,7 +5,11 @@ wait text "Special"
 wait for 16s
 guest launch "Macintosh:System Folder:MultiFinder"
 wait for 100s
-guest click 142 131
+# "guest launch" doesn't let the Finder save its list of open windows
+guest click icon "Macintosh" double
+wait text "TeachText"
+wait for 12s
+guest click icon "TeachText"
 wait for 12s
 guest key cmd-O
 wait text "Untitled"
