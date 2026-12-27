@@ -599,6 +599,15 @@ static bool CopyDisk(const fs::path &src, const fs::path &dst, std::string &err)
 	return true;
 }
 
+bool IsShippedDisk(const std::string &path)
+{
+	if (!DataDirIsInstalled(DataDir())) return false;
+	std::error_code ec;
+	const fs::path data = fs::weakly_canonical(DataDir(), ec);
+	const fs::path disk = fs::weakly_canonical(path, ec);
+	return std::ranges::mismatch(data, disk).in1 == data.end();
+}
+
 std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw)
 {
 	std::string shipped = ResolveMacPath(dataDir, raw);

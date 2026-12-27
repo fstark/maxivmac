@@ -228,6 +228,8 @@ void PrintUsage(const char *progname)
 			"                   so the Mac gets the right CPU time per tick, only sooner\n"
 			"  --silent         Disable audio output\n"
 			"  --audio-out=PATH Write what the Mac plays to a WAV file, even with --silent\n"
+			"  --discard-disks  Never write to the disk images: what the Mac writes to its\n"
+			"                   disks is lost when it is closed\n"
 			"  --disk-cost=LATENCYms,RATE  Time of each disk read or write, e.g. 5ms,250 for\n"
 			"                   5 ms, then 250 KB/s (default: none).  \"off\" lets a script set\n"
 			"                   it later, with: set disk-cost 5ms,250\n"
@@ -306,6 +308,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strcmp(arg, "--unthrottled") == 0)
 		{
 			lc.unthrottled = true;
+			continue;
+		}
+		if (strcmp(arg, "--discard-disks") == 0)
+		{
+			lc.discardDisks = true;
 			continue;
 		}
 		if (strcmp(arg, "--silent") == 0)
@@ -815,7 +822,8 @@ std::string ResolveRomPath(const std::string &romPath, MacModel model, const std
 	return {};
 }
 
-LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir)
+LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir,
+									  bool discardDisks)
 {
 	LaunchConfig lc;
 	lc.model = entry.model;
@@ -833,7 +841,8 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 
 	// Shipped disks of an installed app are used from the user's copies
 	for (const auto &d : entry.disks)
-		lc.diskPaths.push_back(ResolveMacDisk(dataDir, d));
+		lc.diskPaths.push_back(discardDisks ? ResolveMacPath(dataDir, d)
+											: ResolveMacDisk(dataDir, d));
 
 	for (const auto &s : entry.sharedDirs)
 		lc.sharedDirs.push_back(ResolveMacPath(dataDir, s));

@@ -567,6 +567,31 @@ TEST_CASE("ResolveMacDisk: installed app copies its disk once, then keeps the us
 	CHECK(UserDiskFixture::read(fx.data / "disks" / "sys.hfs") == "pristine");
 }
 
+TEST_CASE("LaunchConfigFromMacEntry: with --discard-disks, a shipped disk is used directly")
+{
+	UserDiskFixture fx;
+	fx.markInstalled();
+	const std::string shipped = fx.data.string() + "/disks/sys.hfs";
+	MacFileEntry e;
+	e.disks = {"@disks/sys.hfs"};
+	CHECK(LaunchConfigFromMacEntry(e, fx.data.string(), true).diskPaths[0] == shipped);
+	CHECK_FALSE(fs::exists(fx.user));
+	/* Even if the user has a copy */
+	const std::string mine = LaunchConfigFromMacEntry(e, fx.data.string()).diskPaths[0];
+	CHECK(mine != shipped);
+	CHECK(LaunchConfigFromMacEntry(e, fx.data.string(), true).diskPaths[0] == shipped);
+
+	fs::create_directories(fx.data / "debug");
+	std::ofstream(fx.data / "debug" / "traps.def") << "x";
+	SetDataDirOverride(fx.data.string());
+	CHECK(IsShippedDisk(shipped));
+	CHECK_FALSE(IsShippedDisk(mine));
+	CHECK_FALSE(IsShippedDisk(fx.data.string() + "2/disks/sys.hfs"));
+	fs::remove(fx.data / ".installed"); // a checkout: its disks are the user's
+	CHECK_FALSE(IsShippedDisk(shipped));
+	SetDataDirOverride("");
+}
+
 TEST_CASE("ResolveMacDisk: plain paths and missing disks are not copied")
 {
 	UserDiskFixture fx;

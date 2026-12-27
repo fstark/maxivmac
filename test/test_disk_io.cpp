@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -398,6 +399,120 @@ TEST_CASE("Disk I/O: the user is asked about changes whose image is missing")
 	CHECK(ReadWhole(other) == Pattern(4096, 5));
 }
 
+TEST_CASE("Disk I/O: in discard mode the image never changes")
+{
+	Drives drives;
+	const Bytes original = ReadWhole(drives.image);
+	SetDiscardDisks(true);
+	REQUIRE(drives.insert(drives.image));
+	SetDiscardDisks(false);
+	REQUIRE(MountedDisks().size() == 1);
+	CHECK(MountedDisks()[0].name == "disk.img");
+	CHECK_FALSE(MountedDisks()[0].keepsChanges);
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+
+	/* Ejected and put back, as a restart does: the changes are still there */
+	CHECK(vSonyEject(0) == tMacErr::noErr);
+	CHECK(MountedDisks().empty());
+	REQUIRE(drives.insert(drives.image));
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	CHECK_FALSE(MountedDisks()[0].keepsChanges);
+
+	SUBCASE("at the end")
+	{
+		UnInitDrives();
+	}
+	SUBCASE("ejected, then the end")
+	{
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+		UnInitDrives();
+	}
+	SUBCASE("by --time-limit")
+	{
+		FlushDisksOfBlockedProgram();
+	}
+	SUBCASE("deleted by the Mac")
+	{
+		CHECK(vSonyEjectDelete(0) == tMacErr::noErr);
+	}
+	UnInitDrives();
+	CHECK(ReadWhole(drives.image) == original);
+	CHECK(drives.cowCount() == 0);
+	CHECK(TakeDiskProblems().empty());
+
+	/* The next Mac starts from the image */
+	REQUIRE(drives.insert(drives.image));
+	CHECK(MountedDisks()[0].keepsChanges);
+	CHECK(Read(0, 0, 512) == Pattern(512, 1));
+}
+
+TEST_CASE("Disk I/O: keep or discard the changes of a mounted disk")
+{
+	Drives drives;
+	const Bytes original = ReadWhole(drives.image);
+	REQUIRE(drives.insert(drives.image));
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	CHECK(SetKeepsChanges(0, true).empty()); // already
+	CHECK(SetKeepsChanges(0, false).empty());
+	CHECK_FALSE(MountedDisks()[0].keepsChanges);
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	SUBCASE("off")
+	{
+		UnInitDrives();
+		CHECK(ReadWhole(drives.image) == original);
+	}
+	SUBCASE("off, then on after a restart")
+	{
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+		REQUIRE(drives.insert(drives.image));
+		CHECK(SetKeepsChanges(0, true).empty());
+		CHECK(MountedDisks()[0].keepsChanges);
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+		CHECK(StartOf(drives.image) == Pattern(512, 2));
+	}
+	CHECK(drives.cowCount() == 0);
+	CHECK(Has(SetKeepsChanges(5, true), "no disk"));
+	CHECK(Has(SetKeepsChanges(NumDrives, true), "no disk"));
+}
+
+TEST_CASE("Disk I/O: why the changes to a disk can't be kept")
+{
+	Drives drives;
+	SetDiscardDisks(true);
+	const char *expected = nullptr;
+	std::unique_ptr<storage::CowFile> other;
+	fs::path image = drives.image;
+	SUBCASE("another emulator uses it")
+	{
+		other = *storage::CowFile::open(image, drives.cows, storage::CowMode::Discard);
+		expected = "is in use by another program";
+	}
+	SUBCASE("it is a shipped disk")
+	{
+		const fs::path data = drives.folder.path / "data";
+		fs::create_directories(data / "disks");
+		fs::create_directories(data / "debug");
+		WriteWhole(data / "debug" / "traps.def", {});
+		WriteWhole(data / ".installed", {});
+		image = data / "disks" / "disk.img";
+		fs::copy_file(drives.image, image);
+		SetDataDirOverride(data.string());
+		expected = "comes with maxivmac";
+	}
+	REQUIRE(drives.insert(image));
+	SetDiscardDisks(false);
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	const std::string reason = SetKeepsChanges(0, true);
+	SetDataDirOverride("");
+	CAPTURE(reason);
+	CHECK(Has(reason, expected));
+	CHECK(Has(reason, "\"disk.img\" can't be kept"));
+	CHECK_FALSE(MountedDisks()[0].keepsChanges);
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	UnInitDrives();
+	CHECK(ReadWhole(image) == Pattern(kDiskSize, 1));
+}
+
 /* The last one: there is no way back from it in one process */
 TEST_CASE("Disk I/O: after a checkpoint, changes stay in memory")
 {
@@ -414,6 +529,7 @@ TEST_CASE("Disk I/O: after a checkpoint, changes stay in memory")
 	CHECK(StartOf(drives.image) == Pattern(512, 1));
 	REQUIRE(Sony_Insert1(path.c_str(), false));
 	CHECK(Read(0, 700, 1000) == Pattern(1000, 3));
+	CHECK(Has(SetKeepsChanges(0, false), "after a checkpoint"));
 	CHECK(vSonyEject(0) == tMacErr::noErr);
 
 	/* At the end, the image gets what was written before the checkpoint, only */

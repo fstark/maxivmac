@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 /* Disk image I/O functions. */
 
@@ -33,6 +34,21 @@ void PutBackEjectedDisks();
 // From now on, keep what the guest writes in memory: neither the images nor their COW
 // files get it.  Must be called before the process forks.
 void KeepDiskChangesInMemory();
+
+// Every disk inserted from now on is in discard mode: what the Mac writes to it is lost
+// when this Mac is closed, and its image never changes.
+void SetDiscardDisks(bool discard);
+
+struct MountedDisk
+{
+	DriveIndex driveNo;
+	std::string name;
+	bool keepsChanges; // false in discard mode
+};
+std::vector<MountedDisk> MountedDisks();
+// Changes the mode of a disk, for everything written since it was inserted.  Returns why
+// it can't be done, for the user, or an empty string.
+std::string SetKeepsChanges(DriveIndex driveNo, bool keep);
 
 // Why disk images could not be opened or made since the last call, for the user.
 // Empty if there was no problem.
