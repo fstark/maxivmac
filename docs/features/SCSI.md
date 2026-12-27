@@ -80,16 +80,16 @@ work when copied to 6.0.8 or 7.1.
 
 **System 6** refuses an HFS disc without a *Desktop* file: it wants to make one, and can't write.
 
-**A Mac doesn't start from a CD.** The ROMs count in blocks of 512 bytes, and the drive has blocks
-of 2048, so they look for the driver of the disc at the wrong place:
+**Starting from a CD** depends on the driver on the disc. The ROM loads it, as from a hard disk:
 
-| | A disc with a driver, in the drive at startup |
+| Disc | |
 |---|---|
-| SE, Mac II | Ignored: the Mac starts from another disk, or waits for one |
-| Plus | **A sad Mac** (`0F000A`), even with another startup disk: its ROM runs what it found. Insert such a disc once the Mac runs |
+| System 7.5.3, the one sold in shops | Starts a Plus, an SE, a Classic and a Mac II, without another disk |
+| "InstallMeFirst CD", with a 7.1 for other models | An SE, a Classic and a Mac II say that this System isn't for them. A Plus crashes, and we don't know why. With our own 6.0.8 or 7.1 on a copy of that disc, all four crash or hang: its driver or our emulation, we don't know either |
+| One whose driver map counts in blocks of 512 bytes, like that of a hard disk | An SE and a Mac II ignore it. A Plus runs what it finds at the wrong place: **a sad Mac** (`0F000A`), even with another startup disk |
 
-With blocks of 512 bytes from the start, tried in a copy, all three start 6.0.8 from a CD. But
-Apple's driver counts on blocks of 2048 without asking for them, so that is what its drives have.
+The ROM prefers the highest ID, for a CD too. If a disc gets in the way, give the hard disk a
+higher ID than the CD-ROM drive, or insert the disc once the Mac runs.
 
 The other disks go through the ROM's floppy driver (`.Sony`), which we patch: the Mac sees each
 image as a big floppy. In a partitioned image, only the first HFS partition is used.
@@ -241,11 +241,24 @@ all the others the standard ones below.
 | START STOP UNIT | To eject |
 | READ(10), REQUEST SENSE | Not specific to CDs |
 
-- **Blocks** are of 2048 bytes, or 512 after a MODE SELECT, which this driver never sends.
+- **Blocks** are of 2048 bytes, or 512 after a MODE SELECT. This driver never asks for 512, but
+  the one on the 7.1 disc above does, to load the rest of itself.
 - **A new disc:** the next command fails with "unit attention", once. The driver reads the disc
   again when it sees that.
 - **READ TOC** always describes one track of data.
-- **MODE SENSE, page $0E,** is about sound, and refused. The driver goes on without it.
+- **MODE SENSE** knows the pages of the real drive, with its values. They are in its
+  [firmware](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/sony/cdrom/CDU561-25/),
+  the same in versions 1.7w, 1.8f and 1.9a. MODE SELECT accepts them, but only changes the size of
+  the blocks.
+
+  | Page | |
+  |---|---|
+  | $01 | Errors: how many times to read again. The driver on the 7.1 disc above asks for it, probably just to change the size of the blocks, and gives up without it |
+  | $02 | When to leave the bus to others |
+  | $0D | Seconds in a minute, and sectors in a second |
+  | $0E | Sound: channels and volumes. There is no sound yet |
+  | $30 | `APPLE COMPUTER, INC` |
+  | $31 | Speed: 0, 1 or $FF, which is the value at the start and the one that Apple's driver sets. The firmware's command $DA sets it too; we don't have that one |
 
 ### Fast reads and writes
 
