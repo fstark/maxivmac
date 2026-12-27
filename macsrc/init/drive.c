@@ -818,7 +818,9 @@ static OSErr TrapGetFCBInfo(char *pb, Globals *g, short isHFS)
 	unsigned long nmAddr = *(unsigned long *)(pb + pb_ioNamePtr);
 	Ptr fcb;
 
-	if (fcbIdx != 0) return kParamErr;
+	/* With an index, ioRefNum isn't read: the System goes through all open files,
+	   and finds what it needs for ours in their control blocks */
+	if (fcbIdx > 0 || !IsOurFCB(refNum)) return kPassThrough;
 
 	fcb = GetFCB(refNum);
 	if (fcb == NULL || *(long *)(fcb + kFCBFlNum) == 0) return -51; /* rfNumErr */
@@ -961,7 +963,7 @@ void InitTrapTables(void)
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x0005, TrapCatMove, 0);
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x0006, TrapDirCreate, 0);
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x0007, TrapGetWDInfo, 0);
-	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x0008, TrapGetFCBInfo, 1);
+	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x0008, TrapGetFCBInfo, 0);
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x0009, TrapGetCatInfo, 0);
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x000A, TrapSetCatInfo, 0);
 	AddEntry(sHFSTraps, &hi, kMaxHFSTraps, 0x000B, TrapSetVInfo, 0);
