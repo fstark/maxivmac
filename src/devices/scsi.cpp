@@ -5,23 +5,8 @@
 	adapter; the chip itself lives in ncr5380.{h,cpp}.
 */
 
-#include "core/common.h"
-
 #include "devices/scsi.h"
 #include "devices/scsi_addr.h"
-#include "core/rig.h"
-
-static Ncr5380::Lines makeLines()
-{
-	Ncr5380::Lines l;
-	/* The missing piece of the puzzle.. :) -- $0B22 is HWCfgFlags, and its bit 15
-	   says that the Mac has SCSI.  Only the old stub does this: on a real Mac
-	   the ROM sets it at startup, and the chip can't write to memory. */
-	l.onStubReset = []() { put_ram_word(0xb22, get_ram_word(0xb22) | 0x8000); };
-	return l;
-}
-
-SCSIDevice::SCSIDevice() : bus_(makeLines()) {}
 
 void SCSIDevice::attachTarget(int id, std::unique_ptr<scsi::ScsiTarget> target)
 {

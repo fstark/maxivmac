@@ -1,11 +1,12 @@
-# The Mac writes to its disk for ever.  Every 8 KB from 1 MB on, a sector gets its number,
-# counted from 1, then "WRIT".  Sourced, or followed by lines that the test adds.
+# The Mac writes to its startup disk for ever.  Every 8 KB from 1 MB on, a sector gets its
+# number, counted from 1, then "WRIT".  Sourced, or followed by lines that the test adds.
 wait text "Trash" 120s
 wait for 2s
 wait trap SystemTask 10s
 wait for 1
 # Code in free memory.  Again: LEA $310000,A1; ADDQ.L #1,(A1); LEA $300040,A0; Write;
-# LEA $300040,A0; ADDI.L #$2000,$2E(A0); BRA Again
+# LEA $300040,A0; ADDI.L #$2000,$2E(A0); BCC Again,
+# until the position is over 32 bits; BRA to itself
 set *0x300000.l = 0x43F90031
 set *0x300004.l = 0x00005291
 set *0x300008.l = 0x41F90030
@@ -13,15 +14,18 @@ set *0x30000c.l = 0x0040A003
 set *0x300010.l = 0x41F90030
 set *0x300014.l = 0x004006A8
 set *0x300018.l = 0x00002000
-set *0x30001c.l = 0x002E60E0
-# The parameter block: drive 1, .Sony, 512 bytes from $310000, at 1 MB
+set *0x30001c.l = 0x002E64E0
+set *0x300020.w = 0x60FE
+# The parameter block: the startup volume, 512 bytes from $310000, at 1 MB.  Its volume
+# control block has the numbers of its drive and driver.
 set *0x300040.l = 0
 set *0x300044.l = 0
 set *0x300048.l = 0
 set *0x30004c.l = 0
 set *0x300050.l = 0
-set *0x300054.l = 1
-set *0x300058.l = 0xfffb0000
+set *0x300054.l = ((0x352).l + 0x48).w
+set *0x300058.l = 0
+set *0x300058.w = ((0x352).l + 0x4a).w
 set *0x30005c.l = 0
 set *0x300060.l = 0x310000
 set *0x300064.l = 512

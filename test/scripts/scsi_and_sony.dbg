@@ -1,0 +1,33 @@
+# A .Sony disk, that the Mac starts from as it comes first, and a SCSI disk with two
+# volumes.  All three appear, and the Mac writes a number to each.
+set default-timeout 120s
+wait text "Trash"
+wait for 10s
+guest screen
+wait trap SystemTask 10s
+wait for 1
+# LEA $300040,A0; Write; BRA to itself.  The parameter block is for 512 bytes from $310000.
+set *0x300000.l = 0x41F90030
+set *0x300004.l = 0x0040A003
+set *0x300008.l = 0x60FE0000
+set *0x300040.l = 0
+set *0x300044.l = 0
+set *0x300048.l = 0
+set *0x30004c.l = 0
+set *0x300060.l = 0x310000
+set *0x300064.l = 512
+set *0x300068.l = 0
+# Drive 1, .Sony
+set *0x300054.l = 1
+set *0x300058.l = 0xfffb0000
+set *0x310000.l = 0xA1
+source disk_op.dbg
+# The SCSI volumes are the drives after those of .Sony.  -33 is the driver of ID 0.
+set *0x300054.l = 8
+set *0x300058.l = 0xffdf0000
+set *0x310000.l = 0xA2
+source disk_op.dbg
+set *0x300054.l = 9
+set *0x310000.l = 0xA3
+source disk_op.dbg
+exit 0

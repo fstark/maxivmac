@@ -885,8 +885,9 @@ A070 SlotVRemove os
   in  sq:Ptr.A0
   out err:OSErr.D0
 
+# D0 has the number of the drive, then that of its driver: $0008FFDF is drive 8, driver -33
 A04E AddDrive os
-  in  drvrRef:sword.D0  drvNum:sword.D1  queue:Ptr.A0
+  in  drvNumAndRef:Ptr.D0  drvrRef:sword.D0  queue:Ptr.A0
 
 # ── Toolbox Traps (additional) ─────────────────────────
 

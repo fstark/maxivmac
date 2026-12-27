@@ -159,8 +159,8 @@ set(MINIVMAC_SOURCES
     src/devices/rtc.cpp
     src/devices/rom.cpp
     src/devices/scsi.cpp
+    src/devices/scsi_disk.cpp
     src/devices/ncr5380.cpp
-    src/devices/ncr5380_legacy.cpp
     src/devices/sony.cpp
     src/devices/ethernet.cpp
     src/devices/disk_cost.cpp
@@ -183,7 +183,9 @@ set(MINIVMAC_SOURCES
     src/platform/common/path_utils.cpp
     src/platform/common/dbglog_platform.cpp
     src/platform/common/tick_timer.cpp
+    src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
+    src/platform/common/scsi_disks.cpp
     src/platform/common/rom_loader.cpp
     src/platform/screen_convert.cpp
     src/platform/emulator_shell.cpp
@@ -441,6 +443,7 @@ add_executable(tests
     test/test_cow_file.cpp
     test/test_disk_copy.cpp
     test/test_disk_io.cpp
+    src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
     src/storage/host_file.cpp
     src/storage/cow_header.cpp
@@ -510,9 +513,10 @@ add_executable(tests
     src/util/wav_writer.cpp
     test/test_stb_image_impl.cpp
     src/devices/ncr5380.cpp
-    src/devices/ncr5380_legacy.cpp
     test/test_ncr5380.cpp
     test/test_ncr5380_state.cpp
+    src/devices/scsi_disk.cpp
+    test/test_scsi_disk.cpp
 )
 target_include_directories(tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/libs/stb" "${CMAKE_SOURCE_DIR}/tools/icon_extract")
 target_compile_options(tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)

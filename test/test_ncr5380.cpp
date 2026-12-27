@@ -32,88 +32,6 @@ struct Rig
 };
 } // namespace
 
-TEST_CASE("ncr5380 legacy: all registers read zero after reset()")
-{
-	Ncr5380 c;
-	c.reset();
-	for (uint8_t r = 0; r < 8; r++)
-		CHECK(c.read(r, false) == 0);
-}
-
-TEST_CASE("ncr5380 legacy: reset() clears what a bus reset left behind")
-{
-	Ncr5380 c;
-	c.write(ICR, 0x80, false); // assert RST
-	CHECK(c.read(ICR, false) != 0);
-	c.reset();
-	CHECK(c.read(ICR, false) == 0);
-}
-
-TEST_CASE("ncr5380 legacy: write and read banks are separate")
-{
-	Ncr5380 c;
-	c.reset();
-	c.write(TCR, 0x05, false);
-	CHECK(c.read(TCR, false) == 0); // read side is untouched by writes
-	c.write(MR, 0x40, false);
-	CHECK(c.read(MR, false) == 0);
-}
-
-TEST_CASE("ncr5380 legacy: RST assertion gives post-reset register values and fires hook")
-{
-	int resets = 0;
-	Ncr5380::Lines l;
-	l.onStubReset = [&] { resets++; };
-	Ncr5380 c(l);
-	c.reset();
-	c.write(ICR, 0x80, false); // assert RST
-	CHECK(resets == 1);
-	CHECK(c.read(CDR, false) == 0x00);
-	CHECK(c.read(ICR, false) == 0x80);
-	CHECK(c.read(MR, false) == 0x00);
-	CHECK(c.read(TCR, false) == 0x00);
-	CHECK(c.read(CSR, false) == 0x80);
-	CHECK(c.read(BSR, false) == 0x10);
-	CHECK(c.read(IDR, false) == 0x00);
-	CHECK(c.read(RESETR, false) == 0x00);
-	// Release RST: the RST status bits clear.
-	c.write(ICR, 0x00, false);
-	CHECK(c.read(ICR, false) == 0x00);
-	CHECK(c.read(CSR, false) == 0x00);
-}
-
-TEST_CASE("ncr5380 legacy: arbitration stub reports AIP and not LA")
-{
-	Ncr5380 c;
-	c.reset();
-	c.write(ODR, 0x80, false);
-	c.write(MR, 0x01, false); // ARBITRATE
-	CHECK((c.read(ICR, false) & 0x60) == 0x40);
-	CHECK(c.read(CDR, false) == 0x00);
-}
-
-TEST_CASE("ncr5380 legacy: SEL assertion quirk only triggers when ICR == SEL")
-{
-	Ncr5380 c;
-	c.reset();
-	c.write(ICR, 0x04, false);
-	CHECK(c.read(CSR, false) == 0x02);
-	CHECK(c.read(BSR, false) == 0x10);
-	c.write(ICR, 0x00, false);
-	CHECK(c.read(CSR, false) == 0x00);
-}
-
-TEST_CASE("ncr5380 legacy: selecting any ID never raises BSY")
-{
-	Ncr5380 c;
-	c.reset();
-	c.write(ODR, 0x90, false);
-	c.write(MR, 0x01, false);
-	c.write(ICR, 0x04 | 0x08, false);
-	for (int i = 0; i < 100; i++)
-		CHECK((c.read(CSR, false) & 0x40) == 0);
-}
-
 TEST_CASE("scsi_addr: register comes from A4-A6")
 {
 	for (uint32_t r = 0; r < 8; r++)
@@ -261,6 +179,18 @@ TEST_CASE("ncr5380 bus: pseudo-DMA data out")
 	r.h.finish();
 }
 
+TEST_CASE("ncr5380 bus: without any target, the chip works and nobody answers")
+{
+	Ncr5380 c;
+	Host h{c};
+	for (int id = 0; id < 7; id++)
+		CHECK_FALSE(h.select(id, true));
+	c.write(ICR, 0x80, false);
+	CHECK(c.read(CSR, false) == 0x80);
+	c.write(ICR, 0, false);
+	CHECK(c.read(CSR, false) == 0);
+}
+
 TEST_CASE("ncr5380 bus: selecting an empty ID never raises BSY")
 {
 	Rig r(4);
@@ -365,18 +295,14 @@ TEST_CASE("ncr5380 bus: ABORT message frees the bus")
 
 TEST_CASE("ncr5380 bus: RST resets targets and frees the bus")
 {
-	int pokes = 0;
 	ScriptedTarget t;
-	Ncr5380::Lines l;
-	l.onStubReset = [&] { pokes++; };
-	Ncr5380 c(l);
+	Ncr5380 c;
 	Host h{c};
 	c.attach(4, &t);
 	const int before = t.busResets;
 	REQUIRE(h.select(4, false));
 	c.write(ICR, 0x80, false);
 	CHECK(t.busResets == before + 1);
-	CHECK(pokes == 0); // the trick of the stub stays with the stub
 	CHECK_FALSE(h.bsy());
 	c.write(ICR, 0, false);
 }
@@ -411,19 +337,6 @@ TEST_CASE("ncr5380 bus: RST clears the end-of-DMA flag")
 	REQUIRE((c.read(BSR, false) & 0x80) != 0);
 	c.write(ICR, 0x80, false);
 	CHECK((c.read(BSR, false) & 0x80) == 0);
-}
-
-TEST_CASE("ncr5380 bus: detaching the last target restores the legacy stub")
-{
-	Ncr5380 c;
-	ScriptedTarget t;
-	c.attach(4, &t);
-	CHECK(c.hasTargets());
-	c.attach(4, nullptr);
-	CHECK_FALSE(c.hasTargets());
-	c.reset();
-	c.write(ICR, 0x80, false);
-	CHECK(c.read(BSR, false) == 0x10);
 }
 
 TEST_CASE("ncr5380 bus: selection works at the lowest and highest IDs")
@@ -584,19 +497,6 @@ TEST_CASE("ncr5380 irq: bus RST raises IRQ")
 	CHECK(irqs == std::vector<bool>{true, false});
 }
 
-TEST_CASE("ncr5380 lines stay silent in legacy mode")
-{
-	int n = 0;
-	Ncr5380::Lines l;
-	l.irq = [&](bool) { n++; };
-	l.drq = [&](bool) { n++; };
-	Ncr5380 c(l);
-	c.write(ICR, 0x80, false);
-	c.write(MR, 0x02, false);
-	c.write(IDMARX, 0, false);
-	CHECK(n == 0);
-}
-
 TEST_CASE("ncr5380 bus: a target can override the CDB length of a vendor opcode")
 {
 	Rig r;
@@ -654,7 +554,7 @@ struct Bus
 	Ncr5380 c;
 	Host h{c};
 	int irqs = 0;
-	explicit Bus(int id = 4) : c(Ncr5380::Lines{[this](bool on) { irqs += on; }, {}, {}})
+	explicit Bus(int id = 4) : c(Ncr5380::Lines{[this](bool on) { irqs += on; }, {}})
 	{
 		c.attach(id, &t);
 	}
@@ -836,7 +736,7 @@ TEST_CASE("ncr5380 reset: the chip forgets everything")
 	CHECK((b.bsr() & 0x90) == 0x90);
 	b.c.write(ODR, 0x55, false);
 	b.c.reset();
-	CHECK(b.t.busResets == 2); // attach() and reset()
+	CHECK(b.t.busResets == 1);
 	CHECK(b.c.read(CSR, false) == 0);
 	CHECK(b.bsr() == 0x08);
 	CHECK(b.c.read(ICR, false) == 0);
@@ -941,7 +841,7 @@ TEST_CASE("ncr5380 reset: the interrupt line drops")
 {
 	ScriptedTarget t;
 	bool irq = false;
-	Ncr5380 c(Ncr5380::Lines{[&](bool on) { irq = on; }, {}, {}});
+	Ncr5380 c(Ncr5380::Lines{[&](bool on) { irq = on; }, {}});
 	c.attach(4, &t);
 	c.write(ICR, 0x80, false); // RST raises it
 	CHECK(irq);
@@ -1013,4 +913,46 @@ TEST_CASE("ncr5380: taking away the selected target frees the bus")
 	r.h.c.write(ICR, I_DATA | I_ACK, false);
 	r.h.c.write(ICR, 0, false);
 	CHECK(r.c.read(CSR, false) == 0);
+}
+
+TEST_CASE("ncr5380 dma: after a send, DRQ stays until the next /DACK or the end of DMA mode")
+{
+	for (const bool byDack : {false, true})
+	{
+		Rig r;
+		r.t.plans.push_back(ScriptedTarget::dataOut(2));
+		r.connect();
+		r.h.sendCdb({0x0A, 0, 0, 0, 2, 0});
+		r.c.write(TCR, P_DATAOUT, false);
+		r.c.write(MR, 0x02, false);
+		r.c.write(DMATX, 0, false);
+		r.c.write(ODR, 7, true);
+		r.c.write(ODR, 8, true);
+		CHECK(r.h.phase() == P_STATUS);
+		CHECK((r.c.read(BSR, false) & 0x48) == 0x40); // DRQ, with a phase mismatch
+		if (byDack)
+		{
+			r.c.write(ODR, 9, true); // goes nowhere: the target sends its status
+			CHECK((r.c.read(BSR, false) & 0x40) == 0);
+			CHECK(r.t.received[0] == std::vector<uint8_t>{7, 8});
+		}
+		r.c.write(MR, 0, false);
+		CHECK((r.c.read(BSR, false) & 0x40) == 0);
+		r.h.finish();
+	}
+}
+
+TEST_CASE("ncr5380 dma: after a receive, DRQ drops")
+{
+	Rig r;
+	r.t.plans.push_back(ScriptedTarget::dataIn({7, 8}));
+	r.connect();
+	r.h.sendCdb({0x08, 0, 0, 0, 2, 0});
+	r.c.write(TCR, P_DATAIN, false);
+	r.c.write(MR, 0x02, false);
+	r.c.write(IDMARX, 0, false);
+	CHECK(r.c.read(CDR, true) == 7);
+	CHECK(r.c.read(CDR, true) == 8);
+	CHECK(r.h.phase() == P_STATUS);
+	CHECK((r.c.read(BSR, false) & 0x40) == 0);
 }

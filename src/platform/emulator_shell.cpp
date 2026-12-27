@@ -15,6 +15,7 @@
 #include "platform/common/path_utils.h"
 #include "platform/common/dbglog_platform.h"
 #include "platform/common/disk_io.h"
+#include "platform/common/scsi_disks.h"
 #include "platform/common/rom_loader.h"
 #include "config/mac_file.h"
 #include "platform/common/tick_timer.h"
@@ -281,6 +282,11 @@ bool EmulatorShell::initMachine()
 	bool allInserted = true;
 	for (const auto &diskPath : lc.diskPaths)
 		allInserted &= Sony_Insert1(const_cast<char *>(diskPath.c_str()), false);
+	for (int id = 0; const auto &path : lc.scsiDisks)
+	{
+		if (!path.empty()) allInserted &= AttachScsiDisk(id, path);
+		++id;
+	}
 	if (!allInserted)
 	{
 		/* None if the user was asked, and chose Cancel */

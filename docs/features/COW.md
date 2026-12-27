@@ -95,6 +95,9 @@ debugger ([SCRIPTING.md](SCRIPTING.md#guest-disk)).
 |---|---|---|
 | The Mac sees | A locked disk, as today | A normal disk |
 
+A SCSI disk is refused in flush mode, because [its driver doesn't ask](SCSI.md#1-today)
+whether it is locked.
+
 ### Shipped disks (`@disks/…`)
 
 - **Flush:** as today, the user gets their own copy in the data folder the first time.
@@ -265,7 +268,7 @@ The search covers one user on one computer, since that is where the data folder 
 
 ### Every way out must flush
 
-One function in `disk_io.cpp` flushes all disks. A second call finds nothing to do.
+One function in `disk_image.cpp` flushes all disks. A second call finds nothing to do.
 
 | Way out | How it gets there |
 |---|---|
@@ -339,9 +342,13 @@ than any of these Macs could use.
 ## 8. In the code
 
 *(proposed)* A library, `src/storage/cow_file.{h,cpp}`, that knows nothing about the
-Mac: open, read, write, flush, discard, recover. `disk_io.cpp` uses it for every disk,
-and the disk driver keeps calling `vSonyTransfer()`. A SCSI disk would use the same
-library, and get the same behaviour.
+Mac: open, read, write, flush, discard, recover. `disk_image.cpp` uses it for every disk of
+the Mac: messages, checkpoints, and the end of the program. Two kinds of disk use that one:
+
+- those of the disk driver, in `disk_io.cpp`: the driver keeps calling `vSonyTransfer()`;
+- [SCSI hard disks](SCSI.md), which are never ejected, so they stay until the emulator ends.
+
+In detail:
 
 - **Disk Copy checksums** are in `src/storage/disk_copy.{h,cpp}`, and work on a disk alone:
   flushing after a crash happens before any Mac exists. `flush()` and `recover()` take a

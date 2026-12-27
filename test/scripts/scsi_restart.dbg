@@ -1,0 +1,15 @@
+# Started from a SCSI disk: the Mac writes a file to it, a picture of its screen, and finds
+# it again after a restart.  "PICTURE" is its name, which depends on the System.
+set default-timeout 120s
+wait text "Trash"
+wait for 1s
+guest key cmd-O
+wait text "System Folder"
+wait for 2s
+guest key cmd-shift-3
+wait for 25s
+guest menu "Special" "Restart"
+wait text "Welcome to Macintosh"
+wait text "Trash"
+wait text "PICTURE"
+exit 0

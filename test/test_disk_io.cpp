@@ -597,6 +597,32 @@ void GoBackTo(size_t checkpoint)
 
 } // namespace
 
+TEST_CASE("Disk I/O: a disk without a drive, as for SCSI, is written at the end")
+{
+	Drives drives;
+	const auto disk = DiskImage::open(drives.image.string());
+	REQUIRE(disk);
+	CHECK(disk->size() == kDiskSize);
+	CHECK(disk->write(0, Pattern(512, 2)) == 512);
+	CHECK_FALSE(drives.insert(drives.image)); // it is in use
+	CHECK(Has(TakeDiskProblems(), "already in use"));
+
+	/* A restart ejects nothing, and what it wrote is still there */
+	PutBackEjectedDisks();
+	CHECK(disk->isOpen());
+	CHECK(StartOf(drives.image) == Pattern(512, 1));
+
+	FlushAllDisks();
+	CHECK_FALSE(disk->isOpen());
+	CHECK(StartOf(drives.image) == Pattern(512, 2));
+	CHECK(drives.cowCount() == 0);
+
+	/* The Mac can't use it any more, and doesn't crash */
+	Bytes block(512);
+	CHECK(disk->read(0, block) == 0);
+	CHECK(disk->write(0, block) == 0);
+}
+
 TEST_CASE("Disk I/O: going back to a checkpoint")
 {
 	Drives drives;

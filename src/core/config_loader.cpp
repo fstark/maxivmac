@@ -135,6 +135,29 @@ static unsigned parseTimeLimit(const std::string &s)
 	return static_cast<unsigned>(seconds);
 }
 
+// "--scsiN=PATH", where arg starts with "--scsi"
+static void parseScsiDisk(const char *arg, std::array<std::string, 7> &disks)
+{
+	const std::string_view option = arg;
+	const size_t idAt = strlen("--scsi");
+	const bool hasId = option.size() > idAt + 1 && option[idAt] >= '0' && option[idAt] <= '6' &&
+					   option[idAt + 1] == '=';
+	const std::string_view path = hasId ? option.substr(idAt + 2) : std::string_view{};
+	if (path.empty())
+	{
+		fprintf(stderr, "Error: a SCSI disk is --scsi0=PATH to --scsi6=PATH, not '%s'\n", arg);
+		exit(kExitBadOption);
+	}
+	std::string &disk = disks[option[idAt] - '0'];
+	if (!disk.empty())
+	{
+		fprintf(stderr, "Error: two disks for --scsi%c: '%s' and '%s'\n", option[idAt],
+				disk.c_str(), arg + idAt + 2);
+		exit(kExitBadOption);
+	}
+	disk = path;
+}
+
 // Parse RAM size string like "1M", "2M", "4M", "8M" or just a number in bytes
 static uint32_t parseRAMSize(const char *s)
 {
@@ -230,6 +253,9 @@ void PrintUsage(const char *progname)
 			"  --audio-out=PATH Write what the Mac plays to a WAV file, even with --silent\n"
 			"  --discard-disks  Never write to the disk images: what the Mac writes to its\n"
 			"                   disks is lost when it is closed\n"
+			"  --scsi0=PATH     A SCSI hard disk, at an ID from 0 to 6 (--scsi6=PATH): the image\n"
+			"                   of a whole disk, as \"imgutil mkdisk\" makes them.  For a\n"
+			"                   MacPlus, MacPlusKanji, MacSE, SEFDHD or Classic\n"
 			"  --disk-cost=LATENCYms,RATE  Time of each disk read or write, e.g. 5ms,250 for\n"
 			"                   5 ms, then 250 KB/s (default: none).  \"off\" lets a script set\n"
 			"                   it later, with: set disk-cost 5ms,250\n"
@@ -486,6 +512,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 						arg + 12);
 				exit(kExitBadOption);
 			}
+			continue;
+		}
+		if (strncmp(arg, "--scsi", 6) == 0)
+		{
+			parseScsiDisk(arg, lc.scsiDisks);
 			continue;
 		}
 		if (strncmp(arg, "--audio-out=", 12) == 0)
