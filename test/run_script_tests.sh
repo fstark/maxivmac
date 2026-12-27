@@ -1091,10 +1091,10 @@ expect_checksum() {
 	[ $# = 3 ] && [ "$1" = "$3" ] && [ "$2" = 0 ] || fail "checksums, then the right one: $sums"
 }
 
-# t_disk_copy HOW NAME: the Mac mounts a Disk Copy image, which changes it.  The checksum is
-# wrong at first.
-t_disk_copy() {
-	begin "$2" short
+# make_disk_copy HOW: a Disk Copy image with a wrong checksum, in $image, a copy of it in
+# $T/before.image, and the script $T/run.dbg.  The Mac mounts the image, which changes it,
+# and ejects it if HOW is "eject".
+make_disk_copy() {
 	image="$T/cwd/floppy.image"
 	{
 		printf '\004Test'
@@ -1107,6 +1107,12 @@ t_disk_copy() {
 	eject) cp "$SCRIPTS/disk_eject.dbg" "$T/run.dbg" ;;
 	*) printf 'wait text "Trash" 120s\nwait for 5s\n' >"$T/run.dbg" ;;
 	esac
+}
+
+# t_disk_copy HOW NAME
+t_disk_copy() {
+	begin "$2" short
+	make_disk_copy "$1"
 	[ "$1" = exit ] || echo 'wait for 100000s' >>"$T/run.dbg"
 	(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --unthrottled \
 		--dbg-script="$T/run.dbg" disk.hfs floppy.image </dev/null >"$T/out.txt" 2>&1) &
@@ -1165,6 +1171,21 @@ t_discard_exit() {
 }
 run discard_exit t_discard_exit 7 'exit 7\n'
 run discard_time_limit t_discard_exit 124 'wait for 100000s\n'
+
+# t_discard_disk_copy HOW NAME: not even the wrong checksum is changed
+t_discard_disk_copy() {
+	begin "$2" short
+	make_disk_copy "$1"
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --unthrottled --discard-disks \
+		--dbg-script="$T/run.dbg" disk.hfs floppy.image </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	cmp "$T/before.image" "$image" || fail "the Disk Copy image was written"
+	expect_untouched
+	end
+}
+run discard_disk_copy-exit t_discard_disk_copy exit
+run discard_disk_copy-eject t_discard_disk_copy eject
 
 t_discard_killed() {
 	begin discard_killed disk_write
