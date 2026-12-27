@@ -43,6 +43,7 @@ struct Ncr5380State
 	uint8_t odr = 0, icr = 0, mr = 0, tcr = 0;
 	bool aip = false;
 	bool dmaActive = false;
+	bool sendEnded = false; // the chip still asks for a byte that the target won't take
 	bool irq = false, endDma = false, busyErr = false;
 	bool irqOut = false, drqOut = false; // last levels sent to Lines
 
@@ -109,6 +110,7 @@ private:
 	uint8_t busData() const;
 	bool phaseMatch() const { return phaseBits() == (state_.tcr & 7); }
 	bool dmaRequest() const;
+	bool drq() const { return dmaRequest() || state_.sendEnded; }
 	void ackRise();
 	void ackFall();
 	uint8_t commandLength(uint8_t opcode) const;

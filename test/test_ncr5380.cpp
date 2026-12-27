@@ -1014,3 +1014,45 @@ TEST_CASE("ncr5380: taking away the selected target frees the bus")
 	r.h.c.write(ICR, 0, false);
 	CHECK(r.c.read(CSR, false) == 0);
 }
+
+TEST_CASE("ncr5380 dma: after a send, DRQ stays until the next /DACK or the end of DMA mode")
+{
+	for (const bool byDack : {false, true})
+	{
+		Rig r;
+		r.t.plans.push_back(ScriptedTarget::dataOut(2));
+		r.connect();
+		r.h.sendCdb({0x0A, 0, 0, 0, 2, 0});
+		r.c.write(TCR, P_DATAOUT, false);
+		r.c.write(MR, 0x02, false);
+		r.c.write(DMATX, 0, false);
+		r.c.write(ODR, 7, true);
+		r.c.write(ODR, 8, true);
+		CHECK(r.h.phase() == P_STATUS);
+		CHECK((r.c.read(BSR, false) & 0x48) == 0x40); // DRQ, with a phase mismatch
+		if (byDack)
+		{
+			r.c.write(ODR, 9, true); // goes nowhere: the target sends its status
+			CHECK((r.c.read(BSR, false) & 0x40) == 0);
+			CHECK(r.t.received[0] == std::vector<uint8_t>{7, 8});
+		}
+		r.c.write(MR, 0, false);
+		CHECK((r.c.read(BSR, false) & 0x40) == 0);
+		r.h.finish();
+	}
+}
+
+TEST_CASE("ncr5380 dma: after a receive, DRQ drops")
+{
+	Rig r;
+	r.t.plans.push_back(ScriptedTarget::dataIn({7, 8}));
+	r.connect();
+	r.h.sendCdb({0x08, 0, 0, 0, 2, 0});
+	r.c.write(TCR, P_DATAIN, false);
+	r.c.write(MR, 0x02, false);
+	r.c.write(IDMARX, 0, false);
+	CHECK(r.c.read(CDR, true) == 7);
+	CHECK(r.c.read(CDR, true) == 8);
+	CHECK(r.h.phase() == P_STATUS);
+	CHECK((r.c.read(BSR, false) & 0x40) == 0);
+}
