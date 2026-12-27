@@ -2,14 +2,17 @@
 
 What we want from SCSI, and what we know about getting there.
 
-**Status:** goals only, nothing is implemented. The design will come when the work starts.
+**Status:** step 1 of the [order](#8-order) is done: the chip and the interface for devices.
+There is no device yet, and no option to add one, so nothing changes for the Mac.
 
 ---
 
 ## 1. Today
 
-`src/devices/scsi.cpp` is a stub from Mini vMac. It lets a Mac's ROM look for SCSI
-devices at start-up and find none.
+The chip is emulated (section 4), but it only answers once a device is attached, and
+nothing attaches one. Until then the stub from Mini vMac answers
+(`src/devices/ncr5380_legacy.cpp`). It lets a Mac's ROM look for SCSI devices at start-up
+and find none. It could go: see the [open questions](#6-open-questions).
 
 Disks go through the ROM's floppy driver (`.Sony`), which we patch: the Mac sees each
 image as a big floppy. In a partitioned image, only the first HFS partition is used.
@@ -79,6 +82,54 @@ Mac ROM and drivers
 - **Disks** read and write their image through the same layer as the `.Sony` driver. Once that
   layer uses COW files, flush and discard work the same for both.
 
+| File in `src/devices/` | Role |
+|---|---|
+| `scsi.{h,cpp}` | Connects the chip to the Mac's memory, and owns the devices |
+| `ncr5380.{h,cpp}` | The chip and the bus. Needs nothing else of the emulator |
+| `ncr5380_legacy.cpp` | The old stub |
+| `scsi_target.h` | What a device implements, `ScsiTarget` |
+| `scsi_addr.h` | From an address to a register |
+
+### How the chip and a device talk
+
+The chip gives the device a whole command: `command()`. The device answers with a **step**:
+
+| Step | What the bus does | Then |
+|---|---|---|
+| `DataIn`, size | The Mac reads that many bytes from the device's buffer | Calls `dataInDone()`, which answers with the next step |
+| `DataOut`, size | The Mac writes that many bytes to the buffer | Calls `dataOutDone()`, the same |
+| `StatusPhase`, status | Sends the status, and frees the bus | The command is over |
+
+So a disk needs a buffer of one block only: a read of ten blocks is ten `DataIn` steps.
+
+- **The buffer belongs to the device.** The chip calls `buffer()` for each byte, and only
+  remembers its position.
+- **Everything is immediate:** a device answers before the Mac's next instruction.
+- `busReset()` and `abort()` end a command at any point.
+- `cdbLength()` is for commands whose length the standard doesn't give.
+
+### State
+
+The chip keeps all its state in `Ncr5380State`, as [SNAPSHOTS.md](SNAPSHOTS.md) asks: plain
+data, without pointers, so it can be copied in the middle of a transfer. A device must do
+the same, and its buffer is part of its state. Which devices are attached isn't state.
+
+### What is not emulated
+
+| Missing | Consequence |
+|---|---|
+| Time | The bus is always ready at once |
+| Disconnect and reselect | A device keeps the bus until its command is over |
+| Other computers on the bus, target mode | The Mac always wins the bus, and is never addressed |
+| Parity | Never an error |
+| Messages, except IDENTIFY, ABORT and BUS DEVICE RESET | Ignored, not refused. Those of several bytes are read as several messages |
+| Commands of more than 16 bytes | Cut to 16 |
+| Interrupts | The chip computes its two lines, but they go nowhere yet. On the Mac II they go to VIA2 |
+| Fast transfers on the Mac II | See section 5 |
+
+**To check with real drivers:** the chip sets "end of DMA" when the phase changes during a fast
+transfer. The data sheet ties that bit to another signal.
+
 ---
 
 ## 5. Models
@@ -120,6 +171,12 @@ The IIx, IIcx and SE/30 need a 68030 first
   switch itself off either, so its disks would be flushed only when the emulator quits.
 - **Apple's formatting tool** is known to refuse drives that Apple didn't sell. Snow answers
   a special request (MODE SENSE, page `$30`) with `APPLE COMPUTER, INC.`. To be tested.
+- **Can the old stub go?** Probably. We tried the real chip without any device: the Plus, SE,
+  SE FDHD, Classic and Mac II start in exactly the same time. The goldens would have to be
+  recorded again, because a few registers read differently.
+- **The 512Ke has SCSI registers,** and shouldn't. On a bus reset, the stub also sets the bit
+  of low memory that says "this Mac has SCSI" (`$0B22`), so a 512Ke looks for devices. Real
+  Macs don't need this: their ROM sets the bit. The real chip doesn't do it.
 
 ---
 
@@ -140,7 +197,7 @@ licence, and can be used. Check the header of each file before taking anything.
 
 ## 8. Order
 
-1. The bus, from the fork. No device yet, so nothing changes for the Mac.
+1. The bus, from the fork: done. No device yet, so nothing changes for the Mac.
 2. A hard disk, and a Plus that starts from it. [`imgutil`](../IMGUTIL.md) makes the images.
 3. SE and Classic, then blank disks and formatting.
 4. Mac II.

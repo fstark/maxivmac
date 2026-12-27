@@ -23,6 +23,8 @@ Bernd Schmidt          — endian access code (from Un*x Amiga Emulator),
 Richard F. Bannister   — screen device, early macOS platform port
 Ross Martin            — FPU emulation (src/cpu/m68k.cpp, fpu_math.h)
 Jesus A. Alvarez       — Sony floppy DC42 format support (src/devices/sony.cpp)
+Matthew Deaves         — SCSI bus: NCR 5380 chip, interface for devices, and tests
+                         (src/devices/ncr5380.*, scsi*.*, from matthewdeaves/maxivmac)
 Weston Pawlowski       — SCC serial device (src/devices/scc.cpp)
 Michael Fort           — SCC LocalTalk networking additions (src/devices/scc.cpp)
 John R. Hauser         — SoftFloat IEC/IEEE floating-point library (src/cpu/fpu_math.h)
