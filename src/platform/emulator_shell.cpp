@@ -282,9 +282,9 @@ bool EmulatorShell::initMachine()
 	bool allInserted = true;
 	for (const auto &diskPath : lc.diskPaths)
 		allInserted &= Sony_Insert1(const_cast<char *>(diskPath.c_str()), false);
-	for (int id = 0; const auto &path : lc.scsiDisks)
+	for (int id = 0; const auto &device : lc.scsiDevices)
 	{
-		if (!path.empty()) allInserted &= AttachScsiDisk(id, path);
+		if (!device.empty()) allInserted &= AttachScsiDevice(id, device);
 		++id;
 	}
 	if (!allInserted)

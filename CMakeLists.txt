@@ -126,6 +126,7 @@ set(MINIVMAC_SOURCES
     src/debugger/cmd_diag.cpp
     src/debugger/cmd_info.cpp
     src/debugger/cmd_help.cpp
+    src/debugger/cmd_cd.cpp
     src/debugger/cmd_disk.cpp
     src/debugger/cmd_drive.cpp
     src/debugger/cmd_clipboard.cpp
@@ -159,6 +160,8 @@ set(MINIVMAC_SOURCES
     src/devices/rtc.cpp
     src/devices/rom.cpp
     src/devices/scsi.cpp
+    src/devices/scsi_block_device.cpp
+    src/devices/scsi_cdrom.cpp
     src/devices/scsi_disk.cpp
     src/devices/ncr5380.cpp
     src/devices/sony.cpp
@@ -185,6 +188,7 @@ set(MINIVMAC_SOURCES
     src/platform/common/tick_timer.cpp
     src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
+    src/platform/common/cd_drives.cpp
     src/platform/common/scsi_disks.cpp
     src/platform/common/rom_loader.cpp
     src/platform/screen_convert.cpp
@@ -517,7 +521,10 @@ add_executable(tests
     test/test_ncr5380_state.cpp
     src/devices/device.cpp
     src/devices/scsi.cpp
+    src/devices/scsi_block_device.cpp
+    src/devices/scsi_cdrom.cpp
     src/devices/scsi_disk.cpp
+    test/test_scsi_cdrom.cpp
     test/test_scsi_disk.cpp
     test/test_scsi_mac_ii.cpp
 )

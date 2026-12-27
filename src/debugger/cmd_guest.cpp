@@ -12,6 +12,7 @@
 
 void CmdDrive(Debugger &dbg, const std::vector<Token> &args);
 void CmdDisk(Debugger &dbg, const std::vector<Token> &args);
+void CmdCd(Debugger &dbg, const std::vector<Token> &args);
 void CmdShowtext(Debugger &dbg, const std::vector<Token> &args);
 void CmdScreenshot(Debugger &dbg, const std::vector<Token> &args);
 void CmdType(Debugger &dbg, const std::vector<Token> &args);
@@ -46,6 +47,14 @@ static CmdEntry s_guestCmds[] = {
 	 "guest disk keep <drive> on|off\n"
 	 "  Off: what the guest wrote to this disk since it was inserted, and writes from\n"
 	 "  now on, is lost when the emulator ends.  On: it goes to the disk image.\n",
+	 "Guest"},
+	{"cd", "", CmdCd, "Insert, change or eject a CD-ROM",
+	 "guest cd list\n  Show the CD-ROM drives (--scsi3=cd:), by SCSI ID, and their discs.\n"
+	 "guest cd insert <id> <path>\n"
+	 "  Put a disc image in the drive.  It takes the place of the one that is there.\n"
+	 "guest cd eject <id>\n  Take the disc out.\n"
+	 "As with a real drive, it is an error while the guest uses the disc: eject it in\n"
+	 "the guest first.\n",
 	 "Guest"},
 	{"showtext", "", CmdShowtext, "Toggle text capture display",
 	 "guest showtext [on|off]\n  Show/hide text captured from guest DrawString/ParamText calls.\n",

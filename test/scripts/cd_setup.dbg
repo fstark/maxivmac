@@ -1,0 +1,42 @@
+# A program that sends a command to SCSI ID 3 with the SCSI Manager, without a driver: the
+# command is at $300100, and what the drive sends goes to $310000.
+set default-timeout 120s
+wait text "Trash"
+wait for 4s
+wait trap SystemTask 10s
+wait for 1
+# SCSIGet; SCSISelect(3)
+set *0x300000.l = 0x42673F3C
+set *0x300004.l = 0x0001A815
+set *0x300008.l = 0x301F4267
+set *0x30000c.l = 0x3F3C0003
+set *0x300010.l = 0x3F3C0002
+set *0x300014.l = 0xA815301F
+# SCSICmd($300100, 6); SCSIRead($300120)
+set *0x300018.l = 0x42674879
+set *0x30001c.l = 0x00300100
+set *0x300020.l = 0x3F3C0006
+set *0x300024.l = 0x3F3C0003
+set *0x300028.l = 0xA815301F
+set *0x30002c.l = 0x42674879
+set *0x300030.l = 0x00300120
+set *0x300034.l = 0x3F3C0005
+set *0x300038.l = 0xA815301F
+# SCSIComplete(status to $300142, message to $300144, 10 s); BRA to itself
+set *0x30003c.l = 0x42674879
+set *0x300040.l = 0x00300142
+set *0x300044.l = 0x48790030
+set *0x300048.l = 0x01442F3C
+set *0x30004c.l = 0x00000258
+set *0x300050.l = 0x3F3C0004
+set *0x300054.l = 0xA815301F
+set *0x300058.l = 0x60FE0000
+# For SCSIRead: 2048 bytes to $310000, then stop
+set *0x300120.l = 0x00020031
+set *0x300124.l = 0x00000000
+set *0x300128.l = 0x08000007
+set *0x30012c.l = 0
+set *0x300130.l = 0
+# READ(6), one block, the sixth
+set *0x300100.l = 0x08000005
+set *0x300104.l = 0x01000000

@@ -1106,6 +1106,14 @@ t_disk_checkpoint_killed() {
 }
 not_on_windows 'no checkpoints' disk_checkpoint_killed t_disk_checkpoint_killed
 
+# expect_numbers SCRIPT: what it printed is the number at the end of each of its lines that
+# say "expect"
+expect_numbers() {
+	want="$(sed -n 's/^# expect //p' "$T/$1.dbg" | tr '\n' ' ')"
+	got="$(sed -n 's/^\$\([0-9A-F]*\) (.*/\1/p' "$T/out.txt" | sed 's/^0*//; s/^$/0/' | tr '\n' ' ')"
+	[ "$got" = "$want" ] || fail "read '$got' instead of '$want'"
+}
+
 # t_checkpoint_disks MODE NAME: the Mac writes numbers to two disks, and reads them after
 # going back.  Both disks are exactly as they were, and the Tool Disk stays locked.
 t_checkpoint_disks() {
@@ -1121,10 +1129,7 @@ t_checkpoint_disks() {
 		disk.hfs two.dsk ../data/system/tools.hfs </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 0
-	# The number at the end of each line of the script that says "expect"
-	want="$(sed -n 's/^# expect //p' "$T/checkpoint_disks.dbg" | tr '\n' ' ')"
-	got="$(sed -n 's/^\$\([0-9A-F]*\) (.*/\1/p' "$T/out.txt" | sed 's/^0*//; s/^$/0/' | tr '\n' ' ')"
-	[ "$got" = "$want" ] || fail "read '$got' instead of '$want'"
+	expect_numbers checkpoint_disks
 	number() { od -An -tx1 -j 65536 -N 4 "$1" | tr -d ' '; }
 	if [ "$1" = flush ]; then
 		[ "$(number "$T/cwd/disk.hfs")" = 000000a1 ] || fail "wrong number in disk.hfs"
@@ -1489,8 +1494,9 @@ run scsi_diag with_scsi "$WORK/6.0.8.img" t_scsi_diag
 
 disk="--scsi0=$WORK/6.0.8.img"
 run scsi_no_scsi t_no_start 3 "scsi0 can't be used: Mac512Ke has no SCSI" "--model=Mac512Ke $disk"
-run scsi_id t_no_start 2 "scsi0=PATH to --scsi6=PATH, not '--scsi7=x'" "--model=MacPlus --scsi7=x"
-run scsi_two_same_id t_no_start 2 "two disks for --scsi0" "--model=MacPlus $disk $disk"
+run scsi_id t_no_start 2 "to --scsi6=PATH, or cd:PATH for a CD-ROM, not '--scsi7=x'" \
+	"--model=MacPlus --scsi7=x"
+run scsi_two_same_id t_no_start 2 "two devices for --scsi0" "--model=MacPlus $disk $disk"
 run scsi_volume t_no_start 3 'can.t be a SCSI disk: it is a volume.*"imgutil mkdisk"' \
 	"--model=MacPlus --scsi0=$DISK"
 run scsi_not_a_disk t_no_start 3 'it has no driver descriptor' \
@@ -1558,6 +1564,68 @@ run scsi_twice t_no_start 3 'is already in use' \
 cp "$WORK/two.img" "$WORK/locked.img"
 chmod 444 "$WORK/locked.img"
 run scsi_read_only t_no_start 3 'the file is read-only' "--model=MacPlus --scsi0=$WORK/locked.img"
+
+# ── CD-ROM ─────────────────────────────────────────────────────────────
+
+# Apple's CD-ROM driver isn't in this repository, so the Mac reads the discs without it.  Two
+# small ones, with letters in the sixth block.  They can't be written, and all the tests use
+# them at the same time.
+for letter in A B; do
+	disc="$WORK/$(echo $letter | tr AB ab).iso"
+	{ head -c 10240 /dev/zero && printf "$letter$letter$letter$letter" &&
+		head -c 5000 /dev/zero; } >"$disc"
+	chmod a-w "$disc"
+done
+begin_cd() {
+	begin "$1" "$2"
+	cp "$SCRIPTS/cd_setup.dbg" "$SCRIPTS/cd_read.dbg" "$T/"
+}
+# in_discs [args...]: like emu, from the folder of the discs
+in_discs() {
+	(cd "$WORK" && "$EMU" --headless --silent --model="$MODEL" --unthrottled "$@" \
+		"$T/cwd/disk.hfs" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_no_changes
+}
+
+t_scsi_cd() {
+	begin_cd "$1" scsi_cd
+	in_discs --dbg-script="$T/scsi_cd.dbg" --scsi3=cd:a.iso --scsi5=cd:a.iso --scsi6=cd: --diag=scsi
+	expect_rc 1
+	expect_numbers scsi_cd
+	expect_out '^ID 3: a.iso$'
+	expect_out '^ID 5: a.iso$'
+	expect_out '^ID 6: no disc$'
+	expect_out '^\[SCSI\] ID 3:   error 2/3A, there is no disc$'
+	expect_out '^\[SCSI\] ID 3:   error 6/28, there is a new disc$'
+	expect_out 'The Mac uses the disc in the drive: eject it in the Mac first'
+	end
+}
+run scsi_cd-MacPlus t_scsi_cd
+run scsi_cd-MacSE on MacSE t_scsi_cd
+run scsi_cd-MacII on MacII t_scsi_cd
+
+t_scsi_cd_checkpoint() {
+	begin_cd "$1" scsi_cd_checkpoint
+	in_discs --dbg-script="$T/scsi_cd_checkpoint.dbg" --scsi3=cd:a.iso
+	expect_rc 0
+	expect_numbers scsi_cd_checkpoint
+	expect_out '^ID 3: no disc$'
+	end
+}
+not_on_windows 'no checkpoints' scsi_cd_checkpoint t_scsi_cd_checkpoint
+not_on_windows 'no checkpoints' scsi_cd_checkpoint-MacII on MacII t_scsi_cd_checkpoint
+
+run scsi_cd_no_scsi t_no_start 3 "scsi3 can't be used: Mac512Ke has no SCSI" \
+	"--model=Mac512Ke --scsi3=cd:"
+run scsi_cd_missing t_no_start 3 "'nope.iso' can't be used: No such file" \
+	"--model=MacPlus --scsi3=cd:nope.iso"
+run scsi_cd_empty t_no_start 3 'can.t be used: it is empty' \
+	"--model=MacPlus --scsi3=cd:$WORK/empty.img"
+{ printf '\000\377\377\377\377\377\377\377\377\377\377\000' && head -c 5000 /dev/zero; } \
+	>"$WORK/raw.iso"
+run scsi_cd_raw t_no_start 3 'it is a raw image, with blocks of 2352 bytes' \
+	"--model=MacPlus --scsi3=cd:$WORK/raw.iso"
 
 # ── Tool Disk ──────────────────────────────────────────────────────────
 

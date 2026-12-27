@@ -135,8 +135,8 @@ static unsigned parseTimeLimit(const std::string &s)
 	return static_cast<unsigned>(seconds);
 }
 
-// "--scsiN=PATH", where arg starts with "--scsi"
-static void parseScsiDisk(const char *arg, std::array<std::string, 7> &disks)
+// "--scsiN=PATH" or "--scsiN=cd:PATH", where arg starts with "--scsi"
+static void parseScsiDevice(const char *arg, std::array<std::string, 7> &devices)
 {
 	const std::string_view option = arg;
 	const size_t idAt = strlen("--scsi");
@@ -145,17 +145,20 @@ static void parseScsiDisk(const char *arg, std::array<std::string, 7> &disks)
 	const std::string_view path = hasId ? option.substr(idAt + 2) : std::string_view{};
 	if (path.empty())
 	{
-		fprintf(stderr, "Error: a SCSI disk is --scsi0=PATH to --scsi6=PATH, not '%s'\n", arg);
+		fprintf(stderr,
+				"Error: a SCSI disk is --scsi0=PATH to --scsi6=PATH, or cd:PATH for a CD-ROM, "
+				"not '%s'\n",
+				arg);
 		exit(kExitBadOption);
 	}
-	std::string &disk = disks[option[idAt] - '0'];
-	if (!disk.empty())
+	std::string &device = devices[option[idAt] - '0'];
+	if (!device.empty())
 	{
-		fprintf(stderr, "Error: two disks for --scsi%c: '%s' and '%s'\n", option[idAt],
-				disk.c_str(), arg + idAt + 2);
+		fprintf(stderr, "Error: two devices for --scsi%c: '%s' and '%s'\n", option[idAt],
+				device.c_str(), arg + idAt + 2);
 		exit(kExitBadOption);
 	}
-	disk = path;
+	device = path;
 }
 
 // Parse RAM size string like "1M", "2M", "4M", "8M" or just a number in bytes
@@ -257,6 +260,9 @@ void PrintUsage(const char *progname)
 			"                   of a whole disk, as \"imgutil mkdisk\" makes them, or a blank\n"
 			"                   one from \"imgutil mkblank\", to format in the Mac.  For a\n"
 			"                   MacPlus, MacPlusKanji, MacSE, SEFDHD, Classic or MacII\n"
+			"  --scsi3=cd:PATH  A SCSI CD-ROM drive, with a data disc: an ISO image, which is\n"
+			"                   never written.  --scsi3=cd: is an empty drive.  \"guest cd\" in\n"
+			"                   the debugger changes the disc.  The Mac needs Apple's driver\n"
 			"  --disk-cost=LATENCYms,RATE  Time of each disk read or write, e.g. 5ms,250 for\n"
 			"                   5 ms, then 250 KB/s (default: none).  \"off\" lets a script set\n"
 			"                   it later, with: set disk-cost 5ms,250\n"
@@ -517,7 +523,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		}
 		if (strncmp(arg, "--scsi", 6) == 0)
 		{
-			parseScsiDisk(arg, lc.scsiDisks);
+			parseScsiDevice(arg, lc.scsiDevices);
 			continue;
 		}
 		if (strncmp(arg, "--audio-out=", 12) == 0)

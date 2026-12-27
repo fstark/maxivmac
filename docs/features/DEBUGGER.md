@@ -862,6 +862,9 @@ All guest interaction commands use the `guest` prefix.
 | `guest reset` | Restart at once, like the overlay's Reboot; disks stay in |
 | `guest disk list` | Show the disks in the drives, and if their changes are kept |
 | `guest disk keep <drive> on\|off` | Keep or discard the changes to a disk (see SCRIPTING.md) |
+| `guest cd list` | Show the CD-ROM drives, and their discs |
+| `guest cd insert <id> <path>` | Insert or change the disc of a drive (see SCRIPTING.md) |
+| `guest cd eject <id>` | Take the disc out |
 | `guest clipboard` | Show, `set` or `save` the host clipboard as the guest sees it (see SCRIPTING.md) |
 
 ```

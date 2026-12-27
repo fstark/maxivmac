@@ -258,7 +258,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | RTC and PRAM | Partial | Persistence, real time |
 | FPU | Partial | See CPU-10 |
 | PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
-| SCSI | Partial | CD-ROM: see [SCSI.md](features/SCSI.md) |
+| SCSI | Partial | CD audio, network card, scanner: see [SCSI.md](features/SCSI.md) |
 | IWM | Stub | Real floppy I/O, copy-protected disks |
 | PMMU / 68030 | Absent | Needed for the IIx, IIcx and SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) |
 
@@ -355,7 +355,7 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | Saved settings and a configurable overlay key | Daily comfort | | M |
 | Downloadable builds | Today, installing means compiling | PKG-1, PKG-2 | M |
 | **Save states** | High value for players and for debugging. Headless runs have `checkpoint` and `restore`, which fork the process: gone when the emulator exits, and they rule out threads (only `--time-limit` has one, started again after each fork). Saved states could take over behind the same commands | Device state in objects (section 6) | L |
-| SCSI hard disk and CD-ROM | Several volumes, System installers | | L |
+| SCSI hard disk and CD-ROM | Several volumes, System installers | **Done**, on the command line ([#55](https://github.com/fstark/maxivmac/issues/55)) | L |
 | 68030: IIx, IIcx, SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) | Models named in the personas (`FEATURES.md`) | CPU tests, PMMU, bus errors | L |
 | MCP server for the debugger | Specified in `MCP.md`; nothing exists yet | DBG-3, DBG-7, DBG-8 | M |
 | Low-memory snapshot as debugger commands (later) | "What changed since I clicked?": copy $000-$FFF, then list the globals that differ, with typed values, or break when one changes. The old graphical debugger had a version of this, but that debugger was unusable and was removed. `info globals` shows no values today | | S-M |
@@ -578,7 +578,7 @@ Pick by interest; each item is independent once phase 4 is done.
 - [ ] Save states
 - [x] Address errors (CPU-9, #48)
 - [ ] Bus errors (CPU-9), then the 68030 with the IIx, IIcx and SE/30
-- [ ] SCSI disks and CD-ROM
+- [x] SCSI disks and CD-ROM (#55), on the command line
 - [ ] MCP server on the debug server
 - [ ] Emulation on its own thread
 - [ ] LocalTalk, real floppies, Classic II and LC

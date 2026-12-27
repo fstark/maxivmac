@@ -71,7 +71,7 @@ struct Mac
 struct Saved
 {
 	Ncr5380State chip;
-	ScsiDiskState disk;
+	ScsiBlockDeviceState disk;
 	std::vector<uint8_t> blocks;
 
 	explicit Saved(Mac &mac) : chip(mac.chip.state()), disk(mac.disk.state()), blocks(mac.blocks) {}
