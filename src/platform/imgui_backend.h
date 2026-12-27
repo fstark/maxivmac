@@ -206,8 +206,6 @@ private:
 	void drawFullscreenState();
 
 	/* Actions / shortcuts */
-	void adjustSpeed(int delta);
-	void setSpeed(int idx);
 	void captureScreenshot();
 	void captureScreenshotToFile();
 	void saveIconSnapshot();

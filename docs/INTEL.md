@@ -154,7 +154,7 @@ preparing a disk for a real Mac, which is the need of Beatrix in
 a Mac II too: see [ETHERNET.md](features/ETHERNET.md#2-the-scsi-card).
 
 **AppleTalk above 1x.** On their SE, starting AppleTalk on the DaynaPORT stops with "divide
-by zero" unless `--speed=0`. It measures the CPU against a timer that stands still during
+by zero" unless `--speed=1x`. It measures the CPU against a timer that stands still during
 our extra cycles. We have it too, on the SE and Mac II, with AppleTalk 58 and even without the
 card. DEV-18 only covers startup.
 
@@ -239,7 +239,7 @@ compiled. **Port** means doing the same by hand, because the code around it diff
 
 | # | Fault | Seen | Where | Plan |
 |---|---|:---:|---|---|
-| 5 | `--speed`, `--scale`, `--ram` and `--screen` accept wrong values (UI-9) | | `config_loader.cpp` | Port `b111c22` for the numbers. Their single table of options (`5ba5730`) cures 4 and 5 at the root, but is a larger change |
+| 5 | `--scale`, `--ram` and `--screen` accept wrong values (UI-9) | | `config_loader.cpp` | Port `b111c22` for the numbers. Their single table of options (`5ba5730`) cures 4 and 5 at the root, but is a larger change |
 
 *Network*
 

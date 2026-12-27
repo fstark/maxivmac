@@ -188,7 +188,7 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 | `--datadir=DIR` | maxivmac `data/` directory (default: found next to the executable) |
 | `--ram=SIZE` | `1M` `2M` `4M` `8M` (default: model-specific) |
 | `--screen=WxHxD` | e.g. `512x342x1`, `640x480x8`. From the 128K to the Classic, W must be a multiple of 16 |
-| `--speed=N` | `0`=1× `1`=2× `2`=4× `3`=8× `4`=16× `5`=32× |
+| `--speed=Nx` | `1x` to `32x`, or `max` (default: `16x`) |
 | `--fullscreen` | Start in fullscreen mode |
 | `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command`.  Any but `ctrl` leaves the left Control key to the guest |
 | `--shared=PATH` | Mount host directory as HFS volume (repeatable) |

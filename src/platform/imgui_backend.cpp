@@ -16,6 +16,7 @@
 #include "config/mac_file.h"
 #include "core/config_loader.h"
 #include "core/main.h"
+#include "core/speed.h"
 #include "platform/common/disk_io.h"
 #include "platform/gl_texture.h"
 #include "core/emulation_config.h"
@@ -99,11 +100,6 @@ static bool IsOverlayKey(SDL_Scancode scancode)
 	}
 	return false;
 }
-
-/* ── Speed presets ───────────────────────────────────── */
-
-static constexpr uint8_t kSpeedPresets[] = {0, 1, 2, 3, 4, 5, (uint8_t)-1};
-static constexpr int kSpeedPresetCount = 7;
 
 /* ── init / shutdown ─────────────────────────────────── */
 
@@ -295,9 +291,9 @@ void ImGuiBackend::runLoop()
 						if (digit == 0)
 							g_speedStopped = !g_speedStopped;
 						else if (digit >= 1 && digit <= 6)
-							g_speedValue = (uint8_t)(digit - 1);
+							g_speed = kSpeedPresets[digit - 1];
 						else if (digit == 9)
-							g_speedValue = (uint8_t)-1;
+							g_speed = kMaxSpeed;
 						continue;
 					}
 					for (const auto &s : kShortcuts)
@@ -512,7 +508,7 @@ void ImGuiBackend::bootFromLauncherConfig(const LaunchConfig &config)
 {
 	/* Update the global config with user's choices */
 	SetLaunchConfig(config);
-	g_speedValue = GetEmulatorConfig().speed;
+	g_speed = GetEmulatorConfig().speed;
 
 	/* Tear down the selector window — initMachine will create
 	   the properly-sized emulation window. */
@@ -894,13 +890,13 @@ void ImGuiBackend::executeAction(UIAction action)
 			removeIconSnapshot();
 			break;
 		case UIAction::SpeedUp:
-			adjustSpeed(+1);
+			g_speed = FasterSpeed(g_speed);
 			break;
 		case UIAction::SpeedDown:
-			adjustSpeed(-1);
+			g_speed = SlowerSpeed(g_speed);
 			break;
 		case UIAction::SpeedReset:
-			setSpeed(0);
+			g_speed = 1;
 			break;
 		case UIAction::TogglePaused:
 			g_speedStopped = !g_speedStopped;
@@ -957,27 +953,6 @@ bool ImGuiBackend::isToolDiskAvailable() const
 bool ImGuiBackend::isToolDiskMounted() const
 {
 	return std::ranges::any_of(MountedDisks(), &MountedDisk::isLocked);
-}
-
-void ImGuiBackend::adjustSpeed(int delta)
-{
-	int idx = 0;
-	for (int i = 0; i < kSpeedPresetCount; ++i)
-	{
-		if (kSpeedPresets[i] == g_speedValue)
-		{
-			idx = i;
-			break;
-		}
-	}
-	idx = std::clamp(idx + delta, 0, kSpeedPresetCount - 1);
-	g_speedValue = kSpeedPresets[idx];
-}
-
-void ImGuiBackend::setSpeed(int idx)
-{
-	idx = std::clamp(idx, 0, kSpeedPresetCount - 1);
-	g_speedValue = kSpeedPresets[idx];
 }
 
 static void pngWriteCallback(void *context, void *data, int size)

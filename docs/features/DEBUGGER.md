@@ -487,7 +487,7 @@ info time
 
 The time includes any interrupt in between: measure several times and keep the
 smallest.  A tick has 130,240 cycles on an 8 MHz Mac and twice that on a Mac II,
-at 1× only (`--speed=0` or `--unthrottled`).
+at 1× only (`--speed=1x` or `--unthrottled`).
 
 ### Settings
 

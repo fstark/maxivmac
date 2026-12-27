@@ -63,7 +63,7 @@ public:
 		uint64_t maxInstructions = kDefaultMaxInstructions;
 
 		uint32_t modelId = 0;
-		uint8_t speedValue = 0;
+		uint8_t speed = 1; // see core/speed.h
 		uint32_t ramSize = 0;
 		uint16_t screenWidth = 0;
 		uint16_t screenHeight = 0;
@@ -76,7 +76,7 @@ public:
 	struct HeaderInfo
 	{
 		uint32_t modelId = 0;
-		uint8_t speedValue = 0;
+		uint8_t speed = 1; // see core/speed.h
 		uint32_t ramSize = 0;
 		uint16_t screenWidth = 0;
 		uint16_t screenHeight = 0;

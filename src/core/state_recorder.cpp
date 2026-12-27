@@ -19,7 +19,7 @@ StateRecorder g_recorder;
 // All multi-byte fields stored in native (little-endian) byte order.
 
 static constexpr uint32_t kGoldenMagic = 0x474F4C44; // "GOLD"
-static constexpr uint32_t kGoldenVersion = 3;
+static constexpr uint32_t kGoldenVersion = 4;
 
 struct GoldenHeader
 {							   // 80 bytes
@@ -29,7 +29,7 @@ struct GoldenHeader
 	uint32_t snapshotInterval; // 16
 	uint32_t reserved_sc;	   // 20  (derive count from file size)
 	uint32_t modelId;		   // 24
-	uint8_t speedValue;		   // 28
+	uint8_t speed;			   // 28  (a multiplier; a power of two before version 4)
 	uint8_t reserved0a;		   // 29
 	uint16_t reserved0b;	   // 30
 	uint8_t romHash[16];	   // 32
@@ -140,7 +140,7 @@ bool StateRecorder::readHeader(const std::string &path, HeaderInfo &out)
 	}
 
 	out.modelId = h.modelId;
-	out.speedValue = h.speedValue;
+	out.speed = h.speed;
 	out.ramSize = h.ramSize;
 	out.screenWidth = h.screenWidth;
 	out.screenHeight = h.screenHeight;
@@ -198,7 +198,7 @@ bool StateRecorder::init(const Config &cfg)
 		hdr.snapshotInterval = snapshotInterval_;
 		hdr.maxInstructions = maxInstructions_;
 		hdr.modelId = cfg.modelId;
-		hdr.speedValue = cfg.speedValue;
+		hdr.speed = cfg.speed;
 		std::memcpy(hdr.romHash, cfg.romHash, 16);
 		std::memcpy(hdr.diskHash, cfg.diskHash, 16);
 		hdr.ramSize = cfg.ramSize;
@@ -253,10 +253,10 @@ bool StateRecorder::init(const Config &cfg)
 			std::fclose(f);
 			return false;
 		}
-		if (h.speedValue != cfg.speedValue)
+		if (h.speed != cfg.speed)
 		{
 			std::fprintf(stderr, "StateRecorder: speed mismatch: golden=%u, current=%u\n",
-						 h.speedValue, cfg.speedValue);
+						 h.speed, cfg.speed);
 			std::fclose(f);
 			return false;
 		}

@@ -92,50 +92,6 @@ TEST_CASE("ComputeStretchedViewport: exact aspect ratio → no bars")
 	CHECK(v.y == doctest::Approx(0.0f).epsilon(1.0));
 }
 
-/* ── Speed preset tests ──────────────────────────────── */
-
-static constexpr uint8_t kSpeedPresets[] = {1, 2, 4, 8, 16, 32, 0};
-static constexpr int kSpeedPresetCount = 7;
-
-static int findPresetIndex(uint8_t val)
-{
-	for (int i = 0; i < kSpeedPresetCount; ++i)
-		if (kSpeedPresets[i] == val) return i;
-	return 0;
-}
-
-static uint8_t adjustSpeed(uint8_t current, int delta)
-{
-	int idx = findPresetIndex(current);
-	idx = std::clamp(idx + delta, 0, kSpeedPresetCount - 1);
-	return kSpeedPresets[idx];
-}
-
-TEST_CASE("Speed: adjustSpeed +1 from 1x → 2x")
-{
-	CHECK(adjustSpeed(1, +1) == 2);
-}
-
-TEST_CASE("Speed: adjustSpeed +1 from 32x → unlimited")
-{
-	CHECK(adjustSpeed(32, +1) == 0);
-}
-
-TEST_CASE("Speed: adjustSpeed -1 from 1x → clamped at 1x")
-{
-	CHECK(adjustSpeed(1, -1) == 1);
-}
-
-TEST_CASE("Speed: adjustSpeed +1 from unlimited → clamped at unlimited")
-{
-	CHECK(adjustSpeed(0, +1) == 0);
-}
-
-TEST_CASE("Speed: adjustSpeed -1 from unlimited → 32x")
-{
-	CHECK(adjustSpeed(0, -1) == 32);
-}
-
 /* ── BGRA → RGBA swizzle test ────────────────────────── */
 
 TEST_CASE("BGRA to RGBA swizzle")

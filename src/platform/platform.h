@@ -154,7 +154,7 @@ extern bool g_wantMacInterrupt;
 
 extern bool g_wantMacReset;
 
-extern uint8_t g_speedValue;
+extern uint8_t g_speed; // see core/speed.h
 
 extern bool g_skipThrottle;
 

@@ -237,7 +237,7 @@ t_cpu_timing() {
 	expect_out "^\\\$00000D00: $3"
 	end
 }
-for speed in 0 1 2 3 4 5; do
+for speed in 1x 2x 4x 6x 8x 16x 32x; do
 	run cpu_timing-MacSE-$speed t_cpu_timing MacSE $speed '0273 0115'
 	run cpu_timing-MacII-$speed t_cpu_timing MacII $speed '04E5 022A'
 done
@@ -623,7 +623,7 @@ ticks() { sed -n 's/.*\$0000016A: *\([0-9A-F]*\).*/\1/p' "$1" | tail -1; }
 # The same script takes the guest to the same place, only sooner
 t_unthrottled() {
 	begin unthrottled ticks
-	emu MacPlus ticks --speed=0
+	emu MacPlus ticks --speed=1x
 	expect_rc 0
 	normal="$(ticks "$T/out.txt")"
 	start="$(date +%s)"
@@ -886,6 +886,12 @@ run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736
 printf 'name = X\nmodel = Plus\nscreen = 728x474x1\n' >"$WORK/bad-width.mac"
 run bad_width_mac t_no_start 2 "can't be 728 pixels wide on a MacPlus" \
 	"--datadir=$DIR/data $WORK/bad-width.mac"
+run bad_speed t_no_start 2 "'16' is not a speed: did you mean 16x?" "--model=MacPlus --speed=16 disk.hfs"
+run bad_speed_word t_no_start 2 "'fast' is not a speed: it is 1x to 32x, or max" \
+	"--model=MacPlus --speed fast disk.hfs"
+printf 'name = X\nmodel = Plus\nspeed = 40x\n' >"$WORK/bad-speed.mac"
+run bad_speed_mac t_no_start 3 "bad-speed.mac:3: '40x' is not a speed" \
+	"--datadir=$DIR/data $WORK/bad-speed.mac"
 run bad_redir t_no_start 2 "net-redir is tcp:.* not 'tcp:8080'" \
 	"--model=MacPlus --ethernet --net-redir=tcp:8080 disk.hfs"
 
@@ -1758,9 +1764,9 @@ t_mac_file_options() {
 	begin "$1" short
 	printf 'name = Rec\nmodel = Plus\nram = 4M\nspeed = max\ndisk = %s\n' "$T/cwd/disk.hfs" \
 		>"$T/cwd/rec.mac"
-	rec MacPlus --speed=1 --ram=1M --record=a.golden --max-instructions=1000000
+	rec MacPlus --speed=2x --ram=1M --record=a.golden --max-instructions=1000000
 	expect_rc 0
-	rec rec.mac --speed=1 --ram=1M --record=b.golden --max-instructions=1000000
+	rec rec.mac --speed=2x --ram=1M --record=b.golden --max-instructions=1000000
 	expect_rc 0
 	cmp "$T/cwd/a.golden" "$T/cwd/b.golden" || fail "--speed or --ram had no effect"
 	rec rec.mac --rom=nope.ROM --max-instructions=1000
@@ -1774,17 +1780,31 @@ run mac_file_options t_mac_file_options
 # matches at its own
 t_record_speed() {
 	begin "$1" short
-	for speed in 0 1 4; do
+	for speed in 1x 6x 16x; do
 		rec MacPlus --speed=$speed --record=$speed.golden --max-instructions=3000000
 		expect_rc 0
 		rec MacPlus --verify=$speed.golden
 		expect_rc 0
 		expect_out '^PASS'
 	done
-	cmp -s "$T/cwd/0.golden" "$T/cwd/4.golden" && fail "speeds 0 and 4 recorded the same"
+	cmp -s "$T/cwd/1x.golden" "$T/cwd/16x.golden" && fail "1x and 16x recorded the same"
 	end
 }
 run record_speed t_record_speed
+
+# 0 to 5, powers of two, are the old way to give a speed
+t_old_speed() {
+	begin "$1" short
+	rec MacPlus --speed=16x --record=new.golden --max-instructions=100000
+	expect_rc 0
+	! grep -q 'Warning: --speed' "$T/out.txt" || fail "a warning for the new way"
+	rec MacPlus --speed=4 --record=old.golden --max-instructions=100000
+	expect_rc 0
+	expect_out 'Warning: --speed: 4 is the old way to write 16x'
+	cmp "$T/cwd/new.golden" "$T/cwd/old.golden" || fail "4 isn't 16x"
+	end
+}
+run old_speed t_old_speed
 
 t_record_refused() {
 	begin "$1" short
