@@ -478,6 +478,26 @@ void ImGuiBackend::drawWindowedState()
 	glClear(GL_COLOR_BUFFER_BIT);
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 	SDL_GL_SwapWindow(window_);
+
+	/* Only now, as it can open a box */
+	if (const auto choice = overlay_.takeKeepChoice()) keepChanges(choice->driveNo, choice->keep);
+}
+
+void ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
+{
+	/* The release of the overlay key goes to the box */
+	if (overlayMode_ == OverlayMode::Peek) overlayMode_ = OverlayMode::Hidden;
+	if (!keep)
+	{
+		std::string question = "Everything the Mac wrote to ";
+		for (const MountedDisk &disk : MountedDisks())
+			if (disk.driveNo == driveNo) question += '"' + disk.name + '"';
+		question += " since it was inserted will be lost when you close this Mac, and so will "
+					"everything it writes from now on.\n\nThe disk image stays as it was.";
+		if (!confirm("Discard the changes to this disk?", question.c_str(), "Discard")) return;
+	}
+	if (const std::string reason = SetKeepsChanges(driveNo, keep); !reason.empty())
+		showMessageBox("Keep changes", reason.c_str());
 }
 
 void ImGuiBackend::drawFullscreenState()
@@ -535,7 +555,8 @@ void ImGuiBackend::drawLauncher()
 
 void ImGuiBackend::bootFromLauncher(const MacFileEntry &entry)
 {
-	LaunchConfig lc = LaunchConfigFromMacEntry(entry, launcherDataDir_);
+	LaunchConfig lc =
+		LaunchConfigFromMacEntry(entry, launcherDataDir_, GetLaunchConfig().discardDisks);
 	pendingBoot_ = true;
 	pendingBootConfig_ = lc;
 }

@@ -85,7 +85,8 @@ reach the guest, except the release of a key or button that was already down.
 ### Appearance
 
 - Semi-transparent black scrim over the entire viewport.
-- Centered panel: ~400×320 px, rounded corners (12 px), nearly opaque dark background.
+- Centered panel: 480×360 px, plus a line for each disk, rounded corners (12 px), nearly
+  opaque dark background.  It scrolls if the window is too small.
 - Brief green flash feedback confirms triggered actions.
 
 ### Primary Controls
@@ -102,6 +103,22 @@ Always visible in the upper part of the panel.
 | Screenshot | S | Capture guest screen as PNG to the host clipboard (Shift+S: save to a file). Its ▾ menu also offers **Use as launcher icon** (only for a machine started from a `.mac` file) and **Remove launcher icon**; see [machine_icons](../machine_icons/README.md#screen-contents) |
 | Reboot | R | Restart the emulated Mac. Disks stay in their drives |
 | Power Off | Q | Terminate emulation |
+
+### Disks
+
+One line for each disk in a drive, with its name and a **Keep changes** checkbox:
+
+- **On** (the default): what the Mac writes to the disk goes to its image when the disk is
+  ejected or the Mac is closed.
+- **Off:** it is lost when the Mac is closed, and the image never changes.  A restart keeps it.
+
+It can be changed while the Mac runs, and counts for everything written since the disk was
+inserted.  Turning it off therefore asks first, with **Cancel** as the default.  If it can't be
+changed, a box gives the reason: another emulator uses the image, the image can't be written, or
+the disk comes with maxivmac and is used directly.  See
+[COW.md](COW.md#2-flush-or-discard).
+
+With `--discard-disks`, it starts off for every disk.
 
 ### Advanced Controls
 
