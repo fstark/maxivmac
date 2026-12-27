@@ -339,7 +339,9 @@ latest.  Restoring one drops the checkpoints taken after it.
 - **What goes back:** the Mac, its disks, and the debugger's own state, such as
   breakpoints and settings.  Only the position in the script doesn't.
 - **Disk images don't get what the Mac writes** from the first `checkpoint` on.
-  Those changes stay in memory and are lost when the emulator exits.
+  Those changes are lost when the emulator exits.  They are in temporary files, in
+  the user data folder, which are deleted when you go back or at the end.  What the
+  Mac wrote before the first `checkpoint` goes to the images at the end.
 - **Shared folders are not part of it.**  Files the guest changes there stay
   changed.
 - Needs `--headless`.  A checkpoint lasts as long as the emulator runs: it is a

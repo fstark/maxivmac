@@ -195,7 +195,7 @@ static CmdEntry s_commands[] = {
 	{"checkpoint", "", CmdCheckpoint, "Remember the state of the whole Mac",
 	 "checkpoint [\"name\"]\n  Remember the state of the Mac, to come back with `restore`.  From "
 	 "then\n"
-	 "  on, changes to disk images stay in memory and are lost at the end.\n"
+	 "  on, what the Mac writes to its disks is lost at the end.\n"
 	 "  Shared folders are not part of it.  Needs --headless.\n",
 	 "Scripting"},
 	{"restore", "", CmdRestore, "Go back to a checkpoint",
@@ -1024,7 +1024,7 @@ void Debugger::checkpoint(const std::string &name)
 {
 	Handover handover;
 	std::string error;
-	KeepDiskChangesInMemory();
+	PrepareDisksForCheckpoint();
 	auto inKeeper = [this]()
 	{
 		impl_->io->closeClient();
@@ -1036,6 +1036,7 @@ void Debugger::checkpoint(const std::string &name)
 		this->error("%s", error.c_str());
 		return;
 	}
+	SetDiskCheckpoint(Checkpoints().size());
 	ResumeTimeLimit();
 	ExtFS_ReopenFiles();
 	if (result == CheckpointResult::Taken)
@@ -1097,6 +1098,10 @@ void Debugger::goBack()
 		for (const auto &line : ps.lines)
 			put(line);
 	}
+	/* The latest of that name */
+	const auto &names = Checkpoints();
+	const auto latest = std::find(names.rbegin(), names.rend(), *impl_->restoreTo);
+	DropDisksAfterCheckpoint(static_cast<size_t>(names.rend() - latest));
 	RestoreCheckpoint(*impl_->restoreTo, handover);
 }
 

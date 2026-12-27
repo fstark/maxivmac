@@ -154,6 +154,16 @@ TEST_CASE("Disk Copy: the checksums are right after a flush")
 		disk.makeChanges(*cow);
 		REQUIRE(cow->flush(UpdateDiskCopyChecksums));
 	}
+	SUBCASE("at the end, after something was based on it")
+	{
+		std::shared_ptr<CowFile> cow = disk.open();
+		disk.makeChanges(*cow);
+		auto top = CowFile::openOn(cow, disk.cows);
+		REQUIRE(top);
+		REQUIRE_FALSE((*top)->write(kHeader, Pattern(100, 6)).error);
+		REQUIRE((*top)->discard());
+		REQUIRE(cow->flush(UpdateDiskCopyChecksums));
+	}
 	SUBCASE("after a crash")
 	{
 		disk.crash();

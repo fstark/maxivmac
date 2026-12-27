@@ -2,10 +2,10 @@
 
 Design for keeping what the Mac writes apart from its disk images.
 
-**Status:** steps 1 to 4 of section 8 are done: the library, `src/storage/cow_file.h`, every
-disk goes through it, the checksums of Disk Copy images are kept right, and discard mode,
-except its `.mac` setting. Points marked *(proposed)* were not discussed yet; the others are
-decided.
+**Status:** all the steps of section 8 are done: the library, `src/storage/cow_file.h`, every
+disk goes through it, the checksums of Disk Copy images are kept right, discard mode, and
+`checkpoint`. The `.mac` setting for discard mode is missing: it waits for the new syntax.
+Points marked *(proposed)* were not discussed yet; the others are decided.
 
 ---
 
@@ -353,22 +353,36 @@ library, and get the same behaviour.
 
 ### `checkpoint`
 
-`checkpoint` has its own copy-on-write today: changed blocks in memory (`s_changes` in
-`disk_io.cpp`). It should use this layer instead. A checkpoint is a forked process, and
-two processes can't add to the same file, so at each checkpoint:
+A checkpoint is a forked process ([checkpoint.h](../../src/debugger/checkpoint.h)), and two
+processes can't add to the same file. So a checkpoint freezes the COW file of each disk, and
+the Mac goes on with a new one that is based on it:
 
-1. The current COW file is frozen: nobody writes to it again.
-2. Each side that goes on starts a new COW file, with the frozen one as original.
+```
+image  <-  written before the first checkpoint  <-  after "a"  <-  after "b"
+           flushed or discarded at the end          always discarded
+```
 
-*(proposed)* Before the fork, wait for the checksum with `finishChecksum()`: its thread doesn't
-exist in the new process.
+- **The new file is made at the first write** after the checkpoint, not at the checkpoint. Going
+  back is common in tests, and most disks aren't written in between.
+- **Going back to a checkpoint:** the process that runs deletes the files made since, then ends.
+  The process that kept the checkpoint still has the older ones, and forks again.
+- **At the end,** the process that runs deletes all the files but the first of each disk, and
+  flushes or discards that one, as without checkpoints. The processes that only keep a
+  checkpoint end without touching a disk, so an image is written once.
+- **After a crash** of all of them, the first file is flushed at the next mount. The others are
+  marked discard, so they are deleted.
+- **A disk inserted after a checkpoint** gets a first file too, which stays empty: its image
+  never changes. Ejected disks stay open until the end, as going back may need them.
+- **Locks** belong to the opened file, which forked processes share. It is released when the last
+  one closes it, or by a change of mode, which is refused after a checkpoint.
+- **The checksum** is waited for before the fork (`finishChecksum()`): its thread doesn't exist in
+  the new process.
 
-As today, disk changes after the first `checkpoint` are not written to the image.
-What the Mac wrote before it is, so the first frozen file must still be flushed at the end.
+What the Mac writes after the first `checkpoint` never goes to the image. What it wrote before
+does, at the end.
 
-Until step 5, `s_changes` works on top of the COW files. The first checkpoint freezes them,
-and later changes stay in memory. The process that runs flushes them when it ends. The ones that
-keep a checkpoint, or go back to one, end without flushing.
+Measured on one Mac: going back takes 1.3 ms, as when the changes were in memory, and 0.45 ms
+more for a disk that was written since.
 
 ### Steps
 
@@ -380,7 +394,7 @@ Each step leaves the emulator working:
 3. Disk Copy checksums at flush. Done.
 4. Discard: the command-line option, changing the mode during a run, shipped disks
    without a copy. Done. The `.mac` setting follows once its syntax is decided.
-5. `checkpoint` on top of it; `s_changes` goes away.
+5. `checkpoint` on top of it, without its own changes in memory. Done.
 
 ### Tests
 
@@ -392,6 +406,8 @@ Each step leaves the emulator working:
 - Restart in discard mode keeps the changes.
 - Change the mode during a run, both ways, and when it must be refused.
 - Data folder full, image not writable.
+- Checkpoints: go back twice, past another one, and with disks ejected and inserted in between.
+  Kill all the processes, and end in every way.
 - Disk speed before and after.
 
 ---

@@ -1,0 +1,178 @@
+# Numbers written to a sector of two disks, and read again after going back.  "expect"
+# lines: the result of each call, then the number.  Errors: $FFD4 is write protected,
+# $FFBF is no disk in the drive.
+set default-timeout 120s
+wait text "Trash"
+wait for 4s
+wait trap SystemTask 10s
+wait for 1
+# LEA $300040,A0; the trap; BRA to itself
+set *0x300000.l = 0x41F90030
+set *0x300004.l = 0x0040A003
+set *0x300008.l = 0x60FE0000
+set *0x300040.l = 0
+set *0x300044.l = 0
+set *0x300048.l = 0
+set *0x30004c.l = 0
+set *0x300050.l = 0
+set *0x300054.l = 1
+set *0x300058.l = 0xfffb0000
+set *0x30005c.l = 0
+set *0x300060.l = 0x310000
+set *0x300064.l = 512
+set *0x300068.l = 0
+set *0x30006c.l = 0
+set *0x300070.l = 0
+# write A1 to drive 1
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 1
+set *0x310000.l = 0xA1
+source disk_op.dbg
+# expect 0
+# expect A1
+# write A2 to drive 2
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 2
+set *0x310000.l = 0xA2
+source disk_op.dbg
+# expect 0
+# expect A2
+checkpoint "a"
+# write B1 to drive 1
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 1
+set *0x310000.l = 0xB1
+source disk_op.dbg
+# expect 0
+# expect B1
+checkpoint "b"
+# write C1 to drive 1
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 1
+set *0x310000.l = 0xC1
+source disk_op.dbg
+# expect 0
+# expect C1
+# write C2 to drive 2
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 2
+set *0x310000.l = 0xC2
+source disk_op.dbg
+# expect 0
+# expect C2
+# the Tool Disk is locked
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 3
+set *0x310000.l = 0xC3
+source disk_op.dbg
+# expect FFD4
+# expect C3
+# eject drive 2
+set *0x300004.l = 0x0040A017
+set *0x300054.l = 2
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect EE
+# it is empty
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 2
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect FFBF
+# expect EE
+restore "b"
+# read drive 1
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 1
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect B1
+# read drive 2
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 2
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect A2
+# write D1 to drive 1
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 1
+set *0x310000.l = 0xD1
+source disk_op.dbg
+# expect 0
+# expect D1
+# read drive 1
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 1
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect D1
+restore
+# read drive 1
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 1
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect B1
+# read drive 2
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 2
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect A2
+# the Tool Disk is still locked
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 3
+set *0x310000.l = 0xC3
+source disk_op.dbg
+# expect FFD4
+# expect C3
+restore "a"
+# read drive 1
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 1
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect A1
+# read drive 2
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 2
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect A2
+# write E1 to drive 1
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 1
+set *0x310000.l = 0xE1
+source disk_op.dbg
+# expect 0
+# expect E1
+# write E2 to drive 2
+set *0x300004.l = 0x0040A003
+set *0x300054.l = 2
+set *0x310000.l = 0xE2
+source disk_op.dbg
+# expect 0
+# expect E2
+# read drive 1
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 1
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect E1
+# read drive 2
+set *0x300004.l = 0x0040A002
+set *0x300054.l = 2
+set *0x310000.l = 0xEE
+source disk_op.dbg
+# expect 0
+# expect E2
+exit 0
