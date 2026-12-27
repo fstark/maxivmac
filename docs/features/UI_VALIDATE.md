@@ -107,6 +107,10 @@ Launch without arguments unless stated otherwise.
 | H12 | Stopped checkbox. | Emulation pauses. Uncheck → resumes. |
 | H13 | Run in Background. | App backgrounded → emulation keeps running. |
 | H14 | About section. | Shows version, machine info, GPL v2, GitHub link. |
+| H15 | Untick "Keep changes" for a disk, then Cancel. | A box asks, Cancel is the default. It stays ticked. |
+| H16 | The same with Discard, change a file, power off, start again. | The change is gone. |
+| H17 | Start with `--discard-disks`, tick "Keep changes", change a file, power off, start again. | The change is there. |
+| H18 | The same, with a second emulator on that image. | A box says that the image is in use. |
 
 ---
 

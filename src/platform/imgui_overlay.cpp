@@ -41,7 +41,11 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 	/* Centered panel — capped so a 16 px border is preserved on all sides */
 	const float kBorder = 16.0f;
 	float panelW = std::min(480.0f, ds.x - 2.0f * kBorder);
-	float panelH = std::min(360.0f, ds.y - 2.0f * kBorder);
+	const std::vector<MountedDisk> disks = MountedDisks();
+	const float disksH =
+		disks.empty() ? 0.0f
+					  : static_cast<float>(disks.size() + 1) * ImGui::GetFrameHeightWithSpacing();
+	float panelH = std::min(360.0f + disksH, ds.y - 2.0f * kBorder);
 	ImVec2 panelPos((ds.x - panelW) * 0.5f, (ds.y - panelH) * 0.5f);
 	ImGui::SetNextWindowPos(panelPos, ImGuiCond_Always);
 	ImGui::SetNextWindowSize(ImVec2(panelW, panelH), ImGuiCond_Always);
@@ -57,6 +61,7 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 	if (ImGui::Begin("##OverlayPanel", nullptr, flags))
 	{
 		drawPrimaryControls(currentState, shell, backend, requestedState);
+		if (!disks.empty()) drawDisks(disks);
 		if (requestedState != currentState) stateChanged = true;
 
 		/* Info area: flash → hover help → about */
@@ -74,14 +79,17 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 				drawAbout(backend);
 		}
 
-		/* Bottom row: Interrupt | Reboot | Power Off — pinned to panel bottom */
+		/* Bottom row: Interrupt | Reboot | Power Off — pinned to panel bottom, or below
+		   the rest if that is longer than the panel */
 		{
 			const float btnH = 32, sp = 8;
 			float sepY = ImGui::GetContentRegionMax().y - btnH
 						 - ImGui::GetStyle().ItemSpacing.y - 1.0f;
-			ImGui::SetCursorPosY(sepY - ImGui::GetStyle().ItemSpacing.y);
+			sepY = std::max(sepY - ImGui::GetStyle().ItemSpacing.y, ImGui::GetCursorPosY());
+			ImGui::SetCursorPosY(sepY);
 			ImGui::Separator();
-			ImGui::SetCursorPosY(ImGui::GetContentRegionMax().y - btnH);
+			ImGui::SetCursorPosY(std::max(ImGui::GetContentRegionMax().y - btnH,
+										  ImGui::GetCursorPosY()));
 			const float btn3W = (ImGui::GetContentRegionAvail().x - 2 * sp) / 3.0f;
 			if (ImGui::Button("Interrupt (N)", ImVec2(btn3W, btnH)))
 				backend->executeAction(UIAction::Interrupt);
@@ -249,6 +257,24 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 	ImGui::Spacing();
 
 	(void)shell;
+}
+
+/* ── Disks ───────────────────────────────────────────── */
+
+void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks)
+{
+	ImGui::SeparatorText("Disks");
+	for (const MountedDisk &disk : disks)
+	{
+		ImGui::PushID(static_cast<int>(disk.driveNo));
+		bool keep = disk.keepsChanges;
+		if (ImGui::Checkbox("Keep changes", &keep)) keepChoice_ = {disk.driveNo, keep};
+		if (!hoverHelp_ && ImGui::IsItemHovered())
+			hoverHelp_ = "On: what the Mac writes to this disk goes to its image when the disk is ejected or this Mac is closed. Off: it is lost when this Mac is closed, and the image never changes.";
+		ImGui::SameLine(0, 24);
+		ImGui::TextUnformatted(disk.name.c_str());
+		ImGui::PopID();
+	}
 }
 
 /* ── Advanced (collapsible) ──────────────────────────── */
