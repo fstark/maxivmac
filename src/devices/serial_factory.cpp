@@ -8,9 +8,8 @@
 #ifndef _WIN32
 #include "devices/serial_pty.h"
 #endif
-#if HAVE_SLIRP
+#include "devices/network.h"
 #include "devices/serial_slirp.h"
-#endif
 #include <cstdio>
 #include <cstring>
 
@@ -68,13 +67,17 @@ std::unique_ptr<SerialBackend> CreateSerialBackend(const std::string &mode, int 
 	}
 #endif
 
-#if HAVE_SLIRP
 	if (mode == "slip")
 	{
+		Network &network = TheNetwork();
+		if (!network.hasGateway())
+		{
+			fprintf(stderr, "[SER] ch%d: slip: this build has no network (libslirp)\n", chan);
+			return nullptr;
+		}
 		fprintf(stderr, "[SER] ch%d: SLIP/libslirp backend\n", chan);
-		return std::make_unique<SlirpBackend>();
+		return std::make_unique<SlirpBackend>(network);
 	}
-#endif
 
 	fprintf(stderr, "[SER] ch%d: unknown serial mode '%s'\n", chan, mode.c_str());
 	return nullptr;

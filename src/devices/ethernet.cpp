@@ -6,12 +6,14 @@
 
 #include "core/diag.h"
 #include "core/machine.h"
-#include "devices/slirp_net.h"
+#include "devices/network.h"
 
 #include <algorithm>
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <span>
+#include <vector>
 
 #define NET_LOG(fmt, ...) DIAG(NET, fmt "\n", ##__VA_ARGS__)
 
@@ -40,13 +42,8 @@ constexpr size_t kHeader = 14;
 constexpr size_t kMinFrame = 60;
 constexpr size_t kMaxFrame = 1514;
 
-#if HAVE_SLIRP
 /* A real card has little memory: it drops what the guest doesn't take in time */
 constexpr size_t kMaxWaiting = 32;
-#endif
-
-/* The address the SLIP network uses for the guest too */
-constexpr uint8_t kGuestMAC[6] = {0x52, 0x55, 0x0A, 0x00, 0x02, 0x0F};
 
 using Frame = std::vector<uint8_t>;
 
@@ -59,32 +56,28 @@ bool s_interrupts = false;
 uint16_t s_result = 0;
 uint32_t s_param[2];
 
-#if HAVE_SLIRP
-class EthernetNet : public SlirpNet
+class DriverAdapter : public NetworkAdapter
 {
 public:
-	void onFrame(const uint8_t *frame, size_t len) override
+	DriverAdapter() : address_(TheNetwork().plug(*this)) {}
+
+	EthernetAddress address() const override { return address_; }
+
+	void onFrame(std::span<const uint8_t> frame) override
 	{
-		if (len < kHeader || len > kMaxFrame) return;
-		Frame f(frame, frame + len);
-		f.resize(std::max(len, kMinFrame));
+		if (frame.size() < kHeader || frame.size() > kMaxFrame) return;
+		Frame f(frame.begin(), frame.end());
+		f.resize(std::max(f.size(), kMinFrame));
 		/* libslirp may answer while the guest sends.  No network is that fast, and
 		   MacTCP misses answers that come before the end of its call.  They take
 		   1 to 2 ms: two calls of EthernetPoll(). */
 		s_sent.push_back(std::move(f));
 	}
-};
-std::unique_ptr<EthernetNet> s_net;
-#endif
 
-bool Started()
-{
-#if HAVE_SLIRP
-	return s_net != nullptr;
-#else
-	return false;
-#endif
-}
+private:
+	EthernetAddress address_;
+};
+std::unique_ptr<DriverAdapter> s_adapter;
 
 uint16_t Send(uint32_t list)
 {
@@ -97,12 +90,10 @@ uint16_t Send(uint32_t list)
 		list += 6;
 	}
 	if (f.size() < kHeader) return kFailed;
-	std::copy(std::begin(kGuestMAC), std::end(kGuestMAC), f.begin() + 6);
+	std::ranges::copy(s_adapter->address(), f.begin() + 6);
 	f.resize(std::max(f.size(), kMinFrame));
 	NET_LOG("ethernet: %zu bytes from the guest", f.size());
-#if HAVE_SLIRP
-	s_net->sendFrame(f.data(), f.size());
-#endif
+	TheNetwork().send(*s_adapter, f);
 	return kOK;
 }
 
@@ -115,14 +106,15 @@ void Copy(uint32_t to, size_t count)
 
 uint16_t Execute(uint16_t command)
 {
-	if (!Started()) return kFailed;
+	if (!s_adapter) return kFailed;
 	switch (command)
 	{
 		case kVersion:
 			s_param[0] = 1;
 			return kOK;
 		case kAddress:
-			for (uint32_t i = 0; i < 6; i++) put_vm_byte(s_param[0] + i, kGuestMAC[i]);
+			for (uint32_t i = 0; i < 6; i++)
+				put_vm_byte(s_param[0] + i, s_adapter->address()[i]);
 			return kOK;
 		case kSend:
 			return Send(s_param[0]);
@@ -157,16 +149,11 @@ uint16_t Execute(uint16_t command)
 }
 } // namespace
 
-bool EthernetStart(const std::vector<PortForward> &redirs)
+bool EthernetStart()
 {
-#if HAVE_SLIRP
-	if (!s_net) s_net = std::make_unique<EthernetNet>();
-	for (const auto &forward : redirs) s_net->addHostFwd(forward);
+	if (!TheNetwork().hasGateway()) return false;
+	s_adapter = std::make_unique<DriverAdapter>();
 	return true;
-#else
-	(void)redirs;
-	return false;
-#endif
 }
 
 void EthernetReset()
@@ -181,8 +168,7 @@ void EthernetReset()
 
 void EthernetPoll()
 {
-#if HAVE_SLIRP
-	if (!s_net) return;
+	if (!s_adapter) return;
 	for (; !s_arriving.empty(); s_arriving.pop_front())
 	{
 		const size_t len = s_arriving.front().size();
@@ -195,9 +181,8 @@ void EthernetPoll()
 		s_waiting.push_back(std::move(s_arriving.front()));
 	}
 	s_arriving.swap(s_sent);
-	s_net->pollNetwork();
+	TheNetwork().poll();
 	VIAorSCCinterruptChngNtfy();
-#endif
 }
 
 bool EthernetInterrupt()

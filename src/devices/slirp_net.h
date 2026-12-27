@@ -1,39 +1,35 @@
 /*
-	slirp_net.h — A small network in user space, using libslirp.
+	slirp_net.h — The way from the Mac's network to the internet, using libslirp.
 
-	Exchanges Ethernet frames.  What the guest sees depends on who derives from it:
-	SLIP on a serial port (serial_slirp.h) or an Ethernet driver (ethernet.h).
+	libslirp plays the host, 10.0.2.2, and a name server, 10.0.2.3.  The Mac's programs go
+	through the host's own sockets, so it needs no rights.
 */
 #pragma once
 
 #if HAVE_SLIRP
 
+#include "devices/network.h"
 #include "devices/port_forward.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <libslirp.h>
+#include <memory>
+#include <span>
 #include <vector>
 
-class SlirpNet
+class SlirpNet : public Gateway
 {
 public:
-	SlirpNet();
-	virtual ~SlirpNet();
+	// Nothing if libslirp can't start
+	static std::unique_ptr<SlirpNet> create(Network &network);
+	~SlirpNet() override;
 	SlirpNet(const SlirpNet &) = delete;
 	SlirpNet &operator=(const SlirpNet &) = delete;
 
-	/// A frame from the guest.
-	void sendFrame(const uint8_t *frame, size_t len);
-
-	/// A frame for the guest.
-	virtual void onFrame(const uint8_t *frame, size_t len) = 0;
-
-	/// Look at the host's sockets.  Call it often.
-	void pollNetwork();
-
-	/// Make a port of the host lead to the guest.  Says so if it can't.
-	bool addHostFwd(const PortForward &forward);
+	EthernetAddress address() const override { return {0x52, 0x55, 0x0A, 0x00, 0x02, 0x02}; }
+	void onFrame(std::span<const uint8_t> frame) override;
+	void poll() override;
+	bool openPort(const PortForward &forward) override;
 
 	struct PollEntry
 	{
@@ -43,6 +39,10 @@ public:
 	};
 
 private:
+	explicit SlirpNet(Network &network) : network_(network) {}
+	static slirp_ssize_t sendPacket(const void *buf, size_t len, void *opaque);
+
+	Network &network_;
 	Slirp *slirp_ = nullptr;
 	std::vector<PollEntry> pollFds_;
 };

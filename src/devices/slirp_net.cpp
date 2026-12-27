@@ -1,8 +1,8 @@
 /*
-	slirp_net.cpp — A small network in user space, using libslirp.
-
-	The guest is 10.0.2.15, the host 10.0.2.2 and the name server 10.0.2.3.
+	slirp_net.cpp — The way from the Mac's network to the internet, using libslirp.
 */
+
+#include "devices/network.h"
 
 #if HAVE_SLIRP
 
@@ -21,10 +21,10 @@
    libslirp C callbacks
    ----------------------------------------------------------------------- */
 
-static slirp_ssize_t cb_send_packet(const void *buf, size_t len, void *opaque)
+slirp_ssize_t SlirpNet::sendPacket(const void *buf, size_t len, void *opaque)
 {
 	auto *self = static_cast<SlirpNet *>(opaque);
-	self->onFrame(static_cast<const uint8_t *>(buf), len);
+	self->network_.send(*self, {static_cast<const uint8_t *>(buf), len});
 	return static_cast<slirp_ssize_t>(len);
 }
 
@@ -116,7 +116,7 @@ static int cb_get_revents(int idx, void *opaque)
 	return (*fds)[static_cast<size_t>(idx)].revents;
 }
 
-SlirpNet::SlirpNet()
+std::unique_ptr<SlirpNet> SlirpNet::create(Network &network)
 {
 	SlirpConfig cfg;
 	std::memset(&cfg, 0, sizeof(cfg));
@@ -137,7 +137,7 @@ SlirpNet::SlirpNet()
 	if (!callbacks_init)
 	{
 		std::memset(&callbacks, 0, sizeof(callbacks));
-		callbacks.send_packet = cb_send_packet;
+		callbacks.send_packet = sendPacket;
 		callbacks.guest_error = cb_guest_error;
 		callbacks.clock_get_ns = cb_clock_get_ns;
 		callbacks.timer_free = cb_timer_free;
@@ -150,34 +150,32 @@ SlirpNet::SlirpNet()
 		callbacks_init = true;
 	}
 
-	slirp_ = slirp_new(&cfg, &callbacks, this);
-	if (!slirp_)
+	std::unique_ptr<SlirpNet> net(new SlirpNet(network));
+	net->slirp_ = slirp_new(&cfg, &callbacks, net.get());
+	if (!net->slirp_)
 	{
 		NET_LOG("FATAL: slirp_new() failed");
-		return;
+		return nullptr;
 	}
 
 	NET_LOG("init: network 10.0.2.0/24 gateway 10.0.2.2 dns 10.0.2.3");
+	return net;
 }
 
 SlirpNet::~SlirpNet()
 {
-	if (slirp_)
-	{
-		slirp_cleanup(slirp_);
-		NET_LOG("shutdown");
-	}
-}
-
-void SlirpNet::sendFrame(const uint8_t *frame, size_t len)
-{
-	if (slirp_) slirp_input(slirp_, frame, static_cast<int>(len));
-}
-
-void SlirpNet::pollNetwork()
-{
 	if (!slirp_) return;
+	slirp_cleanup(slirp_);
+	NET_LOG("shutdown");
+}
 
+void SlirpNet::onFrame(std::span<const uint8_t> frame)
+{
+	slirp_input(slirp_, frame.data(), static_cast<int>(frame.size()));
+}
+
+void SlirpNet::poll()
+{
 	/* Phase 1: ask libslirp which fds to watch */
 	pollFds_.clear();
 	uint32_t timeout = UINT32_MAX;
@@ -221,10 +219,8 @@ void SlirpNet::pollNetwork()
 	slirp_pollfds_poll(slirp_, (ret < 0) ? 1 : 0, cb_get_revents, &pollFds_);
 }
 
-bool SlirpNet::addHostFwd(const PortForward &forward)
+bool SlirpNet::openPort(const PortForward &forward)
 {
-	if (!slirp_) return false;
-
 	const std::string text = FormatPortForward(forward);
 	struct in_addr hostAddr, guestAddr;
 	if (inet_pton(AF_INET, forward.hostAddr.c_str(), &hostAddr) != 1 ||
@@ -241,3 +237,16 @@ bool SlirpNet::addHostFwd(const PortForward &forward)
 }
 
 #endif /* HAVE_SLIRP */
+
+Network &TheNetwork()
+{
+	static Network network;
+#if HAVE_SLIRP
+	[[maybe_unused]] static const bool isStarted = []
+	{
+		network.setGateway(SlirpNet::create(network));
+		return true;
+	}();
+#endif
+	return network;
+}

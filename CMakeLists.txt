@@ -166,6 +166,9 @@ set(MINIVMAC_SOURCES
     src/devices/ncr5380.cpp
     src/devices/sony.cpp
     src/devices/ethernet.cpp
+    src/devices/network.cpp
+    src/devices/serial_slirp.cpp
+    src/devices/slirp_net.cpp
     src/devices/disk_cost.cpp
     src/devices/port_forward.cpp
     src/devices/screen.cpp
@@ -352,7 +355,6 @@ if(PkgConfig_FOUND)
     pkg_check_modules(SLIRP IMPORTED_TARGET slirp)
 endif()
 if(SLIRP_FOUND)
-    target_sources(maxivmac PRIVATE src/devices/serial_slirp.cpp src/devices/slirp_net.cpp)
     target_link_libraries(maxivmac PRIVATE PkgConfig::SLIRP)
     target_compile_definitions(maxivmac PRIVATE "HAVE_SLIRP=1")
     message(STATUS "Networking: enabled (libslirp ${SLIRP_VERSION})")
@@ -512,6 +514,9 @@ add_executable(tests
     test/test_disk_cost.cpp
     test/test_port_forward.cpp
     src/devices/port_forward.cpp
+    test/test_network.cpp
+    src/devices/network.cpp
+    src/devices/serial_slirp.cpp
     src/devices/disk_cost.cpp
     test/test_wav_writer.cpp
     src/util/wav_writer.cpp
@@ -535,6 +540,11 @@ if(MAXIVMAC_SANITIZE)
         -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(tests PRIVATE
         -fsanitize=address,undefined)
+endif()
+if(SLIRP_FOUND)
+    target_sources(tests PRIVATE src/devices/slirp_net.cpp)
+    target_link_libraries(tests PRIVATE PkgConfig::SLIRP)
+    target_compile_definitions(tests PRIVATE "HAVE_SLIRP=1")
 endif()
 set_source_files_properties(test/test_stb_image_impl.cpp PROPERTIES
     COMPILE_FLAGS "-Wno-error"
