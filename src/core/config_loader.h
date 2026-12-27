@@ -63,7 +63,7 @@ struct LaunchConfig
 
 	// Networking
 	bool ethernet = false; // --ethernet: network for the guest's Ethernet driver
-	std::vector<PortForward> slipRedirs; // --slip-redir=tcp:[hostaddr:]hostport:guestip:guestport
+	std::vector<PortForward> netRedirs; // --net-redir=tcp:[hostaddr:]hostport:guestip:guestport
 
 	// Shared drives
 	std::vector<std::string> sharedDirs; // --shared <path> (repeatable)

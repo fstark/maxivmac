@@ -1,5 +1,5 @@
 /*
-	port_forward.h — a port of the host that leads to the guest (--slip-redir)
+	port_forward.h — a port of the host that leads to the guest (--net-redir)
 */
 #pragma once
 

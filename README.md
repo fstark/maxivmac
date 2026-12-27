@@ -78,7 +78,7 @@ using MacTCP 2.0.6 and built-in SLIP.  Runs Netscape 2.0, FTP, Telnet, and
 anything else that speaks MacTCP — on System 6.0.8 and a Mac Plus.
 
 ```sh
-maxivmac --serial-a=slip --slip-redir=tcp:8080:10.0.2.15:80 disk.img
+maxivmac --serial-a=slip --net-redir=tcp:8080:10.0.2.15:80 disk.img
 ```
 
 ---
@@ -193,7 +193,7 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 | `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command`.  Any but `ctrl` leaves the left Control key to the guest |
 | `--shared=PATH` | Mount host directory as HFS volume (repeatable) |
 | `--serial-a=MODE` | Modem port: `loopback` `slip` `pty` `file:tx=…` |
-| `--slip-redir=SPEC` | Port forward: `tcp:[hostaddr:]hostport:guestip:guestport`, or `udp:…`. Only this computer can use it, unless `hostaddr` is given: `0.0.0.0` opens it to the whole network |
+| `--net-redir=SPEC` | Port forward: `tcp:[hostaddr:]hostport:guestip:guestport`, or `udp:…`. Only this computer can use it, unless `hostaddr` is given: `0.0.0.0` opens it to the whole network. `--slip-redir` is its old name |
 | `--debugger` | Start paused at first instruction with `(dbg)` prompt |
 | `--dbg-script=FILE` | Load and execute a `.dbg` script at startup (repeatable) |
 | `--record=PATH` | Record a golden file for non-regression testing |

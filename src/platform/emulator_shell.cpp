@@ -326,7 +326,7 @@ bool EmulatorShell::initMachine()
 		}
 	}
 
-	if (const auto &ports = GetLaunchConfig().slipRedirs; !ports.empty())
+	if (const auto &ports = GetLaunchConfig().netRedirs; !ports.empty())
 	{
 		if (!TheNetwork().hasAdapters())
 			fprintf(stderr, "[NET] the Mac has no network adapter: no port is forwarded\n");

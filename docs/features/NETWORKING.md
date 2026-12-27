@@ -274,7 +274,7 @@ networking plan resumes from Milestone 1 below, which assumes a working
 
 1. Auto-detect MacTCP SLIP baud rate negotiation (if any) and handle
    gracefully.
-2. Port forwarding (`--slip-redir=tcp:8080:10.0.2.15:80`) to expose guest
+2. Port forwarding (`--net-redir=tcp:8080:10.0.2.15:80`) to expose guest
    services to the host, and to the network with `tcp:0.0.0.0:8080:…`.
 3. Document guest setup in a user-facing README.
 4. CI test: headless boot with MacTCP configured, ping gateway, check exit.
