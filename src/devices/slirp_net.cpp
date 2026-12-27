@@ -40,38 +40,15 @@ static int64_t cb_clock_get_ns(void * /*opaque*/)
 	return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
-/* Timer support — we use the v4 timer_new_opaque interface.
-   libslirp only creates a small number of timers (typically 1 for RA).
-   We store the expiry time and fire them during poll(). */
-struct SlirpTimer
+/* libslirp only makes timers to announce itself with IPv6, which is off */
+static void *cb_timer_new_opaque(SlirpTimerId /*id*/, void * /*cb_opaque*/, void * /*opaque*/)
 {
-	SlirpTimerId id;
-	void *cb_opaque;
-	int64_t expire_ms; /* -1 = inactive */
-	Slirp *slirp;
-};
-
-static void *cb_timer_new_opaque(SlirpTimerId id, void *cb_opaque, void *opaque)
-{
-	(void)opaque;
-	auto *t = new SlirpTimer;
-	t->id = id;
-	t->cb_opaque = cb_opaque;
-	t->expire_ms = -1;
-	t->slirp = nullptr; /* set in init_completed */
-	return t;
+	return nullptr;
 }
 
-static void cb_timer_free(void *timer, void * /*opaque*/)
-{
-	delete static_cast<SlirpTimer *>(timer);
-}
+static void cb_timer_free(void * /*timer*/, void * /*opaque*/) {}
 
-static void cb_timer_mod(void *timer, int64_t expire_time, void * /*opaque*/)
-{
-	auto *t = static_cast<SlirpTimer *>(timer);
-	t->expire_ms = expire_time;
-}
+static void cb_timer_mod(void * /*timer*/, int64_t /*expire_time*/, void * /*opaque*/) {}
 
 static void cb_register_poll_socket(slirp_os_socket /*fd*/, void * /*opaque*/)
 {
