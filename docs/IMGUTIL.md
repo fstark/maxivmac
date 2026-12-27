@@ -10,6 +10,7 @@ Macintosh disk images (APM format).
 2. **Extract** a partition from an APM disk image to a standalone file.
 3. **Assemble** one or more raw HFS partition images into a bootable
    APM disk (with driver).
+4. **Create** a blank disk, to format in the emulated Mac.
 
 ## Supported Formats
 
@@ -70,6 +71,20 @@ Partition order follows argument order.
 
 Default output: `<basename>_disk.img` (single input).  `-o` is required
 when multiple inputs are given.
+
+### `imgutil mkblank <size> <file>`
+
+Create a blank disk: a file of zeros.  Format it in the Mac, see
+[SCSI.md](features/SCSI.md#a-blank-disk).
+
+```
+imgutil mkblank 100M new.img
+```
+
+The size is in megabytes (`M`) or gigabytes (`G`), from `1M` to `1024G`.  Apple's
+tools don't accept such large disks: see their limits there.  An existing file is
+never replaced.  The file takes no room until the Mac writes to it, if the file
+system of the host allows it.
 
 ---
 

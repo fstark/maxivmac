@@ -108,7 +108,7 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 | `--unthrottled` | With `--headless`: don't wait for real time. Implies `--speed=0`, so the Mac gets the right CPU time per tick, only sooner |
 | `--silent` | Disable audio output |
 | `--discard-disks` | Never write to the disk images: what the Mac writes to its disks is lost when it is closed. Several emulators can then use one image. See [COW.md](features/COW.md#2-flush-or-discard) |
-| `--scsi0=PATH` to `--scsi6=PATH` | A SCSI hard disk at this ID, from an image with partitions. MacPlus, MacPlusKanji, MacSE, SEFDHD, Classic and MacII. See [SCSI.md](features/SCSI.md) |
+| `--scsi0=PATH` to `--scsi6=PATH` | A SCSI hard disk at this ID, from an image with partitions or a blank one. MacPlus, MacPlusKanji, MacSE, SEFDHD, Classic and MacII. See [SCSI.md](features/SCSI.md) |
 | `--disk-cost=LATENCYms,RATE` | Make each disk read or write take time, e.g. `5ms,250`: 5 ms, then 250 KB/s (default: none). `off` lets a script set it later |
 | `--audio-out=PATH` | Write what the Mac plays to a WAV file, even with `--silent` |
 | `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command` |
