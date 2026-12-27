@@ -1570,6 +1570,29 @@ t_tool_disk() {
 }
 run tool_disk t_tool_disk
 
+# ── The INIT ───────────────────────────────────────────────────────────
+
+# Installed from the Tool Disk.  Then the Mac has a SCSI disk and a shared folder too.
+t_init() {
+	begin init init_install
+	cp "$SCRIPTS/init_disks.dbg" "$T/"
+	cp "$DIR/data/system/tools.hfs" "$WORK/6.0.8.img" "$T/cwd/"
+	mkdir "$T/cwd/shared"
+	echo a >"$T/cwd/shared/a"
+	DISK_ARG='disk.hfs tools.hfs'
+	emu MacPlus init_install
+	expect_rc 0
+	DISK_ARG=disk.hfs
+	emu MacPlus init_disks --diag=extfs,init --scsi0=6.0.8.img --shared=shared
+	expect_rc 0
+	expect_out '1 drives mounted'
+	expect_out '^\$54455354'
+	[ "$(grep -c '^\$00000000 (0)' "$T/out.txt")" -eq 3 ] || fail "a call failed"
+	grep -q 'guest unmount' "$T/out.txt" && fail "the shared folder was ejected"
+	end
+}
+run init t_init
+
 # ── Address errors (#48) ───────────────────────────────────────────────
 
 # t_address_error SCRIPT MODEL RC TEXT: the script sources address_error.dbg
