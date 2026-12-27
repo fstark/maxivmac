@@ -88,7 +88,8 @@ static void NormalizeOperand(myfpr *r)
 	const bool isNumber = exponent != 0 && exponent != 0x7FFF;
 	if (!isNumber) return;
 
-	const int shift = std::min(std::countl_zero(static_cast<uint64_t>(r->low)), exponent - 1);
+	/* 63 at most: a mantissa of 0 has 64 zeros, and C++ doesn't define a shift by 64 */
+	const int shift = std::min({std::countl_zero(static_cast<uint64_t>(r->low)), exponent - 1, 63});
 	r->low <<= shift;
 	const bool isNormal = (r->low >> 63) != 0;
 	r->high = (r->high & 0x8000) | (isNormal ? exponent - shift : 0);
