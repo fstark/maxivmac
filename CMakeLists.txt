@@ -182,6 +182,7 @@ set(MINIVMAC_SOURCES
     src/platform/common/path_utils.cpp
     src/platform/common/dbglog_platform.cpp
     src/platform/common/tick_timer.cpp
+    src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
     src/platform/common/rom_loader.cpp
     src/platform/screen_convert.cpp
@@ -440,6 +441,7 @@ add_executable(tests
     test/test_cow_file.cpp
     test/test_disk_copy.cpp
     test/test_disk_io.cpp
+    src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
     src/storage/host_file.cpp
     src/storage/cow_header.cpp
