@@ -339,7 +339,10 @@ uint8_t Ncr5380::busStatus() const
 	const bool bsy = state_.phase != Phase::Free || (state_.icr & kIcrBsy) || state_.aip;
 	uint8_t v = state_.icr & kIcrRst;
 	if (bsy) v |= 0x40;
-	if (state_.req) v |= 0x20;
+	/* In a fast read, the chip takes each byte before the Mac asks for it, so the target has
+	   dropped REQ.  The System of a Mac II waits for that after each block. */
+	const bool isByteTaken = dmaRequest() && (phaseBits() & kBitIO);
+	if (state_.req && !isByteTaken) v |= 0x20;
 	v |= static_cast<uint8_t>(phaseBits() << 2);
 	if (state_.icr & kIcrSel) v |= 0x02;
 	return v;
