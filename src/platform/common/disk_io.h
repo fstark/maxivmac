@@ -39,7 +39,8 @@ void KeepDiskChangesInMemory();
 std::string TakeDiskProblems();
 
 // How to ask whether to discard changes that were left behind and can't be added to
-// their disk.  True to discard them.  Without it, such a disk is a problem like others.
+// their disk, or whose disk is missing.  True to discard them.  Without it, there is only
+// a message, and a fresh copy of a disk is used as it is.
 void SetDiscardQuestion(std::function<bool(const std::string &question)> ask);
 
 bool IsDiskMounted(const std::string &path);

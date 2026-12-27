@@ -76,11 +76,16 @@ static void NoteProblem(const std::string &problem)
 	s_problems += problem;
 }
 
-/* The same one is shown once, not at each disk */
+/* The same one is shown once in a run, not at each disk */
+static bool IsFirstTime(const std::string &message)
+{
+	static std::set<std::string> s_shown;
+	return s_shown.insert(message).second;
+}
+
 static void NoteProblemOnce(const std::string &problem)
 {
-	static std::set<std::string> s_noted;
-	if (s_noted.insert(problem).second) NoteProblem(problem);
+	if (IsFirstTime(problem)) NoteProblem(problem);
 }
 
 std::string TakeDiskProblems()
@@ -422,20 +427,56 @@ static void NoteWarnings(const std::string &path, const CowFile &file)
 						"used again if you delete its file of changes there, and lose them.");
 }
 
+/* Changes whose image is missing.  Whatever the answer, this disk can be used. */
+static void OfferToDiscardMissing(const std::string &path, const CowError &left)
+{
+	const std::string message = left.message + ".";
+	if (!IsFirstTime(message)) return;
+	fprintf(stderr, "Error: %s\n", message.c_str());
+	if (!s_discardQuestion(message + "\n\nDiscard deletes these changes, which can't be brought "
+									 "back.\n\nCancel keeps them, and you will be asked again "
+									 "next time. Choose it if that disk may come back, for "
+									 "example with a drive that isn't connected now."))
+		return;
+	const auto discarded = CowFile::discardLeftover(path, left.leftover);
+	/* Not allowed: the disk came back meanwhile */
+	if (!discarded && discarded.error().kind != CowError::Kind::NotAllowed)
+		NoteProblem(discarded.error().message + ".");
+}
+
+/* What recover() found and didn't touch */
+static void ReportLeftAlone(const std::string &path, const CowError &left)
+{
+	if (left.kind == CowError::Kind::OtherFile)
+	{
+		const std::string warning = QuotedName(path) + " is used as it is now. " + left.message +
+									". They are kept there, and not added to this disk.";
+		if (IsFirstTime(warning)) fprintf(stderr, "Warning: %s\n", warning.c_str());
+	}
+	else if (left.kind == CowError::Kind::OriginalMissing && s_discardQuestion)
+		OfferToDiscardMissing(path, left);
+	else
+		NoteProblemOnce(left.message + ".");
+}
+
 static std::expected<std::unique_ptr<CowFile>, CowError> Open(const std::string &path)
 {
+	using enum CowFile::IfOtherFile;
 	if (UserDataDir().empty())
 		return std::unexpected(CowError{CowError::Kind::Failed,
 										"There is no user data folder, where its changes would go",
 										{}});
-	const auto recovery = CowFile::recover(path, CowFolder());
+	/* Scripts run on fresh copies of a disk.  One that was killed must not stop the next,
+	   and there is nobody to ask. */
+	const auto recovery =
+		CowFile::recover(path, CowFolder(), s_discardQuestion ? Refuse : LeaveAlone);
 	if (!recovery) return std::unexpected(recovery.error());
 	for (const CowError &left : recovery->leftAlone)
-		NoteProblemOnce(left.message + ".");
+		ReportLeftAlone(path, left);
 	if (recovery->flushed > 0)
 		fprintf(stderr, "%s: added the changes of the last run, which was interrupted\n",
 				path.c_str());
-	auto file = CowFile::open(path, CowFolder(), storage::CowMode::Flush);
+	auto file = CowFile::open(path, CowFolder(), storage::CowMode::Flush, recovery->leftAlone);
 	if (file) NoteWarnings(path, **file);
 	return file;
 }

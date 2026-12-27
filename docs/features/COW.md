@@ -189,9 +189,12 @@ checked. The limit is that we can't notice if someone replaces the image by anot
 one of the same size between the interruption and the next mount.
 
 **If the image is moved to another volume after an interrupted flush**, we can't recognise
-it, and mounted it would be half-written. So while the original is missing, every image of
-the same size is refused, and the message says that it may be incomplete. That can be an
-unrelated floppy: all those of one kind have the same size.
+it by its file, and mounted it would be half-written. So while the original is missing, an
+image that looks like it is refused, and the message says that it may be incomplete. It looks
+like it if it has the same size and the first changed piece: a flush writes in the order of the
+disk, so that piece is there. On a Mac's disk it usually holds the name and dates of the volume,
+so another floppy of the same size is mounted normally, and so is a fresh copy. The limit is a
+power cut on the host, which can keep later pieces and lose the first.
 
 **If another program changes the image while the Mac runs**, despite the lock, the flush is
 refused and the changes stay in the COW file. The next mount refuses the disk, as below.
@@ -212,14 +215,20 @@ image that was renamed or moved on the same volume is still recognised. Changes 
 applied to a copy, even an identical one: every user's disk starts as a copy of a shipped one.
 
 If the original is gone and an image looks like it (same size, and same date or checksum),
-we can't know if it was moved from another volume or is just a copy. **It is not mounted**,
-and the message names both files. There is no way to apply the changes anyway. While the
-original is still there, its copies are mounted normally.
+we can't know if it was moved from another volume or is just a copy. The changes are not
+applied, the message names both files, and there is no way to apply them anyway. The same goes
+for another file at the place of the original. While the original is still there, its copies are
+mounted normally.
+
+- **With a window**, the disk is not mounted until the user has answered, see below.
+- **Without one, it is mounted as it is**, with a warning, and the changes are kept. Scripts run
+  on fresh copies of a disk, and one that was killed must not stop the next. The warning comes
+  back at each run until the COW file is deleted. An image that looks half-written is refused.
 
 Not every disk has lasting file numbers. On Linux, FAT and exFAT make them up each time the
 disk is mounted, so there we rely on the creation time. Files copied together can have the
 same one, so it only confirms an image at its own path: one that was renamed on a USB stick
-is not recognised, and is refused. The same goes for disks without creation times.
+is not recognised, and is treated as a copy. The same goes for disks without creation times.
 
 **The offer to discard.** In two cases the changes can't be added to the disk, and the window
 asks what to do:
@@ -230,12 +239,14 @@ asks what to do:
 
 *Discard* deletes the changes and mounts the disk as it is now. *Cancel*, the default, keeps
 both files and doesn't mount the disk. The library does it with `discardLeftover()`, which
-checks again: if the changes can be used after all, they are kept. Without a window, only the
-message is shown, and names the COW file to delete.
+checks again: if the changes can be used after all, they are kept. Without a window, a disk that
+was changed is refused, and the message names the COW file to delete.
 
-A flush file is never deleted because its image is missing: it may be
-the only copy of someone's work. The user is told once per run. Only a file without any
-changes is deleted.
+**If the image is missing**, its changes are never deleted without asking: they may be the only
+copy of someone's work. The window offers to discard them, once per run, when another disk is
+mounted. *Cancel* keeps them, for instance if the image is on a drive that isn't connected, and
+the question comes back at the next start. The other disk is mounted either way. Without a
+window, there is only a message. A file without any changes is deleted.
 
 **If the header of a COW file is damaged**, we can't tell which image it is for. The disk is
 mounted, and the file is kept and reported: refusing would block every disk.

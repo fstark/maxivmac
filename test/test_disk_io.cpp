@@ -241,6 +241,7 @@ TEST_CASE("Disk I/O: the user is asked about changes that can't be added")
 	Drives drives;
 	drives.crash();
 	const char *expected = nullptr;
+	bool isRefusedWithoutWindow = false;
 	SUBCASE("the image was changed")
 	{
 		/* A later date: Windows counts in steps of 16 ms, and this takes less */
@@ -248,6 +249,7 @@ TEST_CASE("Disk I/O: the user is asked about changes that can't be added")
 		WriteWhole(drives.image, Pattern(kDiskSize, 9));
 		fs::last_write_time(drives.image, date + std::chrono::hours(1));
 		expected = "loses that session";
+		isRefusedWithoutWindow = true;
 	}
 	SUBCASE("they are for another file")
 	{
@@ -257,10 +259,13 @@ TEST_CASE("Disk I/O: the user is asked about changes that can't be added")
 	}
 
 	/* Without a window: a message, which says what to delete */
-	CHECK_FALSE(drives.insert(drives.image));
-	const std::string problem = TakeDiskProblems();
-	CHECK(Has(problem, "delete '"));
-	CHECK(Has(problem, ".cow"));
+	if (isRefusedWithoutWindow)
+	{
+		CHECK_FALSE(drives.insert(drives.image));
+		const std::string problem = TakeDiskProblems();
+		CHECK(Has(problem, "delete '"));
+		CHECK(Has(problem, ".cow"));
+	}
 
 	drives.answer(false);
 	CHECK_FALSE(drives.insert(drives.image));
@@ -277,6 +282,28 @@ TEST_CASE("Disk I/O: the user is asked about changes that can't be added")
 	CHECK(Read(0, 0, 512) == Pattern(512, 9));
 	CHECK(vSonyEject(0) == tMacErr::noErr);
 	CHECK(ReadWhole(drives.image) == Pattern(kDiskSize, 9));
+	CHECK(drives.cowCount() == 0);
+}
+
+TEST_CASE("Disk I/O: without a window, a fresh copy of a disk is used as it is")
+{
+	Drives drives;
+	drives.crash();
+	fs::rename(drives.image, drives.folder.path / "away.img");
+	WriteWhole(drives.image, Pattern(kDiskSize, 9));
+	for (const uint32_t seed : {3u, 4u}) // and again at the next run
+	{
+		REQUIRE(drives.insert(drives.image));
+		CHECK(TakeDiskProblems().empty()); // only a warning
+		CHECK(Write(0, 0, Pattern(512, seed)) == tMacErr::noErr);
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+		CHECK(StartOf(drives.image) == Pattern(512, seed));
+		CHECK(drives.cowCount() == 1);
+	}
+	/* The old changes are for the old file, wherever it is */
+	REQUIRE(drives.insert(drives.folder.path / "away.img"));
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	CHECK(vSonyEject(0) == tMacErr::noErr);
 	CHECK(drives.cowCount() == 0);
 }
 
@@ -341,6 +368,34 @@ TEST_CASE("Disk I/O: a missing image is reported once")
 		CHECK(vSonyEject(0) == tMacErr::noErr);
 	}
 	CHECK(drives.cowCount() == 1);
+}
+
+TEST_CASE("Disk I/O: the user is asked about changes whose image is missing")
+{
+	Drives drives;
+	drives.crash();
+	const fs::path other = drives.folder.path / "other.img";
+	WriteWhole(other, Pattern(4096, 5));
+	fs::remove(drives.image);
+	bool discard = false;
+	SUBCASE("cancel") {}
+	SUBCASE("discard")
+	{
+		discard = true;
+	}
+	drives.answer(discard);
+	/* The other disk is mounted anyway, and the question comes once in a run */
+	for (int i = 0; i < 2; ++i)
+	{
+		REQUIRE(drives.insert(other));
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+	}
+	REQUIRE(drives.questions.size() == 1);
+	CHECK(Has(drives.questions[0], "disk.img"));
+	CHECK(Has(drives.questions[0], "is missing"));
+	CHECK(TakeDiskProblems().empty());
+	CHECK(drives.cowCount() == (discard ? 0 : 1));
+	CHECK(ReadWhole(other) == Pattern(4096, 5));
 }
 
 /* The last one: there is no way back from it in one process */

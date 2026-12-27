@@ -1041,8 +1041,33 @@ t_disk_refused() {
 run disk_changed t_disk_refused \
 	'printf x | dd of=disk.hfs bs=1 seek=5000000 conv=notrunc 2>/dev/null' \
 	'was changed by another program'
-run disk_replaced t_disk_refused "mv disk.hfs old.hfs; cp old.hfs disk.hfs" \
-	"were made for another file that was at"
+
+# t_disk_fresh IMAGE NAME: after a crash the disk is deleted, and IMAGE is a new copy.
+# Without a window it is used as it is, at every run, and the old changes are kept.
+t_disk_fresh() {
+	begin "$2" disk_write
+	kill_writing
+	old="$(cow_files)"
+	sum="$(cksum <"$old")"
+	rm "$T/cwd/disk.hfs"
+	for i in 1 2; do
+		cp "$DISK" "$T/cwd/$1"
+		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
+			--dbg-script="$T/short.dbg" "$1" \
+			</dev/null >"$T/out.txt" 2>&1)
+		RC=$?
+		expect_rc 0
+		expect_out "^Warning: \"$1\" is used as it is now"
+		[ "$(wc -c <"$T/cwd/$1")" -eq "$(wc -c <"$DISK")" ] || fail "the size changed"
+		[ "$(cow_files)" = "$old" ] || fail "changes: $(cow_files)"
+		[ "$(cksum <"$old")" = "$sum" ] || fail "the old changes are different"
+		n="$(od -An -tx1 -j 1048576 -N 8 "$T/cwd/$1")"
+		[ "$n" = "$(od -An -tx1 -j 1048576 -N 8 "$DISK")" ] || fail "old changes were added"
+	done
+	end
+}
+run disk_fresh-same_place t_disk_fresh disk.hfs
+run disk_fresh-elsewhere t_disk_fresh fresh.hfs
 
 # ── Address errors (#48) ───────────────────────────────────────────────
 
