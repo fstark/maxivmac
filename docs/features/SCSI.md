@@ -2,9 +2,9 @@
 
 What we want from SCSI, and what we know about getting there.
 
-**Status:** steps 1 and 2 of the [order](#8-order) are done: the chip, and a hard disk that the
-Plus, SE, SE FDHD and Classic start from. It is on the command line only: `--scsi0=PATH` to
-`--scsi6=PATH`.
+**Status:** steps 1 to 3 of the [order](#8-order) are done: the chip, and a hard disk that the
+Plus, SE, SE FDHD, Classic and Mac II start from. It is on the command line only: `--scsi0=PATH`
+to `--scsi6=PATH`.
 
 ---
 
@@ -25,7 +25,7 @@ appear.
 | When the image is written | When the emulator ends. Everything in [COW.md](COW.md) applies, `--discard-disks` too |
 | With `.Sony` disks | The Mac tries those first. It ejects one that it can't start from, even a data disk: add it once the Mac runs |
 | Several partitions | The startup volume appears first. In 7.1, the others can come over 10 s later: the driver announces them once the Finder runs |
-| Refused | Macs without SCSI, the Mac II for now, an image without a driver descriptor, such as a plain volume, and a read-only file |
+| Refused | Macs without SCSI, an image without a driver descriptor, such as a plain volume, and a read-only file |
 
 A **read-only file** is refused because Apple's driver never asks whether a disk is locked. The
 Mac would seem to write to it, and lose everything. `--discard-disks` works with one.
@@ -144,11 +144,18 @@ the same, and its buffer is part of its state. Which devices are attached isn't 
   for the user.
 - MODE SENSE gives the size of the disk, but none of the pages with more details.
 
-### The end of a fast write
+### Fast reads and writes
 
-After the last byte, the ROM of the Plus waits until the chip asks for one more (DRQ), although
-the disk is already in its next phase. The real chip does ask, until the next byte or the end of
-DMA mode. It doesn't after a read. Without this, a Plus hangs at its first write.
+In a fast transfer, the Mac moves bytes without handling the signals of the bus (pseudo-DMA). Two
+details of the real chip matter, as the Mac waits for them:
+
+**In a read,** the chip takes each byte before the Mac asks for it, so the disk has already
+dropped its request (REQ). After each block, the System of a Mac II waits until REQ is low. Without
+this, it hangs while starting.
+
+**At the end of a write,** the ROM of the Plus waits until the chip asks for one more byte (DRQ),
+although the disk is already in its next phase. The real chip does ask, until the next byte or the
+end of DMA mode. It doesn't after a read. Without this, a Plus hangs at its first write.
 
 ### What is not emulated
 
@@ -160,8 +167,8 @@ DMA mode. It doesn't after a read. Without this, a Plus hangs at its first write
 | Parity | Never an error |
 | Messages, except IDENTIFY, ABORT and BUS DEVICE RESET | Ignored, not refused. Those of several bytes are read as several messages |
 | Commands of more than 16 bytes | Cut to 16 |
-| Interrupts | The chip computes its two lines, but they go nowhere yet. On the Mac II they go to VIA2 |
-| Fast transfers on the Mac II | See section 5 |
+| Interrupts | The chip computes its two lines, but they go nowhere. On a real Mac II they go to VIA2, but the ROM, 6.0.8 and 7.1 never enable them |
+| Bus errors, on the Mac II | See section 5 |
 
 **To check with real drivers:** the chip sets "end of DMA" when the phase changes during a fast
 transfer. The data sheet ties that bit to another signal.
@@ -174,23 +181,38 @@ transfer. The data sheet ties that bit to another signal.
 |---|---|
 | Plus | Done |
 | SE, SE FDHD, Classic | Done. Same chip, and their ROMs only use single bytes too |
-| Mac II | Same chip, other ways to reach it: see below |
+| Mac II | Done. Same chip, other ways to reach it: see below |
 | 128K, 512K, 512Ke | No SCSI |
 | PowerBook 100 | Doesn't start today (DEV-14) |
 
 ### Mac II
 
-It's a modest addition. MAME and Snow both do it.
+What its ROM, Apple's driver, and Systems 6.0.8 and 7.1 use:
 
-- **Addresses:** the registers are at `$50010000`, which we map. Fast transfers use
-  `$50006000` and `$50012000`, which we don't.
-- **Long accesses:** the CPU reads or writes four bytes at once there, and the hardware
-  splits them. `MMDV_Access()` accepts only single bytes for SCSI.
-- **Waiting:** a real Mac pauses the CPU until the next byte is ready, then raises a bus
-  error if it takes too long. If our devices always answer at once, we should need neither,
-  so this probably doesn't depend on
-  [bus errors](https://github.com/fstark/maxivmac/issues/49).
-- **Interrupts** go through VIA2.
+| Address | What for | Sizes |
+|---|---|---|
+| `$50F10000` | The registers | Bytes. Others are refused |
+| `$50F12060` | Reads that check each byte: the first blocks, while starting | Bytes |
+| `$50F06060` | Fast reads | Longs, with bytes before and after |
+| `$50F06000` | Fast writes | The same |
+
+- **The driver** only calls the SCSI Manager. The System replaces the ROM's transfer routines with
+  its own, which use the same addresses.
+- **We ignore the rest of the address** in the two fast ranges, `$50006000` and `$50012000`. They
+  work in 24-bit and 32-bit modes.
+- **Longs** are split into bytes, the high byte first.
+- **The end of a transfer in the middle of a long:** these routines never go past the size that
+  their caller gives, and read the last bytes one by one. It happens only if the disk sends less
+  than expected.
+
+  | | The missing bytes |
+  |---|---|
+  | A real Mac II | The CPU waits for them, then gets a bus error |
+  | Here | Reads give what is on the bus, normally 0. Writes are lost. The Mac goes on at once, and still gets the status |
+
+- **Bus errors** aren't needed ([#49](https://github.com/fstark/maxivmac/issues/49)). The System
+  has a handler for them, for a disk that is too slow, and ours always answers at once.
+- **Shut Down** turns a Mac II off, and the emulator stops, with SCSI disks only too.
 
 The IIx, IIcx and SE/30 need a 68030 first
 ([#16](https://github.com/fstark/maxivmac/issues/16)). The LC is a different machine
@@ -204,7 +226,7 @@ The IIx, IIcx and SE/30 need a 68030 first
   partitioned image, SCSI makes more sense, but it would change how existing Macs start.
 - **When has the Mac shut down?** A Mac ejects its floppies, and so our disks, when it shuts
   down. A tool in the Mac can ask the emulator to stop at the last one. SCSI disks don't count,
-  so they don't prevent it. But with SCSI disks only, nothing is ejected, and the emulator stays
+  so they don't prevent it. But with SCSI disks only, nothing is ejected, and a compact Mac stays
   at "You may now switch off your Macintosh". The disks are flushed when the user quits.
 - **Apple's formatting tool** is known to refuse drives that Apple didn't sell. Snow answers
   a special request (MODE SENSE, page `$30`) with `APPLE COMPUTER, INC.`. To be tested.
@@ -230,8 +252,8 @@ licence, and can be used. Check the header of each file before taking anything.
 
 1. The bus, from the fork: done.
 2. A hard disk, for the 68000 Macs: done. [`imgutil`](../IMGUTIL.md) makes the images.
-3. Blank disks and formatting.
-4. Mac II.
+3. The Mac II: done.
+4. Blank disks and formatting.
 5. CD-ROM, and changing it while the Mac runs.
 6. Scanner.
 
