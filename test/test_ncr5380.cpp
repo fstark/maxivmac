@@ -63,7 +63,7 @@ TEST_CASE("ncr5380 legacy: RST assertion gives post-reset register values and fi
 {
 	int resets = 0;
 	Ncr5380::Lines l;
-	l.onBusReset = [&] { resets++; };
+	l.onStubReset = [&] { resets++; };
 	Ncr5380 c(l);
 	c.reset();
 	c.write(ICR, 0x80, false); // assert RST
@@ -368,7 +368,7 @@ TEST_CASE("ncr5380 bus: RST resets targets and frees the bus")
 	int pokes = 0;
 	ScriptedTarget t;
 	Ncr5380::Lines l;
-	l.onBusReset = [&] { pokes++; };
+	l.onStubReset = [&] { pokes++; };
 	Ncr5380 c(l);
 	Host h{c};
 	c.attach(4, &t);
@@ -376,7 +376,7 @@ TEST_CASE("ncr5380 bus: RST resets targets and frees the bus")
 	REQUIRE(h.select(4, false));
 	c.write(ICR, 0x80, false);
 	CHECK(t.busResets == before + 1);
-	CHECK(pokes == 1);
+	CHECK(pokes == 0); // the trick of the stub stays with the stub
 	CHECK_FALSE(h.bsy());
 	c.write(ICR, 0, false);
 }

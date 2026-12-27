@@ -69,9 +69,9 @@ class Ncr5380
 public:
 	struct Lines
 	{
-		std::function<void(bool)> irq;	  // IRQ output level changed
-		std::function<void(bool)> drq;	  // DRQ output level changed
-		std::function<void()> onBusReset; // RST asserted via ICR (host kludge hook)
+		std::function<void(bool)> irq;	   // IRQ output level changed
+		std::function<void(bool)> drq;	   // DRQ output level changed
+		std::function<void()> onStubReset; // RST asserted while the legacy stub answers
 	};
 
 	explicit Ncr5380(Lines lines = {});

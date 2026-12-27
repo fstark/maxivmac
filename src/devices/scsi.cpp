@@ -14,9 +14,10 @@
 static Ncr5380::Lines makeLines()
 {
 	Ncr5380::Lines l;
-	/* The missing piece of the puzzle.. :) -- tell the Mac's low-memory
-	   hardware flags that SCSI reset occurred. */
-	l.onBusReset = []() { put_ram_word(0xb22, get_ram_word(0xb22) | 0x8000); };
+	/* The missing piece of the puzzle.. :) -- $0B22 is HWCfgFlags, and its bit 15
+	   says that the Mac has SCSI.  Only the old stub does this: on a real Mac
+	   the ROM sets it at startup, and the chip can't write to memory. */
+	l.onStubReset = []() { put_ram_word(0xb22, get_ram_word(0xb22) | 0x8000); };
 	return l;
 }
 

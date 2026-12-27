@@ -25,7 +25,7 @@
 #define sIDMArx 0x0E /* start DMA initiator receive (w/o) */
 
 /* Reset all NCR5380 registers to post-RST defaults and tell the host
-   (via the onBusReset hook) that a reset occurred. */
+   (via the onStubReset hook) that a reset occurred. */
 void Ncr5380::legacyBusReset()
 {
 	state_.stub[scsiRd + sCDR] = 0;
@@ -46,7 +46,7 @@ void Ncr5380::legacyBusReset()
 	state_.stub[scsiWr + sIDMArx] = 0;
 
 	/* The missing piece of the puzzle.. :) */
-	if (lines_.onBusReset) lines_.onBusReset();
+	if (lines_.onStubReset) lines_.onStubReset();
 }
 
 /* Run the NCR5380 state machine: handle arbitration, selection,

@@ -107,7 +107,6 @@ void Ncr5380::realBusReset()
 	clearState();
 	state_.icr = kIcrRst;
 	state_.irq = true; /* RST on the bus interrupts the initiator */
-	if (lines_.onBusReset) lines_.onBusReset();
 }
 
 uint8_t Ncr5380::phaseBits() const
