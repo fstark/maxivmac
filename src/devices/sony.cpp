@@ -6,10 +6,7 @@
 	code that calls Mini vMac extensions implemented in
 	the file.
 
-	Information neeeded to better support the Disk Copy 4.2
-	format was found in libdc42.c of the Lisa Emulator Project
-	by Ray A. Arachelian, and adapted to Mini vMac
-	by Jesus A. Alvarez.
+	Disk Copy 4.2 images are in storage/disk_copy.h.
 */
 
 #include "core/common.h"
@@ -21,8 +18,13 @@
 #include "core/abnormal_ids.h"
 #include "core/ict_scheduler.h"
 #include "platform/common/disk_io.h"
+#include "storage/disk_copy.h"
 #include "debugger/bp_power.h"
 #include "debugger/cmd_script.h"
+
+#include <cstdint>
+#include <span>
+#include <system_error>
 
 
 /*
@@ -148,128 +150,28 @@ static uint32_t s_imageDataSize[NumDrives];
 static uint32_t s_imageTagOffset[NumDrives];
 /* offset to disk image file tags */
 
-static constexpr int kDC42offset_diskName = 0;
-static constexpr int kDC42offset_dataSize = 64;
-static constexpr int kDC42offset_tagSize = 68;
-static constexpr int kDC42offset_dataChecksum = 72;
-#define kDC42offset_tagChecksum 76
-#define kDC42offset_diskFormat 80
-#define kDC42offset_formatByte 81
-static constexpr int kDC42offset_private = 82;
-static constexpr int kDC42offset_userData = 84;
-
-#define CHECKSUM_BLOCK_SIZE 1024
-
-static tMacErr DC42BlockChecksum(DriveIndex driveNo, uint32_t sonyStart, uint32_t sonyCount,
-								 uint32_t *r)
-{
-	tMacErr result;
-	uint32_t n;
-	uint8_t buffer[CHECKSUM_BLOCK_SIZE];
-	uint8_t *p;
-	uint32_t sum = 0;
-	uint32_t offset = sonyStart;
-	uint32_t remaining = sonyCount;
-
-	while (0 != remaining)
-	{
-		/* read a block */
-		if (remaining > CHECKSUM_BLOCK_SIZE)
-		{
-			n = CHECKSUM_BLOCK_SIZE;
-		}
-		else
-		{
-			n = remaining;
-		}
-
-		result = vSonyTransfer(false, buffer, driveNo, offset, n, nullptr);
-		if (tMacErr::noErr != result)
-		{
-			return result;
-		}
-
-		offset += n;
-		remaining -= n;
-
-		/* add to Checksum */
-		p = buffer;
-		n >>= 1; /* n = number of words */
-		while (0 != n)
-		{
-			--n;
-			/* ROR.l sum+word */
-			sum += do_get_mem_word(p);
-			p += 2;
-			sum = (sum >> 1) | ((sum & 1) << 31);
-		}
-	}
-
-	*r = sum;
-	return tMacErr::noErr;
-}
-
-#define SIZE_CHECKSUMS_TO_UPDATE 8
-
-static void Drive_UpdateChecksums(DriveIndex driveNo)
-{
-	if (!vSonyIsLocked(driveNo))
-	{
-		uint32_t dataOffset = s_imageDataOffset[driveNo];
-		if (kDC42offset_userData == dataOffset)
-		{
-			/* a disk copy 4.2 image */
-			tMacErr result;
-			uint32_t dataChecksum;
-			uint8_t buffer[SIZE_CHECKSUMS_TO_UPDATE];
-			uint32_t sonyCount = SIZE_CHECKSUMS_TO_UPDATE;
-			uint32_t dataSize = s_imageDataSize[driveNo];
-
-			/* Checksum image data */
-			result = DC42BlockChecksum(driveNo, dataOffset, dataSize, &dataChecksum);
-			if (tMacErr::noErr != result)
-			{
-				REPORT_ABNORMAL_ID(AbnormalID::kSONY_Failed_to_find_dataChecksum,
-								   "Failed to find dataChecksum");
-				dataChecksum = 0;
-			}
-			do_put_mem_long(buffer, dataChecksum);
-			{
-				uint32_t tagChecksum;
-				uint32_t tagOffset = s_imageTagOffset[driveNo];
-				uint32_t TagSize = (0 == tagOffset) ? 0 : ((dataSize >> 9) * 12);
-				if (TagSize < 12)
-				{
-					tagChecksum = 0;
-				}
-				else
-				{
-					/*
-						Checksum of tags doesn't include first block.
-						presumably because of bug in original disk
-						copy program.
-					*/
-					result = DC42BlockChecksum(driveNo, tagOffset + 12, TagSize - 12, &tagChecksum);
-					if (tMacErr::noErr != result)
-					{
-						REPORT_ABNORMAL_ID(AbnormalID::kSONY_Failed_to_find_tagChecksum,
-										   "Failed to find tagChecksum");
-						tagChecksum = 0;
-					}
-				}
-				do_put_mem_long(buffer + 4, tagChecksum);
-			}
-
-			/* write Checksums */
-			vSonyTransfer(true, buffer, driveNo, kDC42offset_dataChecksum, sonyCount, nullptr);
-		}
-	}
-}
-
 #define checkheaderblocks 64
 
 #define checkheaderoffset 0
 #define checkheadersize (checkheaderblocks * 512)
+
+static void NoteWrongChecksums(DriveIndex driveNo, const storage::DiskCopyImage &image)
+{
+	const auto read = [driveNo](uint64_t offset, std::span<uint8_t> buffer)
+	{
+		const tMacErr err = vSonyTransfer(false, buffer.data(), driveNo,
+										  static_cast<uint32_t>(offset),
+										  static_cast<uint32_t>(buffer.size()), nullptr);
+		return err == tMacErr::noErr ? std::error_code{}
+									 : std::make_error_code(std::errc::io_error);
+	};
+	const auto checksums = storage::ComputeChecksums(image, read);
+	if (!checksums) return;
+	if (checksums->data != image.checksums.data)
+		dbglog_WriteNote("DC42 data checksum mismatch on disk image");
+	if (checksums->tags != image.checksums.tags)
+		dbglog_WriteNote("DC42 tag checksum mismatch on disk image");
+}
 
 /*
 	Find the next pending disk, read its header, detect
@@ -310,65 +212,13 @@ static tMacErr vSonyNextPendingInsert(DriveIndex *driveNo)
 						 (result =
 							  vSonyTransfer(false, Temp, i, checkheaderoffset, sonyCount, nullptr)))
 				{
-					/* Detect Disk Copy 4.2 image */
-					if (0x0100 == do_get_mem_word(&Temp[kDC42offset_private]))
+					if (const auto image = storage::FindDiskCopyImage(Temp, L))
 					{
-						/* DC42 signature found, check sizes */
-						uint32_t DataSize0 = do_get_mem_long(&Temp[kDC42offset_dataSize]);
-						uint32_t TagSize0 = do_get_mem_long(&Temp[kDC42offset_tagSize]);
-						uint32_t DataOffset0 = kDC42offset_userData;
-						uint32_t TagOffset0 = DataOffset0 + DataSize0;
-						if (L >= (TagOffset0 + TagSize0))
-							if (0 == (DataSize0 & 0x01FF))
-								if ((DataSize0 >> 9) >= 4)
-									if (Temp[kDC42offset_diskName] < 64)
-									/* length of pascal string */
-									{
-										if (0 == TagSize0)
-										{
-											/* no tags */
-											gotFormat = true;
-										}
-										else if ((DataSize0 >> 9) * 12 == TagSize0)
-										{
-											/* 12 byte tags */
-											gotFormat = true;
-										}
-										if (gotFormat)
-										{
-											uint32_t dataChecksum;
-											uint32_t tagChecksum;
-											uint32_t dataChecksum0 =
-												do_get_mem_long(&Temp[kDC42offset_dataChecksum]);
-											uint32_t tagChecksum0 =
-												do_get_mem_long(&Temp[kDC42offset_tagChecksum]);
-											result = DC42BlockChecksum(i, DataOffset0, DataSize0,
-																	   &dataChecksum);
-											if (TagSize0 >= 12)
-											{
-												result =
-													DC42BlockChecksum(i, TagOffset0 + 12,
-																	  TagSize0 - 12, &tagChecksum);
-											}
-											else
-											{
-												tagChecksum = 0;
-											}
-											if (dataChecksum != dataChecksum0)
-											{
-												dbglog_WriteNote(
-													"DC42 data checksum mismatch on disk image");
-											}
-											if (tagChecksum != tagChecksum0)
-											{
-												dbglog_WriteNote(
-													"DC42 tag checksum mismatch on disk image");
-											}
-											dataOffset = DataOffset0;
-											dataSize = DataSize0;
-											tagOffset = (0 == TagSize0) ? 0 : TagOffset0;
-										}
-									}
+						NoteWrongChecksums(i, *image);
+						gotFormat = true;
+						dataOffset = storage::DiskCopyImage::kDataOffset;
+						dataSize = image->dataSize;
+						tagOffset = image->tagSize == 0 ? 0 : image->tagOffset();
 					}
 					if (!gotFormat)
 					{
@@ -555,7 +405,6 @@ static tMacErr Drive_Eject(DriveIndex driveNo)
 	if (tMacErr::noErr == result)
 	{
 		s_sonyMountedMask &= ~((uint32_t)1 << driveNo);
-		Drive_UpdateChecksums(driveNo);
 		NoteGuestEject(driveNo);
 		result = vSonyEject(driveNo);
 		if (s_quitOnEject != 0)
@@ -595,10 +444,6 @@ static tMacErr Drive_EjectDelete(DriveIndex driveNo)
 /* The disks stay in their drives: the guest mounts them again as it boots. */
 void SonyDevice::unmountAllDisks()
 {
-	for (DriveIndex i = 0; i < NumDrives; ++i)
-	{
-		if (vSonyIsMounted(i)) Drive_UpdateChecksums(i);
-	}
 	s_sonyMountedMask = 0;
 }
 

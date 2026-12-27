@@ -236,8 +236,6 @@ inline constexpr uint16_t kKYBD_KybdState_kKybdStateRecievingEndCommand = 0x0B02
 
 /* SONY */
 inline constexpr uint16_t kSONY_MyMoveBytesVM_fails = 0x0901;
-inline constexpr uint16_t kSONY_Failed_to_find_dataChecksum = 0x0902;
-inline constexpr uint16_t kSONY_Failed_to_find_tagChecksum = 0x0903;
 inline constexpr uint16_t kSONY_bad_dataChecksum = 0x0904;
 inline constexpr uint16_t kSONY_bad_tagChecksum = 0x0905;
 inline constexpr uint16_t kSONY_not_blockwise_in_Sony_Prime = 0x0908;

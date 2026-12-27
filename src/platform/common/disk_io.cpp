@@ -9,6 +9,7 @@
 #include "platform/common/disk_io.h"
 #include "config/mac_file.h"
 #include "storage/cow_file.h"
+#include "storage/disk_copy.h"
 #include "util/macroman.h"
 
 #include <algorithm>
@@ -206,7 +207,7 @@ tMacErr vSonyGetSize(DriveIndex driveNo, uint32_t *sonyCount)
    next mount tries again. */
 static void Flush(Disk &disk)
 {
-	if (const auto flushed = disk.file->flush(); !flushed)
+	if (const auto flushed = disk.file->flush(storage::UpdateDiskCopyChecksums); !flushed)
 		NoteProblem(QuotedName(disk.path) + " was not updated. " + flushed.error().message + ".");
 }
 
@@ -361,7 +362,7 @@ void FlushDisksOfBlockedProgram()
 	s_isEnding = false; // there are no disks any more
 	/* Without a message: printing it may block too, and the next mount will tell */
 	for (const auto &disk : disks)
-		(void)disk->file->flush();
+		(void)disk->file->flush(storage::UpdateDiskCopyChecksums);
 }
 
 void InitDrives()
@@ -469,7 +470,8 @@ static std::expected<std::unique_ptr<CowFile>, CowError> Open(const std::string 
 	/* Scripts run on fresh copies of a disk.  One that was killed must not stop the next,
 	   and there is nobody to ask. */
 	const auto recovery =
-		CowFile::recover(path, CowFolder(), s_discardQuestion ? Refuse : LeaveAlone);
+		CowFile::recover(path, CowFolder(), s_discardQuestion ? Refuse : LeaveAlone,
+						 storage::UpdateDiskCopyChecksums);
 	if (!recovery) return std::unexpected(recovery.error());
 	for (const CowError &left : recovery->leftAlone)
 		ReportLeftAlone(path, left);
