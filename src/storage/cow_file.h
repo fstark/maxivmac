@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -70,6 +71,10 @@ public:
 	// Goes on with an existing COW file, if what it is based on is still the same
 	static CowResult<std::unique_ptr<CowFile>> reopen(const std::filesystem::path &path);
 
+	// Called just before the changes go to the image, and again if a flush is done again.
+	// It can still write to the disk, for what depends on all its contents.
+	using BeforeFlush = std::function<std::error_code(CowFile &)>;
+
 	struct Recovery
 	{
 		int flushed = 0;
@@ -89,7 +94,8 @@ public:
 	// any image.  After an error, the image must not be used: it would lose them.
 	static CowResult<Recovery> recover(const std::filesystem::path &image,
 									   const std::filesystem::path &folder,
-									   IfOtherFile ifOtherFile = IfOtherFile::Refuse);
+									   IfOtherFile ifOtherFile = IfOtherFile::Refuse,
+									   const BeforeFlush &beforeFlush = {});
 
 	// What the user chose after an error with a "leftover", when mounting this image.
 	// Refused if the changes can be applied after all, or if their own image is back.
@@ -123,7 +129,7 @@ public:
 	// Both end the use of this disk, and are refused while others are based on it.
 	// After a failed flush, nothing is lost: it can be done again, here or by
 	// recover().  It can't be discarded any more: the image may be half-written.
-	CowResult<void> flush();
+	CowResult<void> flush(const BeforeFlush &beforeFlush = {});
 	CowResult<void> discard();
 
 	// The checksum of the image is computed by a thread, from the first write on.
@@ -139,7 +145,8 @@ private:
 													bool asOriginal);
 	static CowResult<std::unique_ptr<CowFile>> lockLeftover(const std::filesystem::path &path);
 	static CowResult<bool> flushLeftover(const std::filesystem::path &path,
-										 const std::filesystem::path &image);
+										 const std::filesystem::path &image,
+										 const BeforeFlush &beforeFlush);
 	static std::optional<CowError> findOtherFile(const std::filesystem::path &path,
 												 const std::filesystem::path &image);
 	static bool isWorthKeeping(const std::filesystem::path &path);

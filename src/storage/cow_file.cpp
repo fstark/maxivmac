@@ -760,7 +760,7 @@ std::error_code CowFile::applyChanges()
 	return image_->sync();
 }
 
-CowResult<void> CowFile::flush()
+CowResult<void> CowFile::flush(const BeforeFlush &beforeFlush)
 {
 	if (isReadOnly_) return discard();
 	if (auto allowed = checkEnd(); !allowed) return allowed;
@@ -775,6 +775,16 @@ CowResult<void> CowFile::flush()
 						Quoted(image_->path()),
 					std::make_error_code(std::errc::permission_denied));
 	if (auto same = checkImage(); !same) return same;
+
+	if (beforeFlush)
+	{
+		if (auto ec = beforeFlush(*this))
+			return Fail(Kind::Failed,
+						"The changes are still in " + Quoted(path_) + ", because the disk image " +
+							Quoted(image_->path()) + " can't be completed",
+						ec);
+		stopChecksum(); // a write starts it
+	}
 
 	const auto failed = [this](std::error_code ec)
 	{
@@ -843,7 +853,8 @@ CowResult<std::unique_ptr<CowFile>> CowFile::lockLeftover(const fs::path &path)
 }
 
 /* True if there were changes to flush */
-CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &image)
+CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &image,
+									   const BeforeFlush &beforeFlush)
 {
 	auto locked = lockLeftover(path);
 	if (!locked) return std::unexpected(locked.error());
@@ -854,7 +865,7 @@ CowResult<bool> CowFile::flushLeftover(const fs::path &path, const fs::path &ima
 	const bool hasChanges = cow->usedPlaces_ != 0 && cow->header_.state != State::Done;
 	CowResult<void> result;
 	if (hasChanges) result = cow->attachImage(image, false);
-	if (result) result = hasChanges ? cow->flush() : cow->finish();
+	if (result) result = hasChanges ? cow->flush(beforeFlush) : cow->finish();
 	if (!result) return std::unexpected(result.error());
 	return hasChanges;
 }
@@ -910,7 +921,8 @@ CowResult<void> CowFile::discardLeftover(const fs::path &image, const fs::path &
 }
 
 CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::path &folder,
-											  IfOtherFile ifOtherFile)
+											  IfOtherFile ifOtherFile,
+											  const BeforeFlush &beforeFlush)
 {
 	const fs::path fullPath = FullPath(image);
 	const auto files = ListCowFiles(folder);
@@ -941,7 +953,7 @@ CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::p
 					continue;
 				}
 			}
-			const auto flushed = flushLeftover(found.path, fullPath);
+			const auto flushed = flushLeftover(found.path, fullPath, beforeFlush);
 			if (!flushed) return std::unexpected(flushed.error());
 			++(*flushed ? recovery.flushed : recovery.deleted);
 		}
