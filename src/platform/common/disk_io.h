@@ -5,6 +5,7 @@
 #include "platform/common/osglu_common.h"
 #include "platform/common/param_buffers.h"
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
@@ -31,9 +32,16 @@ tMacErr vSonyGetName(DriveIndex driveNo, PbufIndex *r);
 void NoteGuestEject(DriveIndex driveNo);
 void PutBackEjectedDisks();
 
-// From now on, keep what the guest writes in memory: neither the images nor their COW
-// files get it.  Must be called before the process forks.
-void KeepDiskChangesInMemory();
+// Checkpoints are processes (debugger/checkpoint.h), and are counted from 1 here.  What
+// the guest wrote before the first goes to the images at the end, what it writes after is
+// lost.  A process that only keeps a checkpoint must end without flushing.
+// Before the process forks:
+void PrepareDisksForCheckpoint();
+// In the process that runs on from a checkpoint, the first time or when going back to it.
+void SetDiskCheckpoint(size_t checkpoint);
+// In the process that runs, before going back to a checkpoint: deletes what was written
+// since, and closes the disks inserted since.
+void DropDisksAfterCheckpoint(size_t checkpoint);
 
 // Every disk inserted from now on is in discard mode: what the Mac writes to it is lost
 // when this Mac is closed, and its image never changes.

@@ -7,6 +7,7 @@
 #include "config/mac_file.h"
 #include "platform/common/disk_io.h"
 #include "storage/cow_file.h"
+#include "storage/host_file.h"
 #include "storage_test_utils.h"
 
 #include <algorithm>
@@ -86,6 +87,8 @@ struct Drives
 	~Drives()
 	{
 		UnInitDrives();
+		SetDiskCheckpoint(0);
+		SetDiscardDisks(false);
 		SetDiscardQuestion({});
 		SetUserDataDirOverride("");
 	}
@@ -554,14 +557,14 @@ TEST_CASE("Disk I/O: the Tool Disk is always locked")
 	CHECK(TakeDiskProblems().empty());
 }
 
-/* The last one: there is no way back from it in one process */
-TEST_CASE("Disk I/O: after a checkpoint, changes stay in memory")
+TEST_CASE("Disk I/O: after a checkpoint, the image gets nothing")
 {
 	Drives drives;
 	const std::string path = drives.image.string();
 	REQUIRE(drives.insert(drives.image));
 	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
-	KeepDiskChangesInMemory();
+	PrepareDisksForCheckpoint();
+	SetDiskCheckpoint(1);
 	CHECK(Write(0, 700, Pattern(1000, 3)) == tMacErr::noErr);
 	CHECK(Read(0, 0, 512) == Pattern(512, 2));
 
@@ -579,5 +582,144 @@ TEST_CASE("Disk I/O: after a checkpoint, changes stay in memory")
 	const Bytes before = Pattern(512, 2);
 	std::ranges::copy(before, expected.begin());
 	CHECK(ReadWhole(drives.image) == expected);
+	CHECK(drives.cowCount() == 0);
+}
+
+namespace
+{
+
+/* What the process that goes back does, and then the one that takes over */
+void GoBackTo(size_t checkpoint)
+{
+	DropDisksAfterCheckpoint(checkpoint);
+	SetDiskCheckpoint(checkpoint);
+}
+
+} // namespace
+
+TEST_CASE("Disk I/O: going back to a checkpoint")
+{
+	Drives drives;
+	const fs::path image2 = drives.folder.path / "disk2.img";
+	const fs::path image3 = drives.folder.path / "disk3.img";
+	WriteWhole(image2, Pattern(kDiskSize, 12));
+	WriteWhole(image3, Pattern(kDiskSize, 13));
+	REQUIRE(drives.insert(drives.image));
+	REQUIRE(drives.insert(image2));
+	const auto write = [](DriveIndex drive, uint32_t start, uint32_t seed)
+	{ CHECK(Write(drive, start, Pattern(5000, seed)) == tMacErr::noErr); };
+	const auto contents = [] { return Read(0, 0, kDiskSize); };
+
+	write(0, 700, 2);
+	const Bytes beforeFirst = contents();
+	PrepareDisksForCheckpoint();
+	SetDiskCheckpoint(1);
+	CHECK(drives.cowCount() == 2); // no more until something is written
+	write(0, 3000, 3);
+	write(0, 60000, 4);
+	const Bytes beforeSecond = contents();
+	PrepareDisksForCheckpoint();
+	SetDiskCheckpoint(2);
+
+	/* Twice from the second, with other disks each time */
+	for (const uint32_t seed : {5U, 6U})
+	{
+		CAPTURE(seed);
+		CHECK(contents() == beforeSecond);
+		write(0, 0, seed);
+		write(1, 0, seed);
+		CHECK(contents() != beforeSecond);
+		CHECK(vSonyEject(1) == tMacErr::noErr);
+		REQUIRE(drives.insert(image3)); // it takes the free drive
+		write(1, 0, seed);
+		CHECK(vSonyEject(1) == tMacErr::noErr);
+		REQUIRE(drives.insert(image3)); // with its changes
+		CHECK(Read(1, 0, 5000) == Pattern(5000, seed));
+		CHECK(vSonyEject(1) == tMacErr::noErr);
+		REQUIRE(drives.insert(image2));
+		CHECK(Read(1, 0, 5000) == Pattern(5000, seed));
+		GoBackTo(2);
+		CHECK(Read(1, 0, kDiskSize) == Pattern(kDiskSize, 12));
+		/* The disk that wasn't there is closed: another program can have it */
+		CHECK(storage::HostFile::open(image3, storage::HostFile::Access::ReadWrite,
+									  storage::HostFile::Lock::Exclusive));
+	}
+	CHECK(contents() == beforeSecond);
+
+	/* Past the second, to the first */
+	write(0, 0, 7);
+	GoBackTo(1);
+	CHECK(contents() == beforeFirst);
+	CHECK(drives.cowCount() == 2);
+	write(0, 0, 8);
+	SetDiskCheckpoint(2);
+	write(0, 0, 9);
+	REQUIRE(drives.insert(image3));
+	write(2, 0, 9);
+
+	/* The images get what came before the first, and nothing else */
+	CHECK(ReadWhole(drives.image) == Pattern(kDiskSize, 1));
+	UnInitDrives();
+	CHECK(ReadWhole(drives.image) == beforeFirst);
+	CHECK(ReadWhole(image2) == Pattern(kDiskSize, 12));
+	CHECK(ReadWhole(image3) == Pattern(kDiskSize, 13));
+	CHECK(drives.cowCount() == 0);
+	CHECK(TakeDiskProblems().empty());
+}
+
+TEST_CASE("Disk I/O: locked and discarded disks after a checkpoint")
+{
+	Drives drives;
+	SUBCASE("discard mode")
+	{
+		SetDiscardDisks(true);
+		REQUIRE(drives.insert(drives.image));
+		CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+		SetDiskCheckpoint(1);
+		CHECK(Write(0, 0, Pattern(512, 3)) == tMacErr::noErr);
+		CHECK_FALSE(MountedDisks()[0].keepsChanges);
+		GoBackTo(1);
+		CHECK(Read(0, 0, 512) == Pattern(512, 2));
+		CHECK(Write(0, 0, Pattern(512, 4)) == tMacErr::noErr);
+	}
+	SUBCASE("a disk that is locked, ejected and put back")
+	{
+		fs::permissions(drives.image, fs::perms::owner_read);
+		REQUIRE(drives.insert(drives.image));
+		SetDiskCheckpoint(1);
+		(void)Write(0, 0, Pattern(512, 3)); // the driver doesn't let it through
+		CHECK(vSonyEject(0) == tMacErr::noErr);
+		REQUIRE(drives.insert(drives.image));
+		CHECK((g_sonyWritableMask & 1) == 0);
+		CHECK(MountedDisks()[0].keepsChanges);
+	}
+	UnInitDrives();
+	fs::permissions(drives.image, fs::perms::owner_all);
+	CHECK(ReadWhole(drives.image) == Pattern(kDiskSize, 1));
+	CHECK(drives.cowCount() == 0);
+	CHECK(TakeDiskProblems().empty());
+}
+
+TEST_CASE("Disk I/O: no room for what comes after a checkpoint")
+{
+	Drives drives;
+	REQUIRE(drives.insert(drives.image));
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	PrepareDisksForCheckpoint();
+	SetDiskCheckpoint(1);
+	{
+		const auto interruption = Interruption::fullDisk(drives.cows);
+		/* Not even where the first file has room already */
+		CHECK(Write(0, 0, Pattern(512, 3)) != tMacErr::noErr);
+		CHECK(Write(0, 0, Pattern(512, 3)) != tMacErr::noErr);
+	}
+	CHECK(Has(TakeDiskProblems(), "What the Mac writes to \"disk.img\" can't be kept"));
+	CHECK(TakeDiskProblems().empty());
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	CHECK(Write(0, 0, Pattern(512, 4)) == tMacErr::noErr);
+	GoBackTo(1);
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	UnInitDrives();
+	CHECK(StartOf(drives.image) == Pattern(512, 2));
 	CHECK(drives.cowCount() == 0);
 }

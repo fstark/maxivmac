@@ -32,7 +32,6 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -40,29 +39,36 @@ using storage::CowError;
 using storage::CowFile;
 using storage::CowMode;
 
-static constexpr uint32_t kBlockSize = 512;
-using ChangedBlocks = std::unordered_map<uint32_t, std::array<uint8_t, kBlockSize>>;
+/* A checkpoint freezes the COW file of the disk.  At its first write after it, the Mac gets
+   a new one that is based on it. */
+struct Layer
+{
+	std::shared_ptr<CowFile> file;
+	size_t checkpoint; // it was made after this one, counted from 1
+};
 
 struct Disk
 {
-	std::string path; // as it was given
-	std::unique_ptr<CowFile> file;
-	bool isLocked = false; // whatever the permissions of the file
-	ChangedBlocks changes; // since the first checkpoint
+	std::string path;		   // as it was given
+	std::vector<Layer> layers; // the first is on the image, the Mac writes to the last
+	bool isLocked = false;	   // whatever the permissions of the file
 	bool isWriteErrorNoted = false;
+
+	/* This one decides about the image.  The others are always discarded. */
+	CowFile &onImage() const { return *layers.front().file; }
+	CowFile &current() const { return *layers.back().file; }
 };
 
 static std::array<std::unique_ptr<Disk>, NumDrives> s_disks;
 
-/* Set by the first checkpoint.  A process that keeps a checkpoint has the same COW
-   files as the one that runs, so from then on nobody writes to them.  The one that runs
-   flushes them when it ends: they have what the Mac wrote before the checkpoint. */
-static bool s_changesInMemory = false;
+/* The latest one, or 0.  From the first on, nothing that the Mac writes goes to the images. */
+static size_t s_checkpoint = 0;
 /* For the disks that are inserted */
 static CowMode s_mode = CowMode::Flush;
 /* Ejected disks that must keep their changes, by path: those in discard mode, as a
-   restart ejects them too, and all of them after a checkpoint.  They stay open: after a
-   checkpoint the keepers have the lock on the image, so it couldn't be opened again. */
+   restart ejects them too, and all of them after a checkpoint.  They stay open: the
+   processes that keep the checkpoints have the lock on the image, so it couldn't be
+   opened again. */
 static std::map<std::string, std::unique_ptr<Disk>> s_ejectedWithChanges;
 
 /* For s_disks and s_ejectedWithChanges: the thread of --time-limit flushes them too */
@@ -109,8 +115,6 @@ static std::string QuotedName(const std::string &path)
 	return '"' + std::filesystem::path(path).filename().string() + '"';
 }
 
-/* ── Changes kept in memory ───────────────────────────── */
-
 static std::string FullPath(const std::string &path)
 {
 	std::error_code ec;
@@ -118,58 +122,96 @@ static std::string FullPath(const std::string &path)
 	return ec ? path : full.string();
 }
 
-void KeepDiskChangesInMemory()
+static std::filesystem::path CowFolder()
 {
-	const std::lock_guard lock(s_disksMutex);
-	if (s_changesInMemory) return;
-	s_changesInMemory = true;
-	/* Its thread doesn't exist in a forked process */
-	for (const auto &disk : s_disks)
-		if (disk) disk->file->finishChecksum();
+	return std::filesystem::path(UserDataDir()) / "cow";
 }
 
-/* Returns how much was transferred: images don't grow */
-static uint32_t TransferInMemory(bool isWrite, uint8_t *buffer, Disk &disk, uint32_t start,
-								 uint32_t count)
+/* ── Checkpoints ──────────────────────────────────────── */
+
+/* The ones in the drives, and the ejected ones that are still open */
+static std::vector<Disk *> OpenDisks()
 {
-	uint32_t done = 0;
-	while (done < count)
+	std::vector<Disk *> disks;
+	for (const auto &disk : s_disks)
+		if (disk) disks.push_back(disk.get());
+	for (const auto &[path, disk] : s_ejectedWithChanges)
+		disks.push_back(disk.get());
+	return disks;
+}
+
+/* The file that the Mac may write to.  Only made when it is needed: tests go back to a
+   checkpoint again and again, and don't change every disk. */
+static storage::CowResult<CowFile *> FileToWrite(Disk &disk)
+{
+	const Layer &last = disk.layers.back();
+	/* The first one is not for what comes after a checkpoint, even if the disk was
+	   inserted after it: its changes go to the image */
+	const bool isFrozen =
+		last.checkpoint < s_checkpoint || (s_checkpoint > 0 && disk.layers.size() == 1);
+	if (isFrozen)
 	{
-		const uint32_t block = (start + done) / kBlockSize, offset = (start + done) % kBlockSize;
-		std::array<uint8_t, kBlockSize> data{};
-		const auto changed = disk.changes.find(block);
-		size_t size = kBlockSize; /* the last block may be short */
-		if (changed != disk.changes.end())
-			data = changed->second;
-		else
-			size = disk.file->read(uint64_t{block} * kBlockSize, data).done;
-		if (size <= offset) break;
-		const uint32_t n = std::min(count - done, static_cast<uint32_t>(size) - offset);
-		if (isWrite)
-		{
-			std::memcpy(data.data() + offset, buffer + done, n);
-			disk.changes[block] = data;
-		}
-		else
-			std::memcpy(buffer + done, data.data() + offset, n);
-		done += n;
+		auto file = CowFile::openOn(last.file, CowFolder());
+		if (!file) return std::unexpected(file.error());
+		disk.layers.push_back({std::move(*file), s_checkpoint});
 	}
-	return done;
+	return &disk.current();
+}
+
+void PrepareDisksForCheckpoint()
+{
+	const std::lock_guard lock(s_disksMutex);
+	/* Its thread wouldn't exist in the new process */
+	for (const Disk *disk : OpenDisks())
+		disk->onImage().finishChecksum();
+}
+
+void SetDiskCheckpoint(size_t checkpoint)
+{
+	const std::lock_guard lock(s_disksMutex);
+	s_checkpoint = checkpoint;
+}
+
+void DropDisksAfterCheckpoint(size_t checkpoint)
+{
+	const std::lock_guard lock(s_disksMutex);
+	const auto isAfter = [checkpoint](const Disk *disk)
+	{ return !disk->layers.empty() && disk->layers.back().checkpoint >= checkpoint; };
+	for (Disk *disk : OpenDisks())
+		for (; isAfter(disk); disk->layers.pop_back())
+			(void)disk->current().discard(); // if it stays, the next mount deletes it
+	/* Those that were inserted after it */
+	for (auto &disk : s_disks)
+		if (disk && disk->layers.empty()) disk.reset();
+	std::erase_if(s_ejectedWithChanges,
+				  [](const auto &ejected) { return ejected.second->layers.empty(); });
+	s_checkpoint = checkpoint - 1;
 }
 
 /* ── For the disk driver ──────────────────────────────── */
 
 /* When the data folder is full, the Mac only sees a write error: tell the user, once */
-static uint32_t TransferInFile(bool isWrite, uint8_t *buffer, Disk &disk, uint32_t start,
-							   uint32_t count)
+static void NoteWriteError(Disk &disk, const std::string &reason)
 {
-	const auto [done, error] = isWrite ? disk.file->write(start, std::span(buffer, count))
-									   : disk.file->read(start, std::span(buffer, count));
+	if (!std::exchange(disk.isWriteErrorNoted, true))
+		NoteProblem("What the Mac writes to " + QuotedName(disk.path) + " can't be kept" + reason +
+					".");
+}
+
+/* Returns how much was written */
+static size_t Write(Disk &disk, uint64_t offset, std::span<const uint8_t> data)
+{
+	const auto file = FileToWrite(disk);
+	if (!file)
+	{
+		NoteWriteError(disk, ". " + file.error().message);
+		return 0;
+	}
+	const auto [done, error] = (*file)->write(offset, data);
 	const bool isHostError = error && error != std::errc::invalid_argument; // past the end
-	if (isWrite && isHostError && !std::exchange(disk.isWriteErrorNoted, true))
-		NoteProblem("What the Mac writes to " + QuotedName(disk.path) + " can't be kept in '" +
-					disk.file->path().string() + "': " + error.message() + ".");
-	return static_cast<uint32_t>(done);
+	if (isHostError)
+		NoteWriteError(disk, " in '" + (*file)->path().string() + "': " + error.message());
+	return done;
 }
 
 tMacErr vSonyTransfer(bool isWrite, uint8_t *buffer, DriveIndex driveNo, uint32_t sonyStart,
@@ -186,8 +228,11 @@ tMacErr vSonyTransfer(bool isWrite, uint8_t *buffer, DriveIndex driveNo, uint32_
 	if (s_isEnding) return tMacErr::miscErr;
 	const std::lock_guard lock(s_disksMutex);
 	if (Disk *disk = s_disks[driveNo].get(); disk != nullptr)
-		done = (s_changesInMemory ? TransferInMemory : TransferInFile)(isWrite, buffer, *disk,
-																	   sonyStart, sonyCount);
+	{
+		const std::span data(buffer, sonyCount);
+		done = static_cast<uint32_t>(isWrite ? Write(*disk, sonyStart, data)
+											 : disk->current().read(sonyStart, data).done);
+	}
 	if (nullptr != sonyActCount) *sonyActCount = done;
 	return done == sonyCount && s_disks[driveNo] ? tMacErr::noErr : tMacErr::miscErr;
 }
@@ -204,36 +249,41 @@ tMacErr vSonyGetSize(DriveIndex driveNo, uint32_t *sonyCount)
 	*/
 	const std::lock_guard lock(s_disksMutex);
 	if (!s_disks[driveNo]) return tMacErr::miscErr;
-	*sonyCount = static_cast<uint32_t>(s_disks[driveNo]->file->size());
+	*sonyCount = static_cast<uint32_t>(s_disks[driveNo]->onImage().size());
 	return tMacErr::noErr;
 }
 
 static bool IsDiscarding(const Disk &disk)
 {
-	return disk.file->mode() == CowMode::Discard;
-}
-
-static void Discard(Disk &disk)
-{
-	if (const auto discarded = disk.file->discard(); !discarded)
-		NoteProblem(discarded.error().message + ".");
+	return disk.onImage().mode() == CowMode::Discard;
 }
 
 /* Writes the changes to the image, or discards them.  If writing fails they stay in the
    COW file, and the next mount tries again. */
+static storage::CowResult<void> End(Disk &disk)
+{
+	/* The files after the first are never kept: if one stays, the next mount deletes it */
+	for (; disk.layers.size() > 1; disk.layers.pop_back())
+		(void)disk.current().discard();
+	return IsDiscarding(disk) ? disk.onImage().discard()
+							  : disk.onImage().flush(storage::UpdateDiskCopyChecksums);
+}
+
 static void Close(Disk &disk)
 {
-	if (IsDiscarding(disk))
-		Discard(disk);
-	else if (const auto flushed = disk.file->flush(storage::UpdateDiskCopyChecksums); !flushed)
-		NoteProblem(QuotedName(disk.path) + " was not updated. " + flushed.error().message + ".");
+	const bool isDiscarding = IsDiscarding(disk);
+	const auto ended = End(disk);
+	if (ended) return;
+	const std::string message = ended.error().message + ".";
+	NoteProblem(isDiscarding ? message : QuotedName(disk.path) + " was not updated. " + message);
 }
 
 static void DeleteDisk(Disk &disk)
 {
 	const bool isImageKept = IsDiscarding(disk);
 	/* This closes the image too: Windows can't delete an open file */
-	Discard(disk);
+	if (const auto discarded = disk.onImage().discard(); !discarded)
+		NoteProblem(discarded.error().message + ".");
 	if (isImageKept) return;
 	std::error_code ec;
 	std::filesystem::remove(disk.path, ec);
@@ -247,9 +297,9 @@ static tMacErr vSonyEject0(DriveIndex driveNo, bool deleteit)
 	const std::lock_guard lock(s_disksMutex);
 	auto disk = std::exchange(s_disks[driveNo], nullptr);
 	if (!disk) return tMacErr::noErr;
-	if (deleteit && !s_changesInMemory)
+	if (deleteit && s_checkpoint == 0)
 		DeleteDisk(*disk);
-	else if (s_changesInMemory || (IsDiscarding(*disk) && !disk->isLocked))
+	else if (s_checkpoint > 0 || (IsDiscarding(*disk) && !disk->isLocked))
 	{
 		std::string key = FullPath(disk->path); // before the move
 		s_ejectedWithChanges[std::move(key)] = std::move(disk);
@@ -381,8 +431,7 @@ void FlushDisksOfBlockedProgram()
 	s_isEnding = false; // there are no disks any more
 	/* Without a message: printing it may block too, and the next mount will tell */
 	for (const auto &disk : disks)
-		(void)(IsDiscarding(*disk) ? disk->file->discard()
-								   : disk->file->flush(storage::UpdateDiskCopyChecksums));
+		(void)End(*disk);
 }
 
 void InitDrives()
@@ -424,12 +473,12 @@ std::string SetKeepsChanges(DriveIndex driveNo, bool keep)
 	if (disk->isLocked) return name + " is always locked, so the Mac can't change it.";
 	if (keep == !IsDiscarding(*disk)) return {};
 	/* The processes that keep the checkpoints have the same COW file and locks */
-	if (s_changesInMemory) return "This can't be changed any more after a checkpoint.";
+	if (s_checkpoint > 0) return "This can't be changed any more after a checkpoint.";
 	if (keep && IsShippedDisk(disk->path))
 		return "The changes to " + name +
 			   " can't be kept: this disk comes with maxivmac, and is used directly. Without "
 			   "--discard-disks, you get your own copy of it.";
-	const auto changed = disk->file->setMode(keep ? CowMode::Flush : CowMode::Discard);
+	const auto changed = disk->onImage().setMode(keep ? CowMode::Flush : CowMode::Discard);
 	if (changed) return {};
 	return "The changes to " + name + " can't be " + (keep ? "kept" : "discarded") + ". " +
 		   changed.error().message + ".";
@@ -447,7 +496,7 @@ static bool Insert(std::unique_ptr<Disk> disk)
 {
 	DriveIndex driveNo;
 	if (!FirstFreeDisk(&driveNo)) return false; // Sony_Insert1() has checked
-	const bool isLocked = disk->isLocked || disk->file->isReadOnly();
+	const bool isLocked = disk->isLocked || disk->onImage().isReadOnly();
 	{
 		const std::lock_guard lock(s_disksMutex);
 		s_disks[driveNo] = std::move(disk);
@@ -467,11 +516,6 @@ static std::string WhyNotAFile(const std::string &path)
 	else if (status.type() == std::filesystem::file_type::not_found)
 		ec = std::make_error_code(std::errc::no_such_file_or_directory);
 	return ec ? ec.message() : "it isn't a file";
-}
-
-static std::filesystem::path CowFolder()
-{
-	return std::filesystem::path(UserDataDir()) / "cow";
 }
 
 /* Problems that don't prevent the use of this disk */
@@ -611,7 +655,12 @@ bool Sony_Insert1(const char *drivepath, bool silentfail)
 	for (;;)
 	{
 		auto file = Open(path, isLocked ? CowMode::Discard : s_mode);
-		if (file) return Insert(std::make_unique<Disk>(Disk{path, std::move(*file), isLocked, {}}));
+		if (file)
+		{
+			auto disk = std::make_unique<Disk>(Disk{path, {}, isLocked});
+			disk->layers.push_back({std::move(*file), s_checkpoint});
+			return Insert(std::move(disk));
+		}
 		if (!OfferToDiscard(path, file.error())) return false;
 	}
 }
