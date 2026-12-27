@@ -325,7 +325,9 @@ depth.  Its behaviour differs by model family:
 screen geometry via ROM patches (the "screen hack").  Depth is ignored
 — compact Macs are always 1 bpp monochrome.  The geometry set by
 `--screen` is the only resolution for the entire session; there is no
-resolution switching.
+resolution switching.  Except on the PB100, the width must be a multiple of
+16: a 68000 can only draw words at even addresses, so each line must start at
+one.  Other widths are refused.
 
 **Mac II family:**  `--screen` sets the **boot resolution and depth**.
 The boot depth is capped at 8 bpp (depth 3) even if a higher depth is

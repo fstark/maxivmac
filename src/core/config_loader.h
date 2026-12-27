@@ -100,6 +100,9 @@ LaunchConfig ParseCommandLine(int argc, char *argv[]);
 // Convert LaunchConfig → MachineConfig (applies overrides on top of model defaults).
 MachineConfig BuildMachineConfig(const LaunchConfig &launch);
 
+// Why this model can't have a screen of this width, or empty if it can.
+std::string ScreenWidthProblem(MacModel model, uint16_t width);
+
 // Convert LaunchConfig → EmulatorConfig (presentation/UX settings).
 EmulatorConfig BuildEmulatorConfig(const LaunchConfig &launch);
 

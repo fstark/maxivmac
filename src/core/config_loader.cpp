@@ -698,6 +698,20 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 	return lc;
 }
 
+/*
+	A 68000 reads and writes words at even addresses only, so each line of the screen
+	must start at one: 16 pixels are a word.  The PB100 keeps the screen of its ROM, and
+	the Mac II has its own list of sizes.
+*/
+std::string ScreenWidthProblem(MacModel model, uint16_t width)
+{
+	if (model > MacModel::Classic || width % 16 == 0) return {};
+	const int below = width / 16 * 16;
+	return "a screen can't be " + std::to_string(width) + " pixels wide on a " +
+		   ModelToString(model) + ": use a multiple of 16, such as " +
+		   (below ? std::to_string(below) + " or " : "") + std::to_string(below + 16);
+}
+
 // Apply launch overrides (RAM, screen, depth) to the base model config.
 MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 {

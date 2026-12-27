@@ -371,7 +371,7 @@ std::vector<int> Launcher::visibleEntryIndices() const
 void Launcher::drawCard(int index, float cardW, float cardH)
 {
 	const auto &e = entries_[index];
-	bool valid = e.romAvailable && e.allDisksAvailable;
+	bool valid = e.romAvailable && e.allDisksAvailable && e.screenPossible;
 
 	if (!valid) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.35f);
 

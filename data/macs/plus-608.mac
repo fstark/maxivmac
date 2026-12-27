@@ -7,4 +7,4 @@ shared = @shared/shared
 shared = macsrc/init
 speed = 1x
 # MacBook Pro M5 14 inches
-screen = 728x474x1
+screen = 736x474x1

@@ -644,6 +644,13 @@ static void CreateMachine()
 
 	s_machineConfig = BuildMachineConfig(s_launchConfig);
 	if (verify) UseGoldenSettings(golden);
+	if (const std::string problem =
+			ScreenWidthProblem(s_machineConfig.model, s_machineConfig.screenWidth);
+		!problem.empty())
+	{
+		std::fprintf(stderr, "Error: %s\n", problem.c_str());
+		std::exit(kExitBadOption);
+	}
 	StartRecorder();
 
 	s_rig = std::make_unique<Rig>(s_machineConfig);
