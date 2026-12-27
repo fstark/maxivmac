@@ -24,7 +24,8 @@ inline constexpr uint8_t I_ACK = 0x10, I_BSY = 0x08, I_SEL = 0x04, I_ATN = 0x02,
 // CSBS bits
 inline constexpr uint8_t C_BSY = 0x40, C_REQ = 0x20;
 // phases as MSG<<2|CD<<1|IO
-inline constexpr uint8_t P_DATAOUT = 0, P_DATAIN = 1, P_CMD = 2, P_STATUS = 3, P_MSGOUT = 6, P_MSGIN = 7;
+inline constexpr uint8_t P_DATAOUT = 0, P_DATAIN = 1, P_CMD = 2, P_STATUS = 3, P_MSGOUT = 6,
+						 P_MSGIN = 7;
 
 // Drives an Ncr5380 the way a SCSI Manager driver does.
 struct Host
@@ -74,7 +75,6 @@ struct Host
 		c.write(ICR, 0, false);
 		return b;
 	}
-	void identify(uint8_t id = 0xC0) { sendByte(id, 0); } // ATN already dropped by caller
 	void sendCdb(std::initializer_list<uint8_t> cdb)
 	{
 		for (uint8_t b : cdb) sendByte(b);

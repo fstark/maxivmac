@@ -160,6 +160,7 @@ set(MINIVMAC_SOURCES
     src/devices/rom.cpp
     src/devices/scsi.cpp
     src/devices/ncr5380.cpp
+    src/devices/ncr5380_legacy.cpp
     src/devices/sony.cpp
     src/devices/ethernet.cpp
     src/devices/disk_cost.cpp
@@ -509,6 +510,7 @@ add_executable(tests
     src/util/wav_writer.cpp
     test/test_stb_image_impl.cpp
     src/devices/ncr5380.cpp
+    src/devices/ncr5380_legacy.cpp
     test/test_ncr5380.cpp
 )
 target_include_directories(tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/libs/stb" "${CMAKE_SOURCE_DIR}/tools/icon_extract")

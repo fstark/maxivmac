@@ -56,6 +56,10 @@ private:
 
 	uint8_t realRead(uint8_t reg, bool dack);
 	void realWrite(uint8_t reg, uint8_t v, bool dack);
+	uint8_t busStatus() const;
+	uint8_t busAndStatus() const;
+	void writeInitiatorCommand(uint8_t v);
+	void writeMode(uint8_t v);
 	void realReset();
 	void realBusReset();
 	uint8_t phaseBits() const;	// MSG<<2 | C/D<<1 | I/O of the current bus phase
@@ -73,7 +77,7 @@ private:
 
 	scsi::ScsiTarget *targets_[7] = {};
 	bool real_ = false;
-	uint8_t odr_ = 0, icr_ = 0, mr_ = 0, tcr_ = 0, ser_ = 0;
+	uint8_t odr_ = 0, icr_ = 0, mr_ = 0, tcr_ = 0;
 	bool aip_ = false, la_ = false;
 	Phase phase_ = Phase::Free;
 	bool req_ = false, ackPending_ = false;

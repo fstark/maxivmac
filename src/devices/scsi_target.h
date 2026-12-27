@@ -30,8 +30,7 @@ struct Step
 		StatusPhase	 // bus sends `status` then COMMAND COMPLETE
 	} kind = StatusPhase;
 	// DataIn: target-owned.  Valid until the target's next command(),
-	// dataInDone(), dataOutDone(), busReset() or abort(); tick() may run while
-	// the bus is still transferring it and must leave the data alone.
+	// dataInDone(), dataOutDone(), busReset() or abort().
 	std::span<const uint8_t> in;
 	std::span<uint8_t> out;		  // DataOut: target-owned, filled by the bus (same lifetime)
 	Status status = Status::Good;
@@ -54,6 +53,5 @@ public:
 
 	virtual void busReset() = 0;
 	virtual void abort() {}
-	virtual const char *name() const = 0;
 };
 } // namespace scsi

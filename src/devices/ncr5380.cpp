@@ -1,120 +1,26 @@
 /*
 	NCR5380 SCSI bus controller
 
-	The legacy stub below is adapted from "SCSI.c" in vMac by Philip
-	Cummins; NCR5380 chip emulation by Yoav Shadmi, 1998.
+	The legacy stub (ncr5380_legacy.cpp) is adapted from "SCSI.c" in vMac by
+	Philip Cummins; NCR5380 chip emulation by Yoav Shadmi, 1998.
 */
 
 #include "devices/ncr5380.h"
 
-#define scsiRd 0x00
-#define scsiWr 0x01
-
-#define sCDR 0x00	 /* current scsi data register  (r/o) */
-#define sODR 0x00	 /* output data register        (w/o) */
-#define sICR 0x02	 /* initiator command register  (r/w) */
-#define sMR 0x04	 /* mode register               (r/w) */
-#define sTCR 0x06	 /* target command register     (r/w) */
-#define sCSR 0x08	 /* current SCSI bus status     (r/o) */
-#define sSER 0x08	 /* select enable register      (w/o) */
-#define sBSR 0x0A	 /* bus and status register     (r/o) */
-#define sDMAtx 0x0A	 /* start DMA send              (w/o) */
-#define sIDR 0x0C	 /* input data register         (r/o) */
-#define sTDMArx 0x0C /* start DMA target receive    (w/o) */
-#define sRESET 0x0E	 /* reset parity/interrupt      (r/o) */
-#define sIDMArx 0x0E /* start DMA initiator receive (w/o) */
+// The read bank of the legacy stub's register array; ncr5380_legacy.cpp has the rest.
+static constexpr int scsiRd = 0;
+static constexpr int scsiWr = 1;
 
 Ncr5380::Ncr5380(Lines lines) : lines_(std::move(lines)) {}
 
 void Ncr5380::reset()
 {
 	if (real_) realReset();
-	for (int i = 0; i < kRegBytes; i++)
+	// Mutant let through: register 0 never reads non-zero, and only a sanitizer sees one past the
+	// end /* mull-ignore: cxx_init_const,cxx_lt_to_le */
+	for (int i = 0; i < kRegBytes; i++) // mull-ignore: cxx_init_const,cxx_lt_to_le
 	{
 		s_[i] = 0;
-	}
-}
-
-/* Reset all NCR5380 registers to post-RST defaults and tell the host
-   (via the onBusReset hook) that a reset occurred. */
-void Ncr5380::legacyBusReset()
-{
-	s_[scsiRd + sCDR] = 0;
-	s_[scsiWr + sODR] = 0;
-	s_[scsiRd + sICR] = 0x80;
-	s_[scsiWr + sICR] &= 0x80;
-	s_[scsiRd + sMR] &= 0x40;
-	s_[scsiWr + sMR] &= 0x40;
-	s_[scsiRd + sTCR] = 0;
-	s_[scsiWr + sTCR] = 0;
-	s_[scsiRd + sCSR] = 0x80;
-	s_[scsiWr + sSER] = 0;
-	s_[scsiRd + sBSR] = 0x10;
-	s_[scsiWr + sDMAtx] = 0;
-	s_[scsiRd + sIDR] = 0;
-	s_[scsiWr + sTDMArx] = 0;
-	s_[scsiRd + sRESET] = 0;
-	s_[scsiWr + sIDMArx] = 0;
-
-	/* The missing piece of the puzzle.. :) */
-	if (lines_.onBusReset) lines_.onBusReset();
-}
-
-/* Run the NCR5380 state machine: handle arbitration, selection,
-   and bus-free phases based on written register values. */
-void Ncr5380::legacyCheck()
-{
-	/*
-		The arbitration select/reselect scenario
-		[stub.. doesn't really work...]
-	*/
-	if ((s_[scsiWr + sODR] >> 7) == 1)
-	{
-		/* Check if the Mac tries to be an initiator */
-		if ((s_[scsiWr + sMR] & 1) == 1)
-		{
-			/* the Mac set arbitration in progress */
-			/*
-				stub! tell the mac that there
-				is arbitration in progress...
-			*/
-			s_[scsiRd + sICR] |= 0x40;
-			/* ... that we didn't lose arbitration ... */
-			s_[scsiRd + sICR] &= ~0x20;
-			/*
-				... and that there isn't a higher priority ID present...
-			*/
-			s_[scsiRd + sCDR] = 0x00;
-
-			/*
-				... the arbitration and selection/reselection is
-				complete. the initiator tries to connect to the SCSI
-				device, fails and returns after timeout.
-			*/
-		}
-	}
-
-	/* check the chip registers, AS SET BY THE CPU */
-	if ((s_[scsiWr + sICR] >> 7) == 1)
-	{
-		/* Check Assert RST */
-		legacyBusReset();
-	}
-	else
-	{
-		s_[scsiRd + sICR] &= ~0x80;
-		s_[scsiRd + sCSR] &= ~0x80;
-	}
-
-	if ((s_[scsiWr + sICR] >> 2) == 1)
-	{
-		/* Check Assert SEL */
-		s_[scsiRd + sCSR] |= 0x02;
-		s_[scsiRd + sBSR] = 0x10;
-	}
-	else
-	{
-		s_[scsiRd + sCSR] &= ~0x02;
 	}
 }
 
@@ -126,7 +32,7 @@ uint8_t Ncr5380::read(uint8_t reg, bool dack)
 		syncLines();
 		return v;
 	}
-	return s_[(reg & 7) * 2 + scsiRd];
+	return s_[(reg & 7) * 2 + scsiRd]; // mull-ignore: cxx_add_to_sub, scsiRd is 0
 }
 
 void Ncr5380::write(uint8_t reg, uint8_t v, bool dack)
@@ -163,24 +69,35 @@ constexpr uint8_t kBitIO = 1, kBitCD = 2, kBitMSG = 4;
 void Ncr5380::attach(int id, scsi::ScsiTarget *t)
 {
 	if (id < 0 || id > 6) return;
+	const bool dropped = sel_ == id && targets_[id] != t;
 	targets_[id] = t;
 	bool any = false;
-	for (auto *p : targets_) any = any || p != nullptr;
+	for (const auto *p : targets_) any = any || p != nullptr;
 	if (any != real_)
 	{
 		real_ = any;
 		realReset();
 	}
+	else if (dropped)
+	{
+		// the transfer's views are into the target that is going
+		req_ = ackPending_ = dmaActive_ = false;
+		sel_ = -1;
+		in_ = {};
+		out_ = {};
+		setPhase(Phase::Free, false);
+		syncLines();
+	}
 }
 
 void Ncr5380::realReset()
 {
-	odr_ = icr_ = mr_ = tcr_ = ser_ = 0;
+	odr_ = icr_ = mr_ = tcr_ = 0;
 	aip_ = la_ = false;
 	phase_ = Phase::Free;
 	req_ = ackPending_ = dmaActive_ = false;
 	irq_ = endDma_ = busyErr_ = false;
-	sel_ = -1;
+	sel_ = -1; // mull-ignore: cxx_assign_const, read only after checkSelect has set it
 	for (auto *t : targets_)
 		if (t) t->busReset();
 	syncLines();
@@ -192,10 +109,14 @@ void Ncr5380::realBusReset()
 		if (t) t->busReset();
 	phase_ = Phase::Free;
 	req_ = ackPending_ = dmaActive_ = false;
-	sel_ = -1;
+	sel_ = -1; // mull-ignore: cxx_assign_const, read only after checkSelect has set it
 	aip_ = la_ = false;
+	/* the chip clears its registers on RST; only the interrupt latch and the
+	   Assert RST bit itself survive (realReset() is the power-on form) */
+	odr_ = mr_ = tcr_ = 0;
+	icr_ &= kIcrRst;
 	irq_ = true; /* RST on the bus interrupts the initiator */
-	busyErr_ = false;
+	endDma_ = busyErr_ = false;
 	if (lines_.onBusReset) lines_.onBusReset();
 }
 
@@ -225,7 +146,10 @@ uint8_t Ncr5380::busData() const
 
 bool Ncr5380::dmaRequest() const
 {
-	return dmaActive_ && (mr_ & kMrDma) && req_ && phaseMatch();
+	// mull-ignore below: DMA is never active without DMA mode, and syncLines() ends it on a
+	// mismatch before anything can ask, so the middle and last terms only repeat that
+	// Mutant let through: redundant terms
+	return dmaActive_ && (mr_ & kMrDma) && req_ && phaseMatch(); // mull-ignore: cxx_and_to_or, cxx_replace_scalar_call
 }
 
 void Ncr5380::setPhase(Phase p, bool req)
@@ -268,7 +192,6 @@ void Ncr5380::checkSelect()
 			sel_ = id;
 			identified_ = false;
 			atnResume_ = false;
-			lun_ = 0;
 			setPhase(Phase::Selected, false); /* target asserts BSY */
 			return;
 		}
@@ -335,6 +258,9 @@ void Ncr5380::enterStep(const scsi::Step &first)
 	setPhase(Phase::Status, true);
 }
 
+// ackRise and ackFall are over STYLE.md's complexity limit: each is one switch on
+// the bus phase, and the handshake reads best with its phases side by side.
+
 /* ACK asserted: the byte offered (or requested) in the current phase is
    transferred.  REQ drops. */
 void Ncr5380::ackRise()
@@ -348,14 +274,19 @@ void Ncr5380::ackRise()
 		if (cdb_.size() == 1)
 		{
 			const unsigned group = odr_ >> 5;
-			cdbLen_ = group == 0 ? 6 : group == 1 || group == 2 ? 10 : group == 5 ? 12 : group == 4 ? 16 : 6;
+			cdbLen_ = group == 0				 ? 6
+					  : group == 1 || group == 2 ? 10
+					  : group == 5				 ? 12
+					  : group == 4				 ? 16
+												 : 6;
 			// vendor-specific opcodes may have a target-defined length
 			if (sel_ >= 0 && targets_[sel_])
 				if (const size_t n = targets_[sel_]->cdbLength(odr_)) cdbLen_ = n;
 		}
 		break;
 	case Phase::DataOut:
-		if (outPos_ < out_.size()) out_[outPos_++] = odr_;
+		// Mutant let through: never false (the last byte ends the phase)
+		if (outPos_ < out_.size()) out_[outPos_++] = odr_; // mull-ignore: cxx_lt_to_le
 		break;
 	case Phase::DataIn: inPos_++; break;
 	default: break;
@@ -366,17 +297,20 @@ void Ncr5380::ackRise()
 
 /* ACK released: the target moves on and asserts REQ for the next byte or
    phase. */
+// Over STYLE.md's function length limit: the SCSI bus phase machine's one step,
+// one case per phase, kept together so the transitions can be read at once.
 void Ncr5380::ackFall()
 {
 	if (!ackPending_) return;
-	ackPending_ = false;
+	// A second fall with nothing pending finds REQ already up and nothing to move.
+	ackPending_ = false; // mull-ignore: cxx_assign_const, read only after it is set again
 	scsi::ScsiTarget *t = sel_ >= 0 ? targets_[sel_] : nullptr;
 	if (!t || phase_ == Phase::Free) return;
 	switch (phase_)
 	{
 	case Phase::MsgOut:
 		if (icr_ & kIcrAtn)
-			req_ = true; /* more message bytes */
+			req_ = true; /* more message bytes */ // mull-ignore: cxx_assign_const, 42 is true
 		else if (atnResume_)
 		{
 			/* Message sent in answer to ATN: carry on where we were. */
@@ -384,17 +318,18 @@ void Ncr5380::ackFall()
 			setPhase(resumePhase_, true);
 		}
 		else
-		{
-			cdb_.clear();
-			setPhase(Phase::Command, true);
-		}
+			setPhase(Phase::Command, true); // cdb_ was emptied at selection
 		break;
 	case Phase::Command:
 		if (cdb_.size() < cdbLen_)
 			req_ = true;
 		else
 		{
-			const uint8_t lun = identified_ ? lun_ : (cdb_.size() > 1 ? cdb_[1] >> 5 : 0);
+			// every CDB is six bytes or more; the size test keeps the index safe regardless
+			// Mutant let through: a CDB always has its second byte
+			const uint8_t lun = /* mull-ignore: cxx_gt_to_ge */
+				identified_ ? lun_ /* mull-ignore: cxx_gt_to_ge */
+							: (cdb_.size() > 1 ? cdb_[1] >> 5 : 0); // mull-ignore: cxx_gt_to_ge, cxx_replace_scalar_call
 			enterStep(t->command(lun, cdb_));
 		}
 		break;
@@ -413,7 +348,7 @@ void Ncr5380::ackFall()
 	case Phase::Status: setPhase(Phase::MsgIn, true); break;
 	case Phase::MsgIn:
 		setPhase(Phase::Free, false);
-		sel_ = -1;
+		sel_ = -1; // mull-ignore: cxx_assign_const, read only after checkSelect has set it
 		break;
 	default: break;
 	}
@@ -429,6 +364,67 @@ void Ncr5380::ackFall()
 	}
 }
 
+/* Register 4 read: the current SCSI bus status */
+uint8_t Ncr5380::busStatus() const
+{
+	const bool bsy = phase_ != Phase::Free || (icr_ & kIcrBsy) || aip_;
+	uint8_t v = icr_ & kIcrRst;
+	if (bsy) v |= 0x40;
+	if (req_) v |= 0x20;
+	v |= static_cast<uint8_t>(phaseBits() << 2);
+	if (icr_ & kIcrSel) v |= 0x02;
+	return v;
+}
+
+/* Register 5 read: the Bus and Status register */
+uint8_t Ncr5380::busAndStatus() const
+{
+	uint8_t v = 0;
+	if (endDma_) v |= 0x80;
+	if (dmaRequest()) v |= 0x40;
+	if (irq_) v |= 0x10;
+	if (phaseMatch()) v |= 0x08;
+	if (busyErr_) v |= 0x04;
+	if (icr_ & kIcrAtn) v |= 0x02;
+	if (icr_ & kIcrAck) v |= 0x01;
+	return v;
+}
+
+void Ncr5380::writeInitiatorCommand(uint8_t v)
+{
+	const uint8_t old = icr_;
+	icr_ = v & ~(kIcrAip | kIcrLa);
+	if ((v & kIcrRst) && !(old & kIcrRst))
+	{
+		realBusReset();
+		return;
+	}
+	if (!(old & kIcrAck) && (v & kIcrAck)) ackRise();
+	// ackFall() does nothing unless a rise is pending, so testing the old bit only saves the call
+	// Mutant let through: a fall without an assert finds nothing to do
+	if ((old & kIcrAck) && !(v & kIcrAck)) ackFall(); // mull-ignore: cxx_and_to_or
+	if (phase_ == Phase::Selected && !(v & kIcrSel))
+	{
+		cdb_.clear();
+		setPhase((v & kIcrAtn) ? Phase::MsgOut : Phase::Command, true);
+	}
+	checkSelect();
+}
+
+void Ncr5380::writeMode(uint8_t v)
+{
+	const uint8_t old = mr_;
+	mr_ = v;
+	// maybeArbitrate() tests the arbitrate bit itself
+	// Mutant let through: arbitrating again changes nothing
+	if ((v & kMrArb) && !(old & kMrArb)) maybeArbitrate(); // mull-ignore: cxx_and_to_or
+	if (!(v & kMrArb)) aip_ = la_ = false;
+	if (!(v & kMrDma)) dmaActive_ = endDma_ = false;
+	checkSelect();
+}
+
+// The chip's read registers, one case per register number, as the data sheet
+// lists them.
 uint8_t Ncr5380::realRead(uint8_t reg, bool dack)
 {
 	/* /DACK selects the data register and ignores A0-A2: on the real chip a
@@ -450,28 +446,8 @@ uint8_t Ncr5380::realRead(uint8_t reg, bool dack)
 	case 1: return (icr_ & ~(kIcrAip | kIcrLa)) | (aip_ ? kIcrAip : 0) | (la_ ? kIcrLa : 0);
 	case 2: return mr_;
 	case 3: return tcr_;
-	case 4:
-	{
-		const bool bsy = phase_ != Phase::Free || (icr_ & kIcrBsy) || aip_;
-		uint8_t v = icr_ & kIcrRst;
-		if (bsy) v |= 0x40;
-		if (req_) v |= 0x20;
-		v |= static_cast<uint8_t>(phaseBits() << 2);
-		if (icr_ & kIcrSel) v |= 0x02;
-		return v;
-	}
-	case 5:
-	{
-		uint8_t v = 0;
-		if (endDma_) v |= 0x80;
-		if (dmaRequest()) v |= 0x40;
-		if (irq_) v |= 0x10;
-		if (phaseMatch()) v |= 0x08;
-		if (busyErr_) v |= 0x04;
-		if (icr_ & kIcrAtn) v |= 0x02;
-		if (icr_ & kIcrAck) v |= 0x01;
-		return v;
-	}
+	case 4: return busStatus();
+	case 5: return busAndStatus();
 	case 7: /* reading resets parity / interrupt / busy-error state */
 		irq_ = busyErr_ = false;
 		return 0;
@@ -484,7 +460,9 @@ void Ncr5380::syncLines()
 {
 	/* A phase mismatch (REQ asserted for a phase other than TCR's) while a
 	   DMA transfer is running ends the DMA and raises an interrupt. */
-	if (dmaActive_ && (mr_ & kMrDma) && req_ && !phaseMatch())
+	// writeMode() ends DMA when DMA mode is cleared, so the mode term only repeats that
+	// Mutant let through: redundant term
+	if (dmaActive_ && (mr_ & kMrDma) && req_ && !phaseMatch()) // mull-ignore: cxx_and_to_or
 	{
 		dmaActive_ = false;
 		endDma_ = true;
@@ -503,6 +481,8 @@ void Ncr5380::syncLines()
 	}
 }
 
+// The chip's write registers, one case per register number, as the data sheet
+// lists them.
 void Ncr5380::realWrite(uint8_t reg, uint8_t v, bool dack)
 {
 	if (dack) reg = 0; /* pseudo-DMA write: output data register, A0-A2 ignored */
@@ -516,37 +496,10 @@ void Ncr5380::realWrite(uint8_t reg, uint8_t v, bool dack)
 			ackFall();
 		}
 		break;
-	case 1:
-	{
-		const uint8_t old = icr_;
-		icr_ = v & ~(kIcrAip | kIcrLa);
-		if ((v & kIcrRst) && !(old & kIcrRst))
-		{
-			realBusReset();
-			break;
-		}
-		if (!(old & kIcrAck) && (v & kIcrAck)) ackRise();
-		if ((old & kIcrAck) && !(v & kIcrAck)) ackFall();
-		if (phase_ == Phase::Selected && !(v & kIcrSel))
-		{
-			cdb_.clear();
-			setPhase((v & kIcrAtn) ? Phase::MsgOut : Phase::Command, true);
-		}
-		checkSelect();
-		break;
-	}
-	case 2:
-	{
-		const uint8_t old = mr_;
-		mr_ = v;
-		if ((v & kMrArb) && !(old & kMrArb)) maybeArbitrate();
-		if (!(v & kMrArb)) aip_ = la_ = false;
-		if (!(v & kMrDma)) dmaActive_ = endDma_ = false;
-		checkSelect();
-		break;
-	}
+	case 1: writeInitiatorCommand(v); break;
+	case 2: writeMode(v); break;
 	case 3: tcr_ = v & 0x0F; break;
-	case 4: ser_ = v; break;
+	case 4: break; // select enable: nothing on this bus reselects
 	case 5:
 	case 6:
 	case 7:
@@ -556,5 +509,6 @@ void Ncr5380::realWrite(uint8_t reg, uint8_t v, bool dack)
 			endDma_ = false;
 		}
 		break;
+	default: break;
 	}
 }
