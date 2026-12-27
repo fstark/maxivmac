@@ -23,6 +23,12 @@
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 namespace fs = std::filesystem;
 using namespace storage_test;
 using storage::CowError;
@@ -1551,6 +1557,48 @@ TEST_CASE("COW: on top of other COW files")
 	CHECK(disk.cowCount() == 0);
 	CHECK(CowFile::openOn(bottom, disk.cows).error().kind == Kind::NotAllowed);
 }
+
+#ifndef _WIN32
+/* As for a checkpoint: the parent keeps it, and the child runs on and ends */
+TEST_CASE("COW: a process that ends doesn't release the locks of another")
+{
+	Disk disk;
+	const std::shared_ptr<CowFile> bottom = disk.open();
+	disk.makeChanges(*bottom);
+	bottom->finishChecksum();
+	const Bytes frozen = disk.contents;
+	const auto isLocked = [](const fs::path &path)
+	{
+		const auto file = storage::HostFile::open(path, storage::HostFile::Access::ReadWrite,
+												  storage::HostFile::Lock::Exclusive);
+		return !file && storage::IsInUse(file.error());
+	};
+
+	for (int i = 0; i < 2; ++i)
+	{
+		const pid_t child = fork();
+		REQUIRE(child >= 0);
+		if (child == 0)
+		{
+			/* No CHECK here: the parent reports */
+			auto top = CowFile::openOn(bottom, disk.cows);
+			const bool isWritten = top && !(*top)->write(0, Pattern(9000, 5)).error;
+			const bool isKept = isLocked(disk.image) && isLocked(bottom->path());
+			_exit(isWritten && isKept && (*top)->discard() ? 0 : 1);
+		}
+		int status = -1;
+		REQUIRE(waitpid(child, &status, 0) == child);
+		CHECK(status == 0);
+		CHECK(isLocked(disk.image));
+		CHECK(isLocked(bottom->path()));
+		CHECK(disk.cowCount() == 1);
+		CHECK(ReadDisk(*bottom) == frozen);
+	}
+	REQUIRE(bottom->flush());
+	CHECK(ReadWhole(disk.image) == frozen);
+	CHECK_FALSE(isLocked(disk.image));
+}
+#endif
 
 namespace
 {

@@ -835,6 +835,7 @@ CowResult<void> CowFile::flush(const BeforeFlush &beforeFlush)
 
 	if (beforeFlush)
 	{
+		isFrozen_ = false; // checkEnd(): nothing is based on it any more
 		if (auto ec = beforeFlush(*this))
 			return Fail(Kind::Failed,
 						"The changes are still in " + Quoted(path_) + ", because the disk image " +

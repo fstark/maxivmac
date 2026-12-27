@@ -63,7 +63,8 @@ public:
 													const std::filesystem::path &folder,
 													CowMode mode,
 													std::span<const CowError> leftAlone = {});
-	// Based on another COW file, which is frozen: it can't be written any more.
+	// Based on another COW file, which is frozen: it can't be written any more, except
+	// by its own flush(), once nothing is based on it.
 	// In discard mode, because flushing would change the image under the others
 	// that are based on it (COW.md, section 9).
 	static CowResult<std::unique_ptr<CowFile>> openOn(std::shared_ptr<CowFile> original,
