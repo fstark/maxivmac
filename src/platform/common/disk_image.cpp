@@ -305,8 +305,7 @@ bool IsDiskMounted(const std::string &path)
 							   { return !image->isEjected_ && image->path_ == path; });
 }
 
-/* Why the path can't be a disk image, or an empty string */
-static std::string WhyNotAFile(const std::string &path)
+std::string WhyNotADiskFile(const std::string &path)
 {
 	std::error_code ec;
 	const auto status = std::filesystem::status(path, ec);
@@ -320,7 +319,7 @@ static std::string WhyNotAFile(const std::string &path)
 
 bool IsDiskFile(const std::string &path, bool silentIfMissing)
 {
-	const std::string reason = WhyNotAFile(path);
+	const std::string reason = WhyNotADiskFile(path);
 	if (reason.empty()) return true;
 	if (!silentIfMissing)
 		NoteDiskProblem("The disk image '" + path + "' can't be opened: " + reason + ".");

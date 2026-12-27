@@ -1,0 +1,26 @@
+# The disc is changed after a checkpoint, and going back brings back the right one.  "expect"
+# lines: the status, then the start of the block.
+source cd_setup.dbg
+source cd_read.dbg
+# expect 0
+# expect 41414141
+checkpoint "a"
+guest cd eject 3
+checkpoint "empty"
+guest cd insert 3 b.iso
+source cd_read.dbg
+# expect 2
+# expect 0
+source cd_read.dbg
+# expect 0
+# expect 42424242
+restore "empty"
+guest cd list
+source cd_read.dbg
+# expect 2
+# expect 0
+restore "a"
+source cd_read.dbg
+# expect 0
+# expect 41414141
+exit 0

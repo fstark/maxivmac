@@ -126,6 +126,7 @@ set(MINIVMAC_SOURCES
     src/debugger/cmd_diag.cpp
     src/debugger/cmd_info.cpp
     src/debugger/cmd_help.cpp
+    src/debugger/cmd_cd.cpp
     src/debugger/cmd_disk.cpp
     src/debugger/cmd_drive.cpp
     src/debugger/cmd_clipboard.cpp
@@ -187,6 +188,7 @@ set(MINIVMAC_SOURCES
     src/platform/common/tick_timer.cpp
     src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
+    src/platform/common/cd_drives.cpp
     src/platform/common/scsi_disks.cpp
     src/platform/common/rom_loader.cpp
     src/platform/screen_convert.cpp

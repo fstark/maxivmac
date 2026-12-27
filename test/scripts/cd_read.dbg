@@ -1,0 +1,8 @@
+# Runs the program of cd_setup.dbg.  Prints the status (0, or 2 for an error), and the first
+# long that was read.
+set *0x310000.l = 0
+set *0x300142.l = 0xffff0000
+set pc = 0x300000
+wait for 1s
+print (0x300142).w
+print (0x310000).l

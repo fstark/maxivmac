@@ -84,6 +84,8 @@ private:
 	friend bool IsDiskMounted(const std::string &path);
 };
 
+// Why the path can't be a disk image, or an empty string
+std::string WhyNotADiskFile(const std::string &path);
 // False if the path can't be a disk image: the user is told why, unless there is no such
 // file and that is fine.
 bool IsDiskFile(const std::string &path, bool silentIfMissing);

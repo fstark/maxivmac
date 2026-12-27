@@ -1,5 +1,5 @@
 /*
-	scsi_disks.cpp — the disk images that the Mac sees as SCSI hard disks
+	scsi_disks.cpp — the devices on the SCSI bus of the Mac
 */
 
 #include "platform/common/scsi_disks.h"
@@ -7,6 +7,7 @@
 #include "core/rig.h"
 #include "devices/scsi.h"
 #include "devices/scsi_disk.h"
+#include "platform/common/cd_drives.h"
 #include "platform/common/disk_image.h"
 
 #include <algorithm>
@@ -16,8 +17,9 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 
-/* Why this Mac can't have SCSI disks, or an empty string */
+/* Why this Mac can't have SCSI devices, or an empty string */
 static std::string WhyNoScsi(MacModel model)
 {
 	const std::string name = ModelToString(model);
@@ -82,14 +84,8 @@ static std::string WhyNotAScsiDisk(const DiskImage &image)
 	return "it has no driver descriptor, which every hard disk of a Mac starts with";
 }
 
-bool AttachScsiDisk(int id, const std::string &path)
+static bool AttachDisk(int id, const std::string &path)
 {
-	const std::string option = "--scsi" + std::to_string(id);
-	if (const std::string reason = WhyNoScsi(g_rig->config().model); !reason.empty())
-	{
-		NoteDiskProblem(option + " can't be used: " + reason + ".");
-		return false;
-	}
 	const std::shared_ptr<DiskImage> image = DiskImage::open(path);
 	if (!image) return false;
 	if (const std::string reason = WhyNotAScsiDisk(*image); !reason.empty())
@@ -109,4 +105,20 @@ bool AttachScsiDisk(int id, const std::string &path)
 	g_rig->findDevice<SCSIDevice>()->attachTarget(
 		id, std::make_unique<ScsiDisk>(id, std::move(medium)));
 	return true;
+}
+
+bool AttachScsiDevice(int id, const std::string &what)
+{
+	if (const std::string reason = WhyNoScsi(g_rig->config().model); !reason.empty())
+	{
+		NoteDiskProblem("--scsi" + std::to_string(id) + " can't be used: " + reason + ".");
+		return false;
+	}
+	static constexpr std::string_view kCd = "cd:";
+	if (!what.starts_with(kCd)) return AttachDisk(id, what);
+	AttachCdDrive(id);
+	const std::string path = what.substr(kCd.size());
+	const std::string problem = path.empty() ? "" : InsertDisc(id, path);
+	if (!problem.empty()) NoteDiskProblem(problem);
+	return problem.empty();
 }

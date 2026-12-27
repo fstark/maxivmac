@@ -1,0 +1,33 @@
+# The Mac reads a disc, and the user changes it.  "expect" lines: the status, then the start
+# of the block.  After each change, the first command is an error, which tells the Mac.
+source cd_setup.dbg
+guest cd list
+# a.iso
+source cd_read.dbg
+# expect 0
+# expect 41414141
+guest cd eject 3
+source cd_read.dbg
+# expect 2
+# expect 0
+guest cd insert 3 b.iso
+source cd_read.dbg
+# expect 2
+# expect 0
+source cd_read.dbg
+# expect 0
+# expect 42424242
+# without ejecting it first
+guest cd insert 3 a.iso
+source cd_read.dbg
+# expect 2
+# expect 0
+source cd_read.dbg
+# expect 0
+# expect 41414141
+# PREVENT ALLOW MEDIUM REMOVAL: the Mac uses the disc
+set *0x300100.l = 0x1E000000
+source cd_read.dbg
+# expect 0
+# expect 0
+guest cd insert 3 b.iso

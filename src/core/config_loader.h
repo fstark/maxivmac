@@ -23,7 +23,7 @@ struct LaunchConfig
 	bool modelExplicit = false; // true only if --model was passed
 	std::string romPath;
 	std::vector<std::string> diskPaths;
-	std::array<std::string, 7> scsiDisks; // --scsiN=PATH, by ID.  Empty: none
+	std::array<std::string, 7> scsiDevices; // --scsiN=PATH or cd:PATH, by ID.  Empty: none
 	uint32_t ramMB = 0;	  // 0 = use model default
 	uint16_t screenW = 0; // 0 = use model default
 	uint16_t screenH = 0;
