@@ -76,6 +76,24 @@ static void read_long_double(uint32_t addr, myfpr *r)
 	myfp_FromExtendedFormat(r, v2, v1, v0);
 }
 
+/*
+	A mantissa can have leading zeros: the 68881 accepts such an operand, and
+	normalizes it.  SANE relies on it to load a 64-bit integer, with the
+	exponent that makes its lowest bit worth 1.  The library below doesn't
+	know these numbers, and would give 0 or a NaN.
+*/
+static void NormalizeOperand(myfpr *r)
+{
+	const int exponent = r->high & 0x7FFF;
+	const bool isNumber = exponent != 0 && exponent != 0x7FFF;
+	if (!isNumber) return;
+
+	const int shift = std::min(std::countl_zero(static_cast<uint64_t>(r->low)), exponent - 1);
+	r->low <<= shift;
+	const bool isNormal = (r->low >> 63) != 0;
+	r->high = (r->high & 0x8000) | (isNormal ? exponent - shift : 0);
+}
+
 static void write_long_double(uint32_t addr, myfpr *xx)
 {
 	uint16_t v2;
@@ -1050,6 +1068,7 @@ static void DoCodeFPU_GenOpEA(uint16_t word2)
 			else
 			{
 				read_long_double(V_regs.ArgAddr.mem, &source);
+				NormalizeOperand(&source);
 				DoCodeFPU_GenOp(word2, &source);
 			}
 			break;
