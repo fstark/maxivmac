@@ -19,6 +19,8 @@
 #include "core/state_recorder.hpp"
 #include "core/abnormal_ids.h"
 
+#include <algorithm>
+#include <bit>
 #include <utility>
 #include <cinttypes>
 #include <cstdio>

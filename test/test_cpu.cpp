@@ -78,10 +78,10 @@ struct Result
 class BareMachine
 {
 public:
-	explicit BareMachine(bool is68020)
+	explicit BareMachine(bool is68020, bool hasFpu = false)
 	{
 		config_.use68020 = is68020;
-		config_.emFPU = false;
+		config_.emFPU = hasFpu;
 		config_.emMMU = false;
 
 		att_.Access = kATTA_readwritereadymask;
@@ -752,4 +752,54 @@ TEST_CASE("cpu: with an odd stack a 68000 halts until a reset")
 	/* A 68020 accepts an odd stack */
 	BareMachine two(true);
 	CHECK(two.begin().setA(7, 0x1F01).op({0x3F00}).run().exception == 0);
+}
+
+TEST_CASE("fpu: an operand whose mantissa has leading zeros is a normal number")
+{
+	struct
+	{
+		uint32_t in[3], out[3];
+	} const cases[] = {
+		/* Integers, as SANE loads them */
+		{{0x403E0000, 0, 1}, {0x3FFF0000, 0x80000000, 0}},
+		{{0x403E0000, 0, 204927}, {0x40100000, 0xC81FC000, 0}},
+		{{0xC03E0000, 0, 204927}, {0xC0100000, 0xC81FC000, 0}},
+		{{0x403E0000, 0x00000001, 0x00000001}, {0x401F0000, 0x80000000, 0x80000000}},
+		{{0x403E0000, 0, 0}, {0, 0, 0}},
+		{{0xC03E0000, 0, 0}, {0x80000000, 0, 0}},
+		/* Those that were fine already */
+		{{0x40100000, 0xC81FC000, 0}, {0x40100000, 0xC81FC000, 0}},
+		{{0x7FFF0000, 0, 0}, {0x7FFF0000, 0, 0}},
+		/* Too small to be normal */
+		{{0x00020000, 0x10000000, 0}, {0x00000000, 0x20000000, 0}},
+	};
+	for (const auto &[in, out] : cases)
+	{
+		CAPTURE(in[0]);
+		CAPTURE(in[2]);
+		BareMachine m(true, true);
+		for (uint32_t i = 0; i < 3; i++)
+			m.long_(kData + 4 * i, in[i]);
+		/* FMOVE.X (A0)+,FP0 ; FMOVE.X FP0,(A0) ; MOVEM.L (A0),D0-D2 */
+		Result r =
+			m.begin().setA(0, kData).op({0xF218, 0x4800, 0xF210, 0x6800, 0x4CD0, 0x0007}).run();
+		REQUIRE(r.exception == 0);
+		for (int i = 0; i < 3; i++)
+			CHECK(r.d[i] == out[i]);
+	}
+}
+
+TEST_CASE("fpu: arithmetic on an operand whose mantissa has leading zeros")
+{
+	BareMachine m(true, true);
+	m.long_(kData, 0x403E0000);
+	m.long_(kData + 8, 204927);
+	/* FMOVE.X (A0),FP0 ; FMUL.X (A0),FP0 ; FDIV.L D1,FP0 ; FMOVE.L FP0,D0 */
+	Result r = m.begin()
+				   .setA(0, kData)
+				   .setD(1, 204927)
+				   .op({0xF210, 0x4800, 0xF210, 0x4823, 0xF201, 0x4020, 0xF200, 0x6000})
+				   .run();
+	REQUIRE(r.exception == 0);
+	CHECK(r.d[0] == 204927);
 }
