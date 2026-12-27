@@ -258,7 +258,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | RTC and PRAM | Partial | Persistence, real time |
 | FPU | Partial | See CPU-10 |
 | PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
-| SCSI | Partial | Formatting, CD-ROM: see [SCSI.md](features/SCSI.md) |
+| SCSI | Partial | CD-ROM: see [SCSI.md](features/SCSI.md) |
 | IWM | Stub | Real floppy I/O, copy-protected disks |
 | PMMU / 68030 | Absent | Needed for the IIx, IIcx and SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) |
 

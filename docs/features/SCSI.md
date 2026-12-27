@@ -2,9 +2,9 @@
 
 What we want from SCSI, and what we know about getting there.
 
-**Status:** steps 1 to 3 of the [order](#8-order) are done: the chip, and a hard disk that the
-Plus, SE, SE FDHD, Classic and Mac II start from. It is on the command line only: `--scsi0=PATH`
-to `--scsi6=PATH`.
+**Status:** steps 1 to 4 of the [order](#8-order) are done: the chip, a hard disk that the Plus,
+SE, SE FDHD, Classic and Mac II start from, and blank disks that the Mac formats. It is on the
+command line only: `--scsi0=PATH` to `--scsi6=PATH`.
 
 ---
 
@@ -17,7 +17,7 @@ maxivmac --model=MacPlus --scsi0=disk.img
 
 The number is the SCSI ID. The image must be a whole disk, as [`imgutil`](../IMGUTIL.md) makes
 them, with Apple's driver in it: the Mac loads the driver from there. All its HFS partitions
-appear.
+appear. It can also be [a blank disk](#a-blank-disk).
 
 | | |
 |---|---|
@@ -25,10 +25,38 @@ appear.
 | When the image is written | When the emulator ends. Everything in [COW.md](COW.md) applies, `--discard-disks` too |
 | With `.Sony` disks | The Mac tries those first. It ejects one that it can't start from, even a data disk: add it once the Mac runs |
 | Several partitions | The startup volume appears first. In 7.1, the others can come over 10 s later: the driver announces them once the Finder runs |
-| Refused | Macs without SCSI, an image without a driver descriptor, such as a plain volume, and a read-only file |
+| Refused | Macs without SCSI, an image that is neither blank nor starts with a driver descriptor, such as a plain volume, and a read-only file |
 
 A **read-only file** is refused because Apple's driver never asks whether a disk is locked. The
 Mac would seem to write to it, and lose everything. `--discard-disks` works with one.
+
+### A blank disk
+
+```sh
+imgutil mkblank 100M new.img
+maxivmac --model=MacII system.hfs "Disk Tools.dsk" --scsi0=new.img
+```
+
+Open **Apple HD SC Setup** in the Mac, and click *Initialize*. It formats the disk, writes Apple's
+driver, and makes one volume. Copy a System Folder to it, and the Mac can start from it. *Partition*
+makes other partitions.
+
+| Version of the tool | Comes with | Largest disk |
+|---|---|---|
+| 2.0.3 | 6.0.8, *Utilities 1* | 1 GB |
+| 7.0.1 | 7.0.1.1, *Disk Tools* | 1 GB |
+| 7.1 | 7.1, *Disk Tools* | 1 GB |
+| 7.3.5 | 7.5.3, *Disk Tools 1*. It only runs in System 7.5 | 2 GB tested |
+
+- **The limit of 1 GB** is in the old tools: they check the disk with READ(6), which can't go
+  further. On a larger one, they say "Format verification failed".
+- **At the speed of a real Mac,** the old tools read 100 MB in 90 s on a Mac II, and in 7 minutes
+  on a Plus. The one of 7.5.3 takes 4 s: it lets the disk check itself.
+- **On the host,** a blank image takes no room where the file system allows it, and a format adds
+  2 to 11 MB, depending on the disk and the tool. Until the emulator ends, that is in the
+  [COW file](COW.md).
+- **If the emulator is killed in the middle of a format,** the next start works. The disk is blank
+  again, or has a volume that the Finder calls damaged and offers to initialize.
 
 The other disks go through the ROM's floppy driver (`.Sony`), which we patch: the Mac sees each
 image as a big floppy. In a partitioned image, only the first HFS partition is used.
@@ -136,13 +164,22 @@ the same, and its buffer is part of its state. Which devices are attached isn't 
 | Commands | Who sends them |
 |---|---|
 | READ(6), READ(10), WRITE(10) | The ROMs, Apple's driver, and Systems 6.0.8 and 7.1. That is all they use to start, write and restart |
-| TEST UNIT READY, REQUEST SENSE, INQUIRY, WRITE(6), READ CAPACITY, MODE SENSE(6) | Nobody yet. Every disk has them |
+| TEST UNIT READY, INQUIRY, READ CAPACITY, WRITE(6), REQUEST SENSE | Apple HD SC Setup |
+| MODE SENSE(6), pages 1, 3 and $30 | Apple HD SC Setup. It refuses a disk whose page $30 doesn't say `APPLE COMPUTER, INC.` |
+| MODE SELECT(6), FORMAT UNIT | Apple HD SC Setup, to format |
+| VERIFY(10) | Apple HD SC Setup of 7.5.3, after a format |
 | Any other | An error: CHECK CONDITION, then "illegal request" |
 
 - `--diag=scsi` shows every command, and the errors.
 - **An error of the host**, such as a full disk, is a medium error for the Mac, and a message
   for the user.
-- MODE SENSE gives the size of the disk, but none of the pages with more details.
+- **MODE SENSE:** the values in pages 1 and 3 are 0, except the size of the blocks. Nothing needed
+  the others.
+- **MODE SELECT** is accepted and forgotten, but blocks of another size than 512 bytes are refused.
+- **FORMAT UNIT does nothing:** all the blocks are good, and they keep what they had, as the
+  standard allows. So it costs nothing in the COW file. The tool then erases and writes what it
+  needs. A list of bad blocks is refused.
+- **READ BUFFER** is refused. The tool asks for it first, and goes on without it.
 
 ### Fast reads and writes
 
@@ -167,7 +204,7 @@ end of DMA mode. It doesn't after a read. Without this, a Plus hangs at its firs
 | Parity | Never an error |
 | Messages, except IDENTIFY, ABORT and BUS DEVICE RESET | Ignored, not refused. Those of several bytes are read as several messages |
 | Commands of more than 16 bytes | Cut to 16 |
-| Interrupts | The chip computes its two lines, but they go nowhere. On a real Mac II they go to VIA2, but the ROM, 6.0.8 and 7.1 never enable them |
+| Interrupts | The chip computes its two lines, but they go nowhere. On a real Mac II they go to VIA2, but the ROM, 6.0.8, 7.1 and 7.5.3 never enable them |
 | Bus errors, on the Mac II | See section 5 |
 
 **To check with real drivers:** the chip sets "end of DMA" when the phase changes during a fast
@@ -187,7 +224,8 @@ transfer. The data sheet ties that bit to another signal.
 
 ### Mac II
 
-What its ROM, Apple's driver, and Systems 6.0.8 and 7.1 use:
+What its ROM, Apple's driver, and Systems 6.0.8, 7.1 and 7.5.3 use. It starts from a SCSI disk with
+all three:
 
 | Address | What for | Sizes |
 |---|---|---|
@@ -228,8 +266,6 @@ The IIx, IIcx and SE/30 need a 68030 first
   down. A tool in the Mac can ask the emulator to stop at the last one. SCSI disks don't count,
   so they don't prevent it. But with SCSI disks only, nothing is ejected, and a compact Mac stays
   at "You may now switch off your Macintosh". The disks are flushed when the user quits.
-- **Apple's formatting tool** is known to refuse drives that Apple didn't sell. Snow answers
-  a special request (MODE SENSE, page `$30`) with `APPLE COMPUTER, INC.`. To be tested.
 
 ---
 
@@ -253,7 +289,7 @@ licence, and can be used. Check the header of each file before taking anything.
 1. The bus, from the fork: done.
 2. A hard disk, for the 68000 Macs: done. [`imgutil`](../IMGUTIL.md) makes the images.
 3. The Mac II: done.
-4. Blank disks and formatting.
+4. Blank disks and formatting: done.
 5. CD-ROM, and changing it while the Mac runs.
 6. Scanner.
 

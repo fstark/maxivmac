@@ -1,8 +1,9 @@
 /*
 	scsi_disk.h — a SCSI hard disk: the commands, but neither the chip nor the image.
 
-	It knows the commands that the ROMs, Apple's driver and the System send, and those
-	that every disk has.  Any other gets an error, as from a real disk, and shows with
+	It knows the commands that the ROMs, Apple's driver, the System and Apple HD SC Setup
+	send, and those that every disk has.  Any other gets an error, as from a real disk, and shows
+   with
 	--diag=scsi.
 */
 #pragma once
@@ -31,6 +32,7 @@ struct ScsiDiskMedium
 struct ScsiDiskState
 {
 	std::array<uint8_t, kScsiBlockSize> buffer;
+	uint8_t opcode;		 // of the last command
 	uint32_t block;		 // the one in the buffer
 	uint32_t blocksLeft; // of a read or a write, with the one in the buffer
 	uint8_t senseKey;	 // why the last command failed, for REQUEST SENSE
@@ -64,10 +66,14 @@ private:
 	scsi::Step answer(uint32_t size, uint32_t asked);
 	scsi::Step startTransfer(uint32_t block, uint32_t count, bool isWrite);
 	scsi::Step readBlock();
+	scsi::Step verify(std::span<const uint8_t> cdb);
 	scsi::Step inquiry(uint8_t lun, std::span<const uint8_t> cdb);
 	scsi::Step requestSense(uint8_t lun, uint32_t asked);
 	scsi::Step readCapacity();
 	scsi::Step modeSense(std::span<const uint8_t> cdb);
+	scsi::Step modeSelect(uint32_t size);
+	scsi::Step modeSelected();
+	scsi::Step formatUnit(std::span<const uint8_t> cdb);
 
 	int id_;
 	ScsiDiskMedium medium_;

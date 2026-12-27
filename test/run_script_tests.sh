@@ -1474,6 +1474,61 @@ run scsi_not_a_disk t_no_start 3 'it has no driver descriptor' \
 	"--model=MacPlus --scsi0=$DIR/test/run_script_tests.sh"
 run scsi_missing t_no_start 3 "'nope.img' can't be opened: No such file" \
 	"--model=MacPlus --scsi3=nope.img"
+# A blank disk next to the startup disk: the Mac starts as usual, and leaves it alone
+"$imgutil" mkblank 20M "$WORK/blank.img" >/dev/null || echo "ERROR: imgutil can't make blank.img"
+t_scsi_blank() {
+	begin "$1" boot_wait
+	cp "$DISK" "$T/cwd/disk.hfs"
+	emu "$MODEL" boot_wait --unthrottled --diag=scsi disk.hfs
+	expect_rc 0
+	expect_out '^\[SCSI\] ID 0: 08 .*, READ(6)$'
+	cmp -s "$ORIGINAL" "$IMAGE" || fail "the blank disk was written"
+	expect_no_changes
+	end
+}
+run scsi_blank-MacPlus with_scsi "$WORK/blank.img" t_scsi_blank
+run scsi_blank-MacII on MacII with_scsi "$WORK/blank.img" t_scsi_blank
+
+# What is left when Apple's tool is stopped while it erases an old partition map: the first
+# blocks are erased, and two entries of the map aren't
+{ head -c 1536 /dev/zero && tail -c +1537 "$WORK/two.img" | head -c 1024 &&
+	head -c 1000448 /dev/zero; } >"$WORK/erased.img"
+run scsi_blank_erased with_scsi "$WORK/erased.img" t_scsi_blank
+
+# Almost blank: something in the first blocks, a volume without its first two blocks, and
+# nothing at all
+{ head -c 20000 /dev/zero && echo something && head -c 45004 /dev/zero; } >"$WORK/almost.img"
+run scsi_blank_almost t_no_start 3 'it has no driver descriptor' \
+	"--model=MacPlus --scsi0=$WORK/almost.img"
+{ head -c 1024 /dev/zero && tail -c +1025 "$WORK/tools.hfs"; } >"$WORK/no_boot.hfs"
+run scsi_blank_volume t_no_start 3 'can.t be a SCSI disk: it is a volume' \
+	"--model=MacPlus --scsi0=$WORK/no_boot.hfs"
+: >"$WORK/empty.img"
+run scsi_blank_empty t_no_start 3 'it has no driver descriptor' \
+	"--model=MacPlus --scsi0=$WORK/empty.img"
+cp "$WORK/blank.img" "$WORK/blank_locked.img" && chmod a-w "$WORK/blank_locked.img"
+run scsi_blank_read_only t_no_start 3 'the file is read-only' \
+	"--model=MacPlus --scsi0=$WORK/blank_locked.img"
+
+t_mkblank() {
+	begin "$1" short no-disk
+	[ "$(wc -c <"$WORK/blank.img")" -eq 20971520 ] || fail "not 20 MB"
+	"$imgutil" mkblank 5G "$T/large.img" >"$T/out.txt" 2>&1 # over 32 bits
+	[ "$(wc -c <"$T/large.img")" -eq 5368709120 ] || fail "not 5 GB"
+	rm -f "$T/large.img"
+	echo mine >"$T/mine.img"
+	"$imgutil" mkblank 1M "$T/mine.img" >"$T/out.txt" 2>&1 && fail "a file was replaced"
+	expect_out 'cannot create'
+	[ "$(cat "$T/mine.img")" = mine ] || fail "a file was changed"
+	for size in 100 0M 1025G 5K M -1M; do
+		"$imgutil" mkblank "$size" "$T/new.img" >"$T/out.txt" 2>&1 && fail "size $size accepted"
+		expect_out 'the size must be'
+	done
+	[ ! -e "$T/new.img" ] || fail "a file was made"
+	end
+}
+run mkblank t_mkblank
+
 cp "$WORK/two.img" "$WORK/twice.img"
 run scsi_twice t_no_start 3 'is already in use' \
 	"--model=MacPlus --scsi0=$WORK/twice.img --scsi1=$WORK/twice.img"

@@ -9,6 +9,7 @@
 #include "devices/scsi_disk.h"
 #include "platform/common/disk_image.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -36,6 +37,24 @@ static std::string WhyNoScsi(MacModel model)
 	}
 }
 
+/* A new disk, that a tool in the Mac can format.  Apple's tool begins with erasing the
+   partition map from its start, so the end of an old one is fine too: that is what is left
+   when the emulator is killed there. */
+static bool IsBlank(const DiskImage &image)
+{
+	static constexpr uint32_t kBlocks = 64; // a driver can come after them
+	static constexpr std::array<uint8_t, 2> kMapEntry = {'P', 'M'};
+	std::array<uint8_t, kScsiBlockSize> block{};
+	for (uint32_t i = 0; i < kBlocks; i++)
+	{
+		if (image.read(uint64_t{i} * kScsiBlockSize, block) != block.size()) return false;
+		const bool isOldMap = i > 0 && std::ranges::equal(std::span(block).first(2), kMapEntry);
+		const bool isZeros = std::ranges::all_of(block, [](uint8_t b) { return b == 0; });
+		if (!isZeros && !isOldMap) return false;
+	}
+	return true;
+}
+
 /* Why the image can't be a SCSI disk, or an empty string */
 static std::string WhyNotAScsiDisk(const DiskImage &image)
 {
@@ -48,7 +67,7 @@ static std::string WhyNotAScsiDisk(const DiskImage &image)
 	static constexpr uint32_t kDriverDescriptor = 0x4552; // 'ER', the first block of a disk
 	static constexpr uint32_t kHfs = 0x4244;			  // 'BD', the third of a volume
 
-	const bool isDisk = signatureAt(0) == kDriverDescriptor;
+	const bool isDisk = signatureAt(0) == kDriverDescriptor || IsBlank(image);
 	const bool isRightSize =
 		image.size() % kScsiBlockSize == 0 && image.size() / kScsiBlockSize <= UINT32_MAX;
 	if (isDisk && !isRightSize) return "its size is wrong";
