@@ -1,0 +1,10 @@
+# One call for a sector at 64 KB, or for its drive.  Before it, the parameter block is set
+# up as in checkpoint_disks.dbg; the trap is at $300006 and the drive at $300056.  The
+# first long of the sector is at $310000.  Prints it, after the result of the call.
+set *0x300050.l = 0
+set *0x30006c.l = 0x00010001
+set *0x300070.l = 0
+set pc = 0x300000
+wait for 1s
+print (0x300050).w
+print (0x310000).l

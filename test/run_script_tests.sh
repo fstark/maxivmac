@@ -155,6 +155,8 @@ expect_rc() { [ "$RC" = "$1" ] || fail "exit status $RC, expected $1"; }
 expect_out() { grep -q "$1" "${2:-$T/out.txt}" || fail "output lacks: $1"; }
 expect_file() { [ -f "$1" ] || fail "missing file: $1"; }
 expect_no_file() { [ ! -e "$1" ] || fail "unexpected file: $1"; }
+cow_files() { find "$T/home" -name '*.cow'; }
+expect_no_changes() { [ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"; }
 
 end() {
 	if [ $OK = 1 ]; then
@@ -363,6 +365,7 @@ t_checkpoint() {
 	folders() { LC_ALL=C grep -a -o 'Empty Folder' "$1" | wc -l; }
 	cmp -s "$DISK" "$T/cwd/disk.hfs" && fail "the disk image was not written"
 	[ $(folders "$T/cwd/disk.hfs") -eq $(folders "$DISK") ] || fail "a folder is in the image"
+	expect_no_changes
 	end
 }
 not_on_windows 'no checkpoints' checkpoint t_checkpoint
@@ -396,6 +399,7 @@ t_checkpoint_server() {
 	RC=$?
 	expect_rc 7
 	expect_no_file "$T/s"
+	expect_no_changes
 	end
 }
 not_on_windows 'no checkpoints' checkpoint_server t_checkpoint_server
@@ -415,6 +419,7 @@ t_checkpoint_signals() {
 	RC=$?
 	expect_rc 143
 	expect_file "$T/killed.png"
+	expect_no_changes
 
 	emu_bg MacPlus checkpoint_server "$T/out2.txt"
 	wait_for "$T/out2.txt" '^Waiting .*(~100000' || fail "not waiting"
@@ -424,6 +429,7 @@ t_checkpoint_signals() {
 	sleep 0.5
 	kill -0 "$child" 2>/dev/null && fail "the emulator is still running after SIGTERM"
 	kill -0 "$orphan" 2>/dev/null && fail "the emulator outlived its keeper"
+	expect_no_changes
 	end
 }
 not_on_windows 'no checkpoints' checkpoint_signals t_checkpoint_signals
@@ -774,6 +780,7 @@ t_checkpoint_time_limit() {
 	expect_out '^Restored'
 	expect_out 'TIME LIMIT (3 s) (script waiting at line 3): screenshot saved'
 	expect_file "$T/time-limit.png"
+	expect_no_changes
 
 	# Blocked at a prompt
 	printf 'checkpoint\ndebugger\n' >"$T/prompt.dbg"
@@ -789,6 +796,7 @@ t_checkpoint_time_limit() {
 	[ "$(grep -c 'TIME LIMIT (2 s)' "$T/out.txt")" = 1 ] || fail "not one message"
 	sleep 0.2
 	kill -0 "$child" 2>/dev/null && { fail "the emulator is still running"; kill "$child"; }
+	expect_no_changes
 
 	printf 'checkpoint\n' >"$T/sound.dbg"
 	emu MacPlus sound --audio-out="$T/a.wav"
@@ -890,13 +898,11 @@ written() {
 		END { print bad ? "wrong" : n + 0 }'
 }
 
-cow_files() { find "$T/home" -name '*.cow'; }
-
 # expect_flushed: the image has what the Mac wrote, and nothing is left
 expect_flushed() {
 	n="$(written)"
 	[ "$n" != wrong ] && [ "$n" -ge "${1:-20}" ] || fail "$n sectors are in the image"
-	[ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"
+	expect_no_changes
 }
 
 # start_writing [args...]: the Mac writes, in the background, until it is stopped
@@ -1018,6 +1024,71 @@ t_disk_checkpoint() {
 	end
 }
 not_on_windows 'no checkpoints' disk_checkpoint t_disk_checkpoint
+
+# All the processes are killed, after going back.  The next run adds what came before the
+# first checkpoint, and until then the image was locked.
+t_disk_checkpoint_killed() {
+	begin disk_checkpoint_killed disk_write
+	cp "$SCRIPTS/short.dbg" "$T/"
+	printf '%s\n' 'print (0x310000).l' checkpoint 'wait for 1s' 'checkpoint "b"' 'wait for 1s' \
+		'restore "b"' 'wait for 1s' 'restore "1"' 'wait for 1s' 'checkpoint "c"' 'wait for 1s' \
+		'wait for 100000s' >>"$T/disk_write.dbg"
+	emu_bg MacPlus disk_write "$T/bg.txt" --disk-cost=off
+	wait_for "$T/bg.txt" '^Waiting .*(~100000' || fail "not waiting"
+	keeper="$(pgrep -P $BG)"
+	child="$(pgrep -P "$keeper")"
+	[ -n "$child" ] || fail "not three processes"
+	[ "$(cow_files | wc -l)" -eq 3 ] || fail "not three files: $(cow_files)"
+	emu MacPlus short
+	expect_rc 3
+	expect_out 'is already in use'
+	cmp -s "$DISK" "$T/cwd/disk.hfs" || fail "the image was written during the run"
+	kill -KILL $BG "$keeper" "$child"
+	wait $BG 2>/dev/null
+	sleep 0.2
+	emu MacPlus short
+	expect_rc 0
+	expect_out 'added the changes of the last run'
+	before="$(sed -n 's/^\$[0-9A-F]* (\([0-9]*\)).*/\1/p' "$T/bg.txt")"
+	expect_flushed
+	[ "$n" -le $((before + 1)) ] || fail "$n sectors in the image, $before before the checkpoint"
+	end
+}
+not_on_windows 'no checkpoints' disk_checkpoint_killed t_disk_checkpoint_killed
+
+# t_checkpoint_disks MODE NAME: the Mac writes numbers to two disks, and reads them after
+# going back.  Both disks are exactly as they were, and the Tool Disk stays locked.
+t_checkpoint_disks() {
+	begin "$2" checkpoint_disks
+	cp "$SCRIPTS/disk_op.dbg" "$T/"
+	cp "$DIR/extras/utils/importfl-1.2.2.dsk" "$T/cwd/two.dsk"
+	mkdir -p "$T/data"
+	cp -R "$DIR/data/debug" "$DIR/data/roms" "$DIR/data/system" "$T/data/"
+	chmod 644 "$T/data/system/tools.hfs" "$T/cwd/two.dsk"
+	[ "$1" = flush ] || discard=--discard-disks
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --unthrottled ${discard:-} \
+		--datadir="$T/data" --dbg-script="$T/checkpoint_disks.dbg" \
+		disk.hfs two.dsk ../data/system/tools.hfs </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	# The number at the end of each line of the script that says "expect"
+	want="$(sed -n 's/^# expect //p' "$T/checkpoint_disks.dbg" | tr '\n' ' ')"
+	got="$(sed -n 's/^\$\([0-9A-F]*\) (.*/\1/p' "$T/out.txt" | sed 's/^0*//; s/^$/0/' | tr '\n' ' ')"
+	[ "$got" = "$want" ] || fail "read '$got' instead of '$want'"
+	number() { od -An -tx1 -j 65536 -N 4 "$1" | tr -d ' '; }
+	if [ "$1" = flush ]; then
+		[ "$(number "$T/cwd/disk.hfs")" = 000000a1 ] || fail "wrong number in disk.hfs"
+		[ "$(number "$T/cwd/two.dsk")" = 000000a2 ] || fail "wrong number in two.dsk"
+	else
+		cmp "$DISK" "$T/cwd/disk.hfs" || fail "disk.hfs was written"
+		cmp "$DIR/extras/utils/importfl-1.2.2.dsk" "$T/cwd/two.dsk" || fail "two.dsk was written"
+	fi
+	cmp "$DIR/data/system/tools.hfs" "$T/data/system/tools.hfs" || fail "the Tool Disk was written"
+	expect_no_changes
+	end
+}
+not_on_windows 'no checkpoints' checkpoint_disks-flush t_checkpoint_disks flush
+not_on_windows 'no checkpoints' checkpoint_disks-discard t_checkpoint_disks discard
 
 # t_disk_refused CHANGE TEXT NAME: CHANGE is done to the image after a crash.  Without a
 # window, there is only a message.
@@ -1146,7 +1217,7 @@ run disk_copy-killed t_disk_copy killed
 # expect_untouched [IMAGE]: not one byte is different, and nothing is left
 expect_untouched() {
 	cmp "$DISK" "${1:-$T/cwd/disk.hfs}" || fail "the image was written"
-	[ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"
+	expect_no_changes
 }
 
 t_discard_restart() {
@@ -1294,7 +1365,7 @@ t_tool_disk() {
 		expect_out '"tools.hfs" is always locked'
 	done
 	cmp "$DIR/data/system/tools.hfs" "$tools" || fail "the Tool Disk was written"
-	[ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"
+	expect_no_changes
 	end
 }
 run tool_disk t_tool_disk
