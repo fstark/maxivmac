@@ -52,9 +52,10 @@ trap 'rm -rf "$TMPBOOT"; rm -f "$TMPREADME" "$INIT_DIR/maxivmac INIT.bin" "$TOOL
 # Work on a temporary file: the emulator never lets the Mac write to $OUTPUT
 DISK="$TMPBOOT/tools.hfs"
 
-# Create 800K blank image and format as HFS
+# Create 800K blank image and format as HFS.  The version is in the README: with it, the
+# name could be longer than the 27 characters that HFS allows.
 dd if=/dev/zero of="$DISK" bs=1024 count=800 2>/dev/null
-hformat -l "maxivmac Tools $VERSION" "$DISK"
+hformat -l "maxivmac Tools" "$DISK"
 
 # Convert README: LF -> CR, substitute version
 sed "s/%%VERSION%%/$VERSION/" "$TOOLDISK_DIR/README" | tr '\n' '\r' > "$TMPREADME"
@@ -107,5 +108,5 @@ cp "$DISK" "$OUTPUT"
 chmod 444 "$OUTPUT"
 
 echo "Tool Disk built: $OUTPUT"
-echo "  Volume: maxivmac Tools $VERSION"
+echo "  Volume: maxivmac Tools, version $VERSION"
 echo "  Contents: README, maxivmac INIT, ImportFl, ExportFl"

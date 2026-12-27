@@ -34,7 +34,8 @@ The README includes:
 ## Disk Image
 
 - Format: 800KB HFS
-- Volume name: `maxivmac Tools <version>` (e.g. `maxivmac Tools v1.2.3`)
+- Volume name: `maxivmac Tools`.  The version is in the README: HFS allows 27 characters, too
+  few for a version such as `v0.1.0-alpha.1-52-g5115bf9`
 - Created from scratch at build time using `hformat` + `hcopy`
 - Always locked for the Mac, whatever the permissions of the file, see
   [below](#always-locked)
@@ -76,7 +77,7 @@ will be additional inputs.
 ```bash
 # 1. Create fresh 800K HFS image, as a temporary file
 dd if=/dev/zero of=/tmp/tools.hfs bs=1024 count=800
-hformat -l "maxivmac Tools $VERSION" /tmp/tools.hfs
+hformat -l "maxivmac Tools" /tmp/tools.hfs
 
 # 2. Convert AppleDouble files to MacBinary via ad2bin
 ad2bin "macsrc/init/maxivmac INIT"
