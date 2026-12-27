@@ -172,6 +172,21 @@ TEST_CASE("SCSI disk: MODE SELECT, as Apple HD SC Setup sends it")
 	CHECK(disk.written.size() == 1);
 }
 
+TEST_CASE("SCSI disk: VERIFY reads the blocks, and sends nothing")
+{
+	Disk disk;
+	const Bytes verify{0x2F, 0, 0, 0, 1, 0, 0, 2, 0, 0}; // 512 blocks from $100
+	const auto [status, data] = disk.run(verify);
+	CHECK(status == Status::Good);
+	CHECK(data.empty());
+	disk.badBlock = 0x2FF; // the last of them
+	disk.checkFails(verify, 3, 0x11);
+	disk.badBlock = 0x300;
+	CHECK(disk.run(verify).status == Status::Good);
+	disk.checkFails({0x2F, 0, 0, 0, 3, 0, 0, 2, 0, 0}, 5, 0x21); // past the end
+	disk.checkFails({0x2F, 2, 0, 0, 1, 0, 0, 0, 1, 0}, 5, 0x24); // with data to compare
+}
+
 TEST_CASE("SCSI disk: FORMAT UNIT changes no block")
 {
 	Disk disk;

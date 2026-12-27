@@ -35,6 +35,7 @@ enum Opcode : uint8_t
 	kReadCapacity = 0x25,
 	kRead10 = 0x28,
 	kWrite10 = 0x2A,
+	kVerify10 = 0x2F,
 };
 
 const char *CommandName(uint8_t opcode)
@@ -63,6 +64,8 @@ const char *CommandName(uint8_t opcode)
 			return "READ(10)";
 		case kWrite10:
 			return "WRITE(10)";
+		case kVerify10:
+			return "VERIFY(10)";
 		default:
 			return "not emulated";
 	}
@@ -147,6 +150,8 @@ Step ScsiDisk::command(uint8_t lun, std::span<const uint8_t> cdb)
 		case kRead10:
 		case kWrite10:
 			return startTransfer(Get32(cdb.subspan(2)), Get16(cdb.subspan(7)), opcode == kWrite10);
+		case kVerify10:
+			return verify(cdb);
 		case kReadCapacity:
 			return readCapacity();
 		case kModeSense6:
@@ -178,6 +183,17 @@ Step ScsiDisk::readBlock()
 	if (!medium_.read(state_.block, state_.buffer))
 		return failAtBlock({3, 0x11, "the host can't read this block"});
 	return {Step::DataIn, kScsiBlockSize, Status::Good};
+}
+
+/* Reads the blocks, and sends nothing */
+Step ScsiDisk::verify(std::span<const uint8_t> cdb)
+{
+	const bool hasData = (cdb[1] & 2) != 0;
+	if (hasData) return fail({5, 0x24, "it doesn't compare with what the Mac has"});
+	Step step = startTransfer(Get32(cdb.subspan(2)), Get16(cdb.subspan(7)), false);
+	while (step.kind == Step::DataIn)
+		step = dataInDone();
+	return step;
 }
 
 Step ScsiDisk::dataInDone()
