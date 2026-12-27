@@ -126,6 +126,14 @@ with_scsi() {
 	"$@"
 }
 
+# on MODEL FUNCTION [args...]: a test for this Mac, instead of a MacPlus
+MODEL=MacPlus
+on() {
+	MODEL="$1"
+	shift
+	"$@"
+}
+
 # emu MODEL SCRIPT [args...]: run headless from $T/cwd, output in $T/out.txt,
 # exit status in $RC
 emu() {
@@ -927,7 +935,7 @@ expect_flushed() {
 # start_writing [args...]: the Mac writes, in the background, until it is stopped
 start_writing() {
 	echo 'wait for 100000s' >>"$T/disk_write.dbg"
-	emu_bg MacPlus disk_write "$T/out.txt" --disk-cost=off "$@"
+	emu_bg "$MODEL" disk_write "$T/out.txt" --disk-cost=off "$@"
 	wait_for "$T/out.txt" '^Waiting .*(~100000' || fail "not writing"
 	sleep 0.5
 	cmp -s "$ORIGINAL" "$IMAGE" || fail "the image was written during the run"
@@ -947,7 +955,7 @@ kill_writing() {
 t_disk_killed() {
 	begin "$1" disk_write
 	kill_writing
-	emu MacPlus short
+	emu "$MODEL" short
 	expect_rc 0
 	expect_out 'added the changes of the last run'
 	expect_flushed
@@ -1034,7 +1042,7 @@ t_disk_checkpoint() {
 	begin "$1" disk_write
 	printf '%s\n' 'print (0x310000).l' checkpoint 'wait for 2s' 'print (0x310000).l' restore \
 		'wait for 2s' 'print (0x310000).l' >>"$T/disk_write.dbg"
-	emu MacPlus disk_write --disk-cost=off
+	emu "$MODEL" disk_write --disk-cost=off
 	expect_rc 0
 	expect_flushed
 	set -- $(sed -n 's/^\$[0-9A-F]* (\([0-9]*\)).*/\1/p' "$T/out.txt")
@@ -1366,25 +1374,28 @@ done
 cp "$DIR/data/system/tools.hfs" "$WORK/tools.hfs"
 "$imgutil" mkdisk "$DISK" "$WORK/tools.hfs" -o "$WORK/two.img" >/dev/null
 
-# t_scsi_restart MODEL PICTURE NAME: the Mac starts from its SCSI disk, with no other,
+# t_scsi_restart MODEL PICTURE ARGS NAME: the Mac starts from its SCSI disk, with no other,
 # writes a file, restarts, and finds it.  Then the image has it too, for the next run.
 t_scsi_restart() {
-	begin "$3" scsi_restart
+	begin "$4" scsi_restart
 	sed "s/PICTURE/$2/" "$SCRIPTS/scsi_restart.dbg" >"$T/scsi_restart.dbg"
-	emu "$1" scsi_restart --unthrottled
+	emu "$1" scsi_restart --unthrottled $3
 	expect_rc 0
 	expect_out "text match \"$2\""
 	expect_no_changes
 	printf 'wait text "%s" 120s\nexit 0\n' "$2" >"$T/again.dbg"
-	emu "$1" again --unthrottled
+	emu "$1" again --unthrottled $3
 	expect_rc 0
 	expect_no_changes
 	end
 }
 for model in MacPlus MacSE Classic; do
-	run scsi-$model-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart $model 'Screen 0'
-	run scsi-$model-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart $model 'Picture 1'
+	run scsi-$model-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart $model 'Screen 0' ''
+	run scsi-$model-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart $model 'Picture 1' ''
 done
+# In colours, System 6 can't save a picture of the screen
+run scsi-MacII-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart MacII 'Screen 0' --screen=640x480x1
+run scsi-MacII-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacII 'Picture 1' ''
 
 # The same tests as for the .Sony disks: every sector is there, or none
 run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed
@@ -1392,6 +1403,9 @@ run scsi_exit-exit with_scsi "$WORK/6.0.8.img" t_disk_exit 7 'exit 7\n' ''
 run scsi_exit-time_limit with_scsi "$WORK/6.0.8.img" t_disk_exit 124 'wait for 100000s\n' \
 	'--time-limit=6'
 not_on_windows 'no checkpoints' scsi_checkpoint with_scsi "$WORK/6.0.8.img" t_disk_checkpoint
+run scsi_killed-MacII on MacII with_scsi "$WORK/6.0.8.img" t_disk_killed
+not_on_windows 'no checkpoints' scsi_checkpoint-MacII \
+	on MacII with_scsi "$WORK/6.0.8.img" t_disk_checkpoint
 
 # number_at FILE OFFSET: the long there, as hex digits
 number_at() { od -An -tx1 -j "$2" -N 4 "$1" | tr -d ' '; }
@@ -1411,7 +1425,7 @@ t_scsi_and_sony() {
 	begin "$1" scsi_and_sony
 	cp "$SCRIPTS/disk_op.dbg" "$T/"
 	cp "$DISK" "$T/cwd/disk.hfs"
-	emu MacPlus scsi_and_sony --unthrottled disk.hfs
+	emu "$MODEL" scsi_and_sony --unthrottled disk.hfs
 	expect_rc 0
 	[ "$(grep -c '^  ([0-9]*,[0-9]*) "Macintosh"$' "$T/out.txt")" = 2 ] || fail "not two startup disks"
 	expect_out '^  ([0-9]*,[0-9]*) "maxivmac Tools"$'
@@ -1423,6 +1437,7 @@ t_scsi_and_sony() {
 	end
 }
 run scsi_and_sony with_scsi "$WORK/two.img" t_scsi_and_sony
+run scsi_and_sony-MacII on MacII with_scsi "$WORK/two.img" t_scsi_and_sony
 
 # The Mac shuts down, and the emulator stops although the SCSI disk is never ejected
 t_scsi_shutdown() {
@@ -1451,7 +1466,6 @@ run scsi_diag with_scsi "$WORK/6.0.8.img" t_scsi_diag
 
 disk="--scsi0=$WORK/6.0.8.img"
 run scsi_no_scsi t_no_start 3 "scsi0 can't be used: Mac512Ke has no SCSI" "--model=Mac512Ke $disk"
-run scsi_mac_ii t_no_start 3 "no SCSI disks for MacII yet" "--model=MacII $disk"
 run scsi_id t_no_start 2 "scsi0=PATH to --scsi6=PATH, not '--scsi7=x'" "--model=MacPlus --scsi7=x"
 run scsi_two_same_id t_no_start 2 "two disks for --scsi0" "--model=MacPlus $disk $disk"
 run scsi_volume t_no_start 3 'can.t be a SCSI disk: it is a volume.*"imgutil mkdisk"' \

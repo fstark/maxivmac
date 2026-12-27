@@ -255,7 +255,7 @@ void PrintUsage(const char *progname)
 			"                   disks is lost when it is closed\n"
 			"  --scsi0=PATH     A SCSI hard disk, at an ID from 0 to 6 (--scsi6=PATH): the image\n"
 			"                   of a whole disk, as \"imgutil mkdisk\" makes them.  For a\n"
-			"                   MacPlus, MacPlusKanji, MacSE, SEFDHD or Classic\n"
+			"                   MacPlus, MacPlusKanji, MacSE, SEFDHD, Classic or MacII\n"
 			"  --disk-cost=LATENCYms,RATE  Time of each disk read or write, e.g. 5ms,250 for\n"
 			"                   5 ms, then 250 KB/s (default: none).  \"off\" lets a script set\n"
 			"                   it later, with: set disk-cost 5ms,250\n"
