@@ -1,7 +1,7 @@
 # Media Assets Needed for README
 
-All assets below are referenced from `README.md` at the repo root using relative paths
-(`media/filename`).  Record the actual filename here once it is created.
+`README.md` doesn't show any of these yet.  Once an asset is created, add it to the README
+section it illustrates with a relative path (`media/filename`), and update its status here.
 
 ---
 
@@ -28,6 +28,7 @@ These are the hero differentiators listed in [docs/roadmap/ROADMAP.md](../docs/r
 | `demo-slip.gif` | Netscape 2.0 on the emulated Mac loading a retro web page over the host's internet via SLIP. | External dependency: blog must serve early-HTML pages. | **NEEDED** |
 | `demo-debugger.gif` | Set a breakpoint on a Toolbox trap, run, hit the breakpoint, step through a few instructions, inspect registers. | Use the `--debugger` flag startup. | **NEEDED** |
 | `demo-crt.gif` | Toggle the CRT post-process effect on/off via the overlay — scanlines, barrel distortion, corner vignette appear and disappear. | Short 5-s loop is fine. | **NEEDED** |
+| `demo-scripted-build.gif` | A script boots a Mac, compiles a project and shuts down, with nobody at the keyboard. | See [docs/features/SCRIPTING.md](../docs/features/SCRIPTING.md). | **NEEDED** |
 
 ---
 

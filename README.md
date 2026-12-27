@@ -2,12 +2,6 @@
 
 > Just works. Finally hackable.
 
-<!-- TODO: replace with actual logo once media/logo.png is created -->
-<!-- ![maxivmac logo](media/logo.png) -->
-
-<!-- TODO: add demo GIF/MP4 once media/demo-launcher.gif is created -->
-<!-- ![Launcher demo](media/demo-launcher.gif) -->
-
 ---
 
 ## What is maxivmac?
@@ -47,9 +41,6 @@ Or emulators fascinates you and you want to add a device, fix a bug, or extend t
 
 Look at models, hover for details, and click them to boot them. You can add models by creating a new ``.mac`` file, or completely skip that step via command line flags.
 
-<!-- ![Launcher](media/screenshot-launcher.png) -->
-> 📸 *Screenshot needed — see [media/MEDIA_NEEDED.md](media/MEDIA_NEEDED.md)*
-
 ---
 
 ### Transparent clipboard sync
@@ -57,9 +48,6 @@ Look at models, hover for details, and click them to boot them. You can add mode
 Copy on the host, paste in the guest — and vice versa — with no manual
 steps.  Supports both **text** (UTF-8 ↔ Mac OS Roman with automatic
 line-ending translation) and **images** (PICT ↔ PNG with alpha compositing).
-
-<!-- ![Clipboard demo](media/demo-clipboard.gif) -->
-> 🎬 *Demo needed — see [media/MEDIA_NEEDED.md](media/MEDIA_NEEDED.md)*
 
 ---
 
@@ -73,9 +61,6 @@ up to six drives simultaneously.  Unmount by dragging to the Trash. Add one by d
 maxivmac --shared ~/Documents --shared /tmp disk.img
 ```
 
-<!-- ![Shared drive demo](media/demo-shared-drive.gif) -->
-> 🎬 *Demo needed — see [media/MEDIA_NEEDED.md](media/MEDIA_NEEDED.md)*
-
 ---
 
 ### Dynamic Mac II video
@@ -83,9 +68,6 @@ maxivmac --shared ~/Documents --shared /tmp disk.img
 The Mac II supports resolutions up to 640×480 at depths from 1-bit
 monochrome up to 32-bit true color, switchable live from the Monitors
 control panel.  The host window resizes automatically.
-
-<!-- ![Mac II resolution demo](media/demo-macii-resolution.gif) -->
-> 🎬 *Demo needed — see [media/MEDIA_NEEDED.md](media/MEDIA_NEEDED.md)*
 
 ---
 
@@ -99,9 +81,6 @@ anything else that speaks MacTCP — on System 6.0.8 and a Mac Plus.
 maxivmac --serial-a=slip --slip-redir=tcp:8080:10.0.2.15:80 disk.img
 ```
 
-<!-- ![SLIP demo](media/demo-slip.gif) -->
-> 🎬 *Demo needed — see [media/MEDIA_NEEDED.md](media/MEDIA_NEEDED.md)*
-
 ---
 
 ### CRT post-process effect
@@ -110,9 +89,6 @@ Toggle a GLSL shader that adds scanline gaps, barrel (pincushion)
 distortion, and a corner vignette — the closest a flat panel gets to a
 vintage Trinitron.  Press **Ctrl** to open the overlay, then hit the CRT
 button.
-
-<!-- ![CRT effect](media/demo-crt.gif) -->
-> 🎬 *Demo needed — see [media/MEDIA_NEEDED.md](media/MEDIA_NEEDED.md)*
 
 ---
 
@@ -127,9 +103,6 @@ via `.dbg` script files.
 maxivmac --debugger --dbg-script=my_script.dbg disk.img
 ```
 
-<!-- ![Debugger](media/screenshot-debugger.png) -->
-> 📸 *Screenshot needed — see [media/MEDIA_NEEDED.md](media/MEDIA_NEEDED.md)*
-
 ---
 
 ### Scriptable builds
@@ -142,36 +115,40 @@ unattended in CI.
 maxivmac --dbg-script=build.dbg --verify=expected.golden disk.img
 ```
 
-<!-- ![Scripted build demo](media/demo-scripted-build.gif) -->
-> 🎬 *Demo needed — see [media/MEDIA_NEEDED.md](media/MEDIA_NEEDED.md)*
-
 ---
 
 ## Getting Started
 
-### macOS — Homebrew *(coming soon)*
-
-```sh
-brew install fstark/tap/maxivmac
-```
-
-### Windows — ZIP download *(coming soon)*
-
-Download the latest ZIP from the
-[Releases](https://github.com/fstark/maxivmac/releases) page, extract, and
-run `maxivmac.exe`.
-
-### Linux — build from source
+There are no packages to download yet: build maxivmac from source.
 
 ```sh
 git clone https://github.com/fstark/maxivmac.git
 cd maxivmac
+```
+
+**macOS** (with the Xcode command-line tools)
+
+```sh
+brew install cmake ninja sdl3
+./build-macos.sh
+```
+
+**Linux** (with CMake, Ninja and SDL3)
+
+```sh
 cmake --preset linux
 cmake --build --preset linux
 ```
 
-The binary will be at `bld/linux/maxivmac`.  See [docs/BUILDING.md](docs/BUILDING.md)
-for full build instructions.
+**Windows** (in an [MSYS2](https://www.msys2.org/) shell, with its compiler, CMake, Ninja and SDL3 packages)
+
+```sh
+cmake --preset windows
+cmake --build --preset windows
+```
+
+The binary is `bld/<preset>/maxivmac`, for example `bld/macos/maxivmac`.
+See [docs/BUILDING.md](docs/BUILDING.md) for dependencies and options.
 
 ---
 
@@ -239,21 +216,6 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 
 ---
 
-## Building from Source
-
-```sh
-# macOS
-./build-macos.sh          # equivalent to cmake --preset macos && cmake --build --preset macos
-
-# Linux / Windows
-cmake --preset linux      # or: windows
-cmake --build --preset linux
-```
-
-See [docs/BUILDING.md](docs/BUILDING.md) for dependencies and advanced options.
-
----
-
 ## License & Credits
 
 maxivmac is released under the **GNU General Public License v2** (inherited
@@ -274,25 +236,35 @@ The [recently discovered](https://web.archive.org/web/20250518175439/https://www
 
 ```
 src/
-├── core/           Core emulation: machine glue, main loop, endian, defaults
+├── core/           Core emulation: machine configuration, main loop, guest extensions
 ├── cpu/            Motorola 68000/68020 emulator and instruction tables
 ├── devices/        Hardware device emulation (VIA, SCC, IWM, SCSI, ADB, etc.)
-├── platform/       Platform backends (Cocoa, SDL, Win32, X11, etc.)
-│   └── common/     Shared platform code: OS glue, control mode, intl chars, etc.
-├── config/         Build configuration headers, language strings, Info.plist
-└── resources/      Application resources (icons)
+├── debugger/       68K debugger, scripting, breakpoints
+├── guest/          Reading the guest's memory, screen and dialogs
+├── storage/        Host files, AppleDouble, drive manager
+├── launcher/       Launcher data: machine pictures, snapshots
+├── platform/       The application: SDL3 and Dear ImGui, or headless
+│   └── common/     Shared platform code: event queue, keyboard map, disk I/O
+├── classic/        Classic Mac OS types, codes and dates
+├── config/         The .mac file format
+├── lang/           Type and global registries, used by the debugger
+└── util/           Utilities (MacRoman encoding, WAV writer, etc.)
 ```
-
-For detailed build instructions, see [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Contributing
 
-If you find any bugs and/or implement new features, please feel free to create a pull request. I will be more than happy to merge in any changes of general interest to keep Mini vMac alive and thriving.
+Bug reports, ideas and pull requests are welcome.
+[Open an issue](https://github.com/fstark/maxivmac/issues) to report a bug or discuss
+a larger change before you start on it.
 
-## Further reference:
-[Main development website](https://www.gryphel.com/)
+- [docs/BUILDING.md](docs/BUILDING.md) — how to build and run maxivmac
+- [docs/STYLE.md](docs/STYLE.md) and [docs/NAMING.md](docs/NAMING.md) — how the code is written
+- [docs/GLOSSARY.md](docs/GLOSSARY.md) — the project's terms
 
-[Mirror of main development website as of 05/25/22](https://minivmac.github.io/gryphel-mirror/index.html)
+## Further Reference
 
-[State of affairs](https://www.emaculation.com/forum/viewtopic.php?t=11570)
-
+- [docs/INSIGHTS.md](docs/INSIGHTS.md) — how the emulator is organised
+- [docs/features/DEBUGGER.md](docs/features/DEBUGGER.md) and
+  [docs/features/SCRIPTING.md](docs/features/SCRIPTING.md) — the debugger and its scripts
+- [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) — where the project is going
+- [maxivmac-disks](https://github.com/fstark/maxivmac-disks) — System disks and original floppies

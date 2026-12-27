@@ -46,7 +46,6 @@ src/
   lang/         — type_registry, global_registry  (debugger variable inspection)
   platform/     — app_main (entry), ImGui backend, Headless backend, EmulatorShell,
                   SDL keyboard/sound, screen_convert, platform_macos.mm
-  resources/    — App icons and resources
   storage/      — drive_manager, host_volume, appledouble, filename_encoding, text_convert,
                   icon_builder
   util/         — macroman.cpp/.h

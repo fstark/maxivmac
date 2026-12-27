@@ -9,6 +9,8 @@ src/devices/     — Hardware device emulation (VIA, SCC, IWM, SCSI, ADB, etc.)
 src/debugger/    — Interactive debugger, scripting, breakpoints
 src/guest/       — Guest memory introspection (dialog detection, etc.)
 src/storage/     — Host file system, AppleDouble, drive manager
+src/launcher/    — Launcher data: machine pictures, snapshots
+src/classic/     — Classic Mac OS types, codes and dates
 src/lang/        — Type registry and global registry
 src/platform/    — Platform backend (ImGui + SDL3 for windowing/audio)
   common/        — Shared platform code: event queue, keyboard map, disk I/O
