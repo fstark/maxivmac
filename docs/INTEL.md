@@ -224,6 +224,7 @@ against Apple's headers. All but one were written for our code, with the fork's 
 | Every failure exited with 1: wrong option 2, could not start 3, `wait` timed out 4 | `14766af` | `2c7d6e7`, same numbers |
 | A field that nothing read stopped the Windows ARM build | `3263fee` | `276fb5a` |
 | `<array>` and `<cerrno>` were used without being included | `504b01c` | `5b3e549` |
+| Disk Copy 4.2 images kept an old checksum if the emulator quit before the Mac was shut down (DEV-6) | `66196dd` | `b12cff3` |
 | The build needed `xxd` | `81e7648`, their commit | `0c54e8f` |
 
 #### To do
@@ -257,7 +258,6 @@ compiled. **Port** means doing the same by hand, because the code around it diff
 
 | # | Fault | Seen | Where | Plan |
 |---|---|:---:|---|---|
-| 22 | Disk Copy 4.2 images keep an old checksum if the emulator quits before the Mac is shut down (DEV-6) | | `disk_io.cpp`, `sony.cpp` | Write. See `b12cff3`, of 26 December |
 | 16 | Log formats from the Mac go to `snprintf` unchecked: odd ones are undefined, a huge width is slow | | `extn_clip.cpp:127` | **Pick** `c723270` (the width), then port `6b0af44` (the rest) |
 | 17 | Icon tool: a damaged resource fork can pass a size check by overflow, or name the same bytes thousands of times | | `resource_fork.cpp:21` | Port `0beb897` and `ecfc4f7` |
 | 18 | `ROL.L` by 1 shifts into the sign bit: undefined in C++, right in practice | | `m68k.cpp:5621` | **Pick** `c2e3e47` |
