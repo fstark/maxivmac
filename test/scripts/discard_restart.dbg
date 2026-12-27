@@ -1,0 +1,22 @@
+# With --discard-disks, a restart from the Finder ejects the disk and puts it back: a
+# folder made before is still there.
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest disk list
+guest key cmd-O
+wait text "System Folder" 20s
+wait for 2s
+guest key cmd-N
+wait text "Empty Folder" 20s
+wait for 2s
+guest type "Still Here"
+guest key return
+wait text "Still Here" 60s
+wait for 2s
+guest drag 185 10 190 107
+wait text "Welcome to Macintosh"
+wait text "Trash"
+wait text "Still Here"
+guest disk list
+exit 0

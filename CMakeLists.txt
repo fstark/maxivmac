@@ -125,6 +125,7 @@ set(MINIVMAC_SOURCES
     src/debugger/cmd_diag.cpp
     src/debugger/cmd_info.cpp
     src/debugger/cmd_help.cpp
+    src/debugger/cmd_disk.cpp
     src/debugger/cmd_drive.cpp
     src/debugger/cmd_clipboard.cpp
     src/debugger/cmd_screen.cpp
