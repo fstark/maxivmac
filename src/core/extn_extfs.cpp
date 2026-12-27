@@ -923,7 +923,7 @@ static OSErr PbGetWDInfo(PBRef pb)
 	int slot = s_drives.slotFromVRefNum(vRefNum);
 	if (slot >= 0 || vRefNum == kGuestDriveNum)
 	{
-		if (slot < 0) slot = 0; // driveNum 8 = slot 0
+		if (slot < 0) slot = 0; // kGuestDriveNum is slot 0
 		pb[ioWDProcID] = 0;
 		pb[ioWDDirID] = kRootDirID;
 	}

@@ -103,8 +103,8 @@ TEST_CASE("DriveManager: VRefNumLookup")
 	CHECK(dm.slotFromVRefNum(0) == -1);		 // not ours
 
 	CHECK(dm.volumeByVRefNum(-32000) != nullptr);
-	CHECK(dm.volumeByDriveNum(8) != nullptr);
-	CHECK(dm.volumeByDriveNum(9) == nullptr);
+	CHECK(dm.volumeByDriveNum(storage::kBaseDriveNum) != nullptr);
+	CHECK(dm.volumeByDriveNum(storage::kBaseDriveNum + 1) == nullptr);
 }
 
 TEST_CASE("DriveManager: NameDedup")

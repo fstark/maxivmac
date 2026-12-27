@@ -53,7 +53,7 @@
 /* ---- Volume/drive constants ---- */
 
 #define kBaseVRefNum 32000
-#define kBaseDriveNum 8
+#define kBaseDriveNum 40 /* same as in src/storage/drive_constants.h */
 #define kMaxDrives 8
 #define kOurVRefNum (-(kBaseVRefNum))
 #define kOurDriveNum (kBaseDriveNum)

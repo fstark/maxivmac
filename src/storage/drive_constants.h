@@ -12,7 +12,9 @@ namespace storage
 
 inline constexpr int kMaxDrives = 8;
 inline constexpr int16_t kBaseVRefNum = 32000; // vRefNum = -(kBaseVRefNum + slot)
-inline constexpr int16_t kBaseDriveNum = 8;	   // driveNum = kBaseDriveNum + slot
+// driveNum = kBaseDriveNum + slot.  Far from the numbers that SCSI drivers take: the first
+// free ones from 7 or 8.
+inline constexpr int16_t kBaseDriveNum = 40;
 
 /* Working directories are numbered after the drives, because the guest sees
    both as negative vRefNums counted from the same base.  The last one is the
