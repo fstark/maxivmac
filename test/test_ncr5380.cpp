@@ -631,9 +631,10 @@ struct OddTarget : ScriptedTarget
 	{
 		scsi::Step s;
 		s.kind = cdb[0] == 0x0A ? scsi::Step::DataOut : scsi::Step::DataIn;
-		if (cdb[0] == 0x08 && !emptyRecords) s.in = std::span<const uint8_t>(buf.data(), 2);
+		if (cdb[0] == 0x08 && !emptyRecords) s.size = 2;
 		return s;
 	}
+	std::span<uint8_t> buffer() override { return buf; }
 	scsi::Step dataInDone() override
 	{
 		consumed++;
@@ -739,6 +740,28 @@ TEST_CASE("ncr5380 bus: empty records are skipped, a runaway target is cut off")
 	CHECK(b.h.phase() == P_STATUS);
 	CHECK(b.h.recvByte() == 0x02);
 	CHECK(b.t.consumed == 4096);
+}
+
+TEST_CASE("ncr5380 bus: a target can't go past its buffer, nor past the longest CDB")
+{
+	struct Greedy : OddTarget
+	{
+		size_t cdbLength(uint8_t) const override { return 100; }
+		scsi::Step command(uint8_t, std::span<const uint8_t> cdb) override
+		{
+			CHECK(cdb.size() == 16);
+			return {scsi::Step::DataIn, 1000};
+		}
+	} t;
+	Ncr5380 c;
+	Host h{c};
+	c.attach(0, &t);
+	REQUIRE(h.select(0, false));
+	for (int i = 0; i < 16; i++)
+		h.sendByte(0);
+	for (uint8_t v : t.buf)
+		CHECK(h.recvByte() == v);
+	h.finish();
 }
 
 TEST_CASE("ncr5380 bus: an empty DATA OUT record goes on to status")
@@ -985,7 +1008,7 @@ TEST_CASE("ncr5380: taking away the selected target frees the bus")
 	r.connect();
 	CHECK(r.c.read(CSR, false) != 0);
 
-	r.c.attach(4, nullptr); // the chip held the target, and views of its buffers
+	r.c.attach(4, nullptr); // the chip was in the middle of a command
 	CHECK(r.c.read(CSR, false) == 0);
 	r.h.c.write(ICR, I_DATA | I_ACK, false);
 	r.h.c.write(ICR, 0, false);

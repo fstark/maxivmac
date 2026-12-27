@@ -5,6 +5,9 @@
 	REQ/ACK handshake, pseudo-DMA and all messages.  A target only sees
 	whole CDBs and whole data records, and answers with the next "step".
 	Everything is synchronous and in emulated time.
+
+	A target can be saved in the middle of a transfer: it keeps all its state,
+	the buffer too, in one struct of plain data (docs/features/SNAPSHOTS.md).
 */
 #pragma once
 
@@ -25,14 +28,11 @@ struct Step
 {
 	enum Kind : uint8_t
 	{
-		DataIn,		// bus sends `in` to the initiator
-		DataOut,	// bus fills `out` from the initiator, then calls dataOutDone()
-		StatusPhase // bus sends `status` then COMMAND COMPLETE
+		DataIn,		// the Mac reads `size` bytes of the buffer, then the bus calls dataInDone()
+		DataOut,	// the Mac writes `size` bytes in the buffer, then the bus calls dataOutDone()
+		StatusPhase // the bus sends `status`, then COMMAND COMPLETE
 	} kind = StatusPhase;
-	// DataIn: target-owned.  Valid until the target's next command(),
-	// dataInDone(), dataOutDone(), busReset() or abort().
-	std::span<const uint8_t> in;
-	std::span<uint8_t> out; // DataOut: target-owned, filled by the bus (same lifetime)
+	uint32_t size = 0;
 	Status status = Status::Good;
 };
 
@@ -49,7 +49,12 @@ public:
 	// One DataOut record has been received; may return another DataOut.
 	virtual Step dataOutDone() = 0;
 	// One DataIn record has been consumed; may return another DataIn.
-	virtual Step dataInDone() { return Step{Step::StatusPhase, {}, {}, Status::Good}; }
+	virtual Step dataInDone() { return {}; }
+	// Where the bytes of a data step are, from the first one.  The bus asks again
+	// for each byte and never keeps it, so it can be a plain array in the target's
+	// state.  The target leaves it alone until the step is done, or the command is
+	// ended by busReset() or abort().
+	virtual std::span<uint8_t> buffer() = 0;
 
 	virtual void busReset() = 0;
 	virtual void abort() {}

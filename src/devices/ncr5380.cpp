@@ -7,19 +7,31 @@
 
 #include "devices/ncr5380.h"
 
+#include <algorithm>
+
 // The read bank of the legacy stub's register array; ncr5380_legacy.cpp has the rest.
 static constexpr int scsiRd = 0;
 static constexpr int scsiWr = 1;
 
 Ncr5380::Ncr5380(Lines lines) : lines_(std::move(lines)) {}
 
+/* Back to power on, except the levels of the IRQ and DRQ outputs, which only
+   syncLines() changes, so that whoever listens knows. */
+void Ncr5380::clearState()
+{
+	const bool irqOut = state_.irqOut;
+	const bool drqOut = state_.drqOut;
+	state_ = {};
+	state_.irqOut = irqOut;
+	state_.drqOut = drqOut;
+}
+
 void Ncr5380::reset()
 {
-	if (real_) realReset();
-	for (int i = 0; i < kRegBytes; i++)
-	{
-		s_[i] = 0;
-	}
+	clearState();
+	for (auto *t : targets_)
+		if (t) t->busReset();
+	syncLines();
 }
 
 uint8_t Ncr5380::read(uint8_t reg, bool dack)
@@ -30,7 +42,7 @@ uint8_t Ncr5380::read(uint8_t reg, bool dack)
 		syncLines();
 		return v;
 	}
-	return s_[(reg & 7) * 2 + scsiRd];
+	return state_.stub[(reg & 7) * 2 + scsiRd];
 }
 
 void Ncr5380::write(uint8_t reg, uint8_t v, bool dack)
@@ -41,7 +53,7 @@ void Ncr5380::write(uint8_t reg, uint8_t v, bool dack)
 		syncLines();
 		return;
 	}
-	s_[(reg & 7) * 2 + scsiWr] = v;
+	state_.stub[(reg & 7) * 2 + scsiWr] = v;
 	legacyCheck();
 }
 
@@ -67,7 +79,7 @@ constexpr uint8_t kBitIO = 1, kBitCD = 2, kBitMSG = 4;
 void Ncr5380::attach(int id, scsi::ScsiTarget *t)
 {
 	if (id < 0 || id > 6) return;
-	const bool dropped = sel_ == id && targets_[id] != t;
+	const bool dropped = state_.sel == id && targets_[id] != t;
 	targets_[id] = t;
 	bool any = false;
 	for (const auto *p : targets_)
@@ -75,53 +87,32 @@ void Ncr5380::attach(int id, scsi::ScsiTarget *t)
 	if (any != real_)
 	{
 		real_ = any;
-		realReset();
+		reset();
 	}
 	else if (dropped)
 	{
-		// the transfer's views are into the target that is going
-		req_ = ackPending_ = dmaActive_ = false;
-		sel_ = -1;
-		in_ = {};
-		out_ = {};
+		state_.req = state_.ackPending = state_.dmaActive = false;
+		state_.sel = -1;
 		setPhase(Phase::Free, false);
 		syncLines();
 	}
-}
-
-void Ncr5380::realReset()
-{
-	odr_ = icr_ = mr_ = tcr_ = 0;
-	aip_ = la_ = false;
-	phase_ = Phase::Free;
-	req_ = ackPending_ = dmaActive_ = false;
-	irq_ = endDma_ = busyErr_ = false;
-	sel_ = -1;
-	for (auto *t : targets_)
-		if (t) t->busReset();
-	syncLines();
 }
 
 void Ncr5380::realBusReset()
 {
 	for (auto *t : targets_)
 		if (t) t->busReset();
-	phase_ = Phase::Free;
-	req_ = ackPending_ = dmaActive_ = false;
-	sel_ = -1;
-	aip_ = la_ = false;
 	/* the chip clears its registers on RST; only the interrupt latch and the
-	   Assert RST bit itself survive (realReset() is the power-on form) */
-	odr_ = mr_ = tcr_ = 0;
-	icr_ &= kIcrRst;
-	irq_ = true; /* RST on the bus interrupts the initiator */
-	endDma_ = busyErr_ = false;
+	   Assert RST bit itself survive (reset() is the power-on form) */
+	clearState();
+	state_.icr = kIcrRst;
+	state_.irq = true; /* RST on the bus interrupts the initiator */
 	if (lines_.onBusReset) lines_.onBusReset();
 }
 
 uint8_t Ncr5380::phaseBits() const
 {
-	switch (phase_)
+	switch (state_.phase)
 	{
 		case Phase::MsgOut:
 			return kBitMSG | kBitCD;
@@ -140,36 +131,36 @@ uint8_t Ncr5380::phaseBits() const
 
 uint8_t Ncr5380::busData() const
 {
-	switch (phase_)
+	switch (state_.phase)
 	{
 		case Phase::DataIn:
-			return inPos_ < in_.size() ? in_[inPos_] : 0;
+			return state_.pos < state_.size ? targets_[state_.sel]->buffer()[state_.pos] : 0;
 		case Phase::Status:
-			return statusByte_;
+			return state_.status;
 		case Phase::MsgIn:
 			return 0; /* COMMAND COMPLETE */
 		default:
-			return (aip_ || (icr_ & kIcrData)) ? odr_ : 0;
+			return (state_.aip || (state_.icr & kIcrData)) ? state_.odr : 0;
 	}
 }
 
 bool Ncr5380::dmaRequest() const
 {
-	return dmaActive_ && (mr_ & kMrDma) && req_ && phaseMatch();
+	return state_.dmaActive && (state_.mr & kMrDma) && state_.req && phaseMatch();
 }
 
 void Ncr5380::setPhase(Phase p, bool req)
 {
-	const bool wasBusy = phase_ != Phase::Free;
-	phase_ = p;
-	req_ = req;
+	const bool wasBusy = state_.phase != Phase::Free;
+	state_.phase = p;
+	state_.req = req;
 	if (p == Phase::Free)
 	{
 		/* BSY dropped.  With MONITOR BUSY set the chip interrupts and ends DMA. */
-		if (wasBusy && (mr_ & kMrMonBusy))
+		if (wasBusy && (state_.mr & kMrMonBusy))
 		{
-			irq_ = busyErr_ = true;
-			dmaActive_ = false;
+			state_.irq = state_.busyErr = true;
+			state_.dmaActive = false;
 		}
 		maybeArbitrate();
 	}
@@ -177,27 +168,26 @@ void Ncr5380::setPhase(Phase p, bool req)
 
 /* Arbitration can only begin once the bus is free; the chip then drives
    BSY and its ID (ODR) onto the bus and reports AIP.  There is only one
-   initiator on this bus, so nobody can beat us: LA is never set. */
+   initiator on this bus, so nobody can beat us: LA always reads 0. */
 void Ncr5380::maybeArbitrate()
 {
-	if (!(mr_ & kMrArb) || aip_) return;
-	if (phase_ != Phase::Free || (icr_ & kIcrBsy)) return;
-	aip_ = true;
-	la_ = false;
+	if (!(state_.mr & kMrArb) || state_.aip) return;
+	if (state_.phase != Phase::Free || (state_.icr & kIcrBsy)) return;
+	state_.aip = true;
 }
 
 void Ncr5380::checkSelect()
 {
-	if (phase_ != Phase::Free) return;
-	if (!(icr_ & kIcrSel) || (icr_ & kIcrBsy) || aip_) return;
-	const uint8_t data = (icr_ & kIcrData) ? odr_ : 0;
+	if (state_.phase != Phase::Free) return;
+	if (!(state_.icr & kIcrSel) || (state_.icr & kIcrBsy) || state_.aip) return;
+	const uint8_t data = (state_.icr & kIcrData) ? state_.odr : 0;
 	for (int id = 0; id < 7; id++)
 	{
 		if ((data & (1 << id)) && targets_[id])
 		{
-			sel_ = id;
-			identified_ = false;
-			atnResume_ = false;
+			state_.sel = id;
+			state_.identified = false;
+			state_.atnResume = false;
 			setPhase(Phase::Selected, false); /* target asserts BSY */
 			return;
 		}
@@ -209,139 +199,143 @@ void Ncr5380::handleMessage(uint8_t m)
 {
 	if (m & 0x80)
 	{
-		identified_ = true;
-		lun_ = m & 7;
+		state_.identified = true;
+		state_.lun = m & 7;
 	}
 	else if (m == 0x06) /* ABORT */
 	{
-		targets_[sel_]->abort();
+		targets_[state_.sel]->abort();
 		setPhase(Phase::Free, false);
 	}
 	else if (m == 0x0C) /* BUS DEVICE RESET */
 	{
-		targets_[sel_]->busReset();
+		targets_[state_.sel]->busReset();
 		setPhase(Phase::Free, false);
 	}
 	/* other messages (NOP etc.) are accepted and ignored */
 }
 
+/* Data: the bytes stay in the target's buffer, and the chip only counts them. */
+void Ncr5380::startData(Phase p, uint32_t size)
+{
+	state_.size = size;
+	state_.pos = 0;
+	setPhase(p, true);
+}
+
 void Ncr5380::enterStep(const scsi::Step &first)
 {
 	scsi::Step s = first;
-	scsi::ScsiTarget *t = targets_[sel_];
+	scsi::ScsiTarget *t = targets_[state_.sel];
 	for (int guard = 0; guard < 4096; guard++)
 	{
+		/* a target that asks for more than its buffer gets no more than that */
+		const auto size = static_cast<uint32_t>(std::min<size_t>(s.size, t->buffer().size()));
 		switch (s.kind)
 		{
 			case scsi::Step::DataIn:
-				if (s.in.empty())
+				if (size == 0)
 				{
 					s = t->dataInDone();
 					continue;
 				}
-				in_ = s.in;
-				inPos_ = 0;
-				setPhase(Phase::DataIn, true);
+				startData(Phase::DataIn, size);
 				return;
 			case scsi::Step::DataOut:
-				if (s.out.empty())
+				if (size == 0)
 				{
 					s = t->dataOutDone();
 					continue;
 				}
-				out_ = s.out;
-				outPos_ = 0;
-				setPhase(Phase::DataOut, true);
+				startData(Phase::DataOut, size);
 				return;
 			case scsi::Step::StatusPhase:
-				statusByte_ = static_cast<uint8_t>(s.status);
+				state_.status = static_cast<uint8_t>(s.status);
 				setPhase(Phase::Status, true);
 				return;
 		}
 	}
 	/* Runaway target: terminate the command. */
-	statusByte_ = static_cast<uint8_t>(scsi::Status::CheckCondition);
+	state_.status = static_cast<uint8_t>(scsi::Status::CheckCondition);
 	setPhase(Phase::Status, true);
+}
+
+/* The length of a command, from its first byte.  Vendor-specific ones may have a
+   length that only the target knows. */
+uint8_t Ncr5380::commandLength(uint8_t opcode) const
+{
+	static constexpr uint8_t kByGroup[8] = {6, 10, 10, 6, 16, 12, 6, 6};
+	const size_t own = targets_[state_.sel]->cdbLength(opcode);
+	return own ? static_cast<uint8_t>(std::min(own, sizeof state_.cdb)) : kByGroup[opcode >> 5];
 }
 
 /* ACK asserted: the byte offered (or requested) in the current phase is
    transferred.  REQ drops. */
 void Ncr5380::ackRise()
 {
-	if (!req_) return;
-	switch (phase_)
+	if (!state_.req) return;
+	switch (state_.phase)
 	{
 		case Phase::MsgOut:
-			handleMessage(odr_);
+			handleMessage(state_.odr);
 			break;
 		case Phase::Command:
-			cdb_.push_back(odr_);
-			if (cdb_.size() == 1)
-			{
-				const unsigned group = odr_ >> 5;
-				cdbLen_ = group == 0				 ? 6
-						  : group == 1 || group == 2 ? 10
-						  : group == 5				 ? 12
-						  : group == 4				 ? 16
-													 : 6;
-				// vendor-specific opcodes may have a target-defined length
-				if (sel_ >= 0 && targets_[sel_])
-					if (const size_t n = targets_[sel_]->cdbLength(odr_)) cdbLen_ = n;
-			}
+			if (state_.cdbPos == 0) state_.cdbLen = commandLength(state_.odr);
+			state_.cdb[state_.cdbPos++] = state_.odr;
 			break;
 		case Phase::DataOut:
-			if (outPos_ < out_.size()) out_[outPos_++] = odr_;
+			if (state_.pos < state_.size) targets_[state_.sel]->buffer()[state_.pos++] = state_.odr;
 			break;
 		case Phase::DataIn:
-			inPos_++;
+			state_.pos++;
 			break;
 		default:
 			break;
 	}
-	req_ = false;
-	ackPending_ = true;
+	state_.req = false;
+	state_.ackPending = true;
 }
 
 /* ACK released: the target moves on and asserts REQ for the next byte or
    phase. */
 void Ncr5380::ackFall()
 {
-	if (!ackPending_) return;
-	ackPending_ = false;
-	scsi::ScsiTarget *t = sel_ >= 0 ? targets_[sel_] : nullptr;
-	if (!t || phase_ == Phase::Free) return;
-	switch (phase_)
+	if (!state_.ackPending) return;
+	state_.ackPending = false;
+	scsi::ScsiTarget *t = state_.sel >= 0 ? targets_[state_.sel] : nullptr;
+	if (!t || state_.phase == Phase::Free) return;
+	switch (state_.phase)
 	{
 		case Phase::MsgOut:
-			if (icr_ & kIcrAtn)
-				req_ = true; /* more message bytes */
-			else if (atnResume_)
+			if (state_.icr & kIcrAtn)
+				state_.req = true; /* more message bytes */
+			else if (state_.atnResume)
 			{
 				/* Message sent in answer to ATN: carry on where we were. */
-				atnResume_ = false;
-				setPhase(resumePhase_, true);
+				state_.atnResume = false;
+				setPhase(state_.resumePhase, true);
 			}
 			else
-				setPhase(Phase::Command, true); // cdb_ was emptied at selection
+				setPhase(Phase::Command, true); // no byte of it yet, since the selection
 			break;
 		case Phase::Command:
-			if (cdb_.size() < cdbLen_)
-				req_ = true;
+			if (state_.cdbPos < state_.cdbLen)
+				state_.req = true;
 			else
 			{
-				const uint8_t lun = identified_ ? lun_ : (cdb_.size() > 1 ? cdb_[1] >> 5 : 0);
-				enterStep(t->command(lun, cdb_));
+				const uint8_t lun = state_.identified ? state_.lun : state_.cdb[1] >> 5;
+				enterStep(t->command(lun, {state_.cdb, state_.cdbPos}));
 			}
 			break;
 		case Phase::DataOut:
-			if (outPos_ < out_.size())
-				req_ = true;
+			if (state_.pos < state_.size)
+				state_.req = true;
 			else
 				enterStep(t->dataOutDone());
 			break;
 		case Phase::DataIn:
-			if (inPos_ < in_.size())
-				req_ = true;
+			if (state_.pos < state_.size)
+				state_.req = true;
 			else
 				enterStep(t->dataInDone());
 			break;
@@ -350,19 +344,19 @@ void Ncr5380::ackFall()
 			break;
 		case Phase::MsgIn:
 			setPhase(Phase::Free, false);
-			sel_ = -1;
+			state_.sel = -1;
 			break;
 		default:
 			break;
 	}
 	/* ATN held while the target is about to ask for the next COMMAND, DATA or
 	   STATUS byte: go to MESSAGE OUT first (SCSI-2 6.1.9), then resume. */
-	if ((icr_ & kIcrAtn) && req_ && !atnResume_ &&
-		(phase_ == Phase::Command || phase_ == Phase::DataIn || phase_ == Phase::DataOut ||
-		 phase_ == Phase::Status))
+	if ((state_.icr & kIcrAtn) && state_.req && !state_.atnResume &&
+		(state_.phase == Phase::Command || state_.phase == Phase::DataIn ||
+		 state_.phase == Phase::DataOut || state_.phase == Phase::Status))
 	{
-		resumePhase_ = phase_;
-		atnResume_ = true;
+		state_.resumePhase = state_.phase;
+		state_.atnResume = true;
 		setPhase(Phase::MsgOut, true);
 	}
 }
@@ -370,12 +364,12 @@ void Ncr5380::ackFall()
 /* Register 4 read: the current SCSI bus status */
 uint8_t Ncr5380::busStatus() const
 {
-	const bool bsy = phase_ != Phase::Free || (icr_ & kIcrBsy) || aip_;
-	uint8_t v = icr_ & kIcrRst;
+	const bool bsy = state_.phase != Phase::Free || (state_.icr & kIcrBsy) || state_.aip;
+	uint8_t v = state_.icr & kIcrRst;
 	if (bsy) v |= 0x40;
-	if (req_) v |= 0x20;
+	if (state_.req) v |= 0x20;
 	v |= static_cast<uint8_t>(phaseBits() << 2);
-	if (icr_ & kIcrSel) v |= 0x02;
+	if (state_.icr & kIcrSel) v |= 0x02;
 	return v;
 }
 
@@ -383,20 +377,20 @@ uint8_t Ncr5380::busStatus() const
 uint8_t Ncr5380::busAndStatus() const
 {
 	uint8_t v = 0;
-	if (endDma_) v |= 0x80;
+	if (state_.endDma) v |= 0x80;
 	if (dmaRequest()) v |= 0x40;
-	if (irq_) v |= 0x10;
+	if (state_.irq) v |= 0x10;
 	if (phaseMatch()) v |= 0x08;
-	if (busyErr_) v |= 0x04;
-	if (icr_ & kIcrAtn) v |= 0x02;
-	if (icr_ & kIcrAck) v |= 0x01;
+	if (state_.busyErr) v |= 0x04;
+	if (state_.icr & kIcrAtn) v |= 0x02;
+	if (state_.icr & kIcrAck) v |= 0x01;
 	return v;
 }
 
 void Ncr5380::writeInitiatorCommand(uint8_t v)
 {
-	const uint8_t old = icr_;
-	icr_ = v & ~(kIcrAip | kIcrLa);
+	const uint8_t old = state_.icr;
+	state_.icr = v & ~(kIcrAip | kIcrLa);
 	if ((v & kIcrRst) && !(old & kIcrRst))
 	{
 		realBusReset();
@@ -404,9 +398,9 @@ void Ncr5380::writeInitiatorCommand(uint8_t v)
 	}
 	if (!(old & kIcrAck) && (v & kIcrAck)) ackRise();
 	if ((old & kIcrAck) && !(v & kIcrAck)) ackFall();
-	if (phase_ == Phase::Selected && !(v & kIcrSel))
+	if (state_.phase == Phase::Selected && !(v & kIcrSel))
 	{
-		cdb_.clear();
+		state_.cdbPos = 0;
 		setPhase((v & kIcrAtn) ? Phase::MsgOut : Phase::Command, true);
 	}
 	checkSelect();
@@ -414,11 +408,11 @@ void Ncr5380::writeInitiatorCommand(uint8_t v)
 
 void Ncr5380::writeMode(uint8_t v)
 {
-	const uint8_t old = mr_;
-	mr_ = v;
+	const uint8_t old = state_.mr;
+	state_.mr = v;
 	if ((v & kMrArb) && !(old & kMrArb)) maybeArbitrate();
-	if (!(v & kMrArb)) aip_ = la_ = false;
-	if (!(v & kMrDma)) dmaActive_ = endDma_ = false;
+	if (!(v & kMrArb)) state_.aip = false;
+	if (!(v & kMrDma)) state_.dmaActive = state_.endDma = false;
 	checkSelect();
 }
 
@@ -443,17 +437,17 @@ uint8_t Ncr5380::realRead(uint8_t reg, bool dack)
 			}
 			return busData();
 		case 1:
-			return (icr_ & ~(kIcrAip | kIcrLa)) | (aip_ ? kIcrAip : 0) | (la_ ? kIcrLa : 0);
+			return (state_.icr & ~(kIcrAip | kIcrLa)) | (state_.aip ? kIcrAip : 0);
 		case 2:
-			return mr_;
+			return state_.mr;
 		case 3:
-			return tcr_;
+			return state_.tcr;
 		case 4:
 			return busStatus();
 		case 5:
 			return busAndStatus();
 		case 7: /* reading resets parity / interrupt / busy-error state */
-			irq_ = busyErr_ = false;
+			state_.irq = state_.busyErr = false;
 			return 0;
 		default:
 			return 0;
@@ -465,22 +459,22 @@ void Ncr5380::syncLines()
 {
 	/* A phase mismatch (REQ asserted for a phase other than TCR's) while a
 	   DMA transfer is running ends the DMA and raises an interrupt. */
-	if (dmaActive_ && (mr_ & kMrDma) && req_ && !phaseMatch())
+	if (state_.dmaActive && (state_.mr & kMrDma) && state_.req && !phaseMatch())
 	{
-		dmaActive_ = false;
-		endDma_ = true;
-		irq_ = true;
+		state_.dmaActive = false;
+		state_.endDma = true;
+		state_.irq = true;
 	}
 	const bool drq = dmaRequest();
-	if (irq_ != irqOut_)
+	if (state_.irq != state_.irqOut)
 	{
-		irqOut_ = irq_;
-		if (lines_.irq) lines_.irq(irqOut_);
+		state_.irqOut = state_.irq;
+		if (lines_.irq) lines_.irq(state_.irqOut);
 	}
-	if (drq != drqOut_)
+	if (drq != state_.drqOut)
 	{
-		drqOut_ = drq;
-		if (lines_.drq) lines_.drq(drqOut_);
+		state_.drqOut = drq;
+		if (lines_.drq) lines_.drq(state_.drqOut);
 	}
 }
 
@@ -492,7 +486,7 @@ void Ncr5380::realWrite(uint8_t reg, uint8_t v, bool dack)
 	switch (reg)
 	{
 		case 0:
-			odr_ = v;
+			state_.odr = v;
 			if (dack && dmaRequest() && !(phaseBits() & kBitIO))
 			{
 				ackRise();
@@ -506,17 +500,17 @@ void Ncr5380::realWrite(uint8_t reg, uint8_t v, bool dack)
 			writeMode(v);
 			break;
 		case 3:
-			tcr_ = v & 0x0F;
+			state_.tcr = v & 0x0F;
 			break;
 		case 4:
 			break; // select enable: nothing on this bus reselects
 		case 5:
 		case 6:
 		case 7:
-			if (mr_ & kMrDma)
+			if (state_.mr & kMrDma)
 			{
-				dmaActive_ = true;
-				endDma_ = false;
+				state_.dmaActive = true;
+				state_.endDma = false;
 			}
 			break;
 		default:

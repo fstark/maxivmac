@@ -28,22 +28,22 @@
    (via the onBusReset hook) that a reset occurred. */
 void Ncr5380::legacyBusReset()
 {
-	s_[scsiRd + sCDR] = 0;
-	s_[scsiWr + sODR] = 0;
-	s_[scsiRd + sICR] = 0x80;
-	s_[scsiWr + sICR] &= 0x80;
-	s_[scsiRd + sMR] &= 0x40;
-	s_[scsiWr + sMR] &= 0x40;
-	s_[scsiRd + sTCR] = 0;
-	s_[scsiWr + sTCR] = 0;
-	s_[scsiRd + sCSR] = 0x80;
-	s_[scsiWr + sSER] = 0;
-	s_[scsiRd + sBSR] = 0x10;
-	s_[scsiWr + sDMAtx] = 0;
-	s_[scsiRd + sIDR] = 0;
-	s_[scsiWr + sTDMArx] = 0;
-	s_[scsiRd + sRESET] = 0;
-	s_[scsiWr + sIDMArx] = 0;
+	state_.stub[scsiRd + sCDR] = 0;
+	state_.stub[scsiWr + sODR] = 0;
+	state_.stub[scsiRd + sICR] = 0x80;
+	state_.stub[scsiWr + sICR] &= 0x80;
+	state_.stub[scsiRd + sMR] &= 0x40;
+	state_.stub[scsiWr + sMR] &= 0x40;
+	state_.stub[scsiRd + sTCR] = 0;
+	state_.stub[scsiWr + sTCR] = 0;
+	state_.stub[scsiRd + sCSR] = 0x80;
+	state_.stub[scsiWr + sSER] = 0;
+	state_.stub[scsiRd + sBSR] = 0x10;
+	state_.stub[scsiWr + sDMAtx] = 0;
+	state_.stub[scsiRd + sIDR] = 0;
+	state_.stub[scsiWr + sTDMArx] = 0;
+	state_.stub[scsiRd + sRESET] = 0;
+	state_.stub[scsiWr + sIDMArx] = 0;
 
 	/* The missing piece of the puzzle.. :) */
 	if (lines_.onBusReset) lines_.onBusReset();
@@ -57,23 +57,23 @@ void Ncr5380::legacyCheck()
 		The arbitration select/reselect scenario
 		[stub.. doesn't really work...]
 	*/
-	if ((s_[scsiWr + sODR] >> 7) == 1)
+	if ((state_.stub[scsiWr + sODR] >> 7) == 1)
 	{
 		/* Check if the Mac tries to be an initiator */
-		if ((s_[scsiWr + sMR] & 1) == 1)
+		if ((state_.stub[scsiWr + sMR] & 1) == 1)
 		{
 			/* the Mac set arbitration in progress */
 			/*
 				stub! tell the mac that there
 				is arbitration in progress...
 			*/
-			s_[scsiRd + sICR] |= 0x40;
+			state_.stub[scsiRd + sICR] |= 0x40;
 			/* ... that we didn't lose arbitration ... */
-			s_[scsiRd + sICR] &= ~0x20;
+			state_.stub[scsiRd + sICR] &= ~0x20;
 			/*
 				... and that there isn't a higher priority ID present...
 			*/
-			s_[scsiRd + sCDR] = 0x00;
+			state_.stub[scsiRd + sCDR] = 0x00;
 
 			/*
 				... the arbitration and selection/reselection is
@@ -84,25 +84,25 @@ void Ncr5380::legacyCheck()
 	}
 
 	/* check the chip registers, AS SET BY THE CPU */
-	if ((s_[scsiWr + sICR] >> 7) == 1)
+	if ((state_.stub[scsiWr + sICR] >> 7) == 1)
 	{
 		/* Check Assert RST */
 		legacyBusReset();
 	}
 	else
 	{
-		s_[scsiRd + sICR] &= ~0x80;
-		s_[scsiRd + sCSR] &= ~0x80;
+		state_.stub[scsiRd + sICR] &= ~0x80;
+		state_.stub[scsiRd + sCSR] &= ~0x80;
 	}
 
-	if ((s_[scsiWr + sICR] >> 2) == 1)
+	if ((state_.stub[scsiWr + sICR] >> 2) == 1)
 	{
 		/* Check Assert SEL */
-		s_[scsiRd + sCSR] |= 0x02;
-		s_[scsiRd + sBSR] = 0x10;
+		state_.stub[scsiRd + sCSR] |= 0x02;
+		state_.stub[scsiRd + sBSR] = 0x10;
 	}
 	else
 	{
-		s_[scsiRd + sCSR] &= ~0x02;
+		state_.stub[scsiRd + sCSR] &= ~0x02;
 	}
 }

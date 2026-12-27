@@ -55,30 +55,24 @@ public:
 	}
 	scsi::Step dataOutDone() override
 	{
-		received.push_back(outBuf_);
+		received.push_back(buf_);
 		return next();
 	}
 	scsi::Step dataInDone() override { return next(); }
+	std::span<uint8_t> buffer() override { return buf_; }
 	void busReset() override { busResets++; }
 	void abort() override { aborts++; }
 
 private:
 	scsi::Step next()
 	{
-		if (plans.empty()) return scsi::Step{scsi::Step::StatusPhase, {}, {}, scsi::Status::Good};
-		cur_ = plans.front();
+		if (plans.empty()) return {};
+		Plan plan = plans.front();
 		plans.pop_front();
-		scsi::Step s;
-		s.kind = cur_.kind;
-		s.status = cur_.status;
-		if (cur_.kind == scsi::Step::DataIn) s.in = cur_.inData;
-		if (cur_.kind == scsi::Step::DataOut)
-		{
-			outBuf_.assign(cur_.outLen, 0);
-			s.out = outBuf_;
-		}
-		return s;
+		if (plan.kind == scsi::Step::DataIn) buf_ = plan.inData;
+		if (plan.kind == scsi::Step::DataOut) buf_.assign(plan.outLen, 0);
+		const auto size = plan.kind == scsi::Step::StatusPhase ? 0 : buf_.size();
+		return {plan.kind, static_cast<uint32_t>(size), plan.status};
 	}
-	Plan cur_;
-	std::vector<uint8_t> outBuf_;
+	std::vector<uint8_t> buf_;
 };
