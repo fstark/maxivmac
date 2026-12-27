@@ -1,0 +1,16 @@
+# Shut Down, once a tool has asked the emulator to stop when the last disk is ejected.  The
+# SCSI disk never is, so the last wait must end with the emulator, not with a time-out.
+set default-timeout 60s
+wait text "Trash"
+wait for 3s
+wait trap SystemTask 10s
+wait for 1
+# Code in free memory: MOVEM.W D0,$F40006, the register for this; then JMP back
+set *0x300000.l = 0x48B90001
+set *0x300004.l = 0x00F40006
+set *0x300008.l = 0x4EF90000
+set *0x30000a.l = pc
+set pc = 0x300000
+wait for 1s
+guest menu "Special" "Shut Down"
+wait text "Nowhere"

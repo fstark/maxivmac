@@ -96,15 +96,34 @@ not_on_windows() {
 }
 
 # begin NAME SCRIPT [no-disk]: set up $T with the script and a fresh disk in $T/cwd, and a
-# user data folder of its own, in $T/home
+# user data folder of its own, in $T/home.  The disk is $IMAGE, a copy of $ORIGINAL, with
+# its volume at $START.
 begin() {
 	T="$WORK/$1"
 	OK=1
+	IMAGE="$T/cwd/disk.hfs"
+	ORIGINAL="$DISK"
+	START=0
+	DISK_ARG=disk.hfs
+	if [ -n "$SCSI" ]; then
+		IMAGE="$T/cwd/disk.img"
+		ORIGINAL="$SCSI"
+		START=$((96 * 512)) # after what "imgutil mkdisk" adds
+		DISK_ARG=--scsi0=disk.img
+	fi
 	mkdir -p "$T/cwd" "$T/home"
 	export HOME="$T/home" XDG_DATA_HOME="$T/home" APPDATA="$T/home"
 	cp "$SCRIPTS/$2.dbg" "$T/"
-	[ "${3:-}" = no-disk ] || cp "$DISK" "$T/cwd/disk.hfs" # 100 MB
+	[ "${3:-}" = no-disk ] || cp "$ORIGINAL" "$IMAGE" # 100 MB
 	printf '%-28s ' "$1"
+}
+
+# with_scsi ORIGINAL FUNCTION [args...]: a test whose Mac starts from this SCSI disk
+SCSI=""
+with_scsi() {
+	SCSI="$1"
+	shift
+	"$@"
 }
 
 # emu MODEL SCRIPT [args...]: run headless from $T/cwd, output in $T/out.txt,
@@ -114,7 +133,7 @@ emu() {
 	script="$2"
 	shift 2
 	(cd "$T/cwd" && "$EMU" --headless --silent --model="$model" \
-		--dbg-script="$T/$script.dbg" "$@" disk.hfs </dev/null >"$T/out.txt" 2>&1)
+		--dbg-script="$T/$script.dbg" "$@" $DISK_ARG </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 }
 
@@ -125,7 +144,7 @@ emu_bg() {
 	log="$3"
 	shift 3
 	(cd "$T/cwd" && exec "$EMU" --headless --silent --model="$model" \
-		--dbg-script="$T/$script.dbg" "$@" disk.hfs </dev/null >"$log" 2>&1) &
+		--dbg-script="$T/$script.dbg" "$@" $DISK_ARG </dev/null >"$log" 2>&1) &
 	BG=$!
 }
 
@@ -885,10 +904,10 @@ run disk_lock t_disk_lock
 
 # ── Copy-on-write disks (#53) ──────────────────────────────────────────
 
-# written: how many sectors disk_write.dbg wrote to $T/cwd/disk.hfs.  Fails if one is
+# written: how many sectors disk_write.dbg wrote to the image.  Fails if one is
 # missing before the last.
 written() {
-	od -An -v -tx1 -j 1048576 -N 8388608 "$T/cwd/disk.hfs" | awk '
+	od -An -v -tx1 -j $((START + 1048576)) -N 8388608 "$IMAGE" | awk '
 		NR % 512 != 1 { next }
 		$5 $6 $7 $8 == "57524954" {
 			if ($1 $2 $3 $4 != sprintf("%08x", ++n) || ended) bad = 1
@@ -911,7 +930,7 @@ start_writing() {
 	emu_bg MacPlus disk_write "$T/out.txt" --disk-cost=off "$@"
 	wait_for "$T/out.txt" '^Waiting .*(~100000' || fail "not writing"
 	sleep 0.5
-	cmp -s "$DISK" "$T/cwd/disk.hfs" || fail "the image was written during the run"
+	cmp -s "$ORIGINAL" "$IMAGE" || fail "the image was written during the run"
 }
 
 # kill_writing: leaves changes behind, and checks that the image doesn't have them
@@ -920,13 +939,13 @@ kill_writing() {
 	kill -KILL $BG
 	wait $BG 2>/dev/null
 	sleep 0.2
-	cmp -s "$DISK" "$T/cwd/disk.hfs" || fail "the image was written"
+	cmp -s "$ORIGINAL" "$IMAGE" || fail "the image was written"
 	[ "$(cow_files | wc -l)" -eq 1 ] || fail "not one file of changes"
 	cp "$SCRIPTS/short.dbg" "$T/"
 }
 
 t_disk_killed() {
-	begin disk_killed disk_write
+	begin "$1" disk_write
 	kill_writing
 	emu MacPlus short
 	expect_rc 0
@@ -1012,7 +1031,7 @@ not_on_windows 'no signals' disk_signal-HUP t_disk_signal HUP 129
 
 # What the Mac wrote before the first checkpoint is in the image, and nothing after it
 t_disk_checkpoint() {
-	begin disk_checkpoint disk_write
+	begin "$1" disk_write
 	printf '%s\n' 'print (0x310000).l' checkpoint 'wait for 2s' 'print (0x310000).l' restore \
 		'wait for 2s' 'print (0x310000).l' >>"$T/disk_write.dbg"
 	emu MacPlus disk_write --disk-cost=off
@@ -1335,6 +1354,118 @@ guest disk keep 0 on' >"$T/keep.dbg"
 	end
 }
 run discard_shipped t_discard_shipped
+
+# ── SCSI hard disks (#55) ──────────────────────────────────────────────
+
+# The images of the tests: the volumes of extras/disks, with partitions and a driver
+imgutil="$(dirname "$EMU")/imgutil"
+for system in 6.0.8 7.1; do
+	"$imgutil" mkdisk "$DIR/extras/disks/$system.hfs" -o "$WORK/$system.img" >/dev/null ||
+		echo "ERROR: imgutil can't make $system.img"
+done
+cp "$DIR/data/system/tools.hfs" "$WORK/tools.hfs"
+"$imgutil" mkdisk "$DISK" "$WORK/tools.hfs" -o "$WORK/two.img" >/dev/null
+
+# t_scsi_restart MODEL PICTURE NAME: the Mac starts from its SCSI disk, with no other,
+# writes a file, restarts, and finds it.  Then the image has it too, for the next run.
+t_scsi_restart() {
+	begin "$3" scsi_restart
+	sed "s/PICTURE/$2/" "$SCRIPTS/scsi_restart.dbg" >"$T/scsi_restart.dbg"
+	emu "$1" scsi_restart --unthrottled
+	expect_rc 0
+	expect_out "text match \"$2\""
+	expect_no_changes
+	printf 'wait text "%s" 120s\nexit 0\n' "$2" >"$T/again.dbg"
+	emu "$1" again --unthrottled
+	expect_rc 0
+	expect_no_changes
+	end
+}
+for model in MacPlus MacSE Classic; do
+	run scsi-$model-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart $model 'Screen 0'
+	run scsi-$model-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart $model 'Picture 1'
+done
+
+# The same tests as for the .Sony disks: every sector is there, or none
+run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed
+run scsi_exit-exit with_scsi "$WORK/6.0.8.img" t_disk_exit 7 'exit 7\n' ''
+run scsi_exit-time_limit with_scsi "$WORK/6.0.8.img" t_disk_exit 124 'wait for 100000s\n' \
+	'--time-limit=6'
+not_on_windows 'no checkpoints' scsi_checkpoint with_scsi "$WORK/6.0.8.img" t_disk_checkpoint
+
+# number_at FILE OFFSET: the long there, as hex digits
+number_at() { od -An -tx1 -j "$2" -N 4 "$1" | tr -d ' '; }
+
+t_scsi_discard() {
+	begin "$1" disk_write
+	emu MacPlus disk_write --disk-cost=off --unthrottled --discard-disks
+	expect_rc 0
+	cmp -s "$ORIGINAL" "$IMAGE" || fail "the image was written"
+	expect_no_changes
+	end
+}
+run scsi_discard with_scsi "$WORK/6.0.8.img" t_scsi_discard
+
+# A .Sony disk, and two volumes on the SCSI disk: each driver writes to its own
+t_scsi_and_sony() {
+	begin "$1" scsi_and_sony
+	cp "$SCRIPTS/disk_op.dbg" "$T/"
+	cp "$DISK" "$T/cwd/disk.hfs"
+	emu MacPlus scsi_and_sony --unthrottled disk.hfs
+	expect_rc 0
+	[ "$(grep -c '^  ([0-9]*,[0-9]*) "Macintosh"$' "$T/out.txt")" = 2 ] || fail "not two startup disks"
+	expect_out '^  ([0-9]*,[0-9]*) "maxivmac Tools"$'
+	[ "$(number_at "$T/cwd/disk.hfs" 65536)" = 000000a1 ] || fail "not in the .Sony disk"
+	[ "$(number_at "$IMAGE" $((START + 65536)))" = 000000a2 ] || fail "not in the first volume"
+	second=$((START + $(wc -c <"$DISK")))
+	[ "$(number_at "$IMAGE" $((second + 65536)))" = 000000a3 ] || fail "not in the second volume"
+	expect_no_changes
+	end
+}
+run scsi_and_sony with_scsi "$WORK/two.img" t_scsi_and_sony
+
+# The Mac shuts down, and the emulator stops although the SCSI disk is never ejected
+t_scsi_shutdown() {
+	begin "$1" scsi_shutdown
+	cp "$DISK" "$T/cwd/disk.hfs"
+	emu MacPlus scsi_shutdown --unthrottled disk.hfs
+	expect_rc 1
+	expect_out 'the emulator quit before the end of the script'
+	cmp -s "$ORIGINAL" "$IMAGE" && fail "the SCSI disk was not written"
+	expect_no_changes
+	end
+}
+run scsi_shutdown with_scsi "$WORK/6.0.8.img" t_scsi_shutdown
+
+# --diag=scsi shows the commands
+t_scsi_diag() {
+	begin "$1" boot_wait
+	emu MacPlus boot_wait --unthrottled --discard-disks --diag=scsi
+	expect_rc 0
+	expect_out '^\[SCSI\] ID 0: 08 .*, READ(6)$'
+	expect_out '^\[SCSI\] ID 0: 28 .*, READ(10)$'
+	grep -q 'error [0-9A-F]/\|not emulated' "$T/out.txt" && fail "a command failed"
+	end
+}
+run scsi_diag with_scsi "$WORK/6.0.8.img" t_scsi_diag
+
+disk="--scsi0=$WORK/6.0.8.img"
+run scsi_no_scsi t_no_start 3 "scsi0 can't be used: Mac512Ke has no SCSI" "--model=Mac512Ke $disk"
+run scsi_mac_ii t_no_start 3 "no SCSI disks for MacII yet" "--model=MacII $disk"
+run scsi_id t_no_start 2 "scsi0=PATH to --scsi6=PATH, not '--scsi7=x'" "--model=MacPlus --scsi7=x"
+run scsi_two_same_id t_no_start 2 "two disks for --scsi0" "--model=MacPlus $disk $disk"
+run scsi_volume t_no_start 3 'can.t be a SCSI disk: it is a volume.*"imgutil mkdisk"' \
+	"--model=MacPlus --scsi0=$DISK"
+run scsi_not_a_disk t_no_start 3 'it has no driver descriptor' \
+	"--model=MacPlus --scsi0=$DIR/test/run_script_tests.sh"
+run scsi_missing t_no_start 3 "'nope.img' can't be opened: No such file" \
+	"--model=MacPlus --scsi3=nope.img"
+cp "$WORK/two.img" "$WORK/twice.img"
+run scsi_twice t_no_start 3 'is already in use' \
+	"--model=MacPlus --scsi0=$WORK/twice.img --scsi1=$WORK/twice.img"
+cp "$WORK/two.img" "$WORK/locked.img"
+chmod 444 "$WORK/locked.img"
+run scsi_read_only t_no_start 3 'the file is read-only' "--model=MacPlus --scsi0=$WORK/locked.img"
 
 # ── Tool Disk ──────────────────────────────────────────────────────────
 
