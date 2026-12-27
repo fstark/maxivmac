@@ -1513,6 +1513,9 @@ run scsi_blank_read_only t_no_start 3 'the file is read-only' \
 t_mkblank() {
 	begin "$1" short no-disk
 	[ "$(wc -c <"$WORK/blank.img")" -eq 20971520 ] || fail "not 20 MB"
+	"$imgutil" mkblank 5G "$T/large.img" >"$T/out.txt" 2>&1 # over 32 bits
+	[ "$(wc -c <"$T/large.img")" -eq 5368709120 ] || fail "not 5 GB"
+	rm -f "$T/large.img"
 	echo mine >"$T/mine.img"
 	"$imgutil" mkblank 1M "$T/mine.img" >"$T/out.txt" 2>&1 && fail "a file was replaced"
 	expect_out 'cannot create'

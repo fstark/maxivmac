@@ -19,6 +19,9 @@
 #include <string_view>
 #include <vector>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include "driver43_data.h"
 
 namespace fs = std::filesystem;
@@ -680,14 +683,14 @@ static int cmd_mkblank(int argc, char *argv[])
         return 1;
     }
 
-    // "x": never replace a file
-    std::FILE *f = std::fopen(argv[3], "wbx");
-    if (!f)
+    // O_EXCL: never replace a file.  The "x" of fopen() doesn't exist on all Windows
+    const int fd = open(argv[3], O_WRONLY | O_CREAT | O_EXCL, 0666);
+    if (fd < 0)
     {
         println(stderr, "imgutil: cannot create {}: {}", argv[3], std::strerror(errno));
         return 1;
     }
-    std::fclose(f);
+    close(fd);
     std::error_code error;
     fs::resize_file(argv[3], size, error);
     if (error)
