@@ -1,8 +1,9 @@
-// The state of the SCSI chip can be copied in the middle of a transfer, and put
+// The state of the SCSI chip and of a disk can be copied in the middle of a transfer, and put
 // back later: see section 3 of docs/features/SNAPSHOTS.md.
 #include <doctest/doctest.h>
 
 #include "devices/ncr5380.h"
+#include "devices/scsi_disk.h"
 #include "scsi_host.h"
 
 #include <cstring>
@@ -11,59 +12,34 @@
 
 namespace
 {
-constexpr size_t kBlock = 512;
+constexpr size_t kBlock = kScsiBlockSize;
 constexpr size_t kBlocks = 3;
 constexpr size_t kBytes = kBlock * kBlocks;
 
-// A tiny disk: READ(6) and WRITE(6), one block per step.  All its state is in one
-// struct, as for a real device, and here the blocks of the disk too.
-class TinyDisk : public scsi::ScsiTarget
-{
-public:
-	struct State
-	{
-		uint8_t buffer[kBlock] = {};
-		uint8_t disk[kBlocks][kBlock] = {};
-		uint8_t block = 0, left = 0;
-	};
-	State state;
-
-	scsi::Step command(uint8_t, std::span<const uint8_t> cdb) override
-	{
-		state.block = cdb[3];
-		state.left = cdb[4];
-		if (cdb[0] == 0x08) return read();
-		return {scsi::Step::DataOut, kBlock};
-	}
-	scsi::Step dataInDone() override { return read(); }
-	scsi::Step dataOutDone() override
-	{
-		std::memcpy(state.disk[state.block++], state.buffer, kBlock);
-		if (--state.left == 0) return {};
-		return {scsi::Step::DataOut, kBlock};
-	}
-	std::span<uint8_t> buffer() override { return state.buffer; }
-	void busReset() override {}
-
-private:
-	scsi::Step read()
-	{
-		if (state.left == 0) return {};
-		state.left--;
-		std::memcpy(state.buffer, state.disk[state.block++], kBlock);
-		return {scsi::Step::DataIn, kBlock};
-	}
-};
-
 struct Mac
 {
-	TinyDisk disk;
+	std::vector<uint8_t> blocks = std::vector<uint8_t>(kBytes);
+	ScsiDisk disk{0, medium()};
 	Ncr5380 chip;
 	Host host{chip};
 	bool dma;
 
 	explicit Mac(bool useDma) : dma(useDma) { chip.attach(0, &disk); }
 
+	ScsiDiskMedium medium()
+	{
+		return {kBlocks,
+				[this](uint32_t block, std::span<uint8_t> data)
+				{
+					std::memcpy(data.data(), &blocks[block * kBlock], kBlock);
+					return true;
+				},
+				[this](uint32_t block, std::span<const uint8_t> data)
+				{
+					std::memcpy(&blocks[block * kBlock], data.data(), kBlock);
+					return true;
+				}};
+	}
 	void start(uint8_t opcode)
 	{
 		REQUIRE(host.select(0, false));
@@ -90,23 +66,20 @@ struct Mac
 		if (dma) chip.write(MR, 0, false);
 		host.finish();
 	}
-	std::vector<uint8_t> diskBytes() const
-	{
-		const uint8_t *first = disk.state.disk[0];
-		return {first, first + kBytes};
-	}
 };
 
 struct Saved
 {
 	Ncr5380State chip;
-	TinyDisk::State disk;
+	ScsiDiskState disk;
+	std::vector<uint8_t> blocks;
 
-	explicit Saved(Mac &mac) : chip(mac.chip.state()), disk(mac.disk.state) {}
+	explicit Saved(Mac &mac) : chip(mac.chip.state()), disk(mac.disk.state()), blocks(mac.blocks) {}
 	void putBack(Mac &mac) const
 	{
 		mac.chip.state() = chip;
-		mac.disk.state = disk;
+		mac.disk.state() = disk;
+		mac.blocks = blocks;
 	}
 };
 
@@ -117,12 +90,6 @@ std::vector<uint8_t> pattern(uint8_t seed)
 	for (size_t i = 0; i < kBytes; i++)
 		bytes[i] = static_cast<uint8_t>(seed + i * 7 + i / kBlock);
 	return bytes;
-}
-
-void fillDisk(Mac &mac, uint8_t seed)
-{
-	const auto bytes = pattern(seed);
-	std::memcpy(mac.disk.state.disk, bytes.data(), kBytes);
 }
 
 // First byte, inside a block, both sides of the end of a block, last byte
@@ -138,7 +105,7 @@ TEST_CASE("ncr5380 state: a read goes on from the middle with the same bytes")
 			CAPTURE(dma);
 			CAPTURE(cut);
 			Mac mac(dma);
-			fillDisk(mac, 1);
+			mac.blocks = pattern(1);
 			mac.start(0x08);
 			mac.receive(cut);
 			const Saved saved(mac);
@@ -147,7 +114,7 @@ TEST_CASE("ncr5380 state: a read goes on from the middle with the same bytes")
 			// go on to the end, then use the disk for something else
 			CHECK(mac.receive(kBytes - cut) == rest);
 			mac.finish();
-			fillDisk(mac, 99);
+			mac.blocks = pattern(99);
 			mac.start(0x08);
 			mac.receive(kBytes);
 			mac.finish();
@@ -181,30 +148,30 @@ TEST_CASE("ncr5380 state: a write goes on from the middle with the same bytes")
 			// go on to the end, then write something else
 			mac.send(rest);
 			mac.finish();
-			CHECK(mac.diskBytes() == bytes);
+			CHECK(mac.blocks == bytes);
 			mac.start(0x0A);
 			mac.send(pattern(99));
 			mac.finish();
-			CHECK(mac.diskBytes() == pattern(99));
+			CHECK(mac.blocks == pattern(99));
 
 			saved.putBack(mac);
-			CHECK(mac.diskBytes() != bytes);
+			CHECK(mac.blocks != bytes);
 			mac.send(rest);
 			mac.finish();
-			CHECK(mac.diskBytes() == bytes);
+			CHECK(mac.blocks == bytes);
 
 			Mac other(dma);
 			saved.putBack(other);
 			other.send(rest);
 			other.finish();
-			CHECK(other.diskBytes() == bytes);
+			CHECK(other.blocks == bytes);
 		}
 }
 
 TEST_CASE("ncr5380 state: copied while a command or a handshake is half done")
 {
 	Mac mac(false);
-	fillDisk(mac, 1);
+	mac.blocks = pattern(1);
 	REQUIRE(mac.host.select(0, false));
 	mac.host.sendCdb({0x08, 0, 0});
 	const Saved inCommand(mac);
