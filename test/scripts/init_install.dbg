@@ -1,0 +1,16 @@
+# Copies the INIT from the Tool Disk to the System Folder, as a user would.
+set default-timeout 120s
+wait text "Trash"
+wait for 10s
+guest click icon "Macintosh" double
+wait for 10s
+guest click icon "maxivmac Tools" double
+wait for 10s
+# Its window hides the other one
+guest drag 230 72 230 262 10
+wait for 8s
+guest drag 248 315 110 108 20
+wait for 40s
+guest menu "Special" "Shut Down"
+wait for 20s
+exit 0

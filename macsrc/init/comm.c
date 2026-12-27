@@ -13,7 +13,8 @@ char *find_reg_base(void)
 	MyDriverDat_R *sv;
 	sv = *(MyDriverDat_R **)kSonyVarsPtr;
 	if (sv == NULL) return NULL;
-	if (sv->zeroes[0] != 0 || sv->zeroes[1] != 0 || sv->zeroes[2] != 0) return NULL;
+	/* Not the zeroes before it: some SCSI drivers write there on a Plus (Silverlining 5.7,
+	   Hard Disk ToolKit 1.8) */
 	if (sv->checkval != kCheckVal) return NULL;
 	if (sv->pokeaddr == 0) return NULL;
 	return (char *)(sv->pokeaddr + 0x20);

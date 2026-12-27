@@ -1,0 +1,55 @@
+# With the INIT and a shared folder, the calls for the other disks still reach the System.
+# The SCSI disk is drive 8.
+set default-timeout 120s
+wait text "Trash"
+wait for 10s
+wait trap SystemTask 10s
+wait for 1
+# The name of the shared file, "shared:a"
+set *0x300600.l = 0x08736861
+set *0x300604.l = 0x7265643A
+set *0x300608.l = 0x61000000
+# Clear the parameter blocks: LEA $300200,A0; MOVE.W #255,D0; CLR.L (A0)+; DBRA D0,*-2
+set *0x300000.l = 0x41F90030
+set *0x300004.l = 0x0200303C
+set *0x300008.l = 0x00FF4298
+set *0x30000c.l = 0x51C8FFFC
+# Drive 1.  LEA $300200,A0; MOVE.W #1,ioVRefNum(A0); PBHGetVInfo; MOVE.L #'TEST',
+# ioVFndrInfo+20(A0); PBSetVInfo; CLR.L ioVFndrInfo+20(A0); PBHGetVInfo
+set *0x300010.l = 0x41F90030
+set *0x300014.l = 0x0200317C
+set *0x300018.l = 0x00010016
+set *0x30001c.l = 0xA207217C
+set *0x300020.l = 0x54455354
+set *0x300024.l = 0x006E700B
+set *0x300028.l = 0xA26042A8
+set *0x30002c.l = 0x006EA207
+# Drive 8.  LEA $300300,A0; MOVE.W #8,ioVRefNum(A0); Eject
+set *0x300030.l = 0x41F90030
+set *0x300034.l = 0x0300317C
+set *0x300038.l = 0x00080016
+# A shared file.  LEA $300400,A0; MOVE.L #$300600,ioNamePtr(A0); MOVE.B #1,ioPermssn(A0);
+# Open; MOVE.W ioRefNum(A0),$300518
+set *0x30003c.l = 0xA01741F9
+set *0x300040.l = 0x00300400
+set *0x300044.l = 0x217C0030
+set *0x300048.l = 0x06000012
+set *0x30004c.l = 0x117C0001
+set *0x300050.l = 0x001BA000
+set *0x300054.l = 0x33E80018
+set *0x300058.l = 0x00300518
+# All open files.  LEA $300500,A0; MOVE.W #1,ioFCBIndx(A0); PBGetFCBInfo; BRA to itself
+set *0x30005c.l = 0x41F90030
+set *0x300060.l = 0x0500317C
+set *0x300064.l = 0x0001001C
+set *0x300068.l = 0x7008A260
+set *0x30006c.l = 0x60FE4E71
+set pc = 0x300000
+wait for 2s
+# What PBSetVInfo wrote: "TEST"
+print (0x30026e).l
+# The results of Eject, Open and PBGetFCBInfo: 0
+print (0x300310).w
+print (0x300410).w
+print (0x300510).w
+exit 0

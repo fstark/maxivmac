@@ -103,8 +103,8 @@ TEST_CASE("DriveManager: VRefNumLookup")
 	CHECK(dm.slotFromVRefNum(0) == -1);		 // not ours
 
 	CHECK(dm.volumeByVRefNum(-32000) != nullptr);
-	CHECK(dm.volumeByDriveNum(8) != nullptr);
-	CHECK(dm.volumeByDriveNum(9) == nullptr);
+	CHECK(dm.volumeByDriveNum(storage::kBaseDriveNum) != nullptr);
+	CHECK(dm.volumeByDriveNum(storage::kBaseDriveNum + 1) == nullptr);
 }
 
 TEST_CASE("DriveManager: NameDedup")
@@ -367,7 +367,7 @@ TEST_CASE("DriveManager: resolveDir drive number")
 	dm.mount(td.path);
 
 	int slot = -1;
-	uint32_t dir = dm.resolveDir(8, 0, slot); // driveNum 8 = slot 0
+	uint32_t dir = dm.resolveDir(storage::kBaseDriveNum, 0, slot);
 	CHECK(dir == storage::HostVolume::kRootDirID);
 	CHECK(slot == 0);
 }

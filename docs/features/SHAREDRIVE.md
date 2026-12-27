@@ -313,7 +313,7 @@ catalog.
 | Name | Value | Purpose |
 |------|-------|---------|
 | `kOurVRefNum` | −32000 | Volume reference number |
-| `kOurDriveNum` | 8 | Drive queue number |
+| `kOurDriveNum` | 40 | Drive queue number, far from those that SCSI drivers take (7 and up) |
 | `kOurDrvrRefNum` | −64 | Driver reference number |
 | `kRootDirID` | 2 | HFS root directory ID |
 | `kAllocBlkSize` | 32 KB | Virtual allocation block size |
