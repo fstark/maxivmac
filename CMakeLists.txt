@@ -91,6 +91,7 @@ set(MINIVMAC_SOURCES
     src/storage/host_file.cpp
     src/storage/cow_header.cpp
     src/storage/cow_file.cpp
+    src/storage/disk_copy.cpp
     src/storage/appledouble.cpp
     src/storage/atomic_file.cpp
     src/storage/filename_encoding.cpp
@@ -436,11 +437,13 @@ add_executable(tests
     test/test_host_volume.cpp
     test/test_host_file.cpp
     test/test_cow_file.cpp
+    test/test_disk_copy.cpp
     test/test_disk_io.cpp
     src/platform/common/disk_io.cpp
     src/storage/host_file.cpp
     src/storage/cow_header.cpp
     src/storage/cow_file.cpp
+    src/storage/disk_copy.cpp
     test/test_extfs.cpp
     src/core/extn_extfs.cpp
     test/test_stubs.cpp

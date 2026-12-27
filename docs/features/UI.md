@@ -120,6 +120,9 @@ the disk comes with maxivmac and is used directly.  See
 
 With `--discard-disks`, it starts off for every disk.
 
+The Tool Disk is shown as **Locked**, without a checkbox: the Mac never writes to it.  See
+[TOOL_DISK.md](TOOL_DISK.md#always-locked).
+
 ### Advanced Controls
 
 Always visible below a separator.

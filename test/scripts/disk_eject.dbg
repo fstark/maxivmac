@@ -1,0 +1,21 @@
+# The Mac ejects the disk of drive 2, then does nothing for ever.
+wait text "Trash" 120s
+wait for 2s
+wait trap SystemTask 10s
+wait for 1
+# Code in free memory: LEA $300040,A0; Eject; BRA to itself
+set *0x300000.l = 0x41F90030
+set *0x300004.l = 0x0040A017
+set *0x300008.l = 0x60FE0000
+# The parameter block: ioVRefNum is the drive
+set *0x300040.l = 0
+set *0x300044.l = 0
+set *0x300048.l = 0
+set *0x30004c.l = 0
+set *0x300050.l = 0
+set *0x300054.l = 2
+set *0x300058.l = 0
+set *0x30005c.l = 0
+set *0x300060.l = 0
+set pc = 0x300000
+wait for 2s

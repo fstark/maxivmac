@@ -124,3 +124,8 @@ std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw);
 
 // True for a disk inside the data directory of an installed app: never to be written.
 bool IsShippedDisk(const std::string &path);
+
+// The disk with the INIT and the tools, for every Mac.  See docs/features/TOOL_DISK.md.
+std::string ToolDiskPath();
+// Whatever way the path is written.  False for a copy of it.
+bool IsToolDisk(const std::string &path);

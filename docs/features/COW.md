@@ -2,8 +2,10 @@
 
 Design for keeping what the Mac writes apart from its disk images.
 
-**Status:** steps 1, 2 and 4 of section 8 are done: the library, `src/storage/cow_file.h`,
-every disk goes through it, and discard mode, except its `.mac` setting. Points marked *(proposed)* were not discussed yet; the others are decided.
+**Status:** steps 1 to 4 of section 8 are done: the library, `src/storage/cow_file.h`, every
+disk goes through it, the checksums of Disk Copy images are kept right, and discard mode,
+except its `.mac` setting. Points marked *(proposed)* were not discussed yet; the others are
+decided.
 
 ---
 
@@ -176,8 +178,10 @@ based on B stays valid.
 
 ## 5. Flush
 
-1. Update the checksums in the header of a Disk Copy 4.2 image (DEV-6). They go
-   through the COW file, like any other change.
+1. If something changed, update the checksums in the header of a Disk Copy 4.2 image (DEV-6).
+   They go through the COW file, like any other change, so an interrupted flush that is done
+   again ends with the right ones. If there is no room for them, the image isn't touched and
+   the changes stay in the COW file.
 2. Set the state to *flushing*, and sync the COW file to disk.
 3. Write each changed piece to the image. Sync the image, and check for errors.
 4. Set the state to *done*, and delete the COW file. If it can't be deleted, its changes
@@ -339,9 +343,10 @@ Mac: open, read, write, flush, discard, recover. `disk_io.cpp` uses it for every
 and the disk driver keeps calling `vSonyTransfer()`. A SCSI disk would use the same
 library, and get the same behaviour.
 
-- **Disk Copy checksums** are computed in `sony.cpp` for a mounted drive. Flushing after
-  a crash happens before any Mac exists, so this code must work on a disk alone.
-  *(proposed)* `recover()` calls it just before it flushes.
+- **Disk Copy checksums** are in `src/storage/disk_copy.{h,cpp}`, and work on a disk alone:
+  flushing after a crash happens before any Mac exists. `flush()` and `recover()` take a
+  function to call just before the changes go to the image, so the library still knows nothing
+  about image formats. The driver only recognises the format, with the same code.
 - **`vSonyEjectDelete()`** deletes the image and its COW file. In discard mode, it only
   forgets the changes.
 - **New disks** made by the Mac (`MakeNewDisk`) are ordinary flush disks.
@@ -372,7 +377,7 @@ Each step leaves the emulator working:
 1. The library, with unit tests. Done.
 2. Every disk through it, in flush mode, with recovery, every way out, and Windows locks. The
    window offers to discard changes that can't be added. Done.
-3. Disk Copy checksums at flush.
+3. Disk Copy checksums at flush. Done.
 4. Discard: the command-line option, changing the mode during a run, shipped disks
    without a copy. Done. The `.mac` setting follows once its syntax is decided.
 5. `checkpoint` on top of it; `s_changes` goes away.
@@ -381,7 +386,7 @@ Each step leaves the emulator working:
 
 - The goldens must not change: the Mac sees the same disks.
 - Kill the emulator, start again: the changes are in the image.
-- Interrupt a flush at each stage, then redo it.
+- Interrupt a flush at each stage, then redo it. A Disk Copy image ends with the right checksums.
 - Change, replace, move or delete the original between two runs.
 - Two emulators in discard mode on one image, which stays identical.
 - Restart in discard mode keeps the changes.

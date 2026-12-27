@@ -608,6 +608,17 @@ bool IsShippedDisk(const std::string &path)
 	return std::ranges::mismatch(data, disk).in1 == data.end();
 }
 
+std::string ToolDiskPath()
+{
+	return DataPath("system/tools.hfs");
+}
+
+bool IsToolDisk(const std::string &path)
+{
+	std::error_code ec;
+	return fs::equivalent(path, ToolDiskPath(), ec);
+}
+
 std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw)
 {
 	std::string shipped = ResolveMacPath(dataDir, raw);

@@ -1069,6 +1069,78 @@ t_disk_fresh() {
 run disk_fresh-same_place t_disk_fresh disk.hfs
 run disk_fresh-elsewhere t_disk_fresh fresh.hfs
 
+# expect_checksum FILE: the header of this Disk Copy 4.2 image, of 800 KB and without tags,
+# has the right checksums.  Each word is added, then the sum is rotated right by one bit.
+expect_checksum() {
+	sums="$({
+		od -An -v -tu1 -j 72 -N 8 "$1"
+		od -An -v -tu1 -j 84 -N 819200 "$1"
+	} | awk '
+		NR == 1 {
+			printf "%.0f %.0f ", (($1 * 256 + $2) * 256 + $3) * 256 + $4, $5 + $6 + $7 + $8
+			next
+		}
+		{
+			for (i = 1; i < NF; i += 2) {
+				sum = (sum + $i * 256 + $(i + 1)) % 4294967296
+				sum = sum % 2 ? (sum - 1) / 2 + 2147483648 : sum / 2
+			}
+		}
+		END { printf "%.0f\n", sum }')"
+	set -- $sums
+	[ $# = 3 ] && [ "$1" = "$3" ] && [ "$2" = 0 ] || fail "checksums, then the right one: $sums"
+}
+
+# make_disk_copy HOW: a Disk Copy image with a wrong checksum, in $image, a copy of it in
+# $T/before.image, and the script $T/run.dbg.  The Mac mounts the image, which changes it,
+# and ejects it if HOW is "eject".
+make_disk_copy() {
+	image="$T/cwd/floppy.image"
+	{
+		printf '\004Test'
+		dd if=/dev/zero bs=59 count=1 2>/dev/null
+		printf '\000\014\200\000\000\000\000\000\001\002\003\004\000\000\000\000\001\042\001\000'
+		cat "$DIR/extras/utils/importfl-1.2.2.dsk"
+	} >"$image"
+	cp "$image" "$T/before.image"
+	case "$1" in
+	eject) cp "$SCRIPTS/disk_eject.dbg" "$T/run.dbg" ;;
+	*) printf 'wait text "Trash" 120s\nwait for 5s\n' >"$T/run.dbg" ;;
+	esac
+}
+
+# t_disk_copy HOW NAME
+t_disk_copy() {
+	begin "$2" short
+	make_disk_copy "$1"
+	[ "$1" = exit ] || echo 'wait for 100000s' >>"$T/run.dbg"
+	(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --unthrottled \
+		--dbg-script="$T/run.dbg" disk.hfs floppy.image </dev/null >"$T/out.txt" 2>&1) &
+	BG=$!
+	if [ "$1" != exit ]; then
+		wait_for "$T/out.txt" '^Waiting .*(~100000' || fail "the script didn't end"
+		[ "$1" = eject ] || cmp -s "$image" "$T/before.image" || fail "the image was written"
+		kill -KILL $BG
+	fi
+	wait $BG 2>/dev/null
+	RC=$?
+	[ "$1" != exit ] || expect_rc 0
+	if [ "$1" = killed ]; then
+		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/short.dbg" \
+			disk.hfs floppy.image </dev/null >"$T/out.txt" 2>&1)
+		RC=$?
+		expect_rc 0
+		expect_out 'floppy.image.*added the changes of the last run'
+	fi
+	# More than the 4 bytes of the checksum
+	[ "$(cmp -l "$image" "$T/before.image" | wc -l)" -gt 4 ] || fail "the Mac changed nothing"
+	expect_checksum "$image"
+	end
+}
+run disk_copy-exit t_disk_copy exit
+run disk_copy-eject t_disk_copy eject
+run disk_copy-killed t_disk_copy killed
+
 # ── Discard mode (#53) ─────────────────────────────────────────────────
 
 # expect_untouched [IMAGE]: not one byte is different, and nothing is left
@@ -1099,6 +1171,21 @@ t_discard_exit() {
 }
 run discard_exit t_discard_exit 7 'exit 7\n'
 run discard_time_limit t_discard_exit 124 'wait for 100000s\n'
+
+# t_discard_disk_copy HOW NAME: not even the wrong checksum is changed
+t_discard_disk_copy() {
+	begin "$2" short
+	make_disk_copy "$1"
+	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --unthrottled --discard-disks \
+		--dbg-script="$T/run.dbg" disk.hfs floppy.image </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	cmp "$T/before.image" "$image" || fail "the Disk Copy image was written"
+	expect_untouched
+	end
+}
+run discard_disk_copy-exit t_discard_disk_copy exit
+run discard_disk_copy-eject t_discard_disk_copy eject
 
 t_discard_killed() {
 	begin discard_killed disk_write
@@ -1177,6 +1264,40 @@ guest disk keep 0 on' >"$T/keep.dbg"
 	end
 }
 run discard_shipped t_discard_shipped
+
+# ── Tool Disk ──────────────────────────────────────────────────────────
+
+# Two emulators use it at the same time.  Its file can be written, as in a checkout.
+t_tool_disk() {
+	begin tool_disk tool_disk
+	tools="$T/data/system/tools.hfs"
+	mkdir -p "$T/data"
+	cp -R "$DIR/data/debug" "$DIR/data/roms" "$DIR/data/system" "$T/data/"
+	chmod 644 "$tools"
+	cp "$DISK" "$T/cwd/other.hfs"
+	for disk in other disk; do
+		(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --unthrottled \
+			--datadir="$T/data" --dbg-script="$T/tool_disk.dbg" $disk.hfs \
+			../data/system/tools.hfs </dev/null >"$T/$disk.txt" 2>&1) &
+		[ $disk = disk ] || other=$!
+	done
+	for pid in $! $other; do
+		wait $pid
+		RC=$?
+		expect_rc 1
+	done
+	for disk in other disk; do
+		cp "$T/$disk.txt" "$T/out.txt"
+		[ "$(grep -c '^drive 1: tools.hfs, locked' "$T/out.txt")" -eq 2 ] ||
+			fail "not locked before and after the reset"
+		expect_out 'FFD4'
+		expect_out '"tools.hfs" is always locked'
+	done
+	cmp "$DIR/data/system/tools.hfs" "$tools" || fail "the Tool Disk was written"
+	[ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"
+	end
+}
+run tool_disk t_tool_disk
 
 # ── Address errors (#48) ───────────────────────────────────────────────
 

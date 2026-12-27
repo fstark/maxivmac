@@ -16,8 +16,10 @@ static void ListDisks(DbgIO &io)
 	const std::vector<MountedDisk> disks = MountedDisks();
 	if (disks.empty()) io.write("no disks\n");
 	for (const MountedDisk &disk : disks)
-		io.write("drive %d: %s, changes %s\n", static_cast<int>(disk.driveNo), disk.name.c_str(),
-				 disk.keepsChanges ? "kept" : "discarded");
+		io.write("drive %d: %s, %s\n", static_cast<int>(disk.driveNo), disk.name.c_str(),
+				 disk.isLocked		 ? "locked"
+				 : disk.keepsChanges ? "changes kept"
+									 : "changes discarded");
 }
 
 void CmdDisk(Debugger &dbg, const std::vector<Token> &args)

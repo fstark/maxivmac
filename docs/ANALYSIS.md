@@ -230,7 +230,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | One PRAM file per machine | C | S-M |
 | DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). Mini vMac's setup defaults to 8-bit samples, for which these constants are right; this project uses 16-bit (`-sss 4`), so sound can have worked in stock Mini vMac. | **Done**, and listened to. The wavetable needed `v << 8`: each voice is stored at a quarter of the range. The ROM fades the startup sound with a CPU loop, so it now plays at 1x whatever the speed. Left: the Mac turns the chip off up to 10 ms before the end of some alerts; the emulator fades out instead of clicking | C | S |
 | DEV-5 | **Restart ejects every disk**, so a reboot from the UI comes back with none (`main.cpp:77`). | **Done.** The disks stay in. The Finder's own Restart also ejects them, through the driver, so the hard disks go back in when the machine resets (floppies only if there is nothing else, as on a real Mac) | C | S |
-| DEV-6 | **DiskCopy 4.2 checksums go stale on quit:** shutdown skips the update (`disk_io.cpp:168`). A stale offset can also overwrite 8 bytes in the boot blocks of a raw image that was inserted but never mounted (`sony.cpp:589`). | One eject path; clear offsets on eject | C | S |
+| DEV-6 | **DiskCopy 4.2 checksums go stale on quit:** shutdown skips the update (`disk_io.cpp:168`). A stale offset can also overwrite 8 bytes in the boot blocks of a raw image that was inserted but never mounted (`sony.cpp:589`). | **Done.** The checksums are corrected at every [flush](features/COW.md), also after a crash, and the driver doesn't write them any more | C | S |
 | DEV-7 | **ROMs are patched without identification.** `ROM_IsValid()` always succeeds (`keyboard_map.cpp:134`), so an unexpected revision is silently corrupted. | Identify by checksum; check the original bytes | C | S-M |
 | DEV-8 | **`--slip-redir` listens on every network interface** (`serial_slirp.cpp:384`), exposing the guest to the local network. | **Done.** It listens on 127.0.0.1, unless an address is given | C | S |
 | DEV-9 | **The alternate sound buffer is lost** on the 128K to Plus: `#ifdef SoundBuffer` is never defined (`sound.cpp:89`). This is a regression from the reference. | Read `Wire_VIA1_iA3` at run time | C | S |
@@ -526,8 +526,8 @@ it red.
 - [ ] App: Max speed, Control key, quit confirmation, overlay events, mouse
       release, launcher speed, headless crash (UI-1, UI-2, UI-4 to UI-7, UI-15)
 - [ ] Errors visible in the app (UI-3)
-- [ ] Devices: clock, sound constants, disks kept on restart, checksums, local
-      port forwards (DEV-2, DEV-4 to DEV-6, ~~DEV-8~~, DEV-9)
+- [ ] Devices: clock, sound constants, disks kept on restart, ~~checksums~~, local
+      port forwards (DEV-2, DEV-4, DEV-5, ~~DEV-6~~, ~~DEV-8~~, DEV-9)
 - [ ] Full restart through `Rig` (DEV-1)
 - [ ] Disk writes flushed and checked (DEV-13), file dialogs on the main loop (UI-10)
 - [ ] Debugger PC and SIGTERM (DBG-1, DBG-9)

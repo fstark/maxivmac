@@ -297,8 +297,8 @@ Finder / application calls _Eject
       → Sony_Control(): clears DiskInPlace, WriteProt, resets QRefNum
         → Drive_Eject():
           → clears MountedMask bit
-          → Drive_UpdateChecksums(): recalculates DC42 checksums if applicable
-          → vSonyEject(): CowFile::flush() writes the changes to the image
+          → vSonyEject(): CowFile::flush() corrects the DC42 checksums if applicable,
+            and writes the changes to the image
           → if s_quitOnEject && no disks left: g_forceMacOff = true
 ```
 
@@ -309,8 +309,8 @@ Finder / application calls _Eject
 On insertion, `vSonyNextPendingInsert()` reads the first 32 KB of the
 image and tries three format detectors in order:
 
-1. **Disk Copy 4.2** — signature `0x0100` at offset 82 (`kDC42offset_private`).
-   Validates data/tag sizes, checksums.  Sets `dataOffset = 84`,
+1. **Disk Copy 4.2** — signature `0x0100` at offset 82, see `storage/disk_copy.h`.
+   Validates data/tag sizes; wrong checksums are only logged.  Sets `dataOffset = 84`,
    `dataSize` and optional `tagOffset`.
 
 2. **Raw HFS or MFS** — checks for `$4244` (HFS) or `$D2D7` (MFS) volume
