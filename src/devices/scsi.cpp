@@ -22,7 +22,15 @@ void SCSIDevice::reset()
 
 uint32_t SCSIDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 {
-	/* addr: bits 0-2 register number, bit 3 pseudo-DMA /DACK (A9). */
+	/* The Mac II moves words and longs, and its hardware hands them to the chip byte by byte,
+	   the high byte first.  The CPU has already cut the longs in two words. */
+	if ((addr & scsi_addr::kWordBit) != 0)
+	{
+		const uint32_t byteAddr = addr & ~scsi_addr::kWordBit;
+		const uint32_t high = access((Data >> 8) & 0xFF, WriteMem, byteAddr);
+		const uint32_t low = access(Data & 0xFF, WriteMem, byteAddr);
+		return high << 8 | low;
+	}
 	const uint8_t reg = addr & 7;
 	const bool dack = (addr & scsi_addr::kDackBit) != 0;
 	if (WriteMem)

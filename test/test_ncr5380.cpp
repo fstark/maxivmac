@@ -41,13 +41,24 @@ TEST_CASE("scsi_addr: register comes from A4-A6")
 	}
 }
 
-TEST_CASE("scsi_addr: A9 is /DACK on compact Macs, ignored on II family")
+TEST_CASE("scsi_addr: on a Mac II, /DACK has its own addresses")
+{
+	for (const uint32_t io : {0x50F00000u, 0x50000000u, 0x00F00000u})
+	{
+		CHECK(scsi_addr::decode(io + 0x10060, true) == 6);
+		CHECK(scsi_addr::decode(io + 0x06000, true) == scsi_addr::kDackBit);
+		CHECK(scsi_addr::decode(io + 0x06060, true) == (scsi_addr::kDackBit | 6));
+		CHECK(scsi_addr::decode(io + 0x12060, true) == (scsi_addr::kDackBit | 6));
+	}
+}
+
+TEST_CASE("scsi_addr: A9 is /DACK on compact Macs only")
 {
 	CHECK(scsi_addr::decode(0x580200, false) == scsi_addr::kDackBit);
 	CHECK(scsi_addr::decode(0x580260, false) == (scsi_addr::kDackBit | 6));
 	CHECK(scsi_addr::decode(0x580060, false) == 6);
-	CHECK(scsi_addr::decode(0x580200, true) == 0);
-	CHECK(scsi_addr::decode(0x580260, true) == 6);
+	CHECK(scsi_addr::decode(0x50F10200, true) == 0);
+	CHECK(scsi_addr::decode(0x50F10260, true) == 6);
 }
 
 TEST_CASE("ncr5380 bus: select, IDENTIFY, TEST UNIT READY, status, message")
@@ -955,4 +966,24 @@ TEST_CASE("ncr5380 dma: after a receive, DRQ drops")
 	CHECK(r.c.read(CDR, true) == 8);
 	CHECK(r.h.phase() == P_STATUS);
 	CHECK((r.c.read(BSR, false) & 0x40) == 0);
+}
+
+TEST_CASE("ncr5380 dma: in a receive, REQ is low while the chip holds a byte")
+{
+	Rig r;
+	r.t.plans.push_back(ScriptedTarget::dataIn({7, 8}));
+	r.connect();
+	r.h.sendCdb({0x08, 0, 0, 0, 2, 0});
+	CHECK(r.h.req());
+	r.c.write(TCR, P_DATAIN, false);
+	r.c.write(MR, 0x02, false);
+	r.c.write(IDMARX, 0, false);
+	CHECK_FALSE(r.h.req());
+	CHECK(r.h.phase() == P_DATAIN);
+	CHECK(r.c.read(CDR, true) == 7);
+	CHECK_FALSE(r.h.req());
+	CHECK(r.c.read(CDR, true) == 8);
+	CHECK(r.h.req()); // for the status, which the chip doesn't take
+	r.c.write(MR, 0, false);
+	r.h.finish();
 }

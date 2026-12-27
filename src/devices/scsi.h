@@ -13,6 +13,7 @@
 class SCSIDevice : public Device
 {
 public:
+	// addr is what scsi_addr.h makes
 	uint32_t access(uint32_t data, bool writeMem, uint32_t addr) override;
 	void zap() override {}
 	void reset() override;

@@ -949,8 +949,10 @@ constexpr uint32_t kMask = 0xFF01E000;
 constexpr uint32_t kVIA1 = 0x00000;
 constexpr uint32_t kVIA2 = 0x02000;
 constexpr uint32_t kSCC = 0x04000;
+constexpr uint32_t kSCSIHsk = 0x06000;
 constexpr uint32_t kExtn = 0x0C000;
 constexpr uint32_t kSCSI = 0x10000;
+constexpr uint32_t kSCSIDma = 0x12000;
 constexpr uint32_t kASC = 0x14000;
 constexpr uint32_t kIWM = 0x16000;
 } // namespace io32
@@ -1044,6 +1046,13 @@ static void SetUp_io()
 	r.MMDV = kMMDV_SCSI;
 	r.device = g_rig->findDevice<SCSIDevice>();
 	AddToATTList(&r);
+
+	/* The fast transfers, SCSIHsk and SCSIDMA in the low memory of the Mac */
+	for (const uint32_t offset : {io32::kSCSIHsk, io32::kSCSIDma})
+	{
+		r.cmpvalu = (ADDR32 ? io32::kBase : io24::kBase) | offset;
+		AddToATTList(&r);
+	}
 
 	if (ADDR32)
 	{
@@ -1648,7 +1657,15 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 			}
 			break;
 		case kMMDV_SCSI:
-			if (!byteSize)
+		{
+			uint32_t reg = scsi_addr::decode(addr, g_rig->config().isIIFamily());
+			const bool isFast = g_rig->config().isIIFamily() && (reg & scsi_addr::kDackBit) != 0;
+			if (isFast)
+			{
+				if (!byteSize) reg |= scsi_addr::kWordBit;
+				data = p->device->access(data, writeMem, reg);
+			}
+			else if (!byteSize)
 			{
 				REPORT_ABNORMAL_ID(AbnormalID::kMACH_SCSI_word, "access SCSI word");
 			}
@@ -1666,11 +1683,11 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 										   "access SCSI nonstandard address");
 					}
 				}
-				data = p->device->access(data, writeMem,
-										 scsi_addr::decode(addr, g_rig->config().isIIFamily()));
+				data = p->device->access(data, writeMem, reg);
 			}
 
 			break;
+		}
 		case kMMDV_IWM:
 			if (g_rig->config().isSEFamily())
 			{

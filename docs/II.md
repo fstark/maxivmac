@@ -532,8 +532,9 @@ In 32-bit mode, IWM is at `0x50016000`; in 24-bit mode at `0x00F16000`.
 Source: `src/devices/scsi.h`, `src/devices/scsi.cpp`
 
 Same NCR 5380 SCSI as on the Plus. On the Mac II:
-- 32-bit address: `0x50010000`
-- 24-bit address: `0x00F10000`
+- The registers are at `0x50010000` (32-bit) and `0x00F10000` (24-bit), and take bytes only.
+- Fast transfers have their own addresses, at `+0x6000` and `+0x12000`, and take words and longs
+  too. See [SCSI.md](features/SCSI.md#mac-ii).
 
 ---
 
@@ -555,8 +556,10 @@ is in the `0x00F00000` range. The offsets within the range are the same:
 | `+0x00000` | VIA1     | `0x50000000`   | `0x00F00000`   |
 | `+0x02000` | VIA2     | `0x50002000`   | `0x00F02000`   |
 | `+0x04000` | SCC      | `0x50004000`   | `0x00F04000`   |
+| `+0x06000` | SCSI, fast | `0x50006000` | `0x00F06000`   |
 | `+0x0C000` | Extension| `0x5000C000`   | `0x00F0C000`   |
 | `+0x10000` | SCSI     | `0x50010000`   | `0x00F10000`   |
+| `+0x12000` | SCSI, fast | `0x50012000` | `0x00F12000`   |
 | `+0x14000` | ASC      | `0x50014000`   | `0x00F14000`   |
 | `+0x16000` | IWM      | `0x50016000`   | `0x00F16000`   |
 
