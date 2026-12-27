@@ -6,10 +6,12 @@
 
 #include <algorithm>
 #include <array>
+#include <string_view>
 #include <utility>
 
 using scsi::Status;
 using scsi::Step;
+using namespace std::string_view_literals;
 
 static constexpr uint32_t kSectorSize = 2048;
 static constexpr uint32_t kSmallBlockSize = 512;
@@ -114,8 +116,15 @@ Step ScsiCdrom::inquiry(uint8_t lun, std::span<const uint8_t> cdb)
 
 Step ScsiCdrom::modeSense(std::span<const uint8_t> cdb)
 {
-	/* Apple's driver refuses other drives */
-	static constexpr std::array<ModePage, 1> kPages = {{{0x30, "APPLE COMPUTER, INC   "}}};
+	/* Those of the AppleCD 300, with the values in its firmware (docs/features/SCSI.md) */
+	static constexpr std::array<ModePage, 6> kPages = {{
+		{0x01, "\0\0\0\0\0\0"sv},							// errors: how many times to read again
+		{0x02, "\x04\0\0\0\0\0\0\0\0\0\0\0\0\0"sv},			// when to leave the bus
+		{0x0D, "\0\x0D\0\x3C\0\x4B"sv},						// 60 seconds, of 75 sectors
+		{0x0E, "\x04\0\0\0\0\0\x01\xFF\x02\xFF\0\0\0\0"sv}, // sound: channels and volumes
+		{0x30, "APPLE COMPUTER, INC   "sv},					// Apple's driver refuses other drives
+		{0x31, "\xFF\0"sv},									// speed
+	}};
 	return sendModes(cdb, 0, kPages);
 }
 
