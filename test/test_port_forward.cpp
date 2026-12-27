@@ -1,5 +1,5 @@
 /*
-	test_port_forward.cpp — the specs of --slip-redir
+	test_port_forward.cpp — the specs of --net-redir
 */
 
 #include "doctest/doctest.h"

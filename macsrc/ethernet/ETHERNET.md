@@ -14,7 +14,7 @@ no emulated card: its driver, `.ENET0`, exchanges whole frames with maxivmac.
    10.0.2.15. In **More…**, choose **Manually** and the gateway 10.0.2.2. Restart.
 
 The host is 10.0.2.2 and the name server 10.0.2.3, as with `--serial-a=slip`.
-`--slip-redir` works too. `--diag=net` shows the frames.
+`--net-redir` works too. `--diag=net` shows the frames.
 
 Tested with MacTCP 2.0.6 and System 7.0.1, on the Mac II (ping, UDP, Netscape 2.01)
 and the Plus (ping, UDP).

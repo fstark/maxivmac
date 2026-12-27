@@ -15,7 +15,7 @@ identically on real hardware.
 - **SLIP** (`--serial-a=slip`): needs nothing from maxivmac in the Mac, but
   InterSLIP reads about 15 KB/s at best. The rest of this document is about it.
 
-Where this is going, with a third way and several at once: [ETHERNET.md](ETHERNET.md).
+They can be used together, on one network. That, and where this is going: [ETHERNET.md](ETHERNET.md).
 
 ## Personas
 
@@ -274,7 +274,7 @@ networking plan resumes from Milestone 1 below, which assumes a working
 
 1. Auto-detect MacTCP SLIP baud rate negotiation (if any) and handle
    gracefully.
-2. Port forwarding (`--slip-redir=tcp:8080:10.0.2.15:80`) to expose guest
+2. Port forwarding (`--net-redir=tcp:8080:10.0.2.15:80`) to expose guest
    services to the host, and to the network with `tcp:0.0.0.0:8080:…`.
 3. Document guest setup in a user-facing README.
 4. CI test: headless boot with MacTCP configured, ping gateway, check exit.

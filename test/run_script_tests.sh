@@ -886,15 +886,16 @@ run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736
 printf 'name = X\nmodel = Plus\nscreen = 728x474x1\n' >"$WORK/bad-width.mac"
 run bad_width_mac t_no_start 2 "can't be 728 pixels wide on a MacPlus" \
 	"--datadir=$DIR/data $WORK/bad-width.mac"
-run bad_redir t_no_start 2 "slip-redir is tcp:.* not 'tcp:8080'" \
-	"--model=MacPlus --ethernet --slip-redir=tcp:8080 disk.hfs"
+run bad_redir t_no_start 2 "net-redir is tcp:.* not 'tcp:8080'" \
+	"--model=MacPlus --ethernet --net-redir=tcp:8080 disk.hfs"
 
 # ── Forwarded ports: closed to the network unless asked (DEV-8) ─────────
 
+# With two adapters, each port is still opened once
 t_redir() {
 	begin "$1" hang
 	port=$((20000 + $$ % 20000))
-	emu_bg MacPlus hang "$T/first.txt" --ethernet --slip-redir=tcp:$port:10.0.2.15:80 \
+	emu_bg MacPlus hang "$T/first.txt" --ethernet --serial-a=slip --net-redir=tcp:$port:10.0.2.15:80 \
 		--slip-redir=udp:0.0.0.0:$port:10.0.2.15:80
 	if ! wait_for "$T/first.txt" 'text match "Trash"'; then
 		fail "did not boot"
@@ -902,6 +903,7 @@ t_redir() {
 		lsof -nP -a -p $BG -i >"$T/ports.txt"
 		expect_out "TCP 127.0.0.1:$port (LISTEN)" "$T/ports.txt"
 		expect_out "UDP \*:$port" "$T/ports.txt"
+		! grep -q 'cannot forward' "$T/first.txt" || fail "a port was opened twice"
 		cp "$DISK" "$T/cwd/disk2.hfs"
 		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --ethernet \
 			--slip-redir=tcp:$port:10.0.2.15:80 --dbg-script="$SCRIPTS/short.dbg" disk2.hfs \

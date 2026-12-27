@@ -117,7 +117,7 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 | `--serial-a=MODE` | Modem port backend: `loopback`, `file:tx=PATH[,rx=PATH]`, `pty`, `slip` |
 | `--serial-b=MODE` | Printer port backend (same modes as `--serial-a`) |
 | `--ethernet` | Network for the maxivmac Ethernet extension: see [ETHERNET.md](../macsrc/ethernet/ETHERNET.md) |
-| `--slip-redir=SPEC` | Port forward: `tcp:[hostaddr:]hostport:guestip:guestport`, or `udp:…`. Only this computer can use it, unless `hostaddr` is given: `0.0.0.0` opens it to the whole network |
+| `--net-redir=SPEC` | Port forward: `tcp:[hostaddr:]hostport:guestip:guestport`, or `udp:…`. Only this computer can use it, unless `hostaddr` is given: `0.0.0.0` opens it to the whole network. `--slip-redir` is its old name |
 | `--debugger` | Start with debugger prompt (paused at first instruction) |
 | `--dbg-script=FILE` | Execute `.dbg` script at debugger startup (repeatable) |
 | `--time-limit=SECONDS` | Exit with status 124 after this much real time, even if the emulator is stuck |
@@ -147,7 +147,7 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 - **Windows:** MinGW or MSVC
 
 Optional:
-- **libslirp** — enables TCP/IP networking via `--slip-redir` (auto-detected at configure time)
+- **libslirp** — connects the Mac to the internet: `--ethernet`, `--serial-a=slip` (auto-detected at configure time)
 
 ## Build Presets
 

@@ -31,27 +31,12 @@
 #include "devices/serial_factory.h"
 #include "platform/sdl_sound.h"
 #include "devices/ethernet.h"
-#if HAVE_SLIRP
-#include "devices/serial_slirp.h"
-#endif
+#include "devices/network.h"
 
 #include <sys/stat.h>
 #include <cstdio>
 #include <cstring>
 #include <string>
-
-/* Apply --slip-redir= specs to a backend (only if it's a SlirpBackend) */
-static void ApplySlipRedirs(SerialBackend *backend, const std::vector<PortForward> &redirs)
-{
-#if HAVE_SLIRP
-	if (auto *slirp = dynamic_cast<SlirpBackend *>(backend))
-		for (const auto &forward : redirs)
-			slirp->addHostFwd(forward);
-#else
-	(void)backend;
-	(void)redirs;
-#endif
-}
 
 /* Forward declarations for platform functions we call directly. */
 extern void ReconnectKeyCodes3();
@@ -326,7 +311,7 @@ bool EmulatorShell::initMachine()
 
 	machineInited_ = true;
 
-	if (GetLaunchConfig().ethernet && !EthernetStart(GetLaunchConfig().slipRedirs))
+	if (GetLaunchConfig().ethernet && !EthernetStart())
 		fprintf(stderr, "[NET] --ethernet: this build has no network (libslirp)\n");
 
 	/* Attach serial backends from command-line options. */
@@ -335,18 +320,19 @@ bool EmulatorShell::initMachine()
 		if (auto *scc = g_rig->findDevice<SCCDevice>())
 		{
 			if (auto b = CreateSerialBackend(slc.serialA, 0))
-			{
-				auto *raw = b.get();
 				scc->setBackend(0, std::move(b));
-				ApplySlipRedirs(raw, slc.slipRedirs);
-			}
 			if (auto b = CreateSerialBackend(slc.serialB, 1))
-			{
-				auto *raw = b.get();
 				scc->setBackend(1, std::move(b));
-				ApplySlipRedirs(raw, slc.slipRedirs);
-			}
 		}
+	}
+
+	if (const auto &ports = GetLaunchConfig().netRedirs; !ports.empty())
+	{
+		if (!TheNetwork().hasAdapters())
+			fprintf(stderr, "[NET] the Mac has no network adapter: no port is forwarded\n");
+		else
+			for (const PortForward &forward : ports)
+				TheNetwork().openPort(forward);
 	}
 
 	return true;

@@ -680,7 +680,7 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	if (s_launchConfig.serialA.empty()) s_launchConfig.serialA = lc.serialA;
 	if (s_launchConfig.serialB.empty()) s_launchConfig.serialB = lc.serialB;
 	if (lc.ethernet) s_launchConfig.ethernet = true;
-	if (s_launchConfig.slipRedirs.empty()) s_launchConfig.slipRedirs = lc.slipRedirs;
+	if (s_launchConfig.netRedirs.empty()) s_launchConfig.netRedirs = lc.netRedirs;
 	if (!lc.macFilePath.empty()) s_launchConfig.macFilePath = lc.macFilePath;
 	if (!s_launchConfig.overlayKey) s_launchConfig.overlayKey = lc.overlayKey;
 	rememberGuestSystem();

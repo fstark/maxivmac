@@ -2,7 +2,8 @@
 
 What we want from Ethernet and the other ways to put an emulated Mac on a network.
 
-**Status:** goals only. SLIP and our Ethernet driver exist; the rest is not implemented.
+**Status:** SLIP and our Ethernet driver work, alone or together, on one network. The SCSI card
+and the `.mac` file are not done.
 
 Related: [NETWORKING.md](NETWORKING.md) is about SLIP, and
 [macsrc/ethernet/ETHERNET.md](../../macsrc/ethernet/ETHERNET.md) about our driver.
@@ -27,7 +28,18 @@ Related: [NETWORKING.md](NETWORKING.md) is about SLIP, and
 | **Other emulated Macs** | Later |
 | **The host's real network** | Later, if ever. It often needs administrator rights |
 
-Today the two are tied together: each adapter is built directly on libslirp.
+```sh
+maxivmac --ethernet --serial-a=slip --net-redir=tcp:8080:10.0.2.15:80 disk.hfs
+```
+
+| Address | What |
+|---|---|
+| `10.0.2.15`, then `.16`, `.17` | The adapters. The Mac chooses, in MacTCP, so this is only a habit. But with SLIP, a forwarded port doesn't find another address until the Mac has sent something |
+| `10.0.2.2` | The host, and the gateway to the internet |
+| `10.0.2.3` | The name server |
+
+The adapters count in this order: our driver, the modem port, the printer port. `--net-redir`
+works with all of them: the address in it says which one.
 
 ---
 
@@ -65,26 +77,36 @@ SLIP (serial port)    our driver    SCSI card
                       libslirp
 ```
 
-- **The network** works like a switch: it passes each frame to whoever it is for. SLIP has
-  no Ethernet frames, so its adapter adds and removes that part, as it does today.
+- **The network** works like a switch: it passes each frame to the adapter it is for, and a
+  broadcast to all the others. SLIP has no Ethernet frames, so its adapter adds and removes that
+  part.
+- **libslirp is the gateway:** it gets the broadcasts too, and what is for no adapter.
 - **Whole frames** go through it, not only internet traffic. That is what keeps AppleTalk
   possible: libslirp ignores it, but another Mac wouldn't.
+- **Each adapter has its own hardware address,** given by the network when it is plugged in. The
+  first has always the same, so that nothing changes for existing disks.
+- **Time:** the network adds no delay. MacTCP misses an answer that comes at once, so each adapter
+  that needs a delay has its own.
 - **Several Macs** would need the same switch, but between several emulators.
+
+| File in `src/devices/` | Role |
+|---|---|
+| `network.{h,cpp}` | The switch, `Network`, and what an adapter implements, `NetworkAdapter`. It doesn't know libslirp |
+| `slirp_net.{h,cpp}` | libslirp, as the gateway |
+| `serial_slirp.{h,cpp}` | SLIP |
+| `ethernet.{h,cpp}` | The host side of our driver |
+
+libslirp accepts any number of addresses on its network, tested with version 4.9: two adapters can
+use the same port at the same time, and a forwarded port can lead to an address it has never seen.
 
 ---
 
-## 4. What has to change
+## 4. What is left
 
 | | Today | Goal |
 |---|---|---|
-| Several adapters | Possible on the command line, but each creates its own private network | One network for all |
-| Hardware address | A constant, the same in every emulator (`ethernet.cpp`) | One per adapter |
-| Forwarded ports | Each adapter opens them all, so the second one fails | Opened once. The rule names the Mac's address, so it says which adapter to use |
 | `.mac` file | SLIP only, through `serial-a` | Every adapter, and forwarded ports |
-| Option name | `--slip-redir`, also used by our driver | A name that isn't about SLIP |
-
-The first adapter must keep the address `10.0.2.15`: MacTCP is already set to it on
-existing disks.
+| Hardware address | One per adapter, but the same ones in every emulator | Different in every emulator, for several Macs on one network |
 
 The syntax in the `.mac` file waits for a more structured format, like the settings of disks
 ([COW.md](COW.md)) and SCSI devices ([SCSI.md](SCSI.md)).
@@ -102,15 +124,12 @@ The syntax in the `.mac` file waits for a more structured format, like the setti
 
 ### Open questions
 
-- Does libslirp work with several addresses on its side of the network? The design counts
-  on it, and it has to be tested first.
 - Does the DaynaPORT driver work on a Mac II? The fork has no SCSI there.
 
 ---
 
 ## 6. Order
 
-1. Separate the network from the adapters: one network, one address per adapter, forwarded
-   ports opened once. This doesn't depend on anything else.
+1. One network, one address per adapter, forwarded ports opened once: done.
 2. All of it in the `.mac` file, once the format allows it.
 3. The SCSI card, after the SCSI bus.

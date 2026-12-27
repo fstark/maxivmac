@@ -1,5 +1,5 @@
 /*
-	port_forward.cpp — a port of the host that leads to the guest (--slip-redir)
+	port_forward.cpp — a port of the host that leads to the guest (--net-redir)
 */
 
 #include "devices/port_forward.h"
