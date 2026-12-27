@@ -193,3 +193,59 @@ TEST_CASE("ncr5380 state: copied while a command or a handshake is half done")
 	CHECK(mac.receive(kBytes) == expected);
 	mac.finish();
 }
+
+TEST_CASE("ncr5380 state: the parameters of MODE SELECT, copied in the middle")
+{
+	for (const bool isGood : {true, false})
+	{
+		/* The size of the blocks: 512, or 1024, which is refused */
+		const std::vector<uint8_t> parameters{0, 0, 0, 8, 0, 0, 0, 0, 0, 0, uint8_t(isGood ? 2 : 4),
+											  0};
+		for (size_t cut = 0; cut < parameters.size(); cut++)
+		{
+			CAPTURE(cut);
+			const auto all = std::span(parameters);
+			Mac mac(false);
+			mac.blocks = pattern(3);
+			REQUIRE(mac.host.select(0, false));
+			mac.host.sendCdb({0x15, 0, 0, 0, uint8_t(all.size()), 0});
+			mac.send(all.first(cut));
+			const Saved saved(mac);
+
+			Mac other(false);
+			saved.putBack(other);
+			for (Mac *m : {&mac, &other})
+			{
+				m->send(all.subspan(cut));
+				CHECK(m->host.phase() == P_STATUS);
+				CHECK(m->host.recvByte() == (isGood ? 0 : 2));
+				CHECK(m->host.recvByte() == 0);
+				CHECK(m->blocks == pattern(3)); // it isn't a write
+			}
+		}
+	}
+}
+
+TEST_CASE("ncr5380 state: a page of MODE SENSE, copied in the middle")
+{
+	constexpr size_t kSize = 0x22;
+	Mac whole(false);
+	REQUIRE(whole.host.select(0, false));
+	whole.host.sendCdb({0x1A, 0, 0x30, 0, kSize, 0});
+	const auto expected = whole.receive(kSize);
+	for (size_t cut = 0; cut < kSize; cut++)
+	{
+		CAPTURE(cut);
+		Mac mac(false);
+		REQUIRE(mac.host.select(0, false));
+		mac.host.sendCdb({0x1A, 0, 0x30, 0, kSize, 0});
+		auto bytes = mac.receive(cut);
+		const Saved saved(mac);
+		Mac other(false);
+		saved.putBack(other);
+		const auto rest = other.receive(kSize - cut);
+		bytes.insert(bytes.end(), rest.begin(), rest.end());
+		CHECK(bytes == expected);
+		other.finish();
+	}
+}

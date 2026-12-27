@@ -26,9 +26,11 @@ enum Opcode : uint8_t
 {
 	kTestUnitReady = 0x00,
 	kRequestSense = 0x03,
+	kFormatUnit = 0x04,
 	kRead6 = 0x08,
 	kWrite6 = 0x0A,
 	kInquiry = 0x12,
+	kModeSelect6 = 0x15,
 	kModeSense6 = 0x1A,
 	kReadCapacity = 0x25,
 	kRead10 = 0x28,
@@ -43,12 +45,16 @@ const char *CommandName(uint8_t opcode)
 			return "TEST UNIT READY";
 		case kRequestSense:
 			return "REQUEST SENSE";
+		case kFormatUnit:
+			return "FORMAT UNIT";
 		case kRead6:
 			return "READ(6)";
 		case kWrite6:
 			return "WRITE(6)";
 		case kInquiry:
 			return "INQUIRY";
+		case kModeSelect6:
+			return "MODE SELECT(6)";
 		case kModeSense6:
 			return "MODE SENSE(6)";
 		case kReadCapacity:
@@ -122,6 +128,7 @@ Step ScsiDisk::command(uint8_t lun, std::span<const uint8_t> cdb)
 	DIAG(SCSI, "ID %d: %s, %s\n", id_, Hex(cdb).c_str(), CommandName(opcode));
 
 	state_.blocksLeft = 0;
+	state_.opcode = opcode;
 	if (opcode == kRequestSense) return requestSense(lun, cdb[4]);
 	state_.senseKey = state_.senseCode = 0;
 	state_.hasFailedAt = false;
@@ -144,6 +151,10 @@ Step ScsiDisk::command(uint8_t lun, std::span<const uint8_t> cdb)
 			return readCapacity();
 		case kModeSense6:
 			return modeSense(cdb);
+		case kModeSelect6:
+			return modeSelect(cdb[4]);
+		case kFormatUnit:
+			return formatUnit(cdb);
 		default:
 			return fail({5, 0x20, "this command is not emulated"});
 	}
@@ -183,6 +194,7 @@ Step ScsiDisk::dataInDone()
 
 Step ScsiDisk::dataOutDone()
 {
+	if (state_.opcode == kModeSelect6) return modeSelected();
 	if (!medium_.write(state_.block, state_.buffer))
 		return failAtBlock({3, 0x0C, "the host can't write this block"});
 	++state_.block;
@@ -233,24 +245,85 @@ Step ScsiDisk::readCapacity()
 	return answer(8, 8);
 }
 
-/* A header and the size of the disk.  It has none of the pages with more details. */
+namespace
+{
+/* The pages of MODE SENSE, only those that Apple HD SC Setup asks for */
+enum ModePage : uint8_t
+{
+	kErrorRecovery = 0x01,
+	kFormat = 0x03,
+	kApple = 0x30,
+	kAllPages = 0x3F,
+};
+constexpr std::string_view kAppleText = "APPLE COMPUTER, INC."; // the tool refuses other disks
+constexpr struct
+{
+	ModePage page;
+	uint8_t size;
+} kModePages[] = {{kErrorRecovery, 10}, {kFormat, 22}, {kApple, kAppleText.size()}};
+} // namespace
+
+/* A header, the size of the disk, and the pages asked for */
 Step ScsiDisk::modeSense(std::span<const uint8_t> cdb)
 {
-	const uint8_t page = cdb[2] & 0x3F;
-	const bool isAnyPage = page == 0 || page == 0x3F;
-	if (!isAnyPage) return fail({5, 0x24, "no such page"});
-
+	const uint8_t asked = cdb[2] & 0x3F;
+	const bool isChangeable = cdb[2] >> 6 == 1; // which values can change: none
 	const bool hasSize = (cdb[1] & 8) == 0;
-	const uint32_t size = hasSize ? 12 : 4;
-	const std::span<uint8_t> b = state_.buffer;
-	std::fill_n(b.begin(), size, uint8_t{0});
-	b[0] = static_cast<uint8_t>(size - 1);
+
+	auto &b = state_.buffer;
+	b.fill(0);
+	uint32_t size = 4;
 	if (hasSize)
 	{
 		b[3] = 8;
 		/* Three bytes each.  0 blocks means that there are too many for them. */
-		Put32(b.subspan(4), medium_.blockCount > 0xFFFFFF ? 0 : medium_.blockCount);
-		Put32(b.subspan(8), kScsiBlockSize);
+		Put32(std::span(b).subspan(4), medium_.blockCount > 0xFFFFFF ? 0 : medium_.blockCount);
+		Put32(std::span(b).subspan(8), kScsiBlockSize);
+		size += 8;
 	}
+	bool isFound = asked == 0 || asked == kAllPages;
+	for (const auto &[page, pageSize] : kModePages)
+	{
+		if (asked != page && asked != kAllPages) continue;
+		isFound = true;
+		b[size] = page;
+		b[size + 1] = pageSize;
+		/* The rest is 0: no choices, and a geometry that nothing depends on */
+		const auto values = b.begin() + size + 2;
+		if (page == kFormat && !isChangeable) values[10] = kScsiBlockSize >> 8;
+		if (page == kApple && !isChangeable) std::ranges::copy(kAppleText, values);
+		size += 2u + pageSize;
+	}
+	if (!isFound) return fail({5, 0x24, "no such page"});
+	b[0] = static_cast<uint8_t>(size - 1);
 	return answer(size, cdb[4]);
+}
+
+/* ── Formatting ───────────────────────────────────────── */
+
+Step ScsiDisk::modeSelect(uint32_t size)
+{
+	if (size == 0) return {};
+	state_.buffer.fill(0);
+	return {Step::DataOut, size, Status::Good};
+}
+
+/* The Mac chooses how to handle errors, which means nothing here, and the size of the
+   blocks, which can't change. */
+Step ScsiDisk::modeSelected()
+{
+	const std::span<const uint8_t> b = state_.buffer;
+	const bool hasSize = b[3] >= 8;
+	if (hasSize && (Get32(b.subspan(8)) & 0xFFFFFF) != kScsiBlockSize)
+		return fail({5, 0x26, "the blocks are always of 512 bytes"});
+	return {};
+}
+
+/* Every block is always good, so there is nothing to do.  They keep what they had: the
+   standard allows it, and the changes of a big disk stay small. */
+Step ScsiDisk::formatUnit(std::span<const uint8_t> cdb)
+{
+	const bool hasDefects = (cdb[1] & 0x10) != 0;
+	if (hasDefects) return fail({5, 0x24, "it takes no list of bad blocks"});
+	return {};
 }

@@ -22,6 +22,7 @@ struct Disk
 	uint32_t blockCount = 1000;
 	uint32_t badBlock = UINT32_MAX;					   // the host can't read or write it
 	std::vector<std::pair<uint32_t, uint8_t>> written; // block, and its first byte
+	Bytes parameters;								   // what the Mac sends, if not empty
 	ScsiDisk disk;
 
 	explicit Disk(uint32_t count = 1000)
@@ -48,7 +49,7 @@ struct Disk
 		Status status;
 		Bytes data;
 	};
-	// A whole command.  What the Mac sends is the number of the step.
+	// A whole command.  The Mac sends the parameters, or the number of the step.
 	Result run(const Bytes &cdb, uint8_t lun = 0)
 	{
 		Bytes data;
@@ -64,7 +65,13 @@ struct Disk
 			}
 			else
 			{
-				std::ranges::fill(part, ++sent);
+				if (parameters.empty())
+					std::ranges::fill(part, ++sent);
+				else
+				{
+					REQUIRE(parameters.size() == part.size());
+					std::ranges::copy(parameters, part.begin());
+				}
 				step = disk.dataOutDone();
 			}
 		}
@@ -104,9 +111,73 @@ TEST_CASE("SCSI disk: what it says about itself")
 	CHECK(disk.run({0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0}).data == Bytes{0, 3, 0x20, 0x7F, 0, 0, 2, 0});
 
 	const Bytes mode{11, 0, 0, 8, 0, 3, 0x20, 0x80, 0, 0, 2, 0};
-	CHECK(disk.run({0x1A, 0, 0x3F, 0, 255, 0}).data == mode);
+	CHECK(disk.run({0x1A, 0, 0, 0, 255, 0}).data == mode);
 	CHECK(disk.run({0x1A, 0, 0, 0, 4, 0}).data == Bytes(mode.begin(), mode.begin() + 4));
-	CHECK(disk.run({0x1A, 8, 0x3F, 0, 255, 0}).data == Bytes{3, 0, 0, 0}); // without the size
+	CHECK(disk.run({0x1A, 8, 0, 0, 255, 0}).data == Bytes{3, 0, 0, 0}); // without the size
+}
+
+TEST_CASE("SCSI disk: the pages of MODE SENSE")
+{
+	Disk disk;
+	const auto page = [&disk](uint8_t number)
+	{ return disk.run({0x1A, 8, number, 0, 255, 0}).data; };
+
+	/* What Apple HD SC Setup checks first, with the size it asks for */
+	const Bytes apple = disk.run({0x1A, 0, 0x30, 0, 0x22, 0}).data;
+	REQUIRE(apple.size() == 0x22);
+	CHECK(apple[0] == 0x21);
+	CHECK(apple[12] == 0x30);
+	CHECK(apple[13] == 20);
+	CHECK(std::string(apple.begin() + 14, apple.end()) == "APPLE COMPUTER, INC.");
+
+	const Bytes format = page(0x03);
+	REQUIRE(format.size() == 4 + 24);
+	CHECK(format[4] == 0x03);
+	CHECK(format[4 + 12] == 2); // blocks of 512
+	const Bytes errors = page(0x01);
+	REQUIRE(errors.size() == 4 + 12);
+	CHECK(errors[4] == 0x01);
+
+	/* All at once, in order */
+	const Bytes all = page(0x3F);
+	REQUIRE(all.size() == 4 + 12 + 24 + 22);
+	CHECK(all[0] == all.size() - 1);
+	CHECK(Bytes{all[4], all[4 + 12], all[4 + 12 + 24]} == Bytes{0x01, 0x03, 0x30});
+
+	/* No value can be changed */
+	CHECK(page(0x40 | 0x01) == Bytes{15, 0, 0, 0, 1, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+	CHECK(page(0x40 | 0x03)[4 + 12] == 0);
+
+	disk.checkFails({0x1A, 0, 0x04, 0, 255, 0}, 5, 0x24);
+}
+
+TEST_CASE("SCSI disk: MODE SELECT, as Apple HD SC Setup sends it")
+{
+	Disk disk;
+	const Bytes command{0x15, 1, 0, 0, 24, 0};
+	disk.parameters = {0, 0, 0,	   8, 0, 0, 0,	  0,	0,	  0, 2, 0,
+					   0, 2, 0x10, 0, 1, 6, 0x24, 0x10, 0x08, 0, 0, 0};
+	CHECK(disk.run(command).status == Status::Good);
+	disk.parameters[10] = 4; // blocks of 1024
+	disk.checkFails(command, 5, 0x26);
+	CHECK(disk.written.empty());
+
+	disk.parameters = {0, 0, 0, 0}; // without a size
+	CHECK(disk.run({0x15, 0, 0, 0, 4, 0}).status == Status::Good);
+	CHECK(disk.run({0x15, 0, 0, 0, 0, 0}).status == Status::Good);
+
+	/* A write after it writes */
+	disk.parameters.clear();
+	CHECK(disk.run({0x0A, 0, 0, 9, 1, 0}).status == Status::Good);
+	CHECK(disk.written.size() == 1);
+}
+
+TEST_CASE("SCSI disk: FORMAT UNIT changes no block")
+{
+	Disk disk;
+	CHECK(disk.run({0x04, 0, 0, 0, 1, 0}).status == Status::Good);
+	CHECK(disk.written.empty());
+	disk.checkFails({0x04, 0x10, 0, 0, 1, 0}, 5, 0x24); // with a list of bad blocks
 }
 
 TEST_CASE("SCSI disk: reads and writes")
@@ -132,9 +203,8 @@ TEST_CASE("SCSI disk: reads and writes")
 TEST_CASE("SCSI disk: errors")
 {
 	Disk disk;
-	disk.checkFails({0x04, 0, 0, 0, 0, 0}, 5, 0x20);  // not a command it has
-	disk.checkFails({0x12, 1, 0, 0, 36, 0}, 5, 0x24); // nor a page
-	disk.checkFails({0x1A, 0, 0x30, 0, 255, 0}, 5, 0x24);
+	disk.checkFails({0x3C, 0, 0, 0, 0, 0, 0, 0, 4, 0}, 5, 0x20);	// not a command it has
+	disk.checkFails({0x12, 1, 0, 0, 36, 0}, 5, 0x24);				// nor a page
 	disk.checkFails({0x28, 0, 0, 0, 3, 0xE7, 0, 0, 2, 0}, 5, 0x21); // 999 is the last
 	disk.checkFails({0x2A, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 2, 0}, 5, 0x21);
 	CHECK(disk.run({0x28, 0, 0, 0, 3, 0xE7, 0, 0, 1, 0}).status == Status::Good);
@@ -146,7 +216,7 @@ TEST_CASE("SCSI disk: errors")
 	CHECK(disk.sense() == std::pair(5, 0x25));
 
 	/* The next command forgets the error */
-	CHECK(disk.run({0x04, 0, 0, 0, 0, 0}).status == Status::CheckCondition);
+	CHECK(disk.run({0x3C, 0, 0, 0, 0, 0, 0, 0, 4, 0}).status == Status::CheckCondition);
 	CHECK(disk.run({0x00, 0, 0, 0, 0, 0}).status == Status::Good);
 	CHECK(disk.sense() == std::pair(0, 0));
 }
