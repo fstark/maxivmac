@@ -29,6 +29,7 @@ enum Opcode : uint8_t
 	kFormatUnit = 0x04,
 	kRead6 = 0x08,
 	kWrite6 = 0x0A,
+	kSeek6 = 0x0B,
 	kInquiry = 0x12,
 	kModeSelect6 = 0x15,
 	kModeSense6 = 0x1A,
@@ -52,6 +53,8 @@ const char *CommandName(uint8_t opcode)
 			return "READ(6)";
 		case kWrite6:
 			return "WRITE(6)";
+		case kSeek6:
+			return "SEEK(6)";
 		case kInquiry:
 			return "INQUIRY";
 		case kModeSelect6:
@@ -147,6 +150,8 @@ Step ScsiDisk::command(uint8_t lun, std::span<const uint8_t> cdb)
 			/* 21 bits of block number, and 0 means 256 blocks */
 			return startTransfer(Get32(cdb) & 0x1FFFFF, cdb[4] == 0 ? 256 : cdb[4],
 								 opcode == kWrite6);
+		case kSeek6:
+			return seek(Get32(cdb) & 0x1FFFFF);
 		case kRead10:
 		case kWrite10:
 			return startTransfer(Get32(cdb.subspan(2)), Get16(cdb.subspan(7)), opcode == kWrite10);
@@ -183,6 +188,13 @@ Step ScsiDisk::readBlock()
 	if (!medium_.read(state_.block, state_.buffer))
 		return failAtBlock({3, 0x11, "the host can't read this block"});
 	return {Step::DataIn, kScsiBlockSize, Status::Good};
+}
+
+/* There is nothing to move, but the block must exist */
+Step ScsiDisk::seek(uint32_t block)
+{
+	if (block >= medium_.blockCount) return fail({5, 0x21, "past the end of the disk"});
+	return {};
 }
 
 /* Reads the blocks, and sends nothing */

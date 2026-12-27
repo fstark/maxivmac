@@ -187,6 +187,14 @@ TEST_CASE("SCSI disk: VERIFY reads the blocks, and sends nothing")
 	disk.checkFails({0x2F, 2, 0, 0, 1, 0, 0, 0, 1, 0}, 5, 0x24); // with data to compare
 }
 
+TEST_CASE("SCSI disk: SEEK does nothing, but the block must exist")
+{
+	Disk disk;
+	CHECK(disk.run({0x0B, 0, 0, 0, 0, 0}).status == Status::Good);
+	CHECK(disk.run({0x0B, 0, 3, 0xE7, 0, 0}).status == Status::Good); // 999, the last
+	disk.checkFails({0x0B, 0, 3, 0xE8, 0, 0}, 5, 0x21);
+}
+
 TEST_CASE("SCSI disk: FORMAT UNIT changes no block")
 {
 	Disk disk;

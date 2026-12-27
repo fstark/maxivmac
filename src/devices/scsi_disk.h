@@ -66,6 +66,7 @@ private:
 	scsi::Step answer(uint32_t size, uint32_t asked);
 	scsi::Step startTransfer(uint32_t block, uint32_t count, bool isWrite);
 	scsi::Step readBlock();
+	scsi::Step seek(uint32_t block);
 	scsi::Step verify(std::span<const uint8_t> cdb);
 	scsi::Step inquiry(uint8_t lun, std::span<const uint8_t> cdb);
 	scsi::Step requestSense(uint8_t lun, uint32_t asked);
