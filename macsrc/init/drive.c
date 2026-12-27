@@ -872,6 +872,8 @@ static OSErr TrapCatMove(char *pb, Globals *g, short isHFS)
 
 static OSErr TrapSetVInfo(char *pb, Globals *g, short isHFS)
 {
+	/* For the other disks, this is how the Finder sets the blessed folder */
+	if (FindVCB(*(short *)(pb + pb_ioVRefNum), g) == NULL) return kPassThrough;
 	return kNoErr;
 }
 
