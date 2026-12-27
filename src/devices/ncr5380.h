@@ -7,10 +7,7 @@
 	Register numbers are the chip's A0-A2 select lines (0..7).  Reads and
 	writes of the same number address different registers, exactly as on
 	the real chip.  `dack` is the pseudo-DMA /DACK line (Mac address bit
-	A9); it is ignored by the legacy stub.
-
-	The legacy register-array stub from the original Mini vMac code
-	(Yoav Shadmi 1998 / Philip Cummins) is preserved bit-for-bit.
+	A9).
 */
 #pragma once
 
@@ -59,9 +56,6 @@ struct Ncr5380State
 	uint8_t cdbPos = 0, cdbLen = 0;
 	uint8_t status = 0;
 	uint32_t pos = 0, size = 0; // DATA IN and OUT: next byte, and end, in the target's buffer
-
-	// Registers of the legacy stub, by number: read, then write
-	uint8_t stub[16] = {};
 };
 static_assert(std::is_trivially_copyable_v<Ncr5380State>);
 
@@ -70,18 +64,15 @@ class Ncr5380
 public:
 	struct Lines
 	{
-		std::function<void(bool)> irq;	   // IRQ output level changed
-		std::function<void(bool)> drq;	   // DRQ output level changed
-		std::function<void()> onStubReset; // RST asserted while the legacy stub answers
+		std::function<void(bool)> irq; // IRQ output level changed
+		std::function<void(bool)> drq; // DRQ output level changed
 	};
 
 	explicit Ncr5380(Lines lines = {});
 
 	// Attach a target at SCSI ID 0..6 (non-owning; nullptr detaches).  ID 7
-	// is the initiator and cannot be attached.  While no target is attached
-	// the chip runs the legacy stub exactly as before.
+	// is the initiator and cannot be attached.
 	void attach(int id, scsi::ScsiTarget *t);
-	bool hasTargets() const { return real_; }
 
 	uint8_t read(uint8_t reg, bool dack);
 	void write(uint8_t reg, uint8_t v, bool dack);
@@ -94,18 +85,13 @@ public:
 private:
 	using Phase = Ncr5380State::Phase;
 
-	// ---- legacy stub ----
-	void legacyBusReset();
-	void legacyCheck();
-
-	// ---- real bus (used only while a target is attached) ----
-	uint8_t realRead(uint8_t reg, bool dack);
-	void realWrite(uint8_t reg, uint8_t v, bool dack);
+	uint8_t readRegister(uint8_t reg, bool dack);
+	void writeRegister(uint8_t reg, uint8_t v, bool dack);
 	uint8_t busStatus() const;
 	uint8_t busAndStatus() const;
 	void writeInitiatorCommand(uint8_t v);
 	void writeMode(uint8_t v);
-	void realBusReset();
+	void busReset();
 	uint8_t phaseBits() const; // MSG<<2 | C/D<<1 | I/O of the current bus phase
 	uint8_t busData() const;
 	bool phaseMatch() const { return phaseBits() == (state_.tcr & 7); }
@@ -128,6 +114,5 @@ private:
 
 	// Not in the state: how the Mac is built
 	scsi::ScsiTarget *targets_[7] = {};
-	bool real_ = false; // there is a target
 	Lines lines_;
 };

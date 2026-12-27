@@ -1,17 +1,10 @@
 /*
-	NCR5380 SCSI bus controller
-
-	The legacy stub (ncr5380_legacy.cpp) is adapted from "SCSI.c" in vMac by
-	Philip Cummins; NCR5380 chip emulation by Yoav Shadmi, 1998.
+	NCR5380 SCSI bus controller, by Matthew Deaves
 */
 
 #include "devices/ncr5380.h"
 
 #include <algorithm>
-
-// The read bank of the legacy stub's register array; ncr5380_legacy.cpp has the rest.
-static constexpr int scsiRd = 0;
-static constexpr int scsiWr = 1;
 
 Ncr5380::Ncr5380(Lines lines) : lines_(std::move(lines)) {}
 
@@ -36,29 +29,19 @@ void Ncr5380::reset()
 
 uint8_t Ncr5380::read(uint8_t reg, bool dack)
 {
-	if (real_)
-	{
-		const uint8_t v = realRead(reg & 7, dack);
-		syncLines();
-		return v;
-	}
-	return state_.stub[(reg & 7) * 2 + scsiRd];
+	const uint8_t v = readRegister(reg & 7, dack);
+	syncLines();
+	return v;
 }
 
 void Ncr5380::write(uint8_t reg, uint8_t v, bool dack)
 {
-	if (real_)
-	{
-		realWrite(reg & 7, v, dack);
-		syncLines();
-		return;
-	}
-	state_.stub[(reg & 7) * 2 + scsiWr] = v;
-	legacyCheck();
+	writeRegister(reg & 7, v, dack);
+	syncLines();
 }
 
 /* ======================================================================
-   Real bus model.  Register numbers (A0-A2):
+   Register numbers (A0-A2):
 	 read : 0 CSD  1 ICR  2 MR  3 TCR  4 CSBS  5 BSR  6 IDR  7 reset irq
 	 write: 0 ODR  1 ICR  2 MR  3 TCR  4 SER   5 DMA tx 6 DMA tgt rx 7 DMA init rx
    ICR: 7 RST 6 AIP(r) 5 LA(r) 4 ACK 3 BSY 2 SEL 1 ATN 0 data bus enable
@@ -81,24 +64,14 @@ void Ncr5380::attach(int id, scsi::ScsiTarget *t)
 	if (id < 0 || id > 6) return;
 	const bool dropped = state_.sel == id && targets_[id] != t;
 	targets_[id] = t;
-	bool any = false;
-	for (const auto *p : targets_)
-		any = any || p != nullptr;
-	if (any != real_)
-	{
-		real_ = any;
-		reset();
-	}
-	else if (dropped)
-	{
-		state_.req = state_.ackPending = state_.dmaActive = false;
-		state_.sel = -1;
-		setPhase(Phase::Free, false);
-		syncLines();
-	}
+	if (!dropped) return;
+	state_.req = state_.ackPending = state_.dmaActive = false;
+	state_.sel = -1;
+	setPhase(Phase::Free, false);
+	syncLines();
 }
 
-void Ncr5380::realBusReset()
+void Ncr5380::busReset()
 {
 	for (auto *t : targets_)
 		if (t) t->busReset();
@@ -392,7 +365,7 @@ void Ncr5380::writeInitiatorCommand(uint8_t v)
 	state_.icr = v & ~(kIcrAip | kIcrLa);
 	if ((v & kIcrRst) && !(old & kIcrRst))
 	{
-		realBusReset();
+		busReset();
 		return;
 	}
 	if (!(old & kIcrAck) && (v & kIcrAck)) ackRise();
@@ -417,7 +390,7 @@ void Ncr5380::writeMode(uint8_t v)
 
 // The chip's read registers, one case per register number, as the data sheet
 // lists them.
-uint8_t Ncr5380::realRead(uint8_t reg, bool dack)
+uint8_t Ncr5380::readRegister(uint8_t reg, bool dack)
 {
 	/* /DACK selects the data register and ignores A0-A2: on the real chip a
 	   pseudo-DMA read is the input data register whatever register number the
@@ -487,7 +460,7 @@ void Ncr5380::syncLines()
 
 // The chip's write registers, one case per register number, as the data sheet
 // lists them.
-void Ncr5380::realWrite(uint8_t reg, uint8_t v, bool dack)
+void Ncr5380::writeRegister(uint8_t reg, uint8_t v, bool dack)
 {
 	if (dack) /* pseudo-DMA write: output data register, A0-A2 ignored */
 	{
