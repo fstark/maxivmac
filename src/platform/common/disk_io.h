@@ -44,6 +44,7 @@ struct MountedDisk
 	DriveIndex driveNo;
 	std::string name;
 	bool keepsChanges; // false in discard mode
+	bool isLocked;	   // the Tool Disk: the Mac never writes to it, so there is no choice
 };
 std::vector<MountedDisk> MountedDisks();
 // Changes the mode of a disk, for everything written since it was inserted.  Returns why

@@ -513,6 +513,47 @@ TEST_CASE("Disk I/O: why the changes to a disk can't be kept")
 	CHECK(ReadWhole(image) == Pattern(kDiskSize, 1));
 }
 
+TEST_CASE("Disk I/O: the Tool Disk is always locked")
+{
+	Drives drives;
+	const fs::path data = drives.folder.path / "data";
+	const fs::path tools = data / "system" / "tools.hfs";
+	for (const char *folder : {"system", "debug"})
+		fs::create_directories(data / folder);
+	WriteWhole(data / "debug" / "traps.def", {});
+	fs::copy_file(drives.image, tools); // writable
+	SetDataDirOverride(data.string());
+	const auto isLocked = [](DriveIndex drive)
+	{ return vSonyIsInserted(drive) && (g_sonyWritableMask & (1u << drive)) == 0; };
+
+	/* Another emulator has it too */
+	const auto other = storage::CowFile::open(tools, drives.cows, storage::CowMode::Discard);
+	REQUIRE(other);
+	REQUIRE(drives.insert(data / "debug" / ".." / "system" / "tools.hfs"));
+	CHECK(isLocked(0));
+	REQUIRE(MountedDisks().size() == 1);
+	CHECK(MountedDisks()[0].isLocked);
+	for (const bool keep : {true, false})
+		CHECK(Has(SetKeepsChanges(0, keep), "\"tools.hfs\" is always locked"));
+
+	/* Even if the driver let something through */
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	CHECK(vSonyEject(0) == tMacErr::noErr);
+	REQUIRE(drives.insert(tools));
+	CHECK(isLocked(0));
+	CHECK(Read(0, 0, 512) == Pattern(512, 1));
+
+	/* A copy is an ordinary disk */
+	REQUIRE(drives.insert(drives.image));
+	CHECK_FALSE(isLocked(1));
+	CHECK_FALSE(MountedDisks()[1].isLocked);
+
+	UnInitDrives();
+	SetDataDirOverride("");
+	CHECK(ReadWhole(tools) == Pattern(kDiskSize, 1));
+	CHECK(TakeDiskProblems().empty());
+}
+
 /* The last one: there is no way back from it in one process */
 TEST_CASE("Disk I/O: after a checkpoint, changes stay in memory")
 {

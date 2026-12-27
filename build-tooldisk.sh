@@ -45,20 +45,18 @@ if [[ ! -f "$TOOLDISK_DIR/ExportFl" ]]; then
     exit 1
 fi
 
-# Create output directory
-mkdir -p "$OUTPUT_DIR"
-
-# Remove old tool disk if present
-rm -f "$OUTPUT"
-
-# Create 800K blank image and format as HFS
-dd if=/dev/zero of="$OUTPUT" bs=1024 count=800 2>/dev/null
-hformat -l "maxivmac Tools $VERSION" "$OUTPUT"
-
-# Convert README: LF -> CR, substitute version
 TMPREADME=$(mktemp)
 TMPBOOT=$(mktemp -d)
 trap 'rm -rf "$TMPBOOT"; rm -f "$TMPREADME" "$INIT_DIR/maxivmac INIT.bin" "$TOOLDISK_DIR/ImportFl.bin" "$TOOLDISK_DIR/ExportFl.bin"' EXIT
+
+# Work on a temporary file: the emulator never lets the Mac write to $OUTPUT
+DISK="$TMPBOOT/tools.hfs"
+
+# Create 800K blank image and format as HFS
+dd if=/dev/zero of="$DISK" bs=1024 count=800 2>/dev/null
+hformat -l "maxivmac Tools $VERSION" "$DISK"
+
+# Convert README: LF -> CR, substitute version
 sed "s/%%VERSION%%/$VERSION/" "$TOOLDISK_DIR/README" | tr '\n' '\r' > "$TMPREADME"
 
 # Convert AppleDouble files to MacBinary for hcopy -m
@@ -74,7 +72,7 @@ echo "Converting to MacBinary..."
 "$AD2BIN" "$TOOLDISK_DIR/ExportFl"
 
 # Mount and copy artifacts
-hmount "$OUTPUT"
+hmount "$DISK"
 hcopy -r "$TMPREADME" ":README"
 hattrib -t TEXT -c ttxt ":README"
 hcopy -m "$INIT_DIR/maxivmac INIT.bin" ":maxivmac INIT"
@@ -94,11 +92,16 @@ if [[ -x "$MAXIVMAC" ]]; then
     humount
     echo "Booting emulator to create Desktop file..."
     "$MAXIVMAC" --headless --silent --model=MacII --dbg-script="$DBG_SCRIPT" \
-        "$TMPBOOT/boot.hfs" "$OUTPUT"
+        "$TMPBOOT/boot.hfs" "$DISK"
 else
     echo "Warning: maxivmac not found at $MAXIVMAC — skipping Desktop file creation."
     echo "         The Finder will show a warning on first mount."
 fi
+
+# Copy it into place.  A new file: an emulator may have the old one open.
+mkdir -p "$OUTPUT_DIR"
+rm -f "$OUTPUT"
+cp "$DISK" "$OUTPUT"
 
 # Make read-only
 chmod 444 "$OUTPUT"

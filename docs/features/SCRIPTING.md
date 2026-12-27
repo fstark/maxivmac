@@ -460,9 +460,9 @@ guest disk keep <drive> on|off
 ```
 
 `list` shows the disks in the drives, counted from 0, e.g.
-`drive 0: disk.hfs, changes kept`.  `keep` does what the overlay's *Keep changes* does,
-without asking.  With `off`, what the guest wrote to the disk since it was inserted, and writes
-from then on, is lost when the emulator ends, and the image stays as it was.  With `on`, it goes
+`drive 0: disk.hfs, changes kept`.  The Tool Disk is `locked`.  `keep` does what
+the overlay's *Keep changes* does, without asking.  With `off`, what the guest wrote to the disk
+since it was inserted, and writes from then on, is lost when the emulator ends, and the image stays as it was.  With `on`, it goes
 to the image.  It is an error if that can't be done, for instance because another emulator uses
 the image, or after a `checkpoint`.
 

@@ -264,14 +264,23 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks)
 {
 	ImGui::SeparatorText("Disks");
+	const char *const label = "Keep changes";
+	const float nameX = ImGui::GetCursorPosX() + ImGui::GetFrameHeight() +
+						ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label).x + 24;
 	for (const MountedDisk &disk : disks)
 	{
 		ImGui::PushID(static_cast<int>(disk.driveNo));
 		bool keep = disk.keepsChanges;
-		if (ImGui::Checkbox("Keep changes", &keep)) keepChoice_ = {disk.driveNo, keep};
+		if (disk.isLocked)
+		{
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("Locked");
+		}
+		else if (ImGui::Checkbox(label, &keep))
+			keepChoice_ = {disk.driveNo, keep};
 		if (!hoverHelp_ && ImGui::IsItemHovered())
-			hoverHelp_ = "On: what the Mac writes to this disk goes to its image when the disk is ejected or this Mac is closed. Off: it is lost when this Mac is closed, and the image never changes.";
-		ImGui::SameLine(0, 24);
+			hoverHelp_ = disk.isLocked ? "The Mac can't change this disk. It comes with maxivmac, and every Mac uses the same one." : "On: what the Mac writes to this disk goes to its image when the disk is ejected or this Mac is closed. Off: it is lost when this Mac is closed, and the image never changes.";
+		ImGui::SameLine(nameX);
 		ImGui::TextUnformatted(disk.name.c_str());
 		ImGui::PopID();
 	}

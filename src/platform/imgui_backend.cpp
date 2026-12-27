@@ -932,36 +932,31 @@ void ImGuiBackend::executeAction(UIAction action)
 
 void ImGuiBackend::mountToolDisk()
 {
-	std::string dataDir = ResolveDataDir("");
-	std::string toolDiskPath = dataDir + "/system/tools.hfs";
-
-	if (!std::filesystem::exists(toolDiskPath))
+	if (!isToolDiskAvailable())
 	{
 		overlay_.flash("Tool Disk not found", 2000);
 		return;
 	}
 
 	/* Check if already mounted */
-	if (IsDiskMounted(toolDiskPath))
+	if (isToolDiskMounted())
 	{
 		overlay_.flash("Tool Disk already mounted", 2000);
 		return;
 	}
 
-	shell_->insertDiskOrRom(toolDiskPath.c_str(), false);
+	shell_->insertDiskOrRom(ToolDiskPath().c_str(), false);
 	overlay_.flash("Tool Disk mounted", 1500);
 }
 
 bool ImGuiBackend::isToolDiskAvailable() const
 {
-	std::string dataDir = ResolveDataDir("");
-	return std::filesystem::exists(dataDir + "/system/tools.hfs");
+	return std::filesystem::exists(ToolDiskPath());
 }
 
 bool ImGuiBackend::isToolDiskMounted() const
 {
-	std::string dataDir = ResolveDataDir("");
-	return IsDiskMounted(dataDir + "/system/tools.hfs");
+	return std::ranges::any_of(MountedDisks(), &MountedDisk::isLocked);
 }
 
 void ImGuiBackend::adjustSpeed(int delta)

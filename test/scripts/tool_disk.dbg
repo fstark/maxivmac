@@ -1,0 +1,35 @@
+# The Mac tries to write to the disk of drive 2, and is reset.  The last command must fail.
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest disk list
+guest reset
+wait text "Welcome to Macintosh"
+wait text "Trash"
+wait for 2s
+guest disk list
+wait trap SystemTask 10s
+wait for 1
+# Code in free memory: LEA $300040,A0; Write; BRA to itself
+set *0x300000.l = 0x41F90030
+set *0x300004.l = 0x0040A003
+set *0x300008.l = 0x60FE0000
+# The parameter block: drive 2, .Sony, 512 bytes from $310000, at 64 KB
+set *0x300040.l = 0
+set *0x300044.l = 0
+set *0x300048.l = 0
+set *0x30004c.l = 0
+set *0x300050.l = 0
+set *0x300054.l = 2
+set *0x300058.l = 0xfffb0000
+set *0x30005c.l = 0
+set *0x300060.l = 0x310000
+set *0x300064.l = 512
+set *0x300068.l = 0
+set *0x30006c.l = 0x00010001
+set *0x300070.l = 0
+set pc = 0x300000
+wait for 2s
+# The result: write protected is -44, or $FFD4
+print (0x300050).w
+guest disk keep 1 on

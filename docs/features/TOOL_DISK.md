@@ -36,7 +36,8 @@ The README includes:
 - Format: 800KB HFS
 - Volume name: `maxivmac Tools <version>` (e.g. `maxivmac Tools v1.2.3`)
 - Created from scratch at build time using `hformat` + `hcopy`
-- Mounted read-only (host file permissions `444`)
+- Always locked for the Mac, whatever the permissions of the file, see
+  [below](#always-locked)
 - No custom Finder icon positions (auto-arranged by Finder)
 
 ## Source Layout
@@ -73,9 +74,9 @@ will be additional inputs.
 ### Flow
 
 ```bash
-# 1. Create fresh 800K HFS image
-dd if=/dev/zero of=data/system/tools.hfs bs=1024 count=800
-hformat -l "maxivmac Tools $VERSION" data/system/tools.hfs
+# 1. Create fresh 800K HFS image, as a temporary file
+dd if=/dev/zero of=/tmp/tools.hfs bs=1024 count=800
+hformat -l "maxivmac Tools $VERSION" /tmp/tools.hfs
 
 # 2. Convert AppleDouble files to MacBinary via ad2bin
 ad2bin "macsrc/init/maxivmac INIT"
@@ -83,7 +84,7 @@ ad2bin "macsrc/tooldisk/ImportFl"
 ad2bin "macsrc/tooldisk/ExportFl"
 
 # 3. Mount and copy artifacts
-hmount data/system/tools.hfs
+hmount /tmp/tools.hfs
 hcopy -r /tmp/README.mac ":README"
 hattrib -t TEXT -c ttxt ":README"
 hcopy -m "macsrc/init/maxivmac INIT.bin" ":maxivmac INIT"
@@ -91,11 +92,14 @@ hcopy -m "macsrc/tooldisk/ImportFl.bin" ":ImportFl"
 hcopy -m "macsrc/tooldisk/ExportFl.bin" ":ExportFl"
 humount
 
-# 4. Boot emulator to let Finder create Desktop file
+# 4. Boot emulator to let Finder create Desktop file.  This needs the temporary file:
+#    the Mac can't write to data/system/tools.hfs
 maxivmac --headless --model=MacII --dbg-script=macsrc/tooldisk/build-tooldisk.dbg \
-    /tmp/boot.hfs data/system/tools.hfs
+    /tmp/boot.hfs /tmp/tools.hfs
 
-# 5. Make read-only
+# 5. Copy it into place, as a new file, and make it read-only
+rm -f data/system/tools.hfs
+cp /tmp/tools.hfs data/system/tools.hfs
 chmod 444 data/system/tools.hfs
 ```
 
@@ -116,6 +120,21 @@ forks and correct type/creator metadata.
 
 `data/system/tools.hfs` relative to the binary, resolved via the
 standard Data Directory mechanism.
+
+## Always Locked
+
+The Mac can never write to the Tool Disk.  The file permissions are not enough: git doesn't
+keep the `chmod 444` of the build script, so in a checkout the file is writable, and the Finder
+changed it at each use.
+
+- `Sony_Insert1()` recognises the file by its path (`IsToolDisk()`), so it doesn't matter
+  whether it comes from the overlay, a dropped file or the command line, or is put back after a
+  restart.  A copy elsewhere is an ordinary disk.
+- The Mac sees a locked disk, and gets "write protected" if it tries to write.
+- It is opened as in [discard mode](COW.md#2-flush-or-discard), so the file can't change and
+  several emulators can use it at the same time.
+- In the overlay's list of disks it is shown as *Locked*, without the *Keep changes* checkbox.
+  `guest disk keep` refuses it.
 
 ## Overlay UI
 
@@ -141,9 +160,7 @@ icon (`data/defaults/floppy-color.png`) alongside the text label.
 
 ### Behaviour
 
-- Calls `Sony_Insert1("data/system/tools.hfs", false)`
-- File is `chmod 444`, so `Sony_Insert1` opens read-only and the disk
-  mounts locked (existing fallback logic)
+- Calls `Sony_Insert1()` with the path of `data/system/tools.hfs`, which mounts it locked
 - Disk stays mounted until the user ejects from the guest (standard
   Mac behaviour)
 

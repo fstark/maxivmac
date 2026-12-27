@@ -1265,6 +1265,40 @@ guest disk keep 0 on' >"$T/keep.dbg"
 }
 run discard_shipped t_discard_shipped
 
+# ── Tool Disk ──────────────────────────────────────────────────────────
+
+# Two emulators use it at the same time.  Its file can be written, as in a checkout.
+t_tool_disk() {
+	begin tool_disk tool_disk
+	tools="$T/data/system/tools.hfs"
+	mkdir -p "$T/data"
+	cp -R "$DIR/data/debug" "$DIR/data/roms" "$DIR/data/system" "$T/data/"
+	chmod 644 "$tools"
+	cp "$DISK" "$T/cwd/other.hfs"
+	for disk in other disk; do
+		(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --unthrottled \
+			--datadir="$T/data" --dbg-script="$T/tool_disk.dbg" $disk.hfs \
+			../data/system/tools.hfs </dev/null >"$T/$disk.txt" 2>&1) &
+		[ $disk = disk ] || other=$!
+	done
+	for pid in $! $other; do
+		wait $pid
+		RC=$?
+		expect_rc 1
+	done
+	for disk in other disk; do
+		cp "$T/$disk.txt" "$T/out.txt"
+		[ "$(grep -c '^drive 1: tools.hfs, locked' "$T/out.txt")" -eq 2 ] ||
+			fail "not locked before and after the reset"
+		expect_out 'FFD4'
+		expect_out '"tools.hfs" is always locked'
+	done
+	cmp "$DIR/data/system/tools.hfs" "$tools" || fail "the Tool Disk was written"
+	[ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"
+	end
+}
+run tool_disk t_tool_disk
+
 # ── Address errors (#48) ───────────────────────────────────────────────
 
 # t_address_error SCRIPT MODEL RC TEXT: the script sources address_error.dbg

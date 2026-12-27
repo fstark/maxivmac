@@ -47,6 +47,7 @@ struct Disk
 {
 	std::string path; // as it was given
 	std::unique_ptr<CowFile> file;
+	bool isLocked = false; // whatever the permissions of the file
 	ChangedBlocks changes; // since the first checkpoint
 	bool isWriteErrorNoted = false;
 };
@@ -248,7 +249,7 @@ static tMacErr vSonyEject0(DriveIndex driveNo, bool deleteit)
 	if (!disk) return tMacErr::noErr;
 	if (deleteit && !s_changesInMemory)
 		DeleteDisk(*disk);
-	else if (s_changesInMemory || IsDiscarding(*disk))
+	else if (s_changesInMemory || (IsDiscarding(*disk) && !disk->isLocked))
 	{
 		std::string key = FullPath(disk->path); // before the move
 		s_ejectedWithChanges[std::move(key)] = std::move(disk);
@@ -409,8 +410,8 @@ std::vector<MountedDisk> MountedDisks()
 	std::vector<MountedDisk> disks;
 	for (DriveIndex i = 0; i < NumDrives; ++i)
 		if (const Disk *disk = s_disks[i].get())
-			disks.push_back(
-				{i, std::filesystem::path(disk->path).filename().string(), !IsDiscarding(*disk)});
+			disks.push_back({i, std::filesystem::path(disk->path).filename().string(),
+							 !IsDiscarding(*disk), disk->isLocked});
 	return disks;
 }
 
@@ -419,8 +420,9 @@ std::string SetKeepsChanges(DriveIndex driveNo, bool keep)
 	const std::lock_guard lock(s_disksMutex);
 	Disk *disk = driveNo < NumDrives ? s_disks[driveNo].get() : nullptr;
 	if (disk == nullptr) return "There is no disk in that drive.";
-	if (keep == !IsDiscarding(*disk)) return {};
 	const std::string name = QuotedName(disk->path);
+	if (disk->isLocked) return name + " is always locked, so the Mac can't change it.";
+	if (keep == !IsDiscarding(*disk)) return {};
 	/* The processes that keep the checkpoints have the same COW file and locks */
 	if (s_changesInMemory) return "This can't be changed any more after a checkpoint.";
 	if (keep && IsShippedDisk(disk->path))
@@ -445,7 +447,7 @@ static bool Insert(std::unique_ptr<Disk> disk)
 {
 	DriveIndex driveNo;
 	if (!FirstFreeDisk(&driveNo)) return false; // Sony_Insert1() has checked
-	const bool isLocked = disk->file->isReadOnly();
+	const bool isLocked = disk->isLocked || disk->file->isReadOnly();
 	{
 		const std::lock_guard lock(s_disksMutex);
 		s_disks[driveNo] = std::move(disk);
@@ -516,7 +518,7 @@ static void ReportLeftAlone(const std::string &path, const CowError &left)
 		NoteProblemOnce(left.message + ".");
 }
 
-static std::expected<std::unique_ptr<CowFile>, CowError> Open(const std::string &path)
+static std::expected<std::unique_ptr<CowFile>, CowError> Open(const std::string &path, CowMode mode)
 {
 	using enum CowFile::IfOtherFile;
 	if (UserDataDir().empty())
@@ -534,7 +536,7 @@ static std::expected<std::unique_ptr<CowFile>, CowError> Open(const std::string 
 	if (recovery->flushed > 0)
 		fprintf(stderr, "%s: added the changes of the last run, which was interrupted\n",
 				path.c_str());
-	auto file = CowFile::open(path, CowFolder(), s_mode, recovery->leftAlone);
+	auto file = CowFile::open(path, CowFolder(), mode, recovery->leftAlone);
 	if (file) NoteWarnings(path, **file);
 	return file;
 }
@@ -604,10 +606,12 @@ bool Sony_Insert1(const char *drivepath, bool silentfail)
 	}
 	if (auto ejected = s_ejectedWithChanges.extract(FullPath(path)); !ejected.empty())
 		return Insert(std::move(ejected.mapped()));
+	/* In discard mode several emulators can use it, and it can't change */
+	const bool isLocked = IsToolDisk(path);
 	for (;;)
 	{
-		auto file = Open(path);
-		if (file) return Insert(std::make_unique<Disk>(Disk{path, std::move(*file), {}}));
+		auto file = Open(path, isLocked ? CowMode::Discard : s_mode);
+		if (file) return Insert(std::make_unique<Disk>(Disk{path, std::move(*file), isLocked, {}}));
 		if (!OfferToDiscard(path, file.error())) return false;
 	}
 }
