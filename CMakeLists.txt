@@ -160,6 +160,7 @@ set(MINIVMAC_SOURCES
     src/devices/rom.cpp
     src/devices/scsi.cpp
     src/devices/scsi_block_device.cpp
+    src/devices/scsi_cdrom.cpp
     src/devices/scsi_disk.cpp
     src/devices/ncr5380.cpp
     src/devices/sony.cpp
@@ -519,7 +520,9 @@ add_executable(tests
     src/devices/device.cpp
     src/devices/scsi.cpp
     src/devices/scsi_block_device.cpp
+    src/devices/scsi_cdrom.cpp
     src/devices/scsi_disk.cpp
+    test/test_scsi_cdrom.cpp
     test/test_scsi_disk.cpp
     test/test_scsi_mac_ii.cpp
 )

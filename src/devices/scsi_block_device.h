@@ -25,6 +25,11 @@ struct ScsiBlockDeviceState
 	uint8_t senseCode;				  // more precisely
 	uint32_t failedAt;				  // the block of a failed read or write
 	bool hasFailedAt;
+
+	/* Of a CD-ROM drive */
+	bool hasSmallBlocks;	 // the Mac wants them of 512 bytes, not 2048
+	bool isRemovalPrevented; // the Mac uses the disc, so it can't eject it
+	bool isDiscNew;			 // the next command fails, to tell the Mac
 };
 static_assert(std::is_trivially_copyable_v<ScsiBlockDeviceState>);
 
@@ -97,6 +102,8 @@ protected:
 	// The size of the blocks in what MODE SELECT sent, if it has one
 	std::optional<uint32_t> selectedBlockSize() const;
 
+	static void Put32(std::span<uint8_t> to, uint32_t value); // the high byte first
+
 	int id_;
 	ScsiBlockDeviceState state_{};
 
@@ -118,10 +125,13 @@ enum Opcode : uint8_t
 	kInquiry = 0x12,
 	kModeSelect6 = 0x15,
 	kModeSense6 = 0x1A,
+	kStartStopUnit = 0x1B,
+	kPreventAllowRemoval = 0x1E,
 	kReadCapacity = 0x25,
 	kRead10 = 0x28,
 	kWrite10 = 0x2A,
 	kWriteAndVerify10 = 0x2E,
 	kVerify10 = 0x2F,
+	kReadToc = 0x43,
 };
 } // namespace scsi

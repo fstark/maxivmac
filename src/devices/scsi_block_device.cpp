@@ -36,6 +36,10 @@ const char *CommandName(uint8_t opcode)
 			return "MODE SELECT(6)";
 		case scsi::kModeSense6:
 			return "MODE SENSE(6)";
+		case scsi::kStartStopUnit:
+			return "START STOP UNIT";
+		case scsi::kPreventAllowRemoval:
+			return "PREVENT ALLOW MEDIUM REMOVAL";
 		case scsi::kReadCapacity:
 			return "READ CAPACITY";
 		case scsi::kRead10:
@@ -46,6 +50,8 @@ const char *CommandName(uint8_t opcode)
 			return "WRITE AND VERIFY(10)";
 		case scsi::kVerify10:
 			return "VERIFY(10)";
+		case scsi::kReadToc:
+			return "READ TOC";
 		default:
 			return "not emulated";
 	}
@@ -73,13 +79,13 @@ uint32_t Get32(std::span<const uint8_t> from)
 {
 	return Get16(from) << 16 | Get16(from.subspan(2));
 }
+} // namespace
 
-void Put32(std::span<uint8_t> to, uint32_t value)
+void ScsiBlockDevice::Put32(std::span<uint8_t> to, uint32_t value)
 {
 	for (int i = 0; i < 4; ++i)
 		to[i] = static_cast<uint8_t>(value >> (24 - 8 * i));
 }
-} // namespace
 
 /* ── Commands and errors ──────────────────────────────── */
 
