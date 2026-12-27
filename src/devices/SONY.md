@@ -334,8 +334,7 @@ the whole file is treated as raw block data.
 
 | Variable | Type | Scope | Purpose |
 |----------|------|-------|---------|
-| `s_disks[i]` | `Disk` | disk_io.cpp | Open image and its changes |
-| `g_driveNames[i]` | `char *` | disk_io.cpp | Host file path |
+| `s_disks[i]` | `std::unique_ptr<Disk>` | disk_io.cpp | Host file path, open image and its changes |
 | `g_sonyInsertedMask` | `uint32_t` | platform.h | Bit per inserted drive |
 | `g_sonyWritableMask` | `uint32_t` | platform.h | Bit per writable drive |
 | `s_sonyMountedMask` | `uint32_t` | sony.cpp | Bit per OS-mounted drive |
