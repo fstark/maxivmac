@@ -1069,6 +1069,115 @@ t_disk_fresh() {
 run disk_fresh-same_place t_disk_fresh disk.hfs
 run disk_fresh-elsewhere t_disk_fresh fresh.hfs
 
+# ── Discard mode (#53) ─────────────────────────────────────────────────
+
+# expect_untouched [IMAGE]: not one byte is different, and nothing is left
+expect_untouched() {
+	cmp "$DISK" "${1:-$T/cwd/disk.hfs}" || fail "the image was written"
+	[ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"
+}
+
+t_discard_restart() {
+	begin discard_restart discard_restart
+	emu MacPlus discard_restart --discard-disks
+	expect_rc 0
+	[ "$(grep -c '^drive 0: disk.hfs, changes discarded' "$T/out.txt")" -eq 2 ] ||
+		fail "not in discard mode before and after"
+	expect_untouched
+	end
+}
+run discard_restart t_discard_restart
+
+# t_discard_exit RC LINES NAME: LINES end the script, after many writes
+t_discard_exit() {
+	begin "$3" disk_write
+	printf "$2" >>"$T/disk_write.dbg"
+	emu MacPlus disk_write --disk-cost=off --unthrottled --discard-disks --time-limit=20
+	expect_rc "$1"
+	expect_untouched
+	end
+}
+run discard_exit t_discard_exit 7 'exit 7\n'
+run discard_time_limit t_discard_exit 124 'wait for 100000s\n'
+
+t_discard_killed() {
+	begin discard_killed disk_write
+	cp "$SCRIPTS/short.dbg" "$T/"
+	start_writing --discard-disks
+	kill -KILL $BG
+	wait $BG 2>/dev/null
+	sleep 0.2
+	cmp -s "$DISK" "$T/cwd/disk.hfs" || fail "the image was written"
+	emu MacPlus short --discard-disks
+	expect_rc 0
+	expect_untouched
+	end
+}
+run discard_killed t_discard_killed
+
+# Two emulators write to one image.  While they do, nobody can keep changes to it.
+t_discard_two() {
+	begin discard_two disk_write
+	cp "$SCRIPTS/short.dbg" "$T/"
+	{
+		grep -v '^exit' "$SCRIPTS/disk_write.dbg"
+		echo 'guest disk keep 0 on'
+	} >"$T/keep.dbg"
+	start_writing --discard-disks
+	emu MacPlus keep --disk-cost=off --discard-disks
+	expect_rc 1
+	expect_out 'The changes to "disk.hfs" can.t be kept. .* is in use by another program'
+	emu MacPlus short
+	expect_rc 3
+	expect_out 'is already in use'
+	kill -KILL $BG
+	wait $BG 2>/dev/null
+	emu MacPlus short --discard-disks
+	expect_untouched
+	end
+}
+run discard_two t_discard_two
+
+# The mode is changed while the Mac runs, for what it wrote before too
+t_discard_change() {
+	begin discard_change disk_write
+	cp "$T/disk_write.dbg" "$T/keep.dbg"
+	echo 'guest disk keep 0 off' >>"$T/disk_write.dbg"
+	emu MacPlus disk_write --disk-cost=off
+	expect_rc 0
+	expect_out '^drive 0: disk.hfs, changes discarded'
+	expect_untouched
+
+	echo 'guest disk keep 0 on' >>"$T/keep.dbg"
+	emu MacPlus keep --disk-cost=off --discard-disks
+	expect_rc 0
+	expect_out '^drive 0: disk.hfs, changes kept'
+	expect_flushed
+	end
+}
+run discard_change t_discard_change
+
+# An installed maxivmac: the disk that comes with it is used directly
+t_discard_shipped() {
+	begin discard_shipped short no-disk
+	mkdir -p "$T/data/disks"
+	cp -R "$DIR/data/debug" "$DIR/data/roms" "$T/data/"
+	cp "$DISK" "$T/data/disks/disk.hfs"
+	: >"$T/data/.installed"
+	printf 'name = X\nmodel = Plus\ndisk = @disks/disk.hfs\n' >"$T/x.mac"
+	echo 'wait text "Trash" 120s
+guest disk keep 0 on' >"$T/keep.dbg"
+	(cd "$T/cwd" && "$EMU" --headless --silent --discard-disks --datadir="$T/data" \
+		--dbg-script="$T/keep.dbg" "$T/x.mac" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 1
+	expect_out 'can.t be kept: this disk comes with maxivmac'
+	expect_untouched "$T/data/disks/disk.hfs"
+	[ -z "$(find "$T/home" -name disk.hfs)" ] || fail "a copy was made"
+	end
+}
+run discard_shipped t_discard_shipped
+
 # ── Address errors (#48) ───────────────────────────────────────────────
 
 # t_address_error SCRIPT MODEL RC TEXT: the script sources address_error.dbg

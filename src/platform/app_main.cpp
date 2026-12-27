@@ -32,7 +32,7 @@ static bool UseMacFile(const LaunchConfig &lc)
 		fprintf(stderr, "%s: %s\n", lc.macFilePath.c_str(), entry.validationError.c_str());
 		return false;
 	}
-	SetLaunchConfig(LaunchConfigFromMacEntry(entry, dataDir));
+	SetLaunchConfig(LaunchConfigFromMacEntry(entry, dataDir, GetLaunchConfig().discardDisks));
 	return true;
 }
 

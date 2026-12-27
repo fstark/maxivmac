@@ -2,9 +2,8 @@
 
 Design for keeping what the Mac writes apart from its disk images.
 
-**Status:** steps 1 and 2 of section 8 are done: the library, `src/storage/cow_file.h`, and
-every disk goes through it in flush mode. There is no discard mode for users yet. Points
-marked *(proposed)* were not discussed yet; the others are decided.
+**Status:** steps 1, 2 and 4 of section 8 are done: the library, `src/storage/cow_file.h`,
+every disk goes through it, and discard mode, except its `.mac` setting. Points marked *(proposed)* were not discussed yet; the others are decided.
 
 ---
 
@@ -56,8 +55,8 @@ says so is left open: today, a `disk` line holds only a path, with no place for
 attributes, and a new key for each one would not scale. That is a question for the
 `.mac` format, not for this design.
 
-*(proposed)* On the command line, `--discard-disks` makes every disk of that run
-discard, whatever the `.mac` file says.
+On the command line, `--discard-disks` makes every disk of that run discard, those inserted
+later and those made by the Mac included. It wins over the `.mac` file.
 
 | Event | Flush | Discard |
 |---|---|---|
@@ -69,20 +68,24 @@ discard, whatever the `.mac` file says.
 
 **Restart:** a Mac ejects all its disks to restart, and `PutBackEjectedDisks()`
 puts the hard disks back. An eject alone therefore can't mean "discard".
-*(proposed)* A discard disk keeps its changes until that Mac is closed, even if the
-user ejects it and puts it back.
+A discard disk keeps its changes until that Mac is closed, even if the user ejects it and
+puts it back. So an ejected one stays open, with its lock.
 
 ### Changing it during a run
 
 The mode is a field in the COW file's header, so it can change while the Mac runs. It
-applies to everything written since the disk was mounted, or since its last flush.
-*(proposed)* The details:
+applies to everything written since the disk was mounted, or since its last flush. The user
+does it with a checkbox in the overlay ([UI.md](UI.md#disks)), or `guest disk keep` in the
+debugger ([SCRIPTING.md](SCRIPTING.md#guest-disk)).
 
-- **Flush to discard:** possible, except after a flush that failed: the image may be
-  half-written, so the changes must be flushed. The lock on the image becomes a shared one.
-- **Discard to flush:** needs the exclusive lock and an image we can write to. It is
-  refused, with the reason, if another emulator uses the image, or if it is a shipped
-  disk used directly.
+- **Flush to discard:** the header changes first, then the lock on the image becomes a shared
+  one. The overlay asks before, as changes made earlier will be lost too.
+- **Discard to flush:** needs the exclusive lock, an image we can write to, and that it is still
+  the one that was mounted. Then the header changes. It is refused, with the reason, if another
+  emulator uses the image, if it can't be written, or if it is a shipped disk used directly.
+- **A disk that is locked for the Mac**, because its image can't be written, can't change to
+  discard: the Mac learns that when the disk is inserted. Start with `--discard-disks` instead.
+- **After a `checkpoint`**, the mode can't change any more: other processes have the same file.
 
 ### Images we can't write to
 
@@ -93,7 +96,8 @@ applies to everything written since the disk was mounted, or since its last flus
 ### Shipped disks (`@disks/…`)
 
 - **Flush:** as today, the user gets their own copy in the data folder the first time.
-- **Discard:** no copy. The shipped image is used directly.
+- **Discard:** no copy. The shipped image is used directly, even if the user has a copy from
+  an earlier run. Its changes can't be kept: turning that on is refused.
 
 ---
 
@@ -201,7 +205,9 @@ refused and the changes stay in the COW file. The next mount refuses the disk, a
 
 ### After a crash
 
-When an image is mounted, in either mode, we first look for a COW file left behind for it:
+When an image is mounted, in either mode, we first look for a COW file left behind for it. So
+a disk of an earlier run that kept its changes, and crashed, is completed even if this run
+discards its own:
 
 1. Files whose lock is held belong to a running emulator, and are ignored.
 2. Discard files are deleted.
@@ -368,7 +374,7 @@ Each step leaves the emulator working:
    window offers to discard changes that can't be added. Done.
 3. Disk Copy checksums at flush.
 4. Discard: the command-line option, changing the mode during a run, shipped disks
-   without a copy. The `.mac` setting follows once its syntax is decided.
+   without a copy. Done. The `.mac` setting follows once its syntax is decided.
 5. `checkpoint` on top of it; `s_changes` goes away.
 
 ### Tests

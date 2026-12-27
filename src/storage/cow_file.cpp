@@ -726,6 +726,63 @@ void CowFile::stopChecksum()
 	stopChecksum_ = false;
 }
 
+/* ── Flush or discard ─────────────────────────────────── */
+
+CowResult<void> CowFile::setMode(CowMode mode)
+{
+	if (auto allowed = checkEnd(); !allowed) return allowed;
+	if (mode == this->mode()) return {};
+	if (isReadOnly_)
+		return Fail(Kind::NotAllowed,
+					"The disk image " + Quoted(image_->path()) + " can't be written");
+	if (!image_) return Fail(Kind::NotAllowed, Quoted(path_) + " is based on other disk changes");
+	return mode == CowMode::Discard ? startDiscarding() : startKeeping();
+}
+
+std::error_code CowFile::writeMode(CowMode mode)
+{
+	const CowMode before = std::exchange(header_.mode, mode);
+	const std::error_code ec = header_.writeTo(*file_);
+	if (ec) header_.mode = before;
+	return ec;
+}
+
+/* The mark first: nobody else can use the image before it is there */
+CowResult<void> CowFile::startDiscarding()
+{
+	if (header_.state != State::Open)
+		return Fail(Kind::NotAllowed,
+					"The disk image " + Quoted(image_->path()) + " may be half-written");
+	stopChecksum(); // it reads the image, and writes the header
+	if (auto ec = writeMode(CowMode::Discard))
+		return Fail(Kind::Failed, "Cannot write " + Quoted(path_), ec);
+	/* If that fails, the image is only locked more than needed */
+	(void)image_->relock(HostFile::Access::ReadOnly, HostFile::Lock::Shared);
+	canWriteImage_ = false;
+	return {};
+}
+
+/* The mark last: once it is there, the image is ours and still the same */
+CowResult<void> CowFile::startKeeping()
+{
+	if (auto ec = image_->relock(HostFile::Access::ReadWrite, HostFile::Lock::Exclusive))
+		return FailToOpen("The disk image", image_->path(), ec, Kind::OriginalMissing);
+	auto result = checkImage();
+	if (result)
+	{
+		if (auto ec = writeMode(CowMode::Flush))
+			result = Fail(Kind::Failed, "Cannot write " + Quoted(path_), ec);
+	}
+	if (!result)
+	{
+		(void)image_->relock(HostFile::Access::ReadOnly, HostFile::Lock::Shared);
+		return result;
+	}
+	canWriteImage_ = true;
+	if (usedPlaces_ != 0) startChecksum();
+	return {};
+}
+
 /* ── The end ──────────────────────────────────────────── */
 
 CowResult<void> CowFile::checkEnd() const

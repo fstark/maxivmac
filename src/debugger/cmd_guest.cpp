@@ -11,6 +11,7 @@
 /* ── Forward declarations for guest subcommands ──────── */
 
 void CmdDrive(Debugger &dbg, const std::vector<Token> &args);
+void CmdDisk(Debugger &dbg, const std::vector<Token> &args);
 void CmdShowtext(Debugger &dbg, const std::vector<Token> &args);
 void CmdScreenshot(Debugger &dbg, const std::vector<Token> &args);
 void CmdType(Debugger &dbg, const std::vector<Token> &args);
@@ -39,6 +40,12 @@ static CmdEntry s_guestCmds[] = {
 	 "guest drive mount <path>\n  Mount a host directory as a new shared drive.\n"
 	 "guest drive unmount <slot>\n  Unmount and release shared drive by slot number.\n"
 	 "guest drive list\n  Show all mounted shared drives.\n",
+	 "Guest"},
+	{"disk", "", CmdDisk, "Keep or discard the changes to a disk",
+	 "guest disk list\n  Show the disks in the drives, and if their changes are kept.\n"
+	 "guest disk keep <drive> on|off\n"
+	 "  Off: what the guest wrote to this disk since it was inserted, and writes from\n"
+	 "  now on, is lost when the emulator ends.  On: it goes to the disk image.\n",
 	 "Guest"},
 	{"showtext", "", CmdShowtext, "Toggle text capture display",
 	 "guest showtext [on|off]\n  Show/hide text captured from guest DrawString/ParamText calls.\n",

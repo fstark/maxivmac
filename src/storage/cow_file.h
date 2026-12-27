@@ -112,6 +112,10 @@ public:
 
 	uint64_t size() const { return header_.diskSize; }
 	CowMode mode() const { return isReadOnly_ ? CowMode::Flush : header_.mode; }
+	// For everything written since open(), not only from now on.  To Flush, it is
+	// refused if the image is in use, can't be written or was changed.  After an error,
+	// the mode is the same as before.
+	CowResult<void> setMode(CowMode mode);
 	// Flush mode, with an image that can't be written.  flush() has nothing to do.
 	bool isReadOnly() const { return isReadOnly_; }
 	const std::filesystem::path &path() const { return path_; }
@@ -158,6 +162,10 @@ private:
 	std::error_code readOriginal(uint64_t offset, std::span<uint8_t> buffer) const;
 	std::error_code writePart(uint64_t offset, std::span<const uint8_t> data);
 	std::error_code addPiece(uint64_t offset, std::span<const uint8_t> data);
+
+	CowResult<void> startDiscarding();
+	CowResult<void> startKeeping();
+	std::error_code writeMode(CowMode mode);
 
 	CowResult<void> checkEnd() const;
 	std::error_code applyChanges();

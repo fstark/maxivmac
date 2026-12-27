@@ -44,6 +44,7 @@ struct LaunchConfig
 	std::string dbglogPath;	  // --dbglog: emulator debug log file (default: none)
 	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
 
+	bool discardDisks = false;		  // --discard-disks: never write to the disk images
 	std::optional<DiskCost> diskCost; // --disk-cost: set, even to "off", if scripts may change it
 
 	// StateRecorder options
@@ -123,5 +124,7 @@ std::string ResolveRomPath(const std::string &romPath, MacModel model,
 // Forward declaration
 struct MacFileEntry;
 
-// Convert a parsed .mac file entry into a LaunchConfig.
-LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir);
+// Convert a parsed .mac file entry into a LaunchConfig.  With discardDisks, the shipped
+// disks are used directly: nothing will be written to them.
+LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir,
+									  bool discardDisks = false);

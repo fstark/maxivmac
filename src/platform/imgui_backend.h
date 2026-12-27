@@ -214,6 +214,7 @@ private:
 	void removeIconSnapshot();
 	void openFileDialog();
 	void mountToolDisk();
+	void keepChanges(DriveIndex driveNo, bool keep);
 	void toggleZoom();
 
 	/* Snap window to nearest integer scale that fits the display.

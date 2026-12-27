@@ -191,6 +191,7 @@ bool EmulatorShell::initPlatform(int argc, char **argv)
 	/* Initialize paths and drives */
 	zapWinStateVars();
 	InitDrives();
+	SetDiscardDisks(lc.discardDisks);
 	SetTimeLimitCleanup(FlushDisksOfBlockedProgram);
 	if (!lc.headless)
 		SetDiscardQuestion(

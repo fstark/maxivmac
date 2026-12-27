@@ -8,7 +8,12 @@
 
 #pragma once
 
+#include "platform/common/disk_io.h"
+
 #include <cstdint>
+#include <optional>
+#include <utility>
+#include <vector>
 
 class EmulatorShell;
 class ImGuiBackend;
@@ -27,7 +32,16 @@ public:
 	/* Set the GL texture ID for the tool disk icon (call once after GL init). */
 	void setToolDiskIcon(uint32_t texId) { toolDiskIconTex_ = texId; }
 
+	/* A "Keep changes" checkbox that was clicked: the caller does it after the frame. */
+	struct KeepChoice
+	{
+		DriveIndex driveNo;
+		bool keep;
+	};
+	std::optional<KeepChoice> takeKeepChoice() { return std::exchange(keepChoice_, {}); }
+
 private:
+	void drawDisks(const std::vector<MountedDisk> &disks);
 	void drawScreenshotButton(ImGuiBackend *backend, float width, float height);
 	void drawPrimaryControls(UIState currentState, EmulatorShell *shell, ImGuiBackend *backend,
 							 UIState &requestedState);
@@ -41,6 +55,7 @@ private:
 	/* Rendering state */
 	bool crtEnabled_ = false;
 	uint32_t toolDiskIconTex_ = 0;
+	std::optional<KeepChoice> keepChoice_;
 
 	/* Hover help (set each frame by drawPrimaryControls / drawAdvancedControls) */
 	const char *hoverHelp_ = nullptr;

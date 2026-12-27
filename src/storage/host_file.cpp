@@ -134,6 +134,18 @@ std::expected<HostFile, std::error_code> HostFile::open(const fs::path &path, Ac
 	return HostFile(path, reinterpret_cast<intptr_t>(handle), lock != Lock::None);
 }
 
+/* What the others may do is given when a file is opened, so it must be closed first */
+std::error_code HostFile::relock(Access access, Lock lock)
+{
+	close();
+	auto other = open(path_, access, lock);
+	const std::error_code ec = other ? std::error_code{} : other.error();
+	if (!other) other = open(path_, Access::ReadOnly, Lock::Shared);
+	if (!other) other = open(path_, Access::ReadOnly, Lock::None);
+	if (other) *this = std::move(*other);
+	return ec;
+}
+
 void HostFile::close()
 {
 	if (handle_ != kClosed) CloseHandle(HandleFrom(std::exchange(handle_, kClosed)));
@@ -344,6 +356,29 @@ std::expected<HostFile, std::error_code> HostFile::open(const fs::path &path, Ac
 			return std::unexpected(InUseError());
 	}
 	return file;
+}
+
+/* The old descriptor stays open until the new one has its lock */
+std::error_code HostFile::relock(Access access, Lock lock)
+{
+	auto other = open(path_, access, Lock::None);
+	if (!other) return other.error();
+	const int oldFd = DescriptorFrom(handle_), newFd = DescriptorFrom(other->handle_);
+	struct stat oldInfo{}, newInfo{};
+	if (fstat(oldFd, &oldInfo) != 0 || fstat(newFd, &newInfo) != 0) return LastError();
+	if (oldInfo.st_dev != newInfo.st_dev || oldInfo.st_ino != newInfo.st_ino)
+		return std::make_error_code(std::errc::no_such_file_or_directory); // replaced
+
+	(void)flock(oldFd, LOCK_UN); // ours would be in the way
+	const bool isLocked = flock(newFd, (lock == Lock::Shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0;
+	if (!isLocked && errno == EWOULDBLOCK)
+	{
+		isLocked_ = flock(oldFd, LOCK_SH | LOCK_NB) == 0;
+		return InUseError();
+	}
+	*this = std::move(*other);
+	isLocked_ = isLocked;
+	return {};
 }
 
 void HostFile::close()

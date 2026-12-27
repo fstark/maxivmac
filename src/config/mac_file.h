@@ -121,3 +121,6 @@ void SetUserDataDirOverride(std::string dir); // tests
 // app's disk if missing.  Otherwise ResolveMacPath(dataDir, raw).
 // On a failed copy, prints a warning and returns the app's disk.
 std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw);
+
+// True for a disk inside the data directory of an installed app: never to be written.
+bool IsShippedDisk(const std::string &path);
