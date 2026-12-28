@@ -2,7 +2,7 @@
 
 Functional specification of the maxivmac emulator UI (Windowed, Fullscreen, and
 Control Overlay states).  For the pre-boot launcher see
-[specs/LAUNCHER.md](../specs/LAUNCHER.md).
+[specs/LAUNCHER.md](../specs/LAUNCHER.md), and for its settings [EDIT_PANEL.md](EDIT_PANEL.md).
 
 ---
 
@@ -103,6 +103,12 @@ Always visible in the upper part of the panel.
 | Screenshot | S | Capture guest screen as PNG to the host clipboard (Shift+S: save to a file). Its ▾ menu also offers **Use as launcher icon** (only for a machine started from a `.mac` file) and **Remove launcher icon**; see [machine_icons](../machine_icons/README.md#screen-contents) |
 | Reboot | R | Restart the emulated Mac. Disks stay in their drives |
 | Power Off | Q | Terminate emulation |
+
+### Edit this Mac
+
+Opens the [edit panel](EDIT_PANEL.md) in a window beside the Mac. While you try a template, the button is
+**Keep this Mac** instead: it makes the template one of your Macs, with everything it did so far. A Mac
+described by options has neither.
 
 ### Disks
 

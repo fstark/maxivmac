@@ -202,6 +202,9 @@ void ImGuiBackend::runLoop()
 		SDL_Event event;
 		while (SDL_PollEvent(&event))
 		{
+			if (panel_.handleEvent(event)) continue;
+			/* With the panel open, it isn't the last window: no SDL_EVENT_QUIT comes */
+			if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) g_requestMacOff = true;
 			ImGui_ImplSDL3_ProcessEvent(&event);
 
 #if !defined(__APPLE__)
@@ -350,7 +353,9 @@ void ImGuiBackend::runLoop()
 
 		pollOtherMacs();
 		drawWindowedState();
+		if (const auto saved = panel_.update()) applyNow(*saved);
 	}
+	panel_.close();
 }
 
 /* ── Per-state draw paths ────────────────────────────── */
@@ -430,6 +435,7 @@ void ImGuiBackend::drawWindowedState()
 	/* Only now, as it can open a box */
 	if (const auto choice = overlay_.takeKeepChoice()) keepChanges(choice->driveNo, choice->keep);
 	if (std::exchange(pendingKeepTemplate_, false)) keepTemplate();
+	if (std::exchange(pendingEdit_, false)) editMac();
 }
 
 void ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
@@ -471,7 +477,9 @@ void ImGuiBackend::pollOtherMacs()
 	if (SDL_GetTicks() - lastRequestTick_ < kPeriodMs) return;
 	lastRequestTick_ = SDL_GetTicks();
 
-	if (TakeMacRequest() != MacRequest::None) comeToFront();
+	const MacRequest request = TakeMacRequest();
+	if (request != MacRequest::None) comeToFront();
+	if (request == MacRequest::Edit && canEditMac()) editMac();
 
 	std::string problem;
 	std::erase_if(starting_,
@@ -500,11 +508,12 @@ void ImGuiBackend::comeToFront()
 void ImGuiBackend::followScript()
 {
 	UiScript &script = UiScript::get();
-	script.nextFrame();
+	if (!panel_.isOpen()) script.nextFrame(); // the panel does it, for its own window
 	if (script.wantsQuit()) g_requestMacOff = true;
 	const std::string action = script.takeAction();
 	if (action == "keep") executeAction(UIAction::KeepTemplate);
 	if (action == "restart") executeAction(UIAction::Reboot);
+	if (action == "panel") executeAction(UIAction::EditMac);
 }
 
 /* Each Mac is a process, so it has its own icon there */
@@ -535,6 +544,56 @@ void ImGuiBackend::keepTemplate()
 	showMessageBox("Keep this Mac", ("It is now one of your Macs, \"" + name +
 									 "\". What it writes to its disks is kept.")
 										.c_str());
+}
+
+/* ── The edit panel ──────────────────────────────────── */
+
+bool ImGuiBackend::canEditMac() const
+{
+	return !GetLaunchConfig().macFilePath.empty() && !IsTryingTemplate();
+}
+
+/* It shows the Mac as it is now: saving also saves what was changed in the overlay */
+void ImGuiBackend::editMac()
+{
+	overlayMode_ = OverlayMode::Hidden;
+	const LaunchConfig &launch = GetLaunchConfig();
+	MacFileEntry entry;
+	std::string problem;
+	if (!ParseMacFile(launch.macFilePath, entry, problem)) return showMessageBox("Edit", problem.c_str());
+	if (uiState_ == UIState::Fullscreen) enterWindowed(); // the panel would be behind it
+
+	MachineEdit edit(std::move(entry));
+	if (g_speed != edit.speed()) edit.setSpeed(g_speed);
+	for (size_t i = 0; i < edit.entry().drives.size() && !launch.discardDisks; i++)
+		for (const MountedDisk &disk : MountedDisks())
+			if (disk.path == edit.fullPath(edit.entry().drives[i].image)) edit.setDriveKeepsChanges(i, disk.keepsChanges);
+	problem = panel_.open(std::move(edit));
+	if (!problem.empty()) showMessageBox("Edit", problem.c_str());
+}
+
+/* What can change while the Mac runs: its speed, its disks, and whether it keeps their changes.
+   The rest waits until it is started again. */
+void ImGuiBackend::applyNow(const RunningPanel::Saved &saved)
+{
+	const auto speedOf = [](const MacFileEntry &entry) { return entry.speed.value_or(EmulatorConfig{}.speed); };
+	if (speedOf(saved.after) != speedOf(saved.before)) g_speed = speedOf(saved.after);
+
+	for (const MacDrive &drive : saved.after.drives)
+	{
+		const std::string path = ResolveMacPath(DataDir(), drive.image, saved.after.folder);
+		const auto mounted = MountedDisks();
+		const auto disk = std::ranges::find(mounted, path, &MountedDisk::path);
+		const bool isNew = !std::ranges::contains(saved.before.drives, drive.image, &MacDrive::image);
+		if (disk != mounted.end())
+		{
+			if (disk->keepsChanges != drive.keepChanges) keepChanges(disk->driveNo, drive.keepChanges);
+			continue;
+		}
+		if (!isNew) continue; // the Mac ejected it
+		if (!drive.keepChanges) SetDiscardDisk(path);
+		shell_->insertDiskOrRom(path.c_str(), false);
+	}
 }
 
 /* ── State transitions ───────────────────────────────── */
@@ -862,6 +921,9 @@ void ImGuiBackend::executeAction(UIAction action)
 			break;
 		case UIAction::Interrupt:
 			g_wantMacInterrupt = true;
+			break;
+		case UIAction::EditMac:
+			pendingEdit_ = canEditMac(); // after the frame, as it opens a window
 			break;
 		case UIAction::KeepTemplate:
 			pendingKeepTemplate_ = true; // after the frame, as it opens a box

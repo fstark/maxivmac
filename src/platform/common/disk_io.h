@@ -35,6 +35,7 @@ struct MountedDisk
 	bool keepsChanges; // false in discard mode
 	bool isLocked;	   // the Tool Disk: the Mac never writes to it, so there is no choice
 	bool isShipped;	   // comes with maxivmac, and never changes: there is no choice either
+	std::string path;
 };
 std::vector<MountedDisk> MountedDisks();
 // See DiskImage::setKeepsChanges()

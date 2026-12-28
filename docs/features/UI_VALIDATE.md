@@ -23,6 +23,19 @@ Launch without arguments unless stated otherwise.
 | A10 | Close the launcher while a Mac is on, and open it again. | The Mac keeps running, and the launcher shows it as on. |
 | A11 | In the Finder, double-click a `.mac` folder. | The Mac starts. |
 
+
+### Edit panel
+
+| #   | Test | Expected |
+|-----|------|----------|
+| A12 | **Edit** a Mac II, and move the mouse over the page. | What can be clicked gets a blue outline. |
+| A13 | Click the Mac, and choose a Macintosh Plus. | The monitor is gone, the memory is 4 MB, and a yellow note says so. |
+| A14 | Drop a disk image on the page, then one of a CD on an empty SCSI ID. | The first is in a drive, the second in a CD-ROM drive at that ID. |
+| A15 | Click **Cancel**. | The Mac is as before. |
+| A16 | **New Mac**, from a template, then **Create**. | The new Mac is on your shelf, and starts. |
+| A17 | **Edit** a Mac that is on. | Its window comes to the front, with the panel beside it. The Mac keeps running. |
+| A18 | In that panel, add a disk and save. | The disk appears in the Mac. |
+
 ---
 
 ## B. Window — Pixel Perfect Scaling (default)

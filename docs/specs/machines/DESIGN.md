@@ -98,6 +98,8 @@ It is refused after a checkpoint, like "Keep changes".
 
 ## 3. Order of work
 
+**All done.**
+
 Each step is a branch on top of the one before, with its tests and docs.
 
 1. Folders and templates, and their disks

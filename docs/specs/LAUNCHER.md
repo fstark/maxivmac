@@ -4,6 +4,8 @@ The Launcher is displayed when the application starts with no `--model` argument
 path.  It shows your Macs and the templates, starts them, and stays open while they run.  For the
 reasons behind the design, see [MACHINES.md](MACHINES.md).
 
+![The launcher](../features/machines/launcher.png)
+
 ---
 
 ## Window
@@ -40,6 +42,8 @@ is a mistake in its file.
 | Lines | Screen, disks with their capacity, SCSI devices, shared folders | The same |
 | Bottom | When it was last used | What you do in it is forgotten |
 
+- **Edit** opens the [edit panel](../features/EDIT_PANEL.md), and so does **New Mac**. If the Mac is on, its own
+  process opens it.
 - **Start** is gray if the ROM or an image is missing, and the card says which one.
 - If a Mac couldn't start, the card gives the reason.
 - **More** has **Show in Finder** and **Delete**, which asks first and moves the folder to the Trash.

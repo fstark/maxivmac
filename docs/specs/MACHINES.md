@@ -2,11 +2,11 @@
 
 How users see, start, create and change their Macs.
 
-**Status:** being built, in the order of [DESIGN.md](machines/DESIGN.md). Done: the JSON format, machines and
-templates as folders, and one process for each Mac. Points marked *(proposed)* were not discussed. The
-drawings show the intended look and placement, not the final details.
+**Status:** built, except what is marked as later. [DESIGN.md](machines/DESIGN.md) says how. Points marked
+*(proposed)* were built that way without being discussed. The drawings are the ones made before the code.
 
-Today's launcher is described in [LAUNCHER.md](LAUNCHER.md).
+What exists is described in [LAUNCHER.md](LAUNCHER.md) and [EDIT_PANEL.md](../features/EDIT_PANEL.md), with
+pictures of the real windows.
 
 ---
 

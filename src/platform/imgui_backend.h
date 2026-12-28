@@ -12,6 +12,7 @@
 #include "platform/platform_backend.h"
 #include "platform/imgui_overlay.h"
 #include "platform/render_effect.h"
+#include "platform/running_panel.h"
 #include "core/config_loader.h"
 #include "launcher/running_macs.h"
 #include <SDL3/SDL.h>
@@ -53,6 +54,7 @@ enum class UIAction : uint8_t
 	Reboot,
 	PowerOff,
 	Interrupt,
+	EditMac,	  // opens the edit panel
 	KeepTemplate, // the template that is tried becomes a machine of the user
 };
 
@@ -124,6 +126,9 @@ public:
 
 	/* Action dispatch (used by overlay and shortcuts) */
 	void executeAction(UIAction action);
+
+	/* A template can only be kept, and a Mac described by options has no file */
+	bool canEditMac() const;
 
 	/* Launcher icon snapshot: only for machines started from a .mac file. */
 	bool canSaveIconSnapshot() const;
@@ -199,6 +204,12 @@ private:
 	void comeToFront();
 	void followScript(); // --ui-script
 	void showPictureInDock();
+
+	/* The edit panel of this Mac */
+	RunningPanel panel_;
+	bool pendingEdit_ = false;
+	void editMac();
+	void applyNow(const RunningPanel::Saved &saved);
 
 	/* Per-state draw dispatchers */
 	void drawWindowedState();

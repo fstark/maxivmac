@@ -222,6 +222,7 @@ set(MINIVMAC_SOURCES
     src/platform/gl_texture.cpp
     src/platform/launcher_view.cpp
     src/platform/machine_panel.cpp
+    src/platform/running_panel.cpp
     src/platform/machine_panel_popups.cpp
     src/platform/file_dialog.cpp
     src/platform/machine_textures.cpp

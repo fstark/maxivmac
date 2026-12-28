@@ -182,7 +182,7 @@ std::vector<MountedDisk> MountedDisks()
 		if (const DiskImage *disk = DiskIn(i))
 			disks.push_back({i, std::filesystem::path(disk->path()).filename().string(),
 							 disk->keepsChanges(), disk->isLocked(),
-							 IsShippedDisk(disk->path())});
+							 IsShippedDisk(disk->path()), disk->path()});
 	return disks;
 }
 

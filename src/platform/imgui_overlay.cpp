@@ -46,10 +46,11 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 	const float kBorder = 16.0f;
 	float panelW = std::min(480.0f, ds.x - 2.0f * kBorder);
 	const std::vector<MountedDisk> disks = MountedDisks();
-	const float disksH =
-		disks.empty() ? 0.0f
-					  : static_cast<float>(disks.size() + (IsTryingTemplate() ? 3 : 1)) *
-							ImGui::GetFrameHeightWithSpacing();
+	const bool hasButton = IsTryingTemplate() || backend->canEditMac();
+	const bool hasDisks = hasButton || !disks.empty();
+	const float disksH = hasDisks ? static_cast<float>(disks.size() + (hasButton ? 3 : 1)) *
+										ImGui::GetFrameHeightWithSpacing()
+								  : 0.0f;
 	float panelH = std::min(360.0f + disksH, ds.y - 2.0f * kBorder);
 	ImVec2 panelPos((ds.x - panelW) * 0.5f, (ds.y - panelH) * 0.5f);
 	ImGui::SetNextWindowPos(panelPos, ImGuiCond_Always);
@@ -66,7 +67,7 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 	if (ImGui::Begin("##OverlayPanel", nullptr, flags))
 	{
 		drawPrimaryControls(currentState, shell, backend, requestedState);
-		if (!disks.empty()) drawDisks(disks, backend);
+		if (hasDisks) drawDisks(disks, backend);
 		if (requestedState != currentState) stateChanged = true;
 
 		/* Info area: flash → hover help → about */
@@ -279,6 +280,13 @@ void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks, ImGuiBacke
 			backend->executeAction(UIAction::KeepTemplate);
 		if (!hoverHelp_ && ImGui::IsItemHovered())
 			hoverHelp_ = "You are only trying this Mac: what it writes is lost when you close it. This makes it one of your Macs, with everything it did so far.";
+	}
+	else if (backend->canEditMac())
+	{
+		if (ImGui::Button("Edit this Mac...", ImVec2(ImGui::GetContentRegionAvail().x, 28)))
+			backend->executeAction(UIAction::EditMac);
+		if (!hoverHelp_ && ImGui::IsItemHovered())
+			hoverHelp_ = "Its disks, SCSI devices, network and speed, and the Mac itself. Some changes count at once, the others when you start it again.";
 	}
 	const char *const label = "Keep changes";
 	const float nameX = ImGui::GetCursorPosX() + ImGui::GetFrameHeight() +

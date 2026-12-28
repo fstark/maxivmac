@@ -494,8 +494,8 @@ phases below, which still list the items in detail.
    - [x] ~~Protect host files (SD-3, 5, 6, 7, 11, 16, 27)~~ done
    - [x] ~~Make it reliable (SD-10, 13, 14, 23, 24, 30)~~ done
    - [x] ~~Polish on System 7 (SD-32, and SD-18)~~ done
-8. [ ] Let users create and edit machines (#27, #20, #22, #23): agree on the UI, then on
-   the `.mac` format it needs
+8. [x] ~~Let users create and edit machines (#27, #20, #22, #23): agree on the UI, then on
+   the `.mac` format it needs~~ done, see [MACHINES.md](specs/MACHINES.md)
 9. [ ] Publish through Homebrew (PKG-1), with errors shown in the app (UI-3), and make the
    README images, which are all missing (`media/MEDIA_NEEDED.md`)
 
@@ -552,9 +552,8 @@ platform.
 ### Phase 3: A complete everyday Mac
 
 - [ ] Saved PRAM and settings (DEV-3, UI-13)
-- [ ] User machines, then the launcher's create, edit and reset (#27, #20, #22, #23):
-      now part of the next release, see the current order above
-- [ ] Return to the launcher
+- [x] ~~User machines, then the launcher's create, edit and reset (#27, #20, #22, #23)~~ done
+- [x] ~~Return to the launcher~~ done: it stays open, and each Mac is its own process
 - [ ] Shared drive: new catalog and fork buffers, several drives, restart,
       partial paths (SD-7, SD-10 to SD-20, SD-22 to SD-26)
 - [ ] Sound: lower latency, volume, thread-safe queue (UI-11)

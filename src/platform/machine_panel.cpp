@@ -80,7 +80,7 @@ void MachinePanel::drawTop(Ui &ui, SDL_Window *window, Result &result)
 	if (!problem.empty())
 		ui.text(kLeft, 48, problem, Font::Small, kProblem, 470);
 	else if (isOn_)
-		ui.text(kLeft, 48, "It is on: most changes wait for its next start.", Font::Small, kQuiet, 470);
+		ui.text(kLeft, 48, "It is on. New disks and the speed count at once, the rest when you start it again.", Font::Small, kQuiet, 470);
 
 	if (ui.button("Show the file", {552, 20, 110, 34}, false, !edit_.isNew()) && !UiScript::get().isActive())
 		OpenInTextEditor(MachineJsonPath(edit_.entry().filePath));

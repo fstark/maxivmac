@@ -2095,6 +2095,45 @@ t_panel() {
 }
 run panel t_panel
 
+# The panel of a Mac that is on: the floppy it creates is inserted at once
+t_panel_running() {
+	begin panel_running short
+	mac="$T/user/macs/My Mac.mac"
+	mkdir -p "$mac"
+	mv "$T/cwd/disk.hfs" "$mac/system.hfs"
+	printf '{"model": "Plus", "drives": [{"image": "system.hfs"}]}\n' >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_running.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		wait 1000
+		action panel
+		wait 300
+		click Add a disk
+		wait 100
+		click New empty floppy
+		wait 100
+		click Speed
+		wait 100
+		click 32×
+		key Escape
+		click Save
+		wait 100000
+	EOF
+	printf 'wait text "Do you want" 300s\nexit 0\n' >"$T/s.dbg"
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" --dbg-script="$T/s.dbg" --time-limit=60 "$mac" \
+		</dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '"speed": "32x"' "$mac/machine.json"
+	expect_file "$mac/disks/Floppy.img"
+	end
+}
+run panel_running t_panel_running
+
 # ── Report ─────────────────────────────────────────────────────────────
 
 wait
