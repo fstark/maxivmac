@@ -25,6 +25,9 @@ Each has its own user data folder.  The tests run in parallel, one per CPU; `JOB
 runs them one at a time.
 `KEEP=1` keeps the work directory (screenshots, logs) for inspection.
 
+The report shows the time of each test, which depends on what else is running, and the
+slowest ones.
+
 # Non-Regression Tests
 
 Binary golden-file tests that verify the emulator produces identical CPU state
