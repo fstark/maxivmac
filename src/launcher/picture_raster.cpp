@@ -31,6 +31,16 @@ Color Over(const Color &top, const Color &below)
 	return {top.r + below.r * k, top.g + below.g * k, top.b + below.b * k, top.a + below.a * k};
 }
 
+/* The "?" of a missing disk, the only glyph there is */
+bool IsInQuestionMark(float u, float v)
+{
+	static constexpr std::array<uint8_t, 7> kRows = {0b01110, 0b10001, 0b00001, 0b00010,
+													 0b00100, 0b00000, 0b00100};
+	if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+	const int column = static_cast<int>(u * 5), row = static_cast<int>(v * 7);
+	return (kRows[row] >> (4 - column) & 1) != 0;
+}
+
 /* One shape, in pixels */
 struct Drawn
 {
@@ -81,6 +91,13 @@ Color SnapshotAt(const Pixels &snapshot, float u, float v)
 
 Color ColorAt(const Drawn &d, float px, float py, const Pixels &snapshot)
 {
+	if (d.shape == Shape::Glyph)
+	{
+		const float height = d.h * 0.75f, width = height * 5 / 7;
+		const bool isInk = IsInQuestionMark((px - d.x - (d.w - width) / 2) / width,
+											(py - d.y - (d.h - height) / 2) / height);
+		return isInk ? Color{0, 0, 0, 1} : Color{};
+	}
 	const float depth = d.depthAt(px, py);
 	if (std::abs(depth) < d.stroke / 2) return Premultiplied(d.paint.stroke);
 	if (depth < 0) return {};
@@ -128,8 +145,7 @@ Pixels RasterizeMachinePicture(const MachinePicture &picture, int size, float sc
 {
 	std::vector<Color> canvas(static_cast<size_t>(size) * size);
 	for (const Prim &p : picture.prims)
-		if (p.shape != Shape::Glyph) // the "?" of a missing disk: too small to read anyway
-			Draw(canvas, size, Prepare(p, static_cast<float>(size), scale), snapshot);
+		Draw(canvas, size, Prepare(p, static_cast<float>(size), scale), snapshot);
 
 	Pixels out{size, size, {}};
 	out.rgba.reserve(canvas.size() * 4);

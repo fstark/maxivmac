@@ -9,7 +9,7 @@
 	with text, a PNG image, or both.  platformPasteboardWriteTo does the
 	same for any pasteboard, so that tests can leave the user's alone.
 
-	MoveToTrash, LetComeToFront — from host_shell.h.
+	MoveToTrash, LetComeToFront, RevealFile, OpenInTextEditor — from host_shell.h.
 
 	platformRemoveMenuKeyEquivalents — strips the Cmd+Q and Cmd+W key
 	equivalents from the SDL-generated macOS menu bar so those combos
@@ -18,6 +18,7 @@
 */
 
 #import <AppKit/AppKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include "platform/host_shell.h"
 
@@ -79,5 +80,32 @@ void LetComeToFront(int processID)
 		if (!app) return;
 		if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:app];
 		[app activateWithOptions:NSApplicationActivateAllWindows];
+	}
+}
+
+void RevealFile(const std::string &path)
+{
+	@autoreleasepool {
+		NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
+		[[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]];
+	}
+}
+
+/* JSON often belongs to a browser or a development tool */
+void OpenInTextEditor(const std::string &path)
+{
+	@autoreleasepool {
+		NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
+		NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+		NSURL *editor = [workspace URLForApplicationToOpenContentType:UTTypePlainText];
+		if (!editor)
+		{
+			[workspace openURL:url];
+			return;
+		}
+		[workspace openURLs:@[ url ]
+			withApplicationAtURL:editor
+				   configuration:[NSWorkspaceOpenConfiguration configuration]
+			   completionHandler:nil];
 	}
 }

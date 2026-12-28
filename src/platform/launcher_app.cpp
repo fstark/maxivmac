@@ -5,31 +5,21 @@
 #include "platform/launcher_app.h"
 #include "config/mac_file.h"
 #include "config/machine_folder.h"
+#include "launcher/machine_text.h"
 #include "launcher/running_macs.h"
+#include "platform/desk_ui.h"
 #include "platform/desk_window.h"
-#include "platform/imgui_launcher.h"
+#include "platform/host_shell.h"
+#include "platform/launcher_view.h"
 #include "platform/ui_script.h"
 #include "util/exit_status.h"
 #include "util/stop_signal.h"
 
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <cstdio>
-
-/* The user's machines first, then those of a checkout, then the templates */
-static std::vector<MacFileEntry> AllMachines(const std::string &dataDir)
-{
-	std::vector<MacFileEntry> entries = ScanMacDirectory(MachinesDir());
-	for (auto &e : ScanMacDirectory(dataDir + "/macs"))
-		entries.push_back(std::move(e));
-	for (auto &e : ScanMacDirectory(TemplatesDir()))
-	{
-		e.page = "templates";
-		entries.push_back(std::move(e));
-	}
-	for (auto &e : entries)
-		ValidateMacEntry(e, dataDir);
-	return entries;
-}
+#include <filesystem>
+#include <map>
 
 namespace
 {
@@ -41,16 +31,190 @@ public:
 
 private:
 	void handleEvents();
+	void drawFrame();
+	void scan();
+	void updateStates();
+	void selectLastUsed();
+	void handle(const LauncherRequest &request);
 	void startOrShow(const std::string &macPath);
 	void pollStarting();
+	void copy(const std::string &macPath);
+	void remove(const std::string &macPath);
+	void edit(const std::string &macPath);
+	void showFile(const std::string &macPath);
+	void explain(const std::string &problem);
+	const ShelfMachine *find(const std::string &macPath) const;
 
 	const std::vector<std::string> &options_;
 	DeskWindow window_;
-	Launcher launcher_;
+	desk::Ui ui_;
+	MachineTextures textures_;
+	LauncherView view_;
+	std::vector<ShelfMachine> machines_;
+	std::map<std::string, std::string> problems_; // why a start failed, by path
 	std::vector<StartingMac> starting_;
+	uint64_t lastUpdate_ = 0;
 	bool isDone_ = false;
 };
 } // namespace
+
+/* ── The machines ─────────────────────────────────────── */
+
+/* The user's machines first, then those of a checkout, then the templates */
+void LauncherApp::scan()
+{
+	machines_.clear();
+	const auto add = [&](const std::string &folder, bool isTemplate)
+	{
+		for (MacFileEntry &entry : ScanMacDirectory(folder))
+		{
+			ValidateMacEntry(entry, DataDir());
+			ShelfMachine machine;
+			machine.isTemplate = isTemplate;
+			machine.entry = std::move(entry);
+			machines_.push_back(std::move(machine));
+		}
+	};
+	add(MachinesDir(), false);
+	add(DataDir() + "/macs", false);
+	add(TemplatesDir(), true);
+	updateStates();
+}
+
+void LauncherApp::updateStates()
+{
+	lastUpdate_ = SDL_GetTicks();
+	for (ShelfMachine &machine : machines_)
+	{
+		const std::string &path = machine.entry.filePath;
+		machine.isOn = !machine.isTemplate && RunningMac(path).has_value();
+		machine.isStarting = std::ranges::any_of(starting_, [&](const StartingMac &m) { return m.macPath() == path; });
+		const auto problem = problems_.find(path);
+		machine.problem = problem != problems_.end() ? problem->second : machine.entry.validationError;
+		/* The card says which machine it is */
+		if (machine.problem.starts_with(path + ": ")) machine.problem.erase(0, path.size() + 2);
+		if (!machine.problem.empty())
+			machine.problem[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(machine.problem[0])));
+		const auto used = LastUsed(path);
+		machine.lastUsed = used ? LastUsedText(*used, std::time(nullptr)) : "";
+	}
+}
+
+const ShelfMachine *LauncherApp::find(const std::string &macPath) const
+{
+	const auto it = std::ranges::find(machines_, macPath, [](const ShelfMachine &m) { return m.entry.filePath; });
+	return it == machines_.end() ? nullptr : &*it;
+}
+
+void LauncherApp::selectLastUsed()
+{
+	std::time_t latest = 0;
+	for (const ShelfMachine &machine : machines_)
+		if (const auto used = LastUsed(machine.entry.filePath); used && *used > latest)
+		{
+			latest = *used;
+			view_.select(machine.entry.filePath);
+		}
+}
+
+/* ── What the user asks ───────────────────────────────── */
+
+void LauncherApp::explain(const std::string &problem)
+{
+	ShowBox(window_.sdl(), "maxivmac", problem.c_str());
+}
+
+void LauncherApp::handle(const LauncherRequest &request)
+{
+	using enum LauncherRequest::Kind;
+	switch (request.kind)
+	{
+		case None: return;
+		case Start: return startOrShow(request.path);
+		case Edit: return edit(request.path);
+		case ShowFile: return showFile(request.path);
+		case Copy: return copy(request.path);
+		case Reveal:
+			if (!UiScript::get().isActive()) RevealFile(request.path);
+			return;
+		case Delete: return remove(request.path);
+		case NewFrom: return copy(request.path);
+		case NewEmpty: return;
+	}
+}
+
+void LauncherApp::startOrShow(const std::string &macPath)
+{
+	const ShelfMachine *machine = find(macPath);
+	if (const auto processID = RunningMac(macPath)) return AskMac(*processID, MacRequest::Show);
+	if (machine && (machine->isStarting || !machine->entry.validationError.empty())) return;
+	problems_.erase(macPath);
+	std::vector<std::string> options = options_;
+	std::erase_if(options, [](const std::string &o) { return o.starts_with("--ui-script="); });
+	if (const std::string &script = UiScript::get().scriptOfMacs(); !script.empty())
+		options.push_back("--ui-script=" + script);
+	starting_.push_back(StartingMac::start(macPath, options));
+	updateStates();
+}
+
+void LauncherApp::pollStarting()
+{
+	const size_t before = starting_.size();
+	std::erase_if(starting_,
+				  [&](StartingMac &mac)
+				  {
+					  const auto state = mac.poll();
+					  if (state == StartingMac::State::Starting) return false;
+					  if (state == StartingMac::State::Runs) AskMac(mac.processID(), MacRequest::Show);
+					  if (!mac.problem().empty())
+					  {
+						  problems_[mac.macPath()] = mac.problem();
+						  view_.select(mac.macPath());
+						  /* A double-click on one that has no card */
+						  if (!find(mac.macPath())) explain(mac.problem());
+					  }
+					  return true;
+				  });
+	if (starting_.size() != before) updateStates();
+}
+
+void LauncherApp::showFile(const std::string &macPath)
+{
+	if (!UiScript::get().isActive()) OpenInTextEditor(MachineJsonPath(macPath));
+}
+
+void LauncherApp::edit(const std::string &macPath)
+{
+	showFile(macPath);
+}
+
+void LauncherApp::copy(const std::string &macPath)
+{
+	const ShelfMachine *machine = find(macPath);
+	if (!machine) return;
+	const std::string name = machine->isTemplate ? "My " + machine->entry.name : machine->entry.name;
+	const auto copied = CopyMachine(macPath, FreeMachineName(name));
+	if (!copied) return explain(copied.error());
+	scan();
+	view_.select(*copied);
+}
+
+void LauncherApp::remove(const std::string &macPath)
+{
+	const ShelfMachine *machine = find(macPath);
+	if (!machine) return;
+	const std::string question = "Move \"" + machine->entry.name + "\" to the Trash?";
+	const char *const detail = machine->entry.folder.empty()
+								   ? "Its disks stay where they are."
+								   : "The disks inside it go with it. Those that are elsewhere stay.";
+	if (!AskBox(window_.sdl(), question.c_str(), detail, "Move to Trash")) return;
+	const std::string problem = TrashMachine(macPath);
+	if (!problem.empty()) explain(problem);
+	problems_.erase(macPath);
+	scan();
+}
+
+/* ── Frames ───────────────────────────────────────────── */
 
 void LauncherApp::handleEvents()
 {
@@ -59,59 +223,53 @@ void LauncherApp::handleEvents()
 	{
 		window_.handleEvent(event);
 		if (event.type == SDL_EVENT_QUIT) isDone_ = true;
+		/* A machine may have been renamed in the Finder meanwhile */
+		if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) scan();
 		/* Also a double-click on a machine, on macOS */
 		if (event.type == SDL_EVENT_DROP_FILE && event.drop.data && IsMachinePath(event.drop.data))
 			startOrShow(event.drop.data);
 	}
 }
 
-void LauncherApp::startOrShow(const std::string &macPath)
+void LauncherApp::drawFrame()
 {
-	if (const auto processID = RunningMac(macPath))
-		AskMac(*processID, MacRequest::Show);
-	else
-		starting_.push_back(StartingMac::start(macPath, options_));
-}
-
-void LauncherApp::pollStarting()
-{
-	std::vector<StartingMac> failed;
-	std::erase_if(starting_,
-				  [&](StartingMac &mac)
-				  {
-					  const auto state = mac.poll();
-					  if (state == StartingMac::State::Starting) return false;
-					  if (state == StartingMac::State::Runs)
-						  AskMac(mac.processID(), MacRequest::Show);
-					  else
-						  failed.push_back(mac);
-					  return true;
-				  });
-	for (const StartingMac &mac : failed)
-		if (!mac.problem().empty())
-			ShowBox(window_.sdl(), "Cannot start", mac.problem().c_str());
+	UiScript &script = UiScript::get();
+	window_.beginFrame();
+	script.nextFrame();
+	if (script.wantsQuit()) isDone_ = true;
+	if (std::string shot = script.takeShot(); !shot.empty()) window_.capture(std::move(shot));
+	window_.newFrame();
+	ui_.begin();
+	const LauncherRequest request = view_.draw(ui_, textures_, window_.scale(), machines_);
+	ui_.end();
+	window_.endFrame();
+	handle(request);
 }
 
 int LauncherApp::run()
 {
-	if (const std::string problem = window_.open("maxivmac", 700, 500, UiScript::get().isActive()); !problem.empty())
+	if (const std::string problem = window_.open("maxivmac", static_cast<int>(desk::kWidth),
+												 static_cast<int>(desk::kHeight), UiScript::get().isActive());
+		!problem.empty())
 	{
 		fprintf(stderr, "Error: no window: %s\n", problem.c_str());
 		return kExitCannotStart;
 	}
-	launcher_.init(AllMachines(DataDir()));
+	if (UiScript::get().isActive()) SetTrash(UserDataDir() + "/trash");
+	window_.with([this] { ui_.loadFonts(window_.scale()); });
+	scan();
+	selectLastUsed();
 	while (!isDone_)
 	{
+		static constexpr uint64_t kUpdateMs = 500;
 		ExitIfStopped();
 		handleEvents();
-		window_.beginFrame();
-		launcher_.loadTextures();
-		launcher_.draw();
-		window_.endFrame();
-		if (const MacFileEntry *mac = launcher_.selectedMac()) startOrShow(mac->filePath);
+		drawFrame();
 		pollStarting();
+		if (SDL_GetTicks() - lastUpdate_ > kUpdateMs) updateStates();
 		SDL_Delay(8);
 	}
+	window_.with([this] { textures_.clear(); });
 	return 0;
 }
 

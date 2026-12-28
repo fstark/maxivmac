@@ -1995,6 +1995,45 @@ t_record_refused() {
 }
 run record_refused t_record_refused
 
+# The launcher.  Its window is never shown, but it needs a display and OpenGL.
+t_launcher() {
+	begin launcher short no-disk
+	mkdir -p "$T/user/macs/Letters.mac" "$T/user/macs/Broken.mac"
+	cp "$DISK" "$T/user/macs/Letters.mac/letters.hfs"
+	printf '{"model": "Plus", "drives": [{"image": "letters.hfs"}]}\n' >"$T/user/macs/Letters.mac/machine.json"
+	printf '{"model": "Plus"' >"$T/user/macs/Broken.mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/launcher.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		click Broken
+		wait 100
+		expect Show the file
+		absent Duplicate
+		click Letters
+		wait 100
+		expect Start
+		click Duplicate
+		wait 300
+		expect Letters 2
+		click More
+		answer yes
+		click Delete
+		wait 300
+		absent Letters 2
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out 'Move "Letters 2" to the Trash'
+	cmp -s "$T/user/trash/Letters 2.mac/letters.hfs" "$DISK" || fail "the copy has no disk"
+	end
+}
+run launcher t_launcher
+
 # ── Report ─────────────────────────────────────────────────────────────
 
 wait

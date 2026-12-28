@@ -8,5 +8,14 @@
 // Returns why it can't be done, or an empty string
 std::string MoveToTrash(const std::string &path);
 
+// In the Finder, or what the system has instead
+void RevealFile(const std::string &path);
+void OpenInTextEditor(const std::string &path);
+#ifdef __APPLE__
+inline constexpr const char *kRevealLabel = "Show in Finder";
+#else
+inline constexpr const char *kRevealLabel = "Show the file";
+#endif
+
 // The program in front must agree before another one takes its place
 void LetComeToFront(int processID);

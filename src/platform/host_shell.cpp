@@ -28,9 +28,22 @@ void LetComeToFront(int processID)
 	AllowSetForegroundWindow(static_cast<DWORD>(processID));
 }
 
+void RevealFile(const std::string &path)
+{
+	const std::wstring arguments = L"/select,\"" + std::filesystem::absolute(path).wstring() + L"\"";
+	ShellExecuteW(nullptr, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
+}
+
+void OpenInTextEditor(const std::string &path)
+{
+	const std::wstring arguments = L"\"" + std::filesystem::absolute(path).wstring() + L"\"";
+	ShellExecuteW(nullptr, L"open", L"notepad.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
+}
+
 #elif !defined(__APPLE__)
 
 #include "storage/atomic_file.h"
+#include <SDL3/SDL.h>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -84,5 +97,22 @@ std::string MoveToTrash(const std::string &path)
 }
 
 void LetComeToFront(int) {} // the window manager decides
+
+/* The desktop chooses the program */
+static void Open(const fs::path &path)
+{
+	std::error_code ec;
+	SDL_OpenURL(("file://" + Escaped(fs::absolute(path, ec).string())).c_str());
+}
+
+void RevealFile(const std::string &path)
+{
+	Open(fs::path(path).parent_path());
+}
+
+void OpenInTextEditor(const std::string &path)
+{
+	Open(path);
+}
 
 #endif

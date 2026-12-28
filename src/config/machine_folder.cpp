@@ -154,11 +154,29 @@ MachineResult RenameMachine(const std::string &path, const std::string &name)
 	return to.string();
 }
 
+static std::string s_trash;
+
+void SetTrash(std::string folder)
+{
+	s_trash = std::move(folder);
+}
+
+static std::string MoveToTestTrash(const fs::path &path)
+{
+	std::error_code ec;
+	fs::create_directories(s_trash, ec);
+	fs::rename(path, fs::path(s_trash) / path.filename(), ec);
+	return ec ? ec.message() : std::string{};
+}
+
 std::string TrashMachine(const std::string &path)
 {
 	/* If it comes back from the Trash, its disks are complete */
-	if (const auto settled = SettleDisksIn(path); !settled) return settled.error();
-	const std::string reason = MoveToTrash(path);
+	std::error_code ec;
+	const bool isFolder = fs::is_directory(path, ec);
+	if (isFolder)
+		if (const auto settled = SettleDisksIn(path); !settled) return settled.error();
+	const std::string reason = s_trash.empty() ? MoveToTrash(path) : MoveToTestTrash(path);
 	return reason.empty() ? reason : "It can't be moved to the Trash: " + reason;
 }
 

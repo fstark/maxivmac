@@ -29,8 +29,6 @@ TEST_CASE("ParseMacFile: every field")
 		"name": "C# · \"Plus\"",
 		"description": "A test entry.",
 		"notes": "For people",
-		"active": false,
-		"page": "dev",
 		"model": "Plus",
 		"memory": "4M",
 		"speed": "8x",
@@ -45,8 +43,6 @@ TEST_CASE("ParseMacFile: every field")
 	CHECK(err.empty());
 	CHECK(e.name == "C# · \"Plus\"");
 	CHECK(e.description == "A test entry.");
-	CHECK_FALSE(e.active);
-	CHECK(e.page == "dev");
 	CHECK(e.model == MacModel::Plus);
 	CHECK(e.ramOverrideMB == 4);
 	CHECK(e.speed == 8);
@@ -98,8 +94,6 @@ TEST_CASE("ParseMacFile: only the model is needed")
 	REQUIRE(ParseMacFileFromString(R"({ "model": "II" })", "some/My Mac.mac", e, err));
 	CHECK(e.name == "My Mac");
 	CHECK(e.model == MacModel::II);
-	CHECK(e.active);
-	CHECK(e.page == "main");
 	CHECK(e.ramOverrideMB == 0);
 	CHECK(e.screenW == 0);
 	CHECK_FALSE(e.speed);
@@ -160,8 +154,8 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Mac Pro" })", "test.mac: model: unknown model 'Mac Pro'"},
 		{R"({ "model": 5 })", "test.mac: model: must be a text"},
 		{R"({ "format": 2, "model": "Plus" })", "test.mac: format: this file is for a newer"},
-		{R"({ "model": "Plus", "page": "" })", "test.mac: page: must not be empty"},
-		{R"({ "model": "Plus", "active": "no" })", "test.mac: active: must be true or false"},
+		{R"({ "model": "Plus", "drives": [ { "image": "a", "keepChanges": "no" } ] })",
+		 "test.mac: drives[0].keepChanges: must be true or false"},
 		{R"({ "model": "Plus", "memory": "4" })", "test.mac: memory: '4' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "M" })", "test.mac: memory: 'M' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "" })", "test.mac: memory: '' is not a memory size"},

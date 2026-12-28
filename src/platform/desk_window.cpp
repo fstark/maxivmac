@@ -102,7 +102,18 @@ void DeskWindow::beginFrame()
 	enter();
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
+}
+
+void DeskWindow::newFrame()
+{
 	ImGui::NewFrame();
+}
+
+void DeskWindow::with(const std::function<void()> &action)
+{
+	enter();
+	action();
+	leave();
 }
 
 void DeskWindow::endFrame()

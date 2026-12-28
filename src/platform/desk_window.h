@@ -7,6 +7,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include <functional>
 #include <string>
 
 struct ImGuiContext;
@@ -29,8 +30,13 @@ public:
 
 	void handleEvent(const SDL_Event &event);
 
-	// What is drawn goes between the two.  The contexts of the caller come back at the end.
+	// Something for the contexts of the window, outside a frame
+	void with(const std::function<void()> &action);
+
+	// Between the first two, input can be added.  What is drawn comes after the second.  The
+	// contexts of the caller come back at the end.
 	void beginFrame();
+	void newFrame();
 	void endFrame();
 	// The next frame goes to a PNG too
 	void capture(std::string path) { capturePath_ = std::move(path); }

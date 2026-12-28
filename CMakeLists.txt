@@ -74,6 +74,7 @@ set(MINIVMAC_SOURCES
     src/launcher/state_file.cpp
     src/launcher/picture_raster.cpp
     src/launcher/entry_picture.cpp
+    src/launcher/machine_text.cpp
     src/launcher/running_macs.cpp
     src/launcher/keep_template.cpp
     src/core/wire_bus.cpp
@@ -217,11 +218,12 @@ set(MINIVMAC_SOURCES
     src/platform/imgui_backend.cpp
     src/platform/crt_effect.cpp
     src/platform/gl_texture.cpp
-    src/platform/imgui_launcher.cpp
+    src/platform/launcher_view.cpp
+    src/platform/machine_textures.cpp
+    src/platform/desk_ui.cpp
     src/platform/desk_window.cpp
     src/platform/ui_script.cpp
     src/platform/launcher_app.cpp
-    src/platform/imgui_machine_picture.cpp
     src/platform/imgui_overlay.cpp
     src/platform/lomem_globals.cpp
     src/platform/host_pasteboard.cpp
@@ -256,7 +258,7 @@ add_custom_target(templates ALL DEPENDS "${CMAKE_BINARY_DIR}/templates.stamp")
 # macOS pasteboard change counter (Objective-C++)
 if(APPLE)
     target_sources(maxivmac PRIVATE src/platform/platform_macos.mm)
-    target_link_libraries(maxivmac PRIVATE "-framework AppKit")
+    target_link_libraries(maxivmac PRIVATE "-framework AppKit" "-framework UniformTypeIdentifiers")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -522,6 +524,8 @@ add_executable(tests
     test/test_model_defs.cpp
     test/test_mac_file.cpp
     test/test_mac_file_write.cpp
+    test/test_machine_text.cpp
+    src/launcher/machine_text.cpp
     test/test_machine_picture.cpp
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp
@@ -529,6 +533,7 @@ add_executable(tests
     src/launcher/state_file.cpp
     src/launcher/picture_raster.cpp
     src/launcher/entry_picture.cpp
+    src/launcher/machine_text.cpp
     src/config/machine_folder.cpp
     test/test_machine_folder.cpp
     test/test_picture_raster.cpp
@@ -669,7 +674,7 @@ else()
     install(TARGETS maxivmac RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     set(MAXIVMAC_DATA_DEST "${CMAKE_INSTALL_DATADIR}/maxivmac/data")
 endif()
-install(DIRECTORY data/debug data/defaults data/roms data/system
+install(DIRECTORY data/debug data/defaults data/fonts data/roms data/system
     DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(DIRECTORY dist/templates DESTINATION "${MAXIVMAC_DATA_DEST}")
 foreach(PAIR IN LISTS MAXIVMAC_TEMPLATE_DISKS)

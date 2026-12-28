@@ -100,6 +100,8 @@ void UiScript::run(const Command &command)
 	}
 	else if (verb == "action")
 		action_ = argument;
+	else if (verb == "macs")
+		scriptOfMacs_ = argument;
 	else if (verb == "answer")
 		answer_ = argument == "yes";
 	else if (verb == "wait")

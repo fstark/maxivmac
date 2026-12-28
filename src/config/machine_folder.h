@@ -30,5 +30,7 @@ MachineResult RenameMachine(const std::string &path, const std::string &name);
 // directory.  Moves each into a machine of the user, and returns their paths.
 std::vector<std::string> AdoptOldDisks();
 
+// For tests: a folder instead of the Trash of the user
+void SetTrash(std::string folder);
 // To the Trash.  The disks that are elsewhere stay.
 std::string TrashMachine(const std::string &path);

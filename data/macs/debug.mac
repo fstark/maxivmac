@@ -2,7 +2,6 @@
   "format": 1,
   "name": "DEBUG",
   "description": "DEBUG",
-  "page": "dev",
   "model": "Plus",
   "drives": [
     { "image": "@disks/ii-753.hfs" },

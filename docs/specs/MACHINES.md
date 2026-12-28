@@ -223,6 +223,6 @@ Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISK
    double-click, but isn't on the shelf.
 2. **Which models do we offer?** The code has 12, including the Twiggy prototypes.
 3. **Which memory sizes work for each model?** Nothing checks them today, so they must be tried.
-4. **What about the `page` and `active` fields?** *Proposed:* the shelves replace the pages, and `active` goes too.
+4. **What about the `page` and `active` fields?** **Done:** the shelves replace the pages, and `active` is gone too.
 5. **How do we show that a disk forgets its changes?** The drawings say "40 MB, forgets". To be seen with some use.
 6. **The plain `.mac` files of `data/macs`,** for development: on which shelf? *Proposed:* with yours.

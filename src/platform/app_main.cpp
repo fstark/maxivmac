@@ -14,6 +14,7 @@
 #include "core/config_loader.h"
 #include "core/main.h"
 #include "debugger/cmd_script.h"
+#include "launcher/machine_text.h"
 #include "launcher/running_macs.h"
 #include "util/exit_status.h"
 #include "util/stop_signal.h"
@@ -53,6 +54,7 @@ static bool StartMac(EmulatorShell &shell, int argc, char **argv)
 	if (shell.init(argc, argv))
 	{
 		ReportStarted();
+		if (!lc.headless && !lc.macFilePath.empty()) NoteUsed(lc.macFilePath);
 		return true;
 	}
 	shell.shutdown(); // shows the reason

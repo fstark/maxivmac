@@ -45,9 +45,8 @@ same JSON works too.
 
 The Launcher scans the places below, parses each `.mac`, validates
 that the referenced ROM and disk(s) exist, and presents every
-Macintosh as a card.  Valid Macintoshes are clickable.  Invalid ones
-(missing ROM, missing disk) are greyed out with a reason shown so
-the user understands why they can't boot.
+Macintosh on a shelf.  Those that can't boot (missing ROM, missing
+disk) can't be started, and their card gives the reason.
 
 ---
 
@@ -109,8 +108,6 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 | `name` | Name of the machine, for a plain file only. Default: the name of the file, without `.mac` |
 | `description` | Longer text, for the user |
 | `notes` | Never used by maxivmac. JSON has no comments, so they go here |
-| `active` | `false` hides the Macintosh from the Launcher. Default: `true` |
-| `page` | Launcher page that groups cards. Default: `main` |
 | `model` | Identifier of a `MacModel` (`Plus`, `II`, `SE`, etc.) |
 | `memory` | Such as `"4M"`. Whole megabytes only, so a 2.5 MB Plus is not possible yet. Default: from the Model |
 | `screen` | `width`, `height` and `colors`, all three: 2, 4, 16, 256, 32768 or 16777216 colors. Default: from the Model. A Mac II can't have more colors than its video card. From the 128K to the Classic, the width must be a multiple of 16 |
@@ -168,16 +165,16 @@ At startup (or when the Launcher is displayed), the app:
 
 1. Checks that `data/roms/<romFile>` exists.
 2. Computes its MD5 and compares against the Model's expected hash.
-3. ROM missing → Macintoshes using that Model are greyed out
+3. ROM missing → Macintoshes using that Model can't be started
    ("ROM missing").
-4. ROM wrong checksum → Macintoshes using that Model are greyed out
+4. ROM wrong checksum → Macintoshes using that Model can't be started
    ("ROM checksum mismatch").
 
 ### Disk Validation
 
 Each `.mac` file may reference disk filenames.  The app checks that
 each referenced file exists in `data/disks/`.  Any missing disk →
-that Macintosh is greyed out in the Launcher with a reason shown.
+that Macintosh can't be started, and its card gives the reason.
 A `.mac` file with zero disks is valid — the Mac boots to the
 "insert disk" screen and the user can drag-and-drop a disk image.
 
@@ -223,10 +220,10 @@ Everything is bundled in the distribution archive.  Download → unzip
 ## Boot Flow
 
 ```
-Launch (no args) → scan data/macs/*.mac
+Launch (no args) → scan the machines and the templates
                   → validate ROM + disks for each
-                  → Launcher shows Macintoshes as cards
-                  → user clicks card
+                  → Launcher shows them on shelves
+                  → user clicks Start: a new process, with this .mac
                   → build MachineConfig from Model
                   → apply .mac overrides (ram, screen)
                   → attach disks, shared drives, serial

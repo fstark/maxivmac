@@ -128,7 +128,7 @@ smoke tests were not included, so the debugger figure is slightly low.
 
 Files with almost no coverage: `fpu_math.h`, `fpu_emdev.h`, `disasm.cpp`,
 `extn_extfs.cpp`, `extn_clip.cpp`, `serial_slirp.cpp`, `pmu.cpp`,
-`imgui_backend.cpp`, `imgui_launcher.cpp`, `imgui_overlay.cpp`.
+`imgui_backend.cpp`, `launcher_view.cpp`, `imgui_overlay.cpp`.
 
 ### Remaining legacy
 
@@ -279,7 +279,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | UI-9 | **Bad options are accepted.** `--ram=3M` and `--screen=640x480` give broken setups (`config_loader.cpp`). | Make them errors, as is now done for an unknown `--model` and `--speed` | C | S |
 | UI-10 | File dialog results are handled in SDL's callback, which may be on another thread (`imgui_backend.cpp:1045`). | Post an event to the main loop | S | S |
 | UI-11 | The audio ring buffer is shared between threads with `volatile` (`sdl_sound.cpp:51`), and holds about 184 ms before playing. | Atomic single-producer queue | C | M |
-| UI-12 | Large machine lists are cut off: a fixed 700×500 launcher window with no scrolling (`imgui_launcher.cpp:187`). It is also mouse-only. | Scroll; add keyboard control | C | S |
+| UI-12 | Large machine lists were cut off, and the launcher was mouse-only. | **Done.** The shelves scroll, and the arrows and Return work | C | S |
 | UI-13 | Nothing is remembered between runs: scaling, CRT effect, speed, window position. | Settings file | C | M |
 | UI-14 | No Forward Delete key, nor the extra `<` `>` key of European keyboards. | Add both mappings | C | S |
 | UI-15 | **`--headless` without a model crashes**, with or without a disk (`EmulatorShell::initMachine`). In the GUI, a disk without a model opens the launcher, and choosing a machine then drops the disk (C). `--help`, `README.md` and `BUILDING.md` still say "default: MacII". | **Done.** Clear errors, also for an unknown `--model`. Disks and shared folders from the command line are added after those of the chosen machine | R | S |

@@ -44,8 +44,6 @@ struct MacFileEntry
 	// Identity
 	std::string name;
 	std::string description;
-	bool active = true;
-	std::string page;
 	std::string filePath; // the .mac folder, or a plain .mac file
 	std::string folder;	  // the same for a folder, empty for a plain file
 

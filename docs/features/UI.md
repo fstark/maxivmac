@@ -9,7 +9,7 @@ Control Overlay states).  For the pre-boot launcher see
 ## Application Flow
 
 ```
-[Launch] → no args / no --model  → [Launcher]  → click card → [Windowed]
+[Launch] → no args / no --model  → [Launcher]  → Start → [Windowed], in its own process
 [Launch] → path/to/file.mac      →                             [Windowed]
 [Launch] → --model <name>        →                             [Windowed]
 [Windowed] ↔ [Fullscreen]   (overlay button or Ctrl+F)

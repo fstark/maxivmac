@@ -292,12 +292,6 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 	if (const auto name = file.text("name"); name && !name->empty()) out.name = *name;
 	out.description = file.text("description").value_or("");
 	file.text("notes"); // for people
-	out.active = file.boolean("active").value_or(true);
-	if (const auto page = file.text("page"))
-	{
-		if (page->empty()) file.fail("page", "must not be empty");
-		out.page = *page;
-	}
 
 	const auto model = file.text("model");
 	if (!model) file.fail("model", "is missing");
@@ -344,7 +338,6 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 {
 	out = MacFileEntry{};
 	errorOut.clear();
-	out.page = "main";
 	out.filePath = std::string(path);
 	out.name = fs::path(out.filePath).stem().string();
 

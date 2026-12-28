@@ -11,13 +11,17 @@ Launch without arguments unless stated otherwise.
 
 | #   | Test | Expected |
 |-----|------|----------|
-| A1  | Launch without arguments. | Launcher window (700×500, gray background) appears with card grid. |
-| A2  | Click a valid card (bold, full opacity). | Launcher closes; emulator boots and window appears. |
-| A3  | Hover an invalid card (greyed, 35% opacity). | Tooltip shows validation error. Card is not clickable. |
-| A4  | Click the ⓘ button on a card. | Info popup opens. Click outside → dismisses. |
-| A5  | Launch with `--model MacPlus`. | Boots directly to windowed state; no launcher. |
-| A6  | Launch with `path/to/file.mac`. | Boots directly; no launcher. |
-| A7  | Remove all .mac files from `data/macs/`. Launch. | Launcher shows "No .mac files found in data/macs/". |
+| A1  | Launch without arguments. | The launcher shows your Macs and the templates on shelves. The Mac used last is selected, and its card is on the right. |
+| A2  | Double-click a Mac, or select it and press Return. | It starts in its own window. The launcher stays open, and shows that it is on. |
+| A3  | Click **Show** on a Mac that is on. | Its window comes to the front. |
+| A4  | Select a Mac with a missing ROM or image. | **Start** is gray, and the card says what is missing. |
+| A5  | Launch with `--model Plus`. | Boots directly to windowed state; no launcher. |
+| A6  | Launch with the path of a `.mac` folder, or of a plain `.mac` file. | Boots directly; no launcher. |
+| A7  | Click **Try it** on a template, change something, close the Mac, and try it again. | The change is gone. |
+| A8  | Click **Make it mine** on a template. | A new Mac is on your shelf, and keeps its changes. |
+| A9  | **Duplicate** a Mac, then **More › Delete** the copy. | It asks first. The copy goes to the Trash. |
+| A10 | Close the launcher while a Mac is on, and open it again. | The Mac keeps running, and the launcher shows it as on. |
+| A11 | In the Finder, double-click a `.mac` folder. | The Mac starts. |
 
 ---
 

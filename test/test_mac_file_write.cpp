@@ -7,6 +7,7 @@
 #include "core/speed.h"
 
 #include <filesystem>
+#include <utility>
 
 static MacFileEntry Parsed(const std::string &text)
 {

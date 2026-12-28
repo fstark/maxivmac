@@ -28,10 +28,10 @@ start (`ResolveMacDisk`), which is removed. The copies that the first alpha made
 | `config/mac_file_write` | Writes one. It starts from the JSON on disk, changes only what differs, and keeps the fields it doesn't know |
 | `config/machine_folder` | Where machines are. Create, duplicate, rename, move to the Trash |
 | `launcher/running_macs` | The lock of a running Mac, starting one, asking it to show itself or its panel |
-| `launcher/last_used` | The last Mac used |
+| `launcher/machine_text` | How a machine is described: memory, screen, capacities, when it was last used |
 | `launcher/machine_edit` | The rules of the panel, without any drawing: models, memory sizes, monitors, free SCSI IDs, what one choice forces |
 | `platform/desk_ui` | What the launcher and the panel share: fonts, colors, buttons, popups |
-| `platform/imgui_launcher` | Shelves and card |
+| `platform/launcher_view` | Shelves and card |
 | `platform/machine_panel` | The desk |
 
 Everything but the last three can be tested without a window.
