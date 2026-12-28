@@ -210,6 +210,7 @@ t_boot_wait() {
 }
 run boot_wait-MacPlus t_boot_wait MacPlus
 run boot_wait-MacII t_boot_wait MacII
+run boot_wait-MacIIFDHD t_boot_wait MacIIFDHD
 
 # On a larger screen, the ROM is patched to draw its icons elsewhere (#78).  720 puts the
 # center of the screen at an odd address, and 736 at an even one.
@@ -1459,6 +1460,7 @@ done
 # In colours, System 6 can't save a picture of the screen
 run scsi-MacII-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart MacII 'Screen 0' --screen=640x480x1
 run scsi-MacII-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacII 'Picture 1' ''
+run scsi-MacIIFDHD-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacIIFDHD 'Picture 1' ''
 
 # The same tests as for the .Sony disks: every sector is there, or none
 run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed

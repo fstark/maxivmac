@@ -159,6 +159,7 @@ static VIAConfig MakeVIA1ConfigFor(MacModel model)
 			return MakeVIA1Config_PB100();
 
 		case MacModel::II:
+		case MacModel::IIFDHD:
 			return MakeVIA1Config_MacII();
 	}
 	return MakeVIA1Config_Plus(); // unreachable
@@ -169,6 +170,7 @@ static VIAConfig MakeVIA2ConfigFor(MacModel model)
 	switch (model)
 	{
 		case MacModel::II:
+		case MacModel::IIFDHD:
 			return MakeVIA2Config_MacII();
 		default:
 			return VIAConfig{};

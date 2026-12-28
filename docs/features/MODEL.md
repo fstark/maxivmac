@@ -146,11 +146,14 @@ A `.mac` file with zero disks is valid — the Mac boots to the
 
 ### Models
 
-All 11 `MacModel` values have Model definitions:
+All 12 `MacModel` values have Model definitions:
 Twig43, Twiggy, Mac128K, Mac512Ke, Kanji, Plus, SE, SEFDHD,
-Classic, PB100, II.
+Classic, PB100, II, IIFDHD.
 
-The IIx was removed: its ROM file was a copy of the Mac II ROM and it
+The II FDHD is the II after Apple's SuperDrive upgrade. Only its ROM differs
+here: `MacIIFDHD.ROM` (`97221136`), where the II has `MacII.ROM` (`9779D2C4`).
+
+The IIx was removed: its ROM file was a copy of `MacII.ROM` (now `MacIIFDHD.ROM`) and it
 ran on the 68020 core, so it was a Mac II under another name. A real
 IIx needs 68030 emulation.
 

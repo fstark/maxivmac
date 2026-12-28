@@ -522,7 +522,8 @@ CaseId DefaultCaseFor(MacModel model)
 		case MacModel::SEFDHD: return CaseId::SEFDHD;
 		case MacModel::Classic: return CaseId::Classic;
 		case MacModel::PB100: return CaseId::PB100;
-		case MacModel::II: return CaseId::MacII;
+		case MacModel::II:
+		case MacModel::IIFDHD: return CaseId::MacII;
 	}
 	return CaseId::MacII;
 }

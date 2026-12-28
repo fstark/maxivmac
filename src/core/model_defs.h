@@ -1,7 +1,7 @@
 /*
 	model_defs.h
 
-	Constexpr table of hardware facts for all 11 Mac models.
+	Constexpr table of hardware facts for all 12 Mac models.
 	Authoritative source — MachineConfigForModel() reads from this.
 */
 
@@ -75,7 +75,7 @@ struct ModelDef
 };
 
 // clang-format off
-inline constexpr std::array<ModelDef, 11> kModelDefs = {{
+inline constexpr std::array<ModelDef, 12> kModelDefs = {{
 	// --- Twig43 ---
 	{
 		MacModel::Twig43, "Twig43", "Twig43",
@@ -230,6 +230,20 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 		0x50F0C000, 7,                               // Mac II extn base
 		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
 	},
+	// --- IIFDHD: a II with the SuperDrive upgrade, which came with the ROM of the IIx ---
+	{
+		MacModel::IIFDHD, "MacIIFDHD", "IIFDHD",
+		true, true, false,                            // 68020, FPU, no MMU
+		0x00400000, 0x00400000,                       // RAM: 4MB+4MB
+		{"MacIIFDHD.ROM", 0x00040000, 0x00800000,
+		 "2a8a4c7f2a38e0ab0771f59a9a0f1ee4"},         // ROM: 256KB, base 0x800000
+		{640, 480, 3},                               // 8bpp
+		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
+		true, false,                                  // ASC, no classic sound
+		true, true, 0x00080000, 0x002000,             // vid card, vid mem 512KB, vid ROM 8KB
+		0x50F0C000, 7,                               // Mac II extn base
+		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
+	},
 }};
 // clang-format on
 
@@ -249,7 +263,7 @@ const ModelDef *ModelDefForSlug(std::string_view slug);
 // --- Static assertions for critical fields ---
 
 // Table has the right size
-static_assert(kModelDefs.size() == 11, "kModelDefs must have 11 entries");
+static_assert(kModelDefs.size() == 12, "kModelDefs must have 12 entries");
 
 // Verify every model has correct id, rom size/base, CPU, and screen
 static_assert(kModelDefs[0].id == MacModel::Twig43);
@@ -313,6 +327,11 @@ static_assert(kModelDefs[10].screen.height == 480);
 static_assert(kModelDefs[10].screen.depth == 3);
 static_assert(kModelDefs[10].clockMult == 2);
 static_assert(kModelDefs[10].maxATTListN == 20);
+
+static_assert(kModelDefs[11].id == MacModel::IIFDHD);
+static_assert(kModelDefs[11].use68020 == true);
+static_assert(kModelDefs[11].emVIA2 == true);
+static_assert(kModelDefs[11].rom.base == 0x00800000);
 
 // Verify ModelDefFor works at compile time for key models
 static_assert(ModelDefFor(MacModel::Plus)->rom.size == 0x00020000);

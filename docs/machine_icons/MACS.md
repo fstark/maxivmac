@@ -34,14 +34,15 @@ Conventions:
 | `Classic` | Classic | Macintosh Classic | — |
 | `PB100` | PB100 | PowerBook 100 | — |
 | `II` | II | Macintosh II | — |
+| `IIFDHD` | II | Macintosh II, with the FDHD upgrade | — |
 
 `Twig43` is the emulator's name for the Twiggy prototype's "4.3T" ROM. It
 is not a separate machine.
 
 There used to be an `IIx` model. It was removed because it was a Mac II
-under another name: its ROM file was byte-for-byte the Mac II ROM, and it
-ran on the 68020 core. A real IIx needs a 68030 and its own ROM, shared
-with the IIcx and SE/30.
+under another name: its ROM file was byte-for-byte our Mac II ROM, and it
+ran on the 68020 core. A real IIx needs a 68030. We have its ROM, shared with
+the IIcx, the SE/30 and the II FDHD: `MacIIFDHD.ROM`.
 
 Only machines we actually emulate get a case. The SE/30 and IIcx (both
 68030) are kept under [Not emulated yet](#not-emulated-yet) so the

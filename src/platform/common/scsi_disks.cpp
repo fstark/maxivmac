@@ -36,6 +36,7 @@ static std::string WhyNoScsi(MacModel model)
 		case MacModel::SEFDHD:
 		case MacModel::Classic:
 		case MacModel::II:
+		case MacModel::IIFDHD:
 			return {};
 		case MacModel::PB100:
 			return "maxivmac has no SCSI disks for " + name + " yet";

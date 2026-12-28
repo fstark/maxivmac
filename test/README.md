@@ -51,7 +51,7 @@ for each run, and reports PASS/FAIL per model (exit nonzero on any failure).
 All models run at once.  Pass model names to verify only some of them.
 
 `record.sh` re-records golden files for the models listed in the script
-(currently Plus, SE, II, Classic and 512Ke).  Pass model names as arguments to record specific ones.
+(currently Plus, SE, II, II FDHD, Classic and 512Ke).  Pass model names as arguments to record specific ones.
 
 ## Golden File Naming
 
@@ -62,6 +62,7 @@ model name (= ROM base name), matching the `--model=` CLI argument:
 |------|-----------|-----|
 | `MacPlus.golden` | `MacPlus` | `data/roms/MacPlus.ROM` |
 | `MacII.golden` | `MacII` | `data/roms/MacII.ROM` |
+| `MacIIFDHD.golden` | `MacIIFDHD` | `data/roms/MacIIFDHD.ROM` |
 
 To add a new model:
 
