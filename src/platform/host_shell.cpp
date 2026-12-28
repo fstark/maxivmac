@@ -23,6 +23,11 @@ std::string MoveToTrash(const std::string &path)
 	return "Windows refused, with error " + std::to_string(error);
 }
 
+void LetComeToFront(int processID)
+{
+	AllowSetForegroundWindow(static_cast<DWORD>(processID));
+}
+
 #elif !defined(__APPLE__)
 
 #include "storage/atomic_file.h"
@@ -77,5 +82,7 @@ std::string MoveToTrash(const std::string &path)
 	fs::remove(infoOf(), ec);
 	return reason;
 }
+
+void LetComeToFront(int) {} // the window manager decides
 
 #endif

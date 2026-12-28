@@ -57,3 +57,5 @@ endif()
 set(BUNDLE_VERSION "${GIT_VERSION}")
 configure_file("${SOURCE_DIR}/cmake/Info.plist.in"
                "${BINARY_DIR}/Info.plist" @ONLY)
+configure_file("${SOURCE_DIR}/cmake/Info-Macintosh.plist.in"
+               "${BINARY_DIR}/Info-Macintosh.plist" @ONLY)

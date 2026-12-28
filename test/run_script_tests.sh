@@ -1525,6 +1525,31 @@ guest disk list' >"$T/try.dbg"
 }
 run template t_template
 
+# A machine is only on once, and a template as often as the user wants
+t_machine_twice() {
+	begin machine_twice short no-disk
+	mkdir -p "$T/My Mac.mac"
+	printf '{"model": "Plus"}\n' >"$T/My Mac.mac/machine.json"
+	echo 'wait text "never" 600s' >"$T/first.dbg"
+	echo 'exit 0' >"$T/second.dbg"
+	"$EMU" --headless --silent --time-limit=8 --dbg-script="$T/first.dbg" "$T/My Mac.mac" \
+		</dev/null >"$T/first.txt" 2>&1 &
+	first=$!
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		[ -n "$(find "$T/home" -name '*.lock')" ] || sleep 0.3
+	done
+	"$EMU" --headless --silent --dbg-script="$T/second.dbg" "$T/My Mac.mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 3
+	expect_out '^"My Mac" is already on.'
+	wait $first
+	"$EMU" --headless --silent --dbg-script="$T/second.dbg" "$T/My Mac.mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	end
+}
+run machine_twice t_machine_twice
+
 # ── SCSI hard disks (#55) ──────────────────────────────────────────────
 
 # The images of the tests: the volumes of extras/disks, with partitions and a driver

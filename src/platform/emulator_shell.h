@@ -12,6 +12,7 @@
 #include "platform/platform_backend.h"
 #include "platform/display_state.h"
 #include <cstdint>
+#include <string>
 
 class EmulatorShell
 {
@@ -42,6 +43,9 @@ public:
 	void clearQueuedMessage() { savedBriefMsg_ = nullptr; }
 
 	void shutdown();
+
+	// The name in the title of the window, from now on
+	void setTitle(const std::string &title);
 
 	/* --- Event dispatch (from backend) --- */
 	void dispatchEvent(const PlatformEvent &evt);
@@ -150,7 +154,7 @@ private:
 
 	/* --- Command line / paths --- */
 	char *d_arg_ = nullptr;
-	char *n_arg_ = nullptr;
+	std::string title_;
 	char *pref_dir_ = nullptr;
 	char *romPath_ = nullptr;
 	char *appParent_ = nullptr;

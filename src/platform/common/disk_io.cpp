@@ -4,6 +4,7 @@
 */
 
 #include "platform/common/disk_io.h"
+#include "config/mac_file.h"
 #include "util/macroman.h"
 
 #include <algorithm>
@@ -180,7 +181,8 @@ std::vector<MountedDisk> MountedDisks()
 	for (DriveIndex i = 0; i < NumDrives; ++i)
 		if (const DiskImage *disk = DiskIn(i))
 			disks.push_back({i, std::filesystem::path(disk->path()).filename().string(),
-							 disk->keepsChanges(), disk->isLocked()});
+							 disk->keepsChanges(), disk->isLocked(),
+							 IsShippedDisk(disk->path())});
 	return disks;
 }
 

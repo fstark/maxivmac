@@ -78,6 +78,10 @@ struct LaunchConfig
 
 	// Direct .mac file launch (positional arg ending in .mac)
 	std::string macFilePath;
+	// --report-to: only for the launcher, that starts each Mac in its own process.  Where to
+	// write that the Mac runs, or why it can't.
+	std::string reportPath;
+	std::string uiScriptPath; // --ui-script: see platform/ui_script.h
 
 	// Key that opens the overlay (--overlay-key=, or overlayKey in the .mac file)
 	std::optional<OverlayKey> overlayKey;

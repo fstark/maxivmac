@@ -20,6 +20,8 @@
 #include "storage/cow_file.h"
 #include "storage/host_file.h"
 
+struct MovedDisks;
+
 class DiskImage
 {
 public:
@@ -84,6 +86,7 @@ private:
 	friend void PrepareDisksForCheckpoint();
 	friend void DropDisksAfterCheckpoint(size_t checkpoint);
 	friend bool IsDiskMounted(const std::string &path);
+	friend MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to);
 };
 
 // Why the path can't be a disk image, or an empty string
@@ -92,6 +95,16 @@ std::string WhyNotADiskFile(const std::string &path);
 // file and that is fine.
 bool IsDiskFile(const std::string &path, bool silentIfMissing);
 bool IsDiskMounted(const std::string &path);
+
+// "to" is a copy of the folder "from", whose disks come with maxivmac and never change.
+// What the Mac wrote to them, and what it will write, goes to those of the copy, and keeps
+// going there after a restart.
+struct MovedDisks
+{
+	std::string problem; // for the user, or empty
+	bool isAnyMoved = false;
+};
+MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to);
 
 // Before the file of a disk is copied or moved: adds what a crash left for it.  Nobody
 // can write to it while the result is open.  The error is a sentence for the user.

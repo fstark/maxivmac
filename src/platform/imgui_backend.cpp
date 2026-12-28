@@ -57,6 +57,9 @@ extern "C" void platformRemoveMenuKeyEquivalents();
 
 #include "platform/host_pasteboard.h"
 #include "platform/system_clipboard.h"
+#include "platform/ui_script.h"
+#include "launcher/entry_picture.h"
+#include "launcher/keep_template.h"
 #include "launcher/snapshots.h"
 #include "util/stop_signal.h"
 #include "stb_image_write.h"
@@ -169,15 +172,7 @@ void ImGuiBackend::runLoop()
 {
 	if (!shell_) return;
 
-	/* In Launcher state, shouldQuit() would crash (no machine).
-	   Use g_forceMacOff directly when machine isn't inited. */
-	auto wantQuit = [this]() -> bool
-	{
-		if (shell_->isMachineInited()) return shell_->shouldQuit();
-		return g_requestMacOff;
-	};
-
-	while (!wantQuit())
+	while (!shell_->shouldQuit())
 	{
 		/* PeekPending → Peek timer transition */
 		if (overlayMode_ == OverlayMode::PeekPending &&
@@ -216,13 +211,6 @@ void ImGuiBackend::runLoop()
 				continue;
 			}
 #endif
-
-			/* In Launcher state, only handle quit events */
-			if (uiState_ == UIState::Launcher)
-			{
-				if (event.type == SDL_EVENT_QUIT) g_requestMacOff = true;
-				continue;
-			}
 
 			/* --- Overlay key state machine --- */
 			if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
@@ -360,45 +348,8 @@ void ImGuiBackend::runLoop()
 			}
 		}
 
-		/* Branch on UI state */
-		switch (uiState_)
-		{
-			case UIState::Launcher:
-			{
-				ImGui_ImplOpenGL3_NewFrame();
-				ImGui_ImplSDL3_NewFrame();
-				ImGui::NewFrame();
-
-				drawLauncher();
-
-				ImGui::Render();
-				{
-					int displayW, displayH;
-					SDL_GetWindowSizeInPixels(window_, &displayW, &displayH);
-					glViewport(0, 0, displayW, displayH);
-					glClearColor(0.78f, 0.78f, 0.78f, 1.0f);
-					glClear(GL_COLOR_BUFFER_BIT);
-					ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-					SDL_GL_SwapWindow(window_);
-				}
-
-				if (pendingBoot_)
-				{
-					pendingBoot_ = false;
-					bootFromLauncherConfig(pendingBootConfig_);
-				}
-				else
-				{
-					SDL_Delay(16);
-				}
-				break;
-			}
-
-			case UIState::Windowed:
-			case UIState::Fullscreen:
-				drawWindowedState();
-				break;
-		}
+		pollOtherMacs();
+		drawWindowedState();
 	}
 }
 
@@ -435,6 +386,7 @@ void ImGuiBackend::drawWindowedState()
 	/* ImGui frame */
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
+	followScript();
 	ImGui::NewFrame();
 
 	drawEmulatorViewport();
@@ -477,6 +429,7 @@ void ImGuiBackend::drawWindowedState()
 
 	/* Only now, as it can open a box */
 	if (const auto choice = overlay_.takeKeepChoice()) keepChanges(choice->driveNo, choice->keep);
+	if (std::exchange(pendingKeepTemplate_, false)) keepTemplate();
 }
 
 void ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
@@ -502,101 +455,86 @@ void ImGuiBackend::drawFullscreenState()
 	drawWindowedState();
 }
 
-/* ── Model selector ──────────────────────────────────── */
+/* ── Other Macs ──────────────────────────────────────── */
 
-void ImGuiBackend::bootFromLauncherConfig(const LaunchConfig &config)
+void ImGuiBackend::startDroppedMac(const char *macPath)
 {
-	/* Update the global config with user's choices */
-	SetLaunchConfig(config);
-	g_speed = GetEmulatorConfig().speed;
+	if (const auto processID = RunningMac(macPath))
+		AskMac(*processID, MacRequest::Show);
+	else
+		starting_.push_back(StartingMac::start(macPath, {}));
+}
 
-	/* Tear down the selector window — initMachine will create
-	   the properly-sized emulation window. */
-	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplSDL3_Shutdown();
-	ImGui::DestroyContext();
-	if (glContext_)
-	{
-		SDL_GL_DestroyContext(glContext_);
-		glContext_ = nullptr;
-	}
-	if (window_)
-	{
-		SDL_DestroyWindow(window_);
-		window_ = nullptr;
-	}
+void ImGuiBackend::pollOtherMacs()
+{
+	static constexpr uint64_t kPeriodMs = 200;
+	if (SDL_GetTicks() - lastRequestTick_ < kPeriodMs) return;
+	lastRequestTick_ = SDL_GetTicks();
 
-	/* Now do the full machine init (ROM, RAM, devices, window) */
-	if (!shell_->initMachine())
+	if (TakeMacRequest() != MacRequest::None) comeToFront();
+
+	std::string problem;
+	std::erase_if(starting_,
+				  [&](StartingMac &mac)
+				  {
+					  const auto state = mac.poll();
+					  if (state == StartingMac::State::Runs) AskMac(mac.processID(), MacRequest::Show);
+					  if (state == StartingMac::State::Failed) problem = mac.problem();
+					  return state != StartingMac::State::Starting;
+				  });
+	if (!problem.empty()) showMessageBox("Cannot start", problem.c_str());
+}
+
+void ImGuiBackend::comeToFront()
+{
+	if (UiScript::get().isActive())
 	{
-		fprintf(stderr, "Rig init failed for %s\n", ModelToString(config.model));
-		g_requestMacOff = true;
+		printf("shown\n");
 		return;
 	}
-
-	uiState_ = UIState::Windowed;
+	if (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(window_);
+	SDL_ShowWindow(window_);
+	SDL_RaiseWindow(window_);
 }
 
-/* ── Launcher ────────────────────────────────────────── */
-
-void ImGuiBackend::drawLauncher()
+void ImGuiBackend::followScript()
 {
-	launcher_.draw();
-	const MacFileEntry *selected = launcher_.selectedMac();
-	if (selected && shell_)
-	{
-		bootFromLauncher(*selected);
-	}
+	UiScript &script = UiScript::get();
+	script.nextFrame();
+	if (script.wantsQuit()) g_requestMacOff = true;
+	const std::string action = script.takeAction();
+	if (action == "keep") executeAction(UIAction::KeepTemplate);
+	if (action == "restart") executeAction(UIAction::Reboot);
 }
 
-void ImGuiBackend::bootFromLauncher(const MacFileEntry &entry)
+/* Each Mac is a process, so it has its own icon there */
+void ImGuiBackend::showPictureInDock()
 {
-	LaunchConfig lc = LaunchConfigFromMacEntry(entry, launcherDataDir_);
-	pendingBoot_ = true;
-	pendingBootConfig_ = lc;
+	MacFileEntry entry;
+	std::string error;
+	const std::string &path = GetLaunchConfig().macFilePath;
+	if (path.empty() || !ParseMacFile(path, entry, error)) return;
+	ValidateMacEntry(entry, DataDir());
+	constexpr int kSize = 256;
+	Pixels picture = PictureOf(entry, kSize, 2);
+	SDL_Surface *icon = SDL_CreateSurfaceFrom(kSize, kSize, SDL_PIXELFORMAT_RGBA32,
+											  picture.rgba.data(), kSize * 4);
+	if (!icon) return;
+	SDL_SetWindowIcon(window_, icon);
+	SDL_DestroySurface(icon);
 }
 
-bool ImGuiBackend::createLauncher(std::vector<MacFileEntry> entries)
+void ImGuiBackend::keepTemplate()
 {
-	launcherDataDir_ = DataDir();
-
-	/* Create the Launcher window */
-	Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-	window_ = SDL_CreateWindow("maxivmac", 700, 500, flags);
-	if (!window_)
-	{
-		fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
-		return false;
-	}
-	glContext_ = SDL_GL_CreateContext(window_);
-	if (!glContext_)
-	{
-		fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
-		return false;
-	}
-	SDL_GL_MakeCurrent(window_, glContext_);
-	SDL_GL_SetSwapInterval(1);
-
-	IMGUI_CHECKVERSION();
-	ImGui::CreateContext();
-	ImGuiIO &io = ImGui::GetIO();
-	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-	io.ConfigWindowsMoveFromTitleBarOnly = true;
-#if defined(__APPLE__)
-	/* Disable ImGui's built-in Ctrl+Left-click → Right-click conversion.
-	   We use Ctrl as the overlay activation key, so Ctrl+Click must reach
-	   overlay buttons as a plain left-click. */
-	io.ConfigMacOSXBehaviors = false;
-#endif
-	ImGui::StyleColorsDark();
-
-	ImGui_ImplSDL3_InitForOpenGL(window_, glContext_);
-	ImGui_ImplOpenGL3_Init("#version 150");
-
-	launcher_.init(std::move(entries));
-	launcher_.loadTextures();
-
-	return true;
+	overlayMode_ = OverlayMode::Hidden;
+	const auto kept = KeepTemplate();
+	if (!kept) return showMessageBox("Keep this Mac", kept.error().c_str());
+	const std::string name = std::filesystem::path(*kept).stem().string();
+	shell_->setTitle(name);
+	showPictureInDock();
+	showMessageBox("Keep this Mac", ("It is now one of your Macs, \"" + name +
+									 "\". What it writes to its disks is kept.")
+										.c_str());
 }
 
 /* ── State transitions ───────────────────────────────── */
@@ -787,6 +725,11 @@ PlatformEvent ImGuiBackend::translateSdlEvent(SDL_Event &event)
 			pEvt.wheelY = event.wheel.y;
 			break;
 		case SDL_EVENT_DROP_FILE:
+			if (event.drop.data && IsMachinePath(event.drop.data))
+			{
+				startDroppedMac(event.drop.data);
+				break;
+			}
 			pEvt.type = PlatformEvent::Type::FileDrop;
 			pEvt.filePath = event.drop.data;
 			break;
@@ -920,6 +863,9 @@ void ImGuiBackend::executeAction(UIAction action)
 		case UIAction::Interrupt:
 			g_wantMacInterrupt = true;
 			break;
+		case UIAction::KeepTemplate:
+			pendingKeepTemplate_ = true; // after the frame, as it opens a box
+			break;
 		default:
 			break;
 	}
@@ -1005,7 +951,10 @@ void ImGuiBackend::saveIconSnapshot()
 	auto png = buildScreenshotPng(
 		reinterpret_cast<const uint32_t *>(shell_->getFramebuffer()), emuTexW_, emuTexH_);
 	if (SaveSnapshot(GetLaunchConfig().macFilePath, png))
+	{
 		overlay_.flash("Screen saved as the launcher icon", 2000);
+		showPictureInDock();
+	}
 	else
 		overlay_.flash("Could not save the launcher icon", 3000);
 }
@@ -1014,7 +963,10 @@ void ImGuiBackend::removeIconSnapshot()
 {
 	if (GetLaunchConfig().macFilePath.empty()) return;
 	if (RemoveSnapshot(GetLaunchConfig().macFilePath))
+	{
 		overlay_.flash("Launcher icon reset", 2000);
+		showPictureInDock();
+	}
 }
 
 struct ScreenshotSaveContext
@@ -1229,6 +1181,8 @@ bool ImGuiBackend::createWindow(const char *title, int width, int height, bool f
 
 	Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE;
 	if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
+	const bool isScripted = UiScript::get().isActive();
+	if (isScripted) flags |= SDL_WINDOW_HIDDEN;
 
 	window_ = SDL_CreateWindow(title, winW, winH, flags);
 	if (!window_)
@@ -1244,7 +1198,7 @@ bool ImGuiBackend::createWindow(const char *title, int width, int height, bool f
 		return false;
 	}
 	SDL_GL_MakeCurrent(window_, glContext_);
-	SDL_GL_SetSwapInterval(1);
+	SDL_GL_SetSwapInterval(isScripted ? 0 : 1); // nothing shows a hidden window
 
 	/* Initialize ImGui */
 	IMGUI_CHECKVERSION();
@@ -1289,6 +1243,7 @@ bool ImGuiBackend::createWindow(const char *title, int width, int height, bool f
 		overlay_.setToolDiskIcon(loadPngTexture(iconPath.c_str()));
 	}
 
+	showPictureInDock();
 	return true;
 }
 
@@ -1316,6 +1271,11 @@ bool ImGuiBackend::recreateWindow(const char *title, int width, int height, bool
 {
 	destroyWindow();
 	return createWindow(title, width, height, fullscreen);
+}
+
+void ImGuiBackend::setWindowTitle(const char *title)
+{
+	SDL_SetWindowTitle(window_, title);
 }
 
 void ImGuiBackend::getWindowSize(int *w, int *h)
@@ -1420,21 +1380,12 @@ void ImGuiBackend::restoreKeyRepeat()
 
 void ImGuiBackend::showMessageBox(const char *title, const char *message)
 {
-	SDL_ShowSimpleMessageBox(0, title, message, window_);
+	ShowBox(window_, title, message);
 }
 
 bool ImGuiBackend::confirm(const char *title, const char *message, const char *action)
 {
-	constexpr int kCancel = 0, kAction = 1;
-	const SDL_MessageBoxButtonData buttons[] = {
-		{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCancel,
-		 "Cancel"},
-		{0, kAction, action},
-	};
-	const SDL_MessageBoxData box = {
-		SDL_MESSAGEBOX_WARNING, window_, title, message, SDL_arraysize(buttons), buttons, nullptr};
-	int chosen = kCancel;
-	return SDL_ShowMessageBox(&box, &chosen) && chosen == kAction;
+	return AskBox(window_, title, message, action);
 }
 
 bool ImGuiBackend::getDisplayBounds(PlatformDisplayBounds *bounds)

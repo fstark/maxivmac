@@ -669,11 +669,17 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	if (lc.ethernet) s_launchConfig.ethernet = true;
 	if (s_launchConfig.netRedirs.empty()) s_launchConfig.netRedirs = lc.netRedirs;
 	if (!lc.macFilePath.empty()) s_launchConfig.macFilePath = lc.macFilePath;
+	if (s_launchConfig.title.empty()) s_launchConfig.title = lc.title;
 	if (!s_launchConfig.overlayKey) s_launchConfig.overlayKey = lc.overlayKey;
 	rememberGuestSystem();
 
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
 	CreateMachine();
+}
+
+void SetMachinePath(const std::string &macPath)
+{
+	s_launchConfig.macFilePath = macPath;
 }
 
 const EmulatorConfig &GetEmulatorConfig()

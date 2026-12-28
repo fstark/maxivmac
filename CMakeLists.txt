@@ -34,6 +34,7 @@ add_custom_target(generate_version ALL
         -DMACOS_MINIMUM=${MACOS_MINIMUM}
         -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
     BYPRODUCTS "${VERSION_GENERATED}" "${INFO_PLIST_GENERATED}"
+        "${CMAKE_BINARY_DIR}/Info-Macintosh.plist"
     COMMENT "Stamping git version"
 )
 # Ensure file exists for first configure (before first build)
@@ -70,6 +71,10 @@ set(MINIVMAC_SOURCES
     src/launcher/learned_systems.cpp
     src/launcher/snapshots.cpp
     src/launcher/state_file.cpp
+    src/launcher/picture_raster.cpp
+    src/launcher/entry_picture.cpp
+    src/launcher/running_macs.cpp
+    src/launcher/keep_template.cpp
     src/core/wire_bus.cpp
     src/core/ict_scheduler.cpp
     src/core/rig.cpp
@@ -212,6 +217,9 @@ set(MINIVMAC_SOURCES
     src/platform/crt_effect.cpp
     src/platform/gl_texture.cpp
     src/platform/imgui_launcher.cpp
+    src/platform/desk_window.cpp
+    src/platform/ui_script.cpp
+    src/platform/launcher_app.cpp
     src/platform/imgui_machine_picture.cpp
     src/platform/imgui_overlay.cpp
     src/platform/lomem_globals.cpp
@@ -517,8 +525,11 @@ add_executable(tests
     src/launcher/learned_systems.cpp
     src/launcher/snapshots.cpp
     src/launcher/state_file.cpp
+    src/launcher/picture_raster.cpp
+    src/launcher/entry_picture.cpp
     src/config/machine_folder.cpp
     test/test_machine_folder.cpp
+    test/test_picture_raster.cpp
     test/test_learned_systems.cpp
     test/test_snapshots.cpp
     src/core/model_defs.cpp
@@ -640,6 +651,17 @@ if(APPLE)
     install(FILES "${INFO_PLIST_GENERATED}" DESTINATION "${MAXIVMAC_APP}/Contents")
     install(FILES assets/icons/maxivmac.icns DESTINATION "${MAXIVMAC_APP}/Contents/Resources")
     set(MAXIVMAC_DATA_DEST "${MAXIVMAC_APP}/Contents/Resources/data")
+    # Each Mac that runs is an app of its own: a copy of the installed executable, as
+    # install(TARGETS) may change it
+    set(MACINTOSH_APP "${MAXIVMAC_APP}/Contents/Helpers/Macintosh.app/Contents")
+    install(FILES "${CMAKE_BINARY_DIR}/Info-Macintosh.plist"
+        DESTINATION "${MACINTOSH_APP}" RENAME Info.plist)
+    install(FILES assets/icons/maxivmac.icns DESTINATION "${MACINTOSH_APP}/Resources")
+    install(CODE "
+        set(APP \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
+        file(MAKE_DIRECTORY \"\${APP}/${MACINTOSH_APP}/MacOS\")
+        file(COPY_FILE \"\${APP}/${MAXIVMAC_APP}/Contents/MacOS/maxivmac\"
+            \"\${APP}/${MACINTOSH_APP}/MacOS/Macintosh\")")
 else()
     install(TARGETS maxivmac RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     set(MAXIVMAC_DATA_DEST "${CMAKE_INSTALL_DATADIR}/maxivmac/data")

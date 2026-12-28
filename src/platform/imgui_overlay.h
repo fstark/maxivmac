@@ -41,7 +41,7 @@ public:
 	std::optional<KeepChoice> takeKeepChoice() { return std::exchange(keepChoice_, {}); }
 
 private:
-	void drawDisks(const std::vector<MountedDisk> &disks);
+	void drawDisks(const std::vector<MountedDisk> &disks, ImGuiBackend *backend);
 	void drawScreenshotButton(ImGuiBackend *backend, float width, float height);
 	void drawPrimaryControls(UIState currentState, EmulatorShell *shell, ImGuiBackend *backend,
 							 UIState &requestedState);

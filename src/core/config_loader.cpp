@@ -290,6 +290,7 @@ void PrintUsage(const char *progname)
 			"                   right-option or right-command.  With any but ctrl, the\n"
 			"                   guest gets the left Control key\n"
 			"  --title=TEXT     Window title\n"
+			"  --ui-script=FILE Drive the launcher, or the window of a Mac, without showing it\n"
 			"  --dbglog=PATH    Write the emulator's internal debug log to PATH\n"
 			"  --record=PATH    Record golden file for non-regression testing\n"
 			"  --verify=PATH    Verify against golden file (exit 0=pass, 1=fail)\n"
@@ -512,6 +513,16 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--title=", 8) == 0)
 		{
 			lc.title = arg + 8;
+			continue;
+		}
+		if (strncmp(arg, "--report-to=", 12) == 0)
+		{
+			lc.reportPath = arg + 12;
+			continue;
+		}
+		if (strncmp(arg, "--ui-script=", 12) == 0)
+		{
+			lc.uiScriptPath = arg + 12;
 			continue;
 		}
 		if (strncmp(arg, "--romdir=", 9) == 0)
@@ -903,6 +914,7 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.screenDepth = entry.screenDepth;
 	lc.serialA = entry.serialA;
 	lc.macFilePath = entry.filePath;
+	lc.title = entry.name;
 
 	lc.speed = entry.speed;
 	lc.overlayKey = entry.overlayKey;

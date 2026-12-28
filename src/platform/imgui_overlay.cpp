@@ -13,6 +13,7 @@
 #include "platform/platform_config.h"
 #include "core/extn_system.h"
 #include "core/speed.h"
+#include "launcher/keep_template.h"
 #include "launcher/state_file.h"
 #include <imgui.h>
 #include <SDL3/SDL.h>
@@ -47,7 +48,8 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 	const std::vector<MountedDisk> disks = MountedDisks();
 	const float disksH =
 		disks.empty() ? 0.0f
-					  : static_cast<float>(disks.size() + 1) * ImGui::GetFrameHeightWithSpacing();
+					  : static_cast<float>(disks.size() + (IsTryingTemplate() ? 3 : 1)) *
+							ImGui::GetFrameHeightWithSpacing();
 	float panelH = std::min(360.0f + disksH, ds.y - 2.0f * kBorder);
 	ImVec2 panelPos((ds.x - panelW) * 0.5f, (ds.y - panelH) * 0.5f);
 	ImGui::SetNextWindowPos(panelPos, ImGuiCond_Always);
@@ -64,7 +66,7 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 	if (ImGui::Begin("##OverlayPanel", nullptr, flags))
 	{
 		drawPrimaryControls(currentState, shell, backend, requestedState);
-		if (!disks.empty()) drawDisks(disks);
+		if (!disks.empty()) drawDisks(disks, backend);
 		if (requestedState != currentState) stateChanged = true;
 
 		/* Info area: flash → hover help → about */
@@ -267,9 +269,17 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 
 /* ── Disks ───────────────────────────────────────────── */
 
-void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks)
+void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks, ImGuiBackend *backend)
 {
 	ImGui::SeparatorText("Disks");
+	const bool isTemplate = IsTryingTemplate();
+	if (isTemplate)
+	{
+		if (ImGui::Button("Keep this Mac", ImVec2(ImGui::GetContentRegionAvail().x, 28)))
+			backend->executeAction(UIAction::KeepTemplate);
+		if (!hoverHelp_ && ImGui::IsItemHovered())
+			hoverHelp_ = "You are only trying this Mac: what it writes is lost when you close it. This makes it one of your Macs, with everything it did so far.";
+	}
 	const char *const label = "Keep changes";
 	const float nameX = ImGui::GetCursorPosX() + ImGui::GetFrameHeight() +
 						ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label).x + 24;
@@ -277,15 +287,15 @@ void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks)
 	{
 		ImGui::PushID(static_cast<int>(disk.driveNo));
 		bool keep = disk.keepsChanges;
-		if (disk.isLocked)
+		if (disk.isLocked || disk.isShipped)
 		{
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted("Locked");
+			ImGui::TextUnformatted(disk.isLocked ? "Locked" : "Not kept");
 		}
 		else if (ImGui::Checkbox(label, &keep))
 			keepChoice_ = {disk.driveNo, keep};
 		if (!hoverHelp_ && ImGui::IsItemHovered())
-			hoverHelp_ = disk.isLocked ? "The Mac can't change this disk. It comes with maxivmac, and every Mac uses the same one." : "On: what the Mac writes to this disk goes to its image when the disk is ejected or this Mac is closed. Off: it is lost when this Mac is closed, and the image never changes.";
+			hoverHelp_ = disk.isShipped ? "This disk comes with maxivmac and never changes: what the Mac writes to it is lost when you close it. To keep it, use Keep this Mac." : disk.isLocked ? "The Mac can't change this disk. It comes with maxivmac, and every Mac uses the same one." : "On: what the Mac writes to this disk goes to its image when the disk is ejected or this Mac is closed. Off: it is lost when this Mac is closed, and the image never changes.";
 		ImGui::SameLine(nameX);
 		ImGui::TextUnformatted(disk.name.c_str());
 		ImGui::PopID();

@@ -269,6 +269,13 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 	return false;
 }
 
+bool IsMachinePath(std::string_view path)
+{
+	while (path.size() > 1 && path.ends_with('/'))
+		path.remove_suffix(1);
+	return fs::path(path).extension() == ".mac";
+}
+
 bool ParseMacFile(std::string_view path, MacFileEntry &out, std::string &errorOut)
 {
 	const std::string macPath(WithoutSlash(path));

@@ -517,6 +517,39 @@ TEST_CASE("Disk I/O: why the changes to a disk can't be kept")
 	CHECK(ReadWhole(image) == Pattern(kDiskSize, 1));
 }
 
+TEST_CASE("Disk I/O: what the Mac did with a template is kept in a copy")
+{
+	Drives drives;
+	const fs::path from = drives.folder.path / "from", to = drives.folder.path / "to";
+	fs::create_directories(from);
+	fs::copy_file(drives.image, from / "disk.img");
+	fs::copy(from, to);
+	SetDiscardDisks(true);
+	REQUIRE(drives.insert(from / "disk.img"));
+	REQUIRE(drives.insert(drives.image)); // elsewhere: it stays as it is
+	SetDiscardDisks(false);
+	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
+	CHECK(MoveDisksToCopy(from.string(), to.string()).problem.empty());
+	CHECK(MountedDisks()[0].keepsChanges);
+	CHECK_FALSE(MountedDisks()[1].keepsChanges);
+	CHECK(Write(0, 512, Pattern(512, 3)) == tMacErr::noErr);
+
+	/* A Mac that restarts asks for the old one */
+	CHECK(vSonyEject(0) == tMacErr::noErr);
+	REQUIRE(drives.insert(from / "disk.img"));
+	CHECK(Read(0, 0, 512) == Pattern(512, 2));
+	CHECK(Write(0, 1024, Pattern(512, 4)) == tMacErr::noErr);
+	UnInitDrives();
+
+	Bytes expected = Pattern(kDiskSize, 1);
+	for (int i = 0; i < 3; i++)
+		std::ranges::copy(Pattern(512, static_cast<uint8_t>(2 + i)), expected.begin() + i * 512);
+	CHECK(ReadWhole(to / "disk.img") == expected);
+	CHECK(ReadWhole(from / "disk.img") == Pattern(kDiskSize, 1));
+	CHECK(ReadWhole(drives.image) == Pattern(kDiskSize, 1));
+	CHECK(drives.cowCount() == 0);
+}
+
 TEST_CASE("Disk I/O: the Tool Disk is always locked")
 {
 	Drives drives;

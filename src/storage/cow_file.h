@@ -123,6 +123,9 @@ public:
 	// refused if the image is in use, can't be written or was changed.  After an error,
 	// the mode is the same as before.
 	CowResult<void> setMode(CowMode mode);
+	// From an image that never changes, in discard mode, to an identical copy of it, in flush
+	// mode: from now on the changes are for the copy.  After an error, nothing has changed.
+	CowResult<void> moveToCopy(const std::filesystem::path &copy);
 	// Flush mode, with an image that can't be written.  flush() has nothing to do.
 	bool isReadOnly() const { return isReadOnly_; }
 	const std::filesystem::path &path() const { return path_; }

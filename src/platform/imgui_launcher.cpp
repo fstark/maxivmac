@@ -24,7 +24,6 @@
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
-#define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #include "stb_image.h"
 #pragma GCC diagnostic pop
@@ -150,6 +149,7 @@ void Launcher::init(std::vector<MacFileEntry> entries)
    Must be called after the GL context is ready. */
 void Launcher::loadTextures()
 {
+	if (!snapshotTex_.empty()) return;
 	snapshotTex_.resize(entries_.size(), 0);
 	for (size_t i = 0; i < entries_.size(); ++i)
 	{

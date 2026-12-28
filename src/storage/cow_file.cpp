@@ -748,6 +748,36 @@ std::error_code CowFile::writeMode(CowMode mode)
 }
 
 /* The mark first: nobody else can use the image before it is there */
+CowResult<void> CowFile::moveToCopy(const fs::path &copy)
+{
+	if (auto allowed = checkEnd(); !allowed) return allowed;
+	if (mode() != CowMode::Discard || isReadOnly_ || !image_)
+		return Fail(Kind::NotAllowed, "The changes in " + Quoted(path_) + " can't move");
+	const fs::path fullPath = FullPath(copy);
+	auto opened = OpenImage(fullPath, true);
+	if (!opened) return std::unexpected(opened.error());
+	const auto date = opened->file.modified();
+	const auto id = opened->file.id();
+	if (!opened->canWrite || !date || !id || opened->file.size() != size())
+		return Fail(Kind::Failed, "The copy " + Quoted(fullPath) + " can't be used");
+
+	/* All in one write: after a crash, the changes are for one or the other */
+	const CowHeader before = header_;
+	header_.mode = CowMode::Flush;
+	header_.originalPath = Utf8FromPath(fullPath);
+	header_.originalFile = *id;
+	header_.originalDate = *date;
+	header_.originalChecksum.reset();
+	if (auto ec = header_.writeTo(*file_))
+	{
+		header_ = before;
+		return Fail(Kind::Failed, "Cannot write " + Quoted(path_), ec);
+	}
+	image_ = std::move(opened->file);
+	canWriteImage_ = true;
+	if (usedPlaces_ != 0) startChecksum();
+	return {};
+}
 CowResult<void> CowFile::startDiscarding()
 {
 	if (header_.state != State::Open)

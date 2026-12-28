@@ -296,6 +296,45 @@ std::string DiskImage::setKeepsChanges(bool keep)
 		   changed.error().message + ".";
 }
 
+/* ── Keeping a template ───────────────────────────────── */
+
+/* The folder that MoveDisksToCopy() left, and the one that replaces it.  The Mac may still ask
+   for a disk by its old name, when it restarts. */
+static std::string s_leftFolder, s_newFolder;
+
+static std::string PathNow(const std::string &path)
+{
+	if (s_leftFolder.empty()) return path;
+	const std::filesystem::path relative = std::filesystem::path(path).lexically_relative(s_leftFolder);
+	if (relative.empty() || *relative.begin() == "..") return path;
+	return (std::filesystem::path(s_newFolder) / relative).string();
+}
+
+MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to)
+{
+	const std::lock_guard lock(s_imagesMutex);
+	/* The processes that keep the checkpoints have the same COW files */
+	if (s_checkpoint > 0) return {"This can't be done any more after a checkpoint.", false};
+	s_leftFolder = from;
+	s_newFolder = to;
+	bool isAnyMoved = false;
+	for (const auto &image : s_images)
+	{
+		const std::string path = PathNow(image->path_);
+		if (path == image->path_ || image->isLocked_) continue;
+		if (const auto moved = image->onImage().moveToCopy(path); !moved)
+		{
+			if (!isAnyMoved) s_leftFolder.clear();
+			return {"The changes to " + QuotedName(path) + " can't be kept. " +
+						moved.error().message + ".",
+					isAnyMoved};
+		}
+		image->path_ = path;
+		isAnyMoved = true;
+	}
+	return {{}, isAnyMoved};
+}
+
 /* ── Opening ──────────────────────────────────────────── */
 
 bool IsDiskMounted(const std::string &path)
@@ -460,8 +499,9 @@ DiskImage::DiskImage(std::string path, std::unique_ptr<CowFile> file, bool isLoc
 	layers_.push_back({std::move(file), s_checkpoint});
 }
 
-std::shared_ptr<DiskImage> DiskImage::open(const std::string &path)
+std::shared_ptr<DiskImage> DiskImage::open(const std::string &asked)
 {
+	const std::string path = PathNow(asked);
 	if (!IsDiskFile(path, false)) return nullptr;
 	{
 		const std::lock_guard lock(s_imagesMutex);

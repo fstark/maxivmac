@@ -10,10 +10,10 @@
 #define IMGUI_BACKEND_H
 
 #include "platform/platform_backend.h"
-#include "platform/imgui_launcher.h"
 #include "platform/imgui_overlay.h"
 #include "platform/render_effect.h"
 #include "core/config_loader.h"
+#include "launcher/running_macs.h"
 #include <SDL3/SDL.h>
 #include <memory>
 
@@ -22,7 +22,6 @@ typedef unsigned int GLuint;
 /* UI state machine — determines what the backend draws each frame. */
 enum class UIState
 {
-	Launcher,	// Pre-boot: .mac file launcher cards
 	Windowed,	// Running emulation in a window (no chrome)
 	Fullscreen, // Running emulation fullscreen
 };
@@ -54,6 +53,7 @@ enum class UIAction : uint8_t
 	Reboot,
 	PowerOff,
 	Interrupt,
+	KeepTemplate, // the template that is tried becomes a machine of the user
 };
 
 /* GL texture filter for the emulator viewport. */
@@ -76,6 +76,7 @@ public:
 	bool createWindow(const char *title, int width, int height, bool fullscreen) override;
 	void destroyWindow() override;
 	bool recreateWindow(const char *title, int width, int height, bool fullscreen) override;
+	void setWindowTitle(const char *title) override;
 	void getWindowSize(int *w, int *h) override;
 	void getWindowPosition(int *x, int *y) override;
 	void setWindowPosition(int x, int y) override;
@@ -108,9 +109,6 @@ public:
 	UIState getUIState() const { return uiState_; }
 	void enterWindowed();
 	void enterFullscreen();
-
-	/* Create the Launcher UI from .mac file entries. */
-	bool createLauncher(std::vector<MacFileEntry> entries);
 
 	/* GL texture filter */
 	void setTextureFilter(TextureFilter f);
@@ -163,7 +161,7 @@ private:
 	int currentScale_ = 2;
 
 	/* UI state */
-	UIState uiState_ = UIState::Launcher;
+	UIState uiState_ = UIState::Windowed;
 	enum class OverlayMode : uint8_t
 	{
 		Hidden,
@@ -174,11 +172,10 @@ private:
 	OverlayMode overlayMode_ = OverlayMode::Hidden;
 	uint64_t ctrlDownTick_ = 0;
 	static constexpr uint64_t kPeekThresholdMs = 250;
-	bool pendingBoot_ = false;
-	LaunchConfig pendingBootConfig_;
 
 	/* Overlay */
 	ControlOverlay overlay_;
+	bool pendingKeepTemplate_ = false;
 
 	/* Saved window geometry for returning from fullscreen */
 	int savedWinX_ = 0, savedWinY_ = 0;
@@ -194,12 +191,14 @@ private:
 	void drawViewportFullscreen();
 	void displayEmulatorImage(float w, float h);
 
-	/* Launcher (pre-boot) */
-	Launcher launcher_;
-	std::string launcherDataDir_;
-	void drawLauncher();
-	void bootFromLauncher(const MacFileEntry &entry);
-	void bootFromLauncherConfig(const LaunchConfig &config);
+	/* Several Macs at once (launcher/running_macs.h) */
+	std::vector<StartingMac> starting_; // machines dropped on this one
+	uint64_t lastRequestTick_ = 0;
+	void startDroppedMac(const char *macPath);
+	void pollOtherMacs();
+	void comeToFront();
+	void followScript(); // --ui-script
+	void showPictureInDock();
 
 	/* Per-state draw dispatchers */
 	void drawWindowedState();
@@ -212,6 +211,7 @@ private:
 	void removeIconSnapshot();
 	void openFileDialog();
 	void mountToolDisk();
+	void keepTemplate();
 	void keepChanges(DriveIndex driveNo, bool keep);
 	void toggleZoom();
 

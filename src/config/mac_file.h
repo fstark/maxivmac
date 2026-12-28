@@ -64,6 +64,9 @@ struct MacFileEntry
 // same JSON.  Returns true on parse success.  On parse failure, sets errorOut.
 bool ParseMacFile(std::string_view path, MacFileEntry &out, std::string &errorOut);
 
+// A folder or a plain file named .mac: a machine, not a disk or a folder to share.
+bool IsMachinePath(std::string_view path);
+
 // Parse from a string buffer (for testing). path is informational only.
 bool ParseMacFileFromString(std::string_view content, std::string_view path, MacFileEntry &out,
 							std::string &errorOut);

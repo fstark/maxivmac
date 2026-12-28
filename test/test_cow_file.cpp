@@ -1403,6 +1403,59 @@ TEST_CASE("COW: from discard to flush")
 	CHECK(disk.cowCount() == 0);
 }
 
+TEST_CASE("COW: to a copy of the image")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	const fs::path copy = disk.folder.path / "copy.img";
+	fs::copy_file(disk.image, copy);
+	auto cow = disk.open(CowMode::Discard);
+	const auto other = disk.open(CowMode::Discard); // another Mac with the same template
+	disk.makeChanges(*cow);
+	REQUIRE(cow->moveToCopy(copy));
+	CHECK(cow->mode() == CowMode::Flush);
+	CHECK(ReadDisk(*cow) == disk.contents);
+	disk.write(*cow, 3 * kPiece, Pattern(kPiece, 7));
+	CHECK(CowFile::open(copy, disk.cows, CowMode::Discard).error().kind == Kind::InUse);
+
+	SUBCASE("closed") { REQUIRE(cow->flush()); }
+	SUBCASE("killed")
+	{
+		cow.reset();
+		REQUIRE(CowFile::recover(copy, disk.cows));
+	}
+	CHECK(ReadWhole(copy) == disk.contents);
+	CHECK(ReadWhole(disk.image) == original);
+	REQUIRE(other->discard());
+	CHECK(disk.cowCount() == 0);
+}
+
+TEST_CASE("COW: to a copy of the image, refused")
+{
+	Disk disk;
+	const Bytes original = disk.contents;
+	const fs::path copy = disk.folder.path / "copy.img";
+	WriteWhole(copy, original);
+	auto cow = disk.open(CowMode::Discard);
+	disk.makeChanges(*cow);
+	SUBCASE("it is missing") { CHECK_FALSE(cow->moveToCopy(disk.folder.path / "none.img")); }
+	SUBCASE("it has another size")
+	{
+		WriteWhole(copy, Bytes(kPiece, 1));
+		CHECK_FALSE(cow->moveToCopy(copy));
+	}
+	SUBCASE("the header can't be written")
+	{
+		const auto interruption = Interruption::fullDisk(disk.cows);
+		CHECK_FALSE(cow->moveToCopy(copy));
+	}
+	/* The Mac goes on, and nothing is kept */
+	CHECK(cow->mode() == CowMode::Discard);
+	CHECK(ReadDisk(*cow) == disk.contents);
+	REQUIRE(cow->discard());
+	CHECK(ReadWhole(disk.image) == original);
+}
+
 TEST_CASE("COW: from discard to flush, refused")
 {
 	Disk disk;
