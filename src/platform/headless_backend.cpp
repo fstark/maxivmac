@@ -1,8 +1,8 @@
 /*
 	headless_backend.cpp — headless backend implementation
 
-	Runs emulation ticks as fast as possible with no rendering,
-	audio, or event polling. Used for --verify golden-file testing.
+	Runs emulation ticks with no rendering, audio, or event polling:
+	in real time, or one after the other with --unthrottled or --verify.
 */
 
 #include "platform/headless_backend.h"
@@ -39,6 +39,10 @@ void HeadlessBackend::runLoop()
 		if (shell_->tickIsDue() && !shell_->shouldQuit())
 		{
 			shell_->runOneTick();
+		}
+		else if (!shell_->shouldQuit())
+		{
+			SDL_Delay(shell_->getDelayMs());
 		}
 	}
 }

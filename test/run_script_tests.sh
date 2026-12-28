@@ -677,12 +677,22 @@ run clock t_clock
 # ticks FILE: the guest's Ticks shown by the script, as hex digits
 ticks() { sed -n 's/.*\$0000016A: *\([0-9A-F]*\).*/\1/p' "$1" | tail -1; }
 
-# The same script takes the guest to the same place, only sooner
+# children_cpu: seconds of processor time, rounded down, of the commands this test ran.
+# Not in a pipe or $(...), which would count their own.
+children_cpu() {
+	times >"$T/times.txt"
+	CPU=$(sed -n '2s/[ms]/ /gp' "$T/times.txt" | awk '{ print int($1 * 60 + $2 + $3 * 60 + $4) }')
+}
+
+# The same script takes the guest to the same place, only sooner.  In real time, the
+# emulator sleeps between two ticks.
 t_unthrottled() {
 	begin unthrottled ticks
 	emu MacPlus ticks --speed=1x
 	expect_rc 0
 	normal="$(ticks "$T/out.txt")"
+	children_cpu
+	[ "$CPU" -lt 5 ] || fail "10 s in real time used $CPU s of processor time"
 	start="$(date +%s)"
 	emu MacPlus ticks --unthrottled
 	expect_rc 0
