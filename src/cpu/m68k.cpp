@@ -344,6 +344,10 @@ static bool s_cpuAccess = false;
 
 static uint32_t s_instructionPC = 0;
 
+/* The PC changed other than by going to the next instruction, or the status register
+   changed. For the trace of a 68020, T0. */
+static bool s_flowChanged = false;
+
 /* While one lives, memory is accessed for the host: any address will do */
 class HostAccess
 {
@@ -2055,6 +2059,23 @@ static inline void ArgSetDstValue(uint32_t v)
 static inline void DecodeSetDstValue(uint32_t v)
 {
 	DecodeSetSrcDst(v, &V_regs.CurDecOpY.v[1]);
+}
+
+/*
+	CLR, Scc and MOVE from SR only write. The 68000 still reads the operand first, which a
+	device can notice. The 68020 doesn't.
+*/
+static inline void DecodeReadThenSetDstValue(uint32_t v)
+{
+	if (s_cpuConfig->use68020)
+	{
+		DecodeSetDstValue(v);
+	}
+	else
+	{
+		(void)DecodeGetSetDstValue();
+		ArgSetDstValue(v);
+	}
 }
 
 static inline uint32_t DecodeGetSrcValue()
@@ -4036,6 +4057,7 @@ static inline void BranchBy(int32_t offset)
 
 	uint8_t *s = V_pc_p + offset;
 
+	s_flowChanged = true;
 	V_pc_p = s;
 
 	if (s >= V_pc_pHi || s < V_regs.pc_pLo) [[unlikely]]
@@ -4351,6 +4373,7 @@ static void m68k_setpc(uint32_t newpc)
 
 	CheckJump(newpc);
 
+	s_flowChanged = true;
 	V_pc_p = V_regs.pc_pLo + (newpc - V_regs.pc);
 	if (V_pc_p >= V_pc_pHi || V_pc_p < V_regs.pc_pLo) [[unlikely]]
 	{
@@ -4407,12 +4430,12 @@ static void DoCodeClr()
 {
 	/* Clr 01000010ssmmmrrr */
 
+	DecodeReadThenSetDstValue(0);
+
 	V_regs.LazyFlagKind = kLazyFlagsTstL;
 	V_regs.LazyFlagArgDst = 0;
 
 	HaveSetUpFlags();
-
-	DecodeSetDstValue(0);
 }
 
 static void DoCodeAddA()
@@ -4540,14 +4563,11 @@ static void m68k_setSR(uint16_t newsr)
 		SetExternalInterruptPending();
 	}
 
-	if (V_regs.t1 != 0)
+	if (V_regs.t1 != 0 || V_regs.t0 != 0)
 	{
 		NeedToGetOut();
 	}
-	else
-	{
-		/* V_regs.TracePending = false; */
-	}
+	s_flowChanged = true;
 
 	m68k_setCR(newsr);
 }
@@ -4606,6 +4626,34 @@ static void PushCoprocessorFrame(const CoprocessorFault &fault, int nr)
 	put_word(m68k_areg(7) -= 2, static_cast<uint16_t>(0x9000 + nr * 4));
 }
 
+static bool IsInterrupt(int nr)
+{
+	return nr >= 25 && nr <= 31;
+}
+
+/* The instruction was executed, and caused the exception: a trace comes after it. After the
+   others, such as an illegal instruction, there is none. */
+static bool IsInstructionTrap(int nr)
+{
+	return (nr >= 5 && nr <= 7) || (nr >= 32 && nr <= 47);
+}
+
+/*
+	After the frame of an interrupt on the master stack, a 68020 goes to the interrupt
+	stack, and puts a copy of the frame there. RTE uses it to come back.
+*/
+static void SwitchToInterruptStack(int nr, uint16_t savedSR)
+{
+	static constexpr uint16_t kSupervisor = 0x2000; /* always set in the copy */
+
+	V_regs.msp = m68k_areg(7);
+	V_regs.m = 0;
+	m68k_areg(7) = V_regs.isp;
+	put_word(m68k_areg(7) -= 2, 0x1000 + nr * 4);
+	put_long(m68k_areg(7) -= 4, m68k_getpc());
+	put_word(m68k_areg(7) -= 2, savedSR | kSupervisor);
+}
+
 static void ExceptionTo(uint32_t newpc, int nr)
 {
 	uint16_t saveSR = m68k_getSR();
@@ -4627,7 +4675,7 @@ static void ExceptionTo(uint32_t newpc, int nr)
 			case 7: /* cpTRAPcc, TRAPCcc, TRAPv */
 			case 9: /* Trace */
 				m68k_areg(7) -= 4;
-				put_long(m68k_areg(7), m68k_getpc());
+				put_long(m68k_areg(7), s_instructionPC);
 				m68k_areg(7) -= 2;
 				put_word(m68k_areg(7), 0x2000 + nr * 4);
 				break;
@@ -4644,7 +4692,6 @@ static void ExceptionTo(uint32_t newpc, int nr)
 				put_word(m68k_areg(7), nr * 4);
 				break;
 		}
-		/* if V_regs.m should make throw away stack frame */
 	}
 	m68k_areg(7) -= 4;
 	put_long(m68k_areg(7), m68k_getpc());
@@ -4654,9 +4701,9 @@ static void ExceptionTo(uint32_t newpc, int nr)
 	if (s_cpuConfig->use68020)
 	{
 		V_regs.t0 = 0;
-		V_regs.m = 0;
+		if (V_regs.m != 0 && IsInterrupt(nr)) SwitchToInterruptStack(nr, saveSR);
 	}
-	V_regs.TracePending = false;
+	if (!IsInstructionTrap(nr)) V_regs.TracePending = false;
 	if ((newpc & 1) != 0 && s_cpuAccess) [[unlikely]]
 		throw AddressError{newpc, AddressError::Jump, false};
 	m68k_setpc(newpc);
@@ -4704,19 +4751,9 @@ static void DoCodeMOVEMRmML()
 	uint32_t *dstp = &V_regs.regs[dstreg];
 	uint32_t p = *dstp;
 
-	if (s_cpuConfig->use68020)
-	{
-		int n = 0;
-
-		for (z = 0; z < 16; ++z)
-		{
-			if ((regmask & (1 << z)) != 0)
-			{
-				n++;
-			}
-		}
-		*dstp = p - n * 4;
-	}
+	/* If it is in the list, the 68020 stores the address register minus one operand, and
+	   the 68000 its initial value */
+	if (s_cpuConfig->use68020) *dstp = p - 4;
 	for (z = 16; --z >= 0;)
 	{
 		if ((regmask & (1 << (15 - z))) != 0)
@@ -4726,10 +4763,7 @@ static void DoCodeMOVEMRmML()
 			put_long(p, V_regs.regs[z]);
 		}
 	}
-	if (!s_cpuConfig->use68020)
-	{
-		*dstp = p;
-	}
+	*dstp = p;
 }
 
 static void DoCodeMOVEMApRL()
@@ -5875,7 +5909,7 @@ static inline uint32_t DecodeGetSrcGetDstValueSetZ()
 {
 	WillSetZFLG();
 
-	return DecodeGetSrcSetDstValue();
+	return DecodeGetSrcGetDstValue();
 }
 
 static void DoCodeBTstB()
@@ -6046,12 +6080,12 @@ static void DoCodeScc_t()
 	{
 		V_MaxCyclesToGo -= (2 * kCycleScale);
 	}
-	DecodeSetDstValue(0xff);
+	DecodeReadThenSetDstValue(0xff);
 }
 
 static void DoCodeScc_f()
 {
-	DecodeSetDstValue(0);
+	DecodeReadThenSetDstValue(0);
 }
 
 static void DoCodeScc()
@@ -6211,18 +6245,8 @@ static void DoCodeMulU()
 	uint32_t dstvalue = *dstp;
 
 	dstvalue = static_cast<uint32_t>(ui5r_FromUWord(dstvalue) * ui5r_FromUWord(srcvalue));
-	{
-		uint32_t v = srcvalue;
-
-		while (v != 0)
-		{
-			if ((v & 1) != 0)
-			{
-				V_MaxCyclesToGo -= (2 * kCycleScale);
-			}
-			v >>= 1;
-		}
-	}
+	/* 2 clocks for each 1 of the source */
+	V_MaxCyclesToGo -= 2 * kCycleScale * std::popcount(static_cast<uint16_t>(srcvalue));
 
 	V_regs.LazyFlagKind = kLazyFlagsTstL;
 	V_regs.LazyFlagArgDst = dstvalue;
@@ -6241,18 +6265,9 @@ static void DoCodeMulS()
 	uint32_t dstvalue = *dstp;
 
 	dstvalue = static_cast<uint32_t>((int32_t)(int16_t)dstvalue * (int32_t)(int16_t)srcvalue);
-	{
-		uint32_t v = (srcvalue << 1);
-
-		while (v != 0)
-		{
-			if ((v & 1) != ((v >> 1) & 1))
-			{
-				V_MaxCyclesToGo -= (2 * kCycleScale);
-			}
-			v >>= 1;
-		}
-	}
+	/* 2 clocks for each 01 or 10 of the source, with a 0 added on its right */
+	V_MaxCyclesToGo -=
+		2 * kCycleScale * std::popcount(static_cast<uint16_t>(srcvalue ^ (srcvalue << 1)));
 
 	V_regs.LazyFlagKind = kLazyFlagsTstL;
 	V_regs.LazyFlagArgDst = dstvalue;
@@ -6324,10 +6339,12 @@ static void DoCodeDivS()
 	}
 	else
 	{
-		int32_t newv = (int32_t)dstvalue / (int32_t)(int16_t)srcvalue;
-		uint16_t rem = (int32_t)dstvalue % (int32_t)(int16_t)srcvalue;
+		/* In 64 bits: $80000000 / -1 overflows 32 bits, and a trap would end the emulator */
+		const int64_t dividend = static_cast<int32_t>(dstvalue);
+		const int64_t divisor = static_cast<int16_t>(srcvalue);
+		const int64_t quotient = dividend / divisor;
 		V_MaxCyclesToGo -= (150 * kCycleScale);
-		if (((newv & 0xffff8000) != 0) && ((newv & 0xffff8000) != 0xffff8000))
+		if (quotient != static_cast<int16_t>(quotient))
 		{
 			NeedDefaultLazyAllFlags();
 
@@ -6336,18 +6353,15 @@ static void DoCodeDivS()
 		}
 		else
 		{
-			if (((int16_t)rem < 0) != ((int32_t)dstvalue < 0))
-			{
-				rem = -rem;
-			}
 			VFLG = CFLG = 0;
-			ZFLG = Bool2Bit(((int16_t)(newv)) == 0);
-			NFLG = Bool2Bit(((int16_t)(newv)) < 0);
+			ZFLG = Bool2Bit(quotient == 0);
+			NFLG = Bool2Bit(quotient < 0);
 
 			V_regs.LazyFlagKind = kLazyFlagsDefault;
 
-			newv = (newv & 0xffff) | ((uint32_t)rem << 16);
-			dstvalue = newv;
+			/* The remainder has the sign of the dividend, as in C++ */
+			dstvalue = (static_cast<uint32_t>(quotient) & 0xFFFF) |
+					   (static_cast<uint32_t>(dividend % divisor) << 16);
 		}
 	}
 
@@ -6396,7 +6410,7 @@ static void DoCodeMoveSREa()
 	}
 	else
 	{
-		DecodeSetDstValue(m68k_getSR());
+		DecodeReadThenSetDstValue(m68k_getSR());
 	}
 }
 
@@ -6506,19 +6520,9 @@ static void DoCodeMOVEMRmMW()
 	uint32_t *dstp = &V_regs.regs[dstreg];
 	uint32_t p = *dstp;
 
-	if (s_cpuConfig->use68020)
-	{
-		int n = 0;
-
-		for (z = 0; z < 16; ++z)
-		{
-			if ((regmask & (1 << z)) != 0)
-			{
-				n++;
-			}
-		}
-		*dstp = p - n * 2;
-	}
+	/* If it is in the list, the 68020 stores the address register minus one operand, and
+	   the 68000 its initial value */
+	if (s_cpuConfig->use68020) *dstp = p - 2;
 	for (z = 16; --z >= 0;)
 	{
 		if ((regmask & (1 << (15 - z))) != 0)
@@ -6528,10 +6532,7 @@ static void DoCodeMOVEMRmMW()
 			put_word(p, V_regs.regs[z]);
 		}
 	}
-	if (!s_cpuConfig->use68020)
-	{
-		*dstp = p;
-	}
+	*dstp = p;
 }
 
 static void DoCodeMOVEMrmW()
@@ -6722,6 +6723,13 @@ static void DoCodeNbcd()
 	ArgSetDstValue(dstvalue);
 }
 
+/* The faulty data stays where it is, for the handler */
+static void FormatError()
+{
+	m68k_setpc(s_instructionPC);
+	Exception(14);
+}
+
 static void DoCodeRte()
 {
 	/* Rte 0100111001110011 */
@@ -6732,54 +6740,62 @@ static void DoCodeRte()
 	else
 	{
 		uint32_t NewPC;
-		uint32_t stackp = m68k_areg(7);
-		uint32_t NewSR = get_word(stackp);
-		stackp += 2;
-		NewPC = get_long(stackp);
-		stackp += 4;
-
-		if (s_cpuConfig->use68020)
+		uint32_t NewSR;
+		uint32_t stackp;
+		bool isCopy;
+		do
 		{
-			uint16_t format = get_word(stackp);
+			isCopy = false;
+			stackp = m68k_areg(7);
+			NewSR = get_word(stackp);
 			stackp += 2;
+			NewPC = get_long(stackp);
+			stackp += 4;
 
-			switch ((format >> 12) & 0x0F)
+			if (s_cpuConfig->use68020)
 			{
-				case 0:
-					/* ReportAbnormal("rte stack frame format 0"); */
-					break;
-				case 1:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_1,
-									   "rte stack frame format 1");
-					NewPC = m68k_getpc() - 2;
-					/* rerun instruction */
-					break;
-				case 2:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_2,
-									   "rte stack frame format 2");
-					stackp += 4;
-					break;
-				case 9: /* the FPU, in the middle of a store */
-					stackp += 12;
-					break;
-				case 10:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_10,
-									   "rte stack frame format 10");
-					stackp += 24;
-					break;
-				case 11:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_11,
-									   "rte stack frame format 11");
-					stackp += 84;
-					break;
-				default:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_unknown_rte_stack_frame_format,
-									   "unknown rte stack frame format");
-					Exception(14);
-					return;
-					break;
+				uint16_t format = get_word(stackp);
+				stackp += 2;
+
+				switch ((format >> 12) & 0x0F)
+				{
+					case 0:
+						/* ReportAbnormal("rte stack frame format 0"); */
+						break;
+					case 1:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_1,
+										   "rte stack frame format 1");
+						/* A copy: the real frame is on the stack that its SR selects */
+						m68k_areg(7) = stackp;
+						m68k_setSR(NewSR);
+						isCopy = true;
+						break;
+					case 2:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_2,
+										   "rte stack frame format 2");
+						stackp += 4;
+						break;
+					case 9: /* the FPU, in the middle of a store */
+						stackp += 12;
+						break;
+					case 10:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_10,
+										   "rte stack frame format 10");
+						stackp += 24;
+						break;
+					case 11:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_11,
+										   "rte stack frame format 11");
+						stackp += 84;
+						break;
+					default:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_unknown_rte_stack_frame_format,
+										   "unknown rte stack frame format");
+						FormatError();
+						return;
+				}
 			}
-		}
+		} while (isCopy);
 		m68k_areg(7) = stackp;
 		m68k_setSR(NewSR);
 		m68k_setpc(NewPC);
@@ -6799,9 +6815,7 @@ static void DoCodeMoveP0()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint32_t *dstp = &V_regs.regs[dstreg];
 
-	uint32_t Displacement = nextiword_nm();
-	/* shouldn't this sign extend ? */
-	uint32_t memp = *srcp + Displacement;
+	uint32_t memp = *srcp + nextiSWord();
 
 	uint16_t val = ((get_byte(memp) & 0x00FF) << 8) | (get_byte(memp + 2) & 0x00FF);
 
@@ -6816,9 +6830,7 @@ static void DoCodeMoveP1()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint32_t *dstp = &V_regs.regs[dstreg];
 
-	uint32_t Displacement = nextiword_nm();
-	/* shouldn't this sign extend ? */
-	uint32_t memp = *srcp + Displacement;
+	uint32_t memp = *srcp + nextiSWord();
 
 	uint32_t val = ((get_byte(memp) & 0x00FF) << 24) | ((get_byte(memp + 2) & 0x00FF) << 16) |
 				   ((get_byte(memp + 4) & 0x00FF) << 8) | (get_byte(memp + 6) & 0x00FF);
@@ -6834,9 +6846,7 @@ static void DoCodeMoveP2()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint32_t *dstp = &V_regs.regs[dstreg];
 
-	uint32_t Displacement = nextiword_nm();
-	/* shouldn't this sign extend ? */
-	uint32_t memp = *srcp + Displacement;
+	uint32_t memp = *srcp + nextiSWord();
 
 	uint16_t val = *dstp;
 
@@ -6852,9 +6862,7 @@ static void DoCodeMoveP3()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint32_t *dstp = &V_regs.regs[dstreg];
 
-	uint32_t Displacement = nextiword_nm();
-	/* shouldn't this sign extend ? */
-	uint32_t memp = *srcp + Displacement;
+	uint32_t memp = *srcp + nextiSWord();
 
 	uint32_t val = *dstp;
 
@@ -6866,7 +6874,7 @@ static void DoCodeMoveP3()
 
 static void op_illg()
 {
-	BackupPC();
+	m68k_setpc(s_instructionPC); /* MOVEC finds out after its second word */
 	Exception(4);
 #if m68k_logExceptions
 	dbglog_WriteNote("*** illegal instruction exception");
@@ -7030,6 +7038,7 @@ static void DoCodeStop()
 	else
 	{
 		m68k_setSR(nextiword_nm());
+		s_flowChanged = false; /* only T1 traces it, and then it doesn't stop */
 		m68k_setstopped();
 	}
 }
@@ -7049,10 +7058,84 @@ static void DoCodeReset()
 	}
 }
 
+/*
+	Modules of the 68020: APPENDIX D of its manual.
+
+	CALLM saves the state of the caller in a frame, and enters a module through its
+	descriptor. A module can ask for other access rights (type $01), which some hardware must
+	grant. No Mac has it: nothing answers, and that is a format error.
+*/
+namespace module_call
+{
+
+constexpr uint32_t kFrameSize = 0x18;
+constexpr uint32_t kArgumentsOnStack = 0, kArgumentsByPointer = 4;
+
+/* The first byte of a descriptor or of a frame: how arguments are passed, and the type */
+static bool IsSupported(uint32_t control)
+{
+	const uint32_t option = control >> 5, type = control & 0x1F;
+	return type == 0 && (option == kArgumentsOnStack || option == kArgumentsByPointer);
+}
+
+static void Call()
+{
+	const uint32_t argumentCount = nextiword_nm() & 0xFF;
+	const uint32_t descriptor = DecodeDst();
+	const uint32_t control = get_byte(descriptor) & 0xFF;
+	if (!IsSupported(control))
+	{
+		FormatError();
+		return;
+	}
+
+	/* The module starts with a word that names a register for its data */
+	const uint32_t entry = get_long(descriptor + 4);
+	CheckJump(entry);
+	uint32_t &dataPointer = V_regs.regs[(get_word(entry) >> 12) & 0xF];
+
+	const uint32_t callerStack = m68k_areg(7);
+	const uint32_t frame = callerStack - kFrameSize;
+	put_word(frame, control << 8);
+	put_word(frame + 2, m68k_getCR());
+	put_word(frame + 4, argumentCount);
+	put_long(frame + 8, descriptor);
+	put_long(frame + 0xC, m68k_getpc());
+	put_long(frame + 0x10, dataPointer);
+	if ((control >> 5) == kArgumentsByPointer) put_long(frame + 0x14, callerStack);
+
+	dataPointer = get_long(descriptor + 8);
+	m68k_areg(7) = frame; /* last: the register can be A7 */
+	m68k_setpc(entry + 2);
+}
+
+static void Return()
+{
+	const uint32_t frame = m68k_areg(7);
+	if (!IsSupported(get_byte(frame) & 0xFF))
+	{
+		FormatError();
+		return;
+	}
+	const uint32_t argumentCount = get_word(frame + 4) & 0xFF;
+	const uint32_t returnAddress = get_long(frame + 0xC);
+	CheckJump(returnAddress);
+	m68k_setCR(get_word(frame + 2));
+	V_regs.regs[V_regs.CurDecOpY.v[1].ArgDat] = get_long(frame + 0x10);
+	m68k_areg(7) = frame + kFrameSize + argumentCount; /* last: the register can be A7 */
+	m68k_setpc(returnAddress);
+}
+
+} // namespace module_call
+
 static void DoCodeCallMorRtm()
 {
 	/* CALLM or RTM 0000011011mmmrrr */
 	REPORT_ABNORMAL_ID(AbnormalID::kCPU_CALLM_or_RTM_instruction, "CALLM or RTM instruction");
+	if (V_regs.CurDecOpY.v[0].ArgDat != 0)
+		module_call::Return();
+	else
+		module_call::Call();
 }
 
 static void DoCodeMoveCCREa()
@@ -7254,94 +7337,61 @@ static void DoCAS()
 	}
 }
 
+/* Sets the flags for destination - source. Words must be sign-extended. */
+static void CompareForCAS2(int32_t destination, int32_t source, bool isWord)
+{
+	const int64_t difference = int64_t{destination} - source;
+	const int32_t result =
+		isWord ? static_cast<int16_t>(difference) : static_cast<int32_t>(difference);
+
+	ZFLG = Bool2Bit(result == 0);
+	NFLG = Bool2Bit(result < 0);
+	VFLG = Bool2Bit(result != difference);
+	CFLG = Bool2Bit(static_cast<uint32_t>(destination) < static_cast<uint32_t>(source));
+	V_regs.LazyFlagKind = kLazyFlagsDefault;
+}
+
 static void DoCAS2()
 {
 	/* CAS2 00001ss011111100 */
-	uint32_t extra = nextilong();
-	int dc2 = extra & 7;
-	int du2 = (extra >> 6) & 7;
-	int dc1 = (extra >> 16) & 7;
-	int du1 = (extra >> 22) & 7;
-	uint32_t rn1 = V_regs.regs[(extra >> 28) & 0x0F];
-	uint32_t rn2 = V_regs.regs[(extra >> 12) & 0x0F];
-	int32_t src = m68k_dreg(dc1);
-	int32_t dst1;
-	int32_t dst2;
+	const uint32_t extra = nextilong();
+	const uint32_t address1 = V_regs.regs[(extra >> 28) & 0x0F];
+	const uint32_t address2 = V_regs.regs[(extra >> 12) & 0x0F];
+	const uint32_t update1 = m68k_dreg((extra >> 22) & 7);
+	const uint32_t update2 = m68k_dreg((extra >> 6) & 7);
+	uint32_t &compare1 = m68k_dreg((extra >> 16) & 7);
+	uint32_t &compare2 = m68k_dreg(extra & 7);
+	const bool isWord = V_regs.CurDecOpY.v[0].ArgDat == 2;
+
+	const auto sized = [isWord](uint32_t v)
+	{ return isWord ? static_cast<int16_t>(v) : static_cast<int32_t>(v); };
+	const auto load = [isWord](uint32_t &reg, uint32_t v)
+	{ reg = isWord ? (reg & ~0xFFFFu) | (v & 0xFFFF) : v; };
 
 	REPORT_ABNORMAL_ID(AbnormalID::kCPU_DoCAS2_instruction, "DoCAS2 instruction");
-	if (V_regs.CurDecOpY.v[0].ArgDat == 2)
+
+	const int32_t memory1 = sized(isWord ? get_word(address1) : get_long(address1));
+	const int32_t memory2 = sized(isWord ? get_word(address2) : get_long(address2));
+
+	NeedDefaultLazyAllFlags(); /* X doesn't change */
+	CompareForCAS2(memory1, sized(compare1), isWord);
+	if (ZFLG != 0) CompareForCAS2(memory2, sized(compare2), isWord);
+
+	if (ZFLG == 0)
 	{
-		dst1 = get_word(rn1);
-		dst2 = get_word(rn2);
-		src = (int32_t)(int16_t)src;
+		/* In this order: if both are the same register, it gets the first operand */
+		load(compare2, memory2);
+		load(compare1, memory1);
+	}
+	else if (isWord)
+	{
+		put_word(address1, update1);
+		put_word(address2, update2);
 	}
 	else
 	{
-		dst1 = get_long(rn1);
-		dst2 = get_long(rn2);
-	}
-	{
-		int flgs = src < 0;
-		int flgo = dst1 < 0;
-		int32_t newv = dst1 - src;
-		if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-		{
-			newv = (uint16_t)newv;
-		}
-		ZFLG = Bool2Bit(newv == 0);
-		NFLG = Bool2Bit(newv < 0);
-		VFLG = Bool2Bit((flgs != flgo) && ((NFLG != 0) != flgo));
-		CFLG = Bool2Bit((flgs && !flgo) || ((NFLG != 0) && ((!flgo) || flgs)));
-
-		V_regs.LazyFlagKind = kLazyFlagsDefault;
-
-		if (ZFLG != 0)
-		{
-			src = m68k_dreg(dc2);
-			if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-			{
-				src = (int32_t)(int16_t)src;
-			}
-			flgs = src < 0;
-			flgo = dst2 < 0;
-			newv = dst2 - src;
-			if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-			{
-				newv = (uint16_t)newv;
-			}
-			ZFLG = Bool2Bit(newv == 0);
-			NFLG = Bool2Bit(newv < 0);
-			VFLG = Bool2Bit((flgs != flgo) && ((NFLG != 0) != flgo));
-			CFLG = Bool2Bit((flgs && !flgo) || ((NFLG != 0) && ((!flgo) || flgs)));
-
-			V_regs.LazyFlagKind = kLazyFlagsDefault;
-			if (ZFLG != 0)
-			{
-				if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-				{
-					put_word(rn1, m68k_dreg(du1));
-					put_word(rn2, m68k_dreg(du2));
-				}
-				else
-				{
-					put_word(rn1, m68k_dreg(du1));
-					put_word(rn2, m68k_dreg(du2));
-				}
-			}
-		}
-	}
-	if (ZFLG == 0)
-	{
-		if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-		{
-			m68k_dreg(du1) = (m68k_dreg(du1) & ~0xffff) | ((uint32_t)dst1 & 0xffff);
-			m68k_dreg(du2) = (m68k_dreg(du2) & ~0xffff) | ((uint32_t)dst2 & 0xffff);
-		}
-		else
-		{
-			m68k_dreg(du1) = dst1;
-			m68k_dreg(du2) = dst2;
-		}
+		put_long(address1, update1);
+		put_long(address2, update2);
 	}
 }
 
@@ -7409,11 +7459,6 @@ static void Ui6r_Negate(ui6r0 *v)
 	}
 }
 
-static bool Ui6r_IsZero(ui6r0 *v)
-{
-	return (v->hi == 0) && (v->lo == 0);
-}
-
 static bool Ui6r_IsNeg(ui6r0 *v)
 {
 	return ((int32_t)v->hi) < 0;
@@ -7470,6 +7515,16 @@ static bool div_unsigned(ui6r0 *src, uint32_t div, uint32_t *quot, uint32_t *rem
 	return false;
 }
 
+/* N and Z are those of what is kept of the product. V is set later, if it doesn't fit. */
+static void SetMulLFlags(const ui6r0 &product, bool keeps64Bits)
+{
+	VFLG = CFLG = 0;
+	ZFLG = Bool2Bit(product.lo == 0 && (!keeps64Bits || product.hi == 0));
+	NFLG = Bool2Bit(((keeps64Bits ? product.hi : product.lo) & 0x80000000) != 0);
+
+	V_regs.LazyFlagKind = kLazyFlagsDefault;
+}
+
 static void DoCodeMulL()
 {
 	/* MULU 0100110000mmmrrr 0rrr0s0000000rrr */
@@ -7494,22 +7549,18 @@ static void DoCodeMulL()
 		/* used by Sys 7.5.5 boot extensions */
 		if (s1)
 		{
-			src1 = -src1;
+			src1 = static_cast<int32_t>(0u - static_cast<uint32_t>(src1));
 		}
 		if (s2)
 		{
-			src2 = -src2;
+			src2 = static_cast<int32_t>(0u - static_cast<uint32_t>(src2));
 		}
 		mul_unsigned((uint32_t)src1, (uint32_t)src2, &dst);
 		if (sr)
 		{
 			Ui6r_Negate(&dst);
 		}
-		VFLG = CFLG = 0;
-		ZFLG = Bool2Bit(Ui6r_IsZero(&dst));
-		NFLG = Bool2Bit(Ui6r_IsNeg(&dst));
-
-		V_regs.LazyFlagKind = kLazyFlagsDefault;
+		SetMulLFlags(dst, (extra & 0x400) != 0);
 
 		if (extra & 0x400)
 		{
@@ -7542,11 +7593,7 @@ static void DoCodeMulL()
 
 		mul_unsigned(srcvalue, dstvalue, &dst);
 
-		VFLG = CFLG = 0;
-		ZFLG = Bool2Bit(Ui6r_IsZero(&dst));
-		NFLG = Bool2Bit(Ui6r_IsNeg(&dst));
-
-		V_regs.LazyFlagKind = kLazyFlagsDefault;
+		SetMulLFlags(dst, (extra & 0x400) != 0);
 
 		if (extra & 0x400)
 		{
@@ -7794,11 +7841,10 @@ static void DoMoveFromControl()
 								   "DoMoveFromControl: isp");
 				break;
 			default:
-				v = 0;
 				REPORT_ABNORMAL_ID(AbnormalID::kCPU_DoMoveFromControl_unknown_reg,
 								   "DoMoveFromControl: unknown reg");
 				op_illg();
-				break;
+				return;
 		}
 		V_regs.regs[regno] = v;
 	}
@@ -7843,7 +7889,6 @@ static void DoCodeTRAPcc_t()
 {
 	REPORT_ABNORMAL_ID(AbnormalID::kCPU_TRAPcc_trapping, "TRAPcc trapping");
 	Exception(7);
-	/* pc pushed onto stack wrong */
 }
 
 static void DoCodeTRAPcc_f() {}
@@ -7866,9 +7911,7 @@ static void DoCodeTRAPcc()
 			/* ReportAbnormal("TRAPcc no data"); */
 			/* no optional data */
 			break;
-		default:
-			REPORT_ABNORMAL_ID(AbnormalID::kCPU_TRAPcc_illegal_format, "TRAPcc illegal format");
-			op_illg();
+		default: /* the decoder refuses the others */
 			break;
 	}
 	cctrue(DoCodeTRAPcc_t, DoCodeTRAPcc_f);
@@ -8842,11 +8885,14 @@ static bool RunSome()
 		DoCheckExternalInterruptPending();
 	}
 	if (V_regs.Stopped) return false;
-	if (V_regs.t1 != 0)
+	const bool isFlowTraced = V_regs.t1 == 0 && V_regs.t0 != 0;
+	if (V_regs.t1 != 0 || isFlowTraced)
 	{
-		do_trace();
+		s_flowChanged = false;
+		do_trace(); /* after one instruction */
 	}
 	m68k_go_MaxCycles();
+	if (isFlowTraced && !s_flowChanged) V_regs.TracePending = false;
 	return true;
 }
 
@@ -9094,11 +9140,8 @@ void m68k_reset()
 	m68k_areg(7) = get_long(0x00000000);
 
 	V_regs.s = 1;
-	if (s_cpuConfig->use68020)
-	{
-		V_regs.m = 0;
-		V_regs.t0 = 0;
-	}
+	V_regs.m = 0;
+	V_regs.t0 = 0;
 	if (s_cpuConfig->emFPU) ResetFPU();
 	V_regs.t1 = 0;
 	ZFLG = CFLG = NFLG = VFLG = 0;

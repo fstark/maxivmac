@@ -456,7 +456,7 @@ static bool CheckValidAddrMode(WorkR *p, uint8_t m, uint8_t r, uint8_t v, bool s
 	return IsOk;
 }
 
-static uint8_t LeaPeaEACalcCyc(WorkR *p, uint8_t m, uint8_t r)
+static uint16_t LeaPeaEACalcCyc(WorkR *p, uint8_t m, uint8_t r)
 {
 	uint16_t v;
 
@@ -513,6 +513,13 @@ static bool CheckDataAltAddrMode(WorkR *p)
 static bool CheckDataAddrMode(WorkR *p)
 {
 	return CheckValidAddrMode(p, mode(p), reg(p), kAddrValidData, false);
+}
+
+/* The source of ADD, SUB and CMP: anything, but no byte of an address register */
+static bool CheckArithSource(WorkR *p)
+{
+	return CheckValidAddrMode(p, mode(p), reg(p), (p->opsize == 1) ? kAddrValidData : kAddrValidAny,
+							  true);
 }
 
 static bool CheckControlAddrMode(WorkR *p)
@@ -628,7 +635,6 @@ static inline void DeCode0(WorkR *p)
 			else
 			{
 				p->opsize = 1;
-				p->MainClass = kIKindBTstB + b76(p);
 				SetDcoArgFields(p, true, kAMdRegB, rg9(p));
 				if (b76(p) == 0)
 				{ /* BTst */
@@ -636,6 +642,7 @@ static inline void DeCode0(WorkR *p)
 					{
 						p->Cycles = (4 * kCycleScale + RD_AVG_XTRA_CYC);
 						p->Cycles += OpEACalcCyc(p, mode(p), reg(p));
+						p->MainClass = kIKindBTstB + b76(p);
 					}
 				}
 				else
@@ -644,6 +651,7 @@ static inline void DeCode0(WorkR *p)
 					{
 						p->Cycles = (8 * kCycleScale + RD_AVG_XTRA_CYC + WR_AVG_XTRA_CYC);
 						p->Cycles += OpEACalcCyc(p, mode(p), reg(p));
+						p->MainClass = kIKindBTstB + b76(p);
 					}
 				}
 			}
@@ -680,13 +688,13 @@ static inline void DeCode0(WorkR *p)
 			{
 				p->opsize = 1;
 				SetDcoArgFields(p, true, kAMdImmedB, 0);
-				p->MainClass = kIKindBTstB + b76(p);
 				if (b76(p) == 0)
 				{ /* BTst */
 					if (CheckValidAddrMode(p, mode(p), reg(p), kAddrValidDataNoCn, false))
 					{
 						p->Cycles = (8 * kCycleScale + 2 * RD_AVG_XTRA_CYC);
 						p->Cycles += OpEACalcCyc(p, mode(p), reg(p));
+						p->MainClass = kIKindBTstB + b76(p);
 					}
 				}
 				else
@@ -695,6 +703,7 @@ static inline void DeCode0(WorkR *p)
 					{
 						p->Cycles = (12 * kCycleScale + 2 * RD_AVG_XTRA_CYC + WR_AVG_XTRA_CYC);
 						p->Cycles += OpEACalcCyc(p, mode(p), reg(p));
+						p->MainClass = kIKindBTstB + b76(p);
 					}
 				}
 			}
@@ -741,13 +750,13 @@ static inline void DeCode0(WorkR *p)
 				p->DecOp.y.v[0].ArgDat = p->opsize;
 				if ((mode(p) == 7) && (reg(p) == 4))
 				{
-					/* CAS2 00001ss011111100 */
-					p->MainClass = kIKindCAS2;
+					/* CAS2 00001ss011111100, but not with bytes */
+					if (p->opsize != 1) p->MainClass = kIKindCAS2;
 				}
 				else
 				{
 					/* CAS 00001ss011mmmrrr */
-					if (CheckDataAltAddrMode(p))
+					if (CheckAltMemAddrMode(p))
 					{
 						p->MainClass = kIKindCAS;
 					}
@@ -756,7 +765,17 @@ static inline void DeCode0(WorkR *p)
 			else if (rg9(p) == 3)
 			{
 				/* CALLM or RTM 0000011011mmmrrr */
-				p->MainClass = kIKindCallMorRtm;
+				p->opsize = 4;
+				if (mode(p) < 2)
+				{
+					SetDcoArgFields(p, false, kAMdRegL, p->opcode & 0xF);
+					p->DecOp.y.v[0].ArgDat = 1; /* RTM */
+					p->MainClass = kIKindCallMorRtm;
+				}
+				else if (CheckControlAddrMode(p))
+				{
+					p->MainClass = kIKindCallMorRtm;
+				}
 			}
 			else
 			{
@@ -1430,23 +1449,11 @@ static inline void DeCode4(WorkR *p)
 				{
 					/* Tst 01001010ssmmmrrr */
 					FindOpSizeFromb76(p);
-					if (b76(p) == 0)
+					if ((p->opsize == 1) ? CheckDataAddrMode(p) : IsValidAddrMode(p))
 					{
-						if (CheckDataAltAddrMode(p))
-						{
-							p->Cycles = (4 * kCycleScale + RD_AVG_XTRA_CYC);
-							p->Cycles += OpEACalcCyc(p, mode(p), reg(p));
-							p->MainClass = kIKindTst;
-						}
-					}
-					else
-					{
-						if (IsValidAddrMode(p))
-						{
-							p->Cycles = (4 * kCycleScale + RD_AVG_XTRA_CYC);
-							p->Cycles += OpEACalcCyc(p, mode(p), reg(p));
-							p->MainClass = kIKindTst;
-						}
+						p->Cycles = (4 * kCycleScale + RD_AVG_XTRA_CYC);
+						p->Cycles += OpEACalcCyc(p, mode(p), reg(p));
+						p->MainClass = kIKindTst;
 					}
 				}
 				break;
@@ -1762,8 +1769,11 @@ static inline void DeCode5(WorkR *p)
 			if ((mode(p) == 7) && (reg(p) >= 2))
 			{
 				/* TRAPcc 0101cccc11111sss */
-				p->DecOp.y.v[1].ArgDat = reg(p);
-				p->MainClass = kIKindTRAPcc;
+				if (reg(p) <= 4)
+				{
+					p->DecOp.y.v[1].ArgDat = reg(p);
+					p->MainClass = kIKindTRAPcc;
+				}
 			}
 			else
 			{
@@ -2123,7 +2133,7 @@ static inline void DeCode9(WorkR *p)
 		{
 			/* SUB 1001ddd0ssmmmrrr */
 			FindOpSizeFromb76(p);
-			if (CheckValidAddrMode(p, mode(p), reg(p), kAddrValidAny, true))
+			if (CheckArithSource(p))
 				if (CheckValidAddrMode(p, 0, rg9(p), kAddrValidAny, false))
 				{
 					if (4 == p->opsize)
@@ -2255,7 +2265,7 @@ static inline void DeCodeB(WorkR *p)
 	{
 		/* Cmp 1011ddd0ssmmmrrr */
 		FindOpSizeFromb76(p);
-		if (CheckValidAddrMode(p, mode(p), reg(p), kAddrValidAny, true))
+		if (CheckArithSource(p))
 			if (CheckValidAddrMode(p, 0, rg9(p), kAddrValidAny, false))
 			{
 				p->Cycles = (4 == p->opsize) ? (6 * kCycleScale + RD_AVG_XTRA_CYC)
@@ -2443,7 +2453,7 @@ static inline void DeCodeD(WorkR *p)
 		{
 			/* ADD 1101ddd0ssmmmrrr */
 			FindOpSizeFromb76(p);
-			if (CheckValidAddrMode(p, mode(p), reg(p), kAddrValidAny, true))
+			if (CheckArithSource(p))
 				if (CheckValidAddrMode(p, 0, rg9(p), kAddrValidAny, false))
 				{
 					if (4 == p->opsize)
@@ -2754,6 +2764,16 @@ static bool is68020OnlyKind(uint8_t kind)
 	}
 }
 
+/* TST and CMPI exist on the 68000 too, but not with these operands */
+static bool is68020OnlyOperand(uint32_t opcode, uint8_t kind)
+{
+	const uint32_t mode = (opcode >> 3) & 7;
+	const bool isRelativeOrImmediate = mode == 7 && (opcode & 7) >= 2;
+	const bool isCMPI = (opcode & 0xFF00) == 0x0C00;
+	return (kind == kIKindTst && (mode == 1 || isRelativeOrImmediate)) ||
+		   (isCMPI && isRelativeOrImmediate);
+}
+
 static uint8_t ShortBranchOf(uint8_t kind)
 {
 	switch (kind)
@@ -2850,7 +2870,7 @@ void M68KITAB_setup(DecOpR *p, const MachineConfig *config)
 				p[i].y.v[1].ArgDat = 0xFF;
 				if (kind == kIKindBccL) SetDcoCycles(&p[i], 0);
 			}
-			else if (!config->use68020 && is68020OnlyKind(kind))
+			else if (!config->use68020 && (is68020OnlyKind(kind) || is68020OnlyOperand(i, kind)))
 			{
 				SetDcoMainClas(&p[i], kIKindIllegal);
 				SetDcoCycles(&p[i], illegalCycles);

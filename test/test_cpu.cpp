@@ -1,7 +1,7 @@
 /*
 	test_cpu.cpp — Runs real 68000/68020 code on the CPU core, on its own.
 
-	The core is linked with 64 KB of RAM and nothing else: no ROM, no devices.
+	The core is linked with 128 KB of RAM and nothing else: no ROM, no devices.
 	Each test assembles a few opcodes by hand, runs them, and looks at the
 	registers. Where it is cheap, the result is compared with a slow, obvious
 	model over many values instead of with a few constants.
@@ -43,8 +43,11 @@ void Debugger::addressErrorHook(uint32_t, const std::string &) {}
 void Debugger::haltHook(const std::string &) {}
 
 void CustomReset() {}
-uint32_t MMDV_Access(ATTEntryPtr, uint32_t, bool, bool, uint32_t)
+/* What a device sees: one letter per access */
+static std::string s_deviceLog;
+uint32_t MMDV_Access(ATTEntryPtr, uint32_t, bool writeMem, bool, uint32_t)
 {
+	s_deviceLog += writeMem ? 'W' : 'R';
 	return 0;
 }
 bool MemAccessNtfy(ATTEntryPtr)
@@ -65,6 +68,8 @@ namespace
 constexpr uint32_t kCode = 0x1000;
 constexpr uint32_t kData = 0x4000;
 constexpr uint32_t kHandlers = 0x0800; /* one BRA * per exception vector */
+constexpr uint32_t kLongHandlers = 0x8000;
+constexpr uint32_t kDevice = 0x100000;
 
 constexpr int kFlagC = 1, kFlagV = 2, kFlagZ = 4, kFlagN = 8, kFlagX = 16;
 
@@ -151,6 +156,31 @@ public:
 	/* MOVE #v,CCR */
 	BareMachine &setCCR(int v) { return op({0x44FC, static_cast<uint16_t>(v)}); }
 
+	/* What an exception handler runs, before it stops */
+	BareMachine &handler(int vector, std::initializer_list<uint16_t> words)
+	{
+		uint32_t addr = kLongHandlers + vector * 32;
+		long_(vector * 4, addr);
+		for (uint16_t w : words)
+		{
+			word_(addr, w);
+			addr += 2;
+		}
+		return *this;
+	}
+
+	/* A device at kDevice, which fills s_deviceLog */
+	BareMachine &device()
+	{
+		att_.cmpmask = deviceAtt_.cmpmask = kDevice;
+		deviceAtt_.cmpvalu = kDevice;
+		deviceAtt_.Access = kATTA_mmdvmask;
+		deviceAtt_.Next = &att_;
+		SetHeadATTel(&deviceAtt_);
+		s_deviceLog.clear();
+		return *this;
+	}
+
 	/* Run from the start until the end of the program or an exception */
 	Result run()
 	{
@@ -160,6 +190,22 @@ public:
 		ipl_ = 0;
 		m68k_reset();
 		return resume(end);
+	}
+
+	/* How long an instruction takes on average, in clocks: how often does it run in 8000? */
+	double clocks(uint32_t d0, std::initializer_list<uint16_t> code)
+	{
+		begin().setD(0, d0).setA(0, kData).setA(7, 0x1F000);
+		const uint32_t start = pc_;
+		while (pc_ < kData - 16)
+			op(code);
+		ipl_ = 0;
+		m68k_reset();
+		while (m68k_getPC_public() < start)
+			m68k_go_nCycles(1);
+		const uint32_t from = m68k_getPC_public();
+		m68k_go_nCycles(8000 * kCycleScale);
+		return 8000.0 * 2 * code.size() / (m68k_getPC_public() - from);
 	}
 
 	/* Change the interrupt level, as the VIA does, then run on */
@@ -191,8 +237,10 @@ private:
 
 	MachineConfig config_{};
 	ATTer att_{};
+	ATTer deviceAtt_{};
 	uint8_t ipl_ = 0;
-	uint8_t ram_[0x10000] = {};
+	/* More than 64 KB, or a displacement that lost its sign would still work */
+	uint8_t ram_[0x20000] = {};
 	uint32_t pc_ = kCode;
 };
 
@@ -539,6 +587,759 @@ TEST_CASE("cpu: STOP with interrupts masked, tracing and user mode")
 	CHECK(m.begin().op({0x46FC, 0x0000, 0x4E72, 0x2700, 0x4E71}).run().exception == 8);
 }
 
+/* ── DIVS (CPU-5) ─────────────────────────────────────── */
+
+TEST_CASE("cpu: DIVS.W matches a 64-bit division")
+{
+	for (bool is68020 : {false, true})
+	{
+		BareMachine m(is68020);
+		for (uint32_t dividend : kValues)
+		{
+			for (uint32_t source : kValues)
+			{
+				const int64_t divisor = static_cast<int16_t>(source);
+				if (divisor == 0) continue;
+				CAPTURE(is68020);
+				CAPTURE(dividend);
+				CAPTURE(source);
+				const int64_t n = static_cast<int32_t>(dividend);
+				const int64_t q = n / divisor;
+				const Result r =
+					m.begin().setD(0, dividend).setD(1, source).setCCR(0).op({0x81C1}).run();
+				CHECK(r.exception == 0);
+				if (q < -0x8000 || q > 0x7FFF)
+				{
+					/* Such as $80000000 / -1. N and Z are undefined */
+					CHECK(r.d[0] == dividend);
+					CHECK((r.ccr & (kFlagV | kFlagC)) == kFlagV);
+				}
+				else
+				{
+					CHECK(r.d[0] == ((static_cast<uint32_t>(n % divisor) << 16) |
+									 (static_cast<uint32_t>(q) & 0xFFFF)));
+					CHECK(r.ccr == ((q < 0 ? kFlagN : 0) | (q == 0 ? kFlagZ : 0)));
+				}
+			}
+		}
+	}
+}
+
+/* ── BTST ─────────────────────────────────────────────── */
+
+TEST_CASE("cpu: BTST can test a bit of an immediate value")
+{
+	for (bool is68020 : {false, true})
+	{
+		BareMachine m(is68020);
+		for (int bit = 0; bit < 16; bit++)
+		{
+			CAPTURE(is68020);
+			CAPTURE(bit);
+			/* BTST D0,#$A5 */
+			const Result r =
+				m.begin().setD(0, bit).setCCR(kFlagX | kFlagC).op({0x013C, 0x00A5}).run();
+			CHECK(r.exception == 0);
+			const bool isSet = ((0xA5 >> (bit % 8)) & 1) != 0;
+			CHECK(r.ccr == (kFlagX | kFlagC | (isSet ? 0 : kFlagZ)));
+		}
+	}
+}
+
+/* ── MOVEP ────────────────────────────────────────────── */
+
+TEST_CASE("cpu: MOVEP sign-extends its displacement")
+{
+	constexpr uint32_t kValue = 0x12345678;
+	for (bool is68020 : {false, true})
+	{
+		for (int displacement : {6, 0, -2, -0x100})
+		{
+			CAPTURE(is68020);
+			CAPTURE(displacement);
+			const auto d16 = static_cast<uint16_t>(displacement);
+			const uint32_t target = kData + displacement;
+			BareMachine m(is68020);
+
+			/* MOVEP.L D0,(d16,A0) ; MOVEP.L (d16,A0),D1 */
+			Result r =
+				m.begin().setA(0, kData).setD(0, kValue).op({0x01C8, d16, 0x0348, d16}).run();
+			CHECK(r.exception == 0);
+			for (int i = 0; i < 4; i++)
+				CHECK(m.wordAt(target + 2 * i) == (((kValue >> (24 - 8 * i)) & 0xFF) << 8));
+			CHECK(r.d[1] == kValue);
+
+			/* MOVEP.W D0,(d16,A0) ; MOVEP.W (d16,A0),D1 */
+			r = m.begin()
+					.setA(0, kData)
+					.setD(0, kValue)
+					.setD(1, 0xAAAAAAAA)
+					.op({0x0188, d16, 0x0308, d16})
+					.run();
+			CHECK(m.wordAt(target) == 0x5600);
+			CHECK(m.wordAt(target + 2) == 0x7800);
+			CHECK(r.d[1] == 0xAAAA5678);
+		}
+	}
+}
+
+/* ── CAS2 (CPU-6) ─────────────────────────────────────── */
+
+TEST_CASE("cpu: CAS2 updates both operands, or loads both compare registers")
+{
+	constexpr uint32_t kSecond = kData + 8;
+	constexpr uint32_t kUpdate1 = 0xAAAABBBB, kUpdate2 = 0xCCCCDDDD;
+	const uint32_t values[] = {0x00010002, 0x00018002, 0x80000001, 0x7FFFFFFF, 0xFFFFFFFF};
+	BareMachine m(true);
+	for (bool isWord : {false, true})
+	{
+		const int bits = isWord ? 16 : 32;
+		const uint32_t mask = sizeMask(bits);
+		/* In memory, a word is the upper half of a long */
+		const auto inMemory = [&](uint32_t old, uint32_t v)
+		{ return isWord ? (v << 16) | (old & 0xFFFF) : v; };
+		const auto read = [&](uint32_t v) { return isWord ? v >> 16 : v; };
+		for (uint32_t memory1 : values)
+			for (uint32_t memory2 : values)
+				for (uint32_t compare1 : values)
+					for (uint32_t compare2 : values)
+					{
+						m.long_(kData, memory1);
+						m.long_(kSecond, memory2);
+						/* CAS2 D0:D1,D2:D3,(A0):(A1) */
+						const Result r = m.begin()
+											 .setA(0, kData)
+											 .setA(1, kSecond)
+											 .setD(0, compare1)
+											 .setD(1, compare2)
+											 .setD(2, kUpdate1)
+											 .setD(3, kUpdate2)
+											 .setCCR(kFlagX)
+											 .op({static_cast<uint16_t>(isWord ? 0x0CFC : 0x0EFC),
+												  0x8080, 0x90C1})
+											 .run();
+						const bool isFirst = read(memory1) == (compare1 & mask);
+						const bool isSecond = read(memory2) == (compare2 & mask);
+						const uint32_t d = isFirst ? read(memory2) : read(memory1);
+						const uint32_t s = (isFirst ? compare2 : compare1) & mask;
+						const uint32_t diff = (d - s) & mask;
+						const uint32_t top = 1u << (bits - 1);
+						const int ccr =
+							kFlagX | ((diff & top) ? kFlagN : 0) | (diff == 0 ? kFlagZ : 0) |
+							(((d ^ s) & (d ^ diff) & top) ? kFlagV : 0) | (s > d ? kFlagC : 0);
+						INFO("word ", isWord, " memory ", memory1, " ", memory2, " compare ",
+							 compare1, " ", compare2);
+						REQUIRE(r.ccr == ccr);
+						const bool ok = isFirst && isSecond;
+						REQUIRE(m.longAt(kData) == (ok ? inMemory(memory1, kUpdate1) : memory1));
+						REQUIRE(m.longAt(kSecond) == (ok ? inMemory(memory2, kUpdate2) : memory2));
+						REQUIRE(r.d[0] == (ok ? compare1 : (compare1 & ~mask) | read(memory1)));
+						REQUIRE(r.d[1] == (ok ? compare2 : (compare2 & ~mask) | read(memory2)));
+						REQUIRE(r.d[2] == kUpdate1);
+						REQUIRE(r.d[3] == kUpdate2);
+					}
+	}
+
+	/* One compare register for both gets the first operand: CAS2.L D0:D0,D2:D3,(A0):(A1) */
+	m.long_(kData, 1);
+	m.long_(kSecond, 2);
+	const Result r =
+		m.begin().setA(0, kData).setA(1, kSecond).setD(0, 3).op({0x0EFC, 0x8080, 0x90C0}).run();
+	CHECK(r.d[0] == 1);
+}
+
+/* ── MOVEM (CPU-7) ────────────────────────────────────── */
+
+TEST_CASE(
+	"cpu: MOVEM to -(An) stores An minus one operand on a 68020, its initial value on a 68000")
+{
+	for (bool is68020 : {false, true})
+	{
+		for (int size : {2, 4})
+		{
+			CAPTURE(is68020);
+			CAPTURE(size);
+			BareMachine m(is68020);
+			/* MOVEM D0/A0/A1,-(A0) */
+			const auto opcode = static_cast<uint16_t>(size == 4 ? 0x48E0 : 0x48A0);
+			const Result r = m.begin()
+								 .setA(0, kData)
+								 .setA(1, 0x11112222)
+								 .setD(0, 0x33334444)
+								 .op({opcode, 0x80C0})
+								 .run();
+			const uint32_t stored = is68020 ? kData - size : kData;
+			CHECK(r.a[0] == kData - 3 * size);
+			if (size == 4)
+			{
+				CHECK(m.longAt(kData - 12) == 0x33334444);
+				CHECK(m.longAt(kData - 8) == stored);
+				CHECK(m.longAt(kData - 4) == 0x11112222);
+			}
+			else
+			{
+				CHECK(m.wordAt(kData - 6) == 0x4444);
+				CHECK(m.wordAt(kData - 4) == stored);
+				CHECK(m.wordAt(kData - 2) == 0x2222);
+			}
+		}
+	}
+}
+
+/* ── MULU.L and MULS.L ────────────────────────────────── */
+
+TEST_CASE("cpu: long multiplications match 64-bit ones, flags included")
+{
+	BareMachine m(true);
+	for (bool isSigned : {false, true})
+		for (bool keeps64Bits : {false, true})
+			for (uint32_t a : kValues)
+				for (uint32_t b : kValues)
+				{
+					const uint64_t product =
+						isSigned ? static_cast<uint64_t>(int64_t{static_cast<int32_t>(a)} *
+														 static_cast<int32_t>(b))
+								 : uint64_t{a} * b;
+					const auto lo = static_cast<uint32_t>(product);
+					const auto hi = static_cast<uint32_t>(product >> 32);
+					const uint32_t extension = (isSigned && (lo >> 31) != 0) ? 0xFFFFFFFF : 0;
+					const bool isNegative = ((keeps64Bits ? hi : lo) >> 31) != 0;
+					const bool isZero = lo == 0 && (!keeps64Bits || hi == 0);
+					const bool isOverflow = !keeps64Bits && hi != extension;
+					/* MULx.L D1,D0 or MULx.L D1,D2:D0 */
+					const auto extra = static_cast<uint16_t>(0x0002 | (isSigned ? 0x800 : 0) |
+															 (keeps64Bits ? 0x400 : 0));
+					const Result r = m.begin()
+										 .setD(0, a)
+										 .setD(1, b)
+										 .setD(2, 0x55555555)
+										 .setCCR(kFlagX | kFlagC)
+										 .op({0x4C01, extra})
+										 .run();
+					INFO("signed ", isSigned, " 64 bits ", keeps64Bits, " ", a, " * ", b);
+					REQUIRE(r.d[0] == lo);
+					REQUIRE(r.d[2] == (keeps64Bits ? hi : 0x55555555));
+					REQUIRE(r.ccr == (kFlagX | (isNegative ? kFlagN : 0) | (isZero ? kFlagZ : 0) |
+									  (isOverflow ? kFlagV : 0)));
+				}
+}
+
+/* ── The addresses in the 68020's frames (CPU-8) ──────── */
+
+namespace
+{
+
+/* What a 68020 saves in all cases, and the address of a format $2 frame */
+struct Frame68020
+{
+	uint16_t sr;
+	uint32_t pc;
+	uint16_t format;
+	uint16_t vectorOffset;
+	uint32_t instruction;
+
+	explicit Frame68020(uint32_t sp)
+		: sr(get_vm_word(sp)), pc(get_vm_long(sp + 2)), format(get_vm_word(sp + 6) >> 12),
+		  vectorOffset(get_vm_word(sp + 6) & 0xFFF), instruction(get_vm_long(sp + 8))
+	{
+	}
+};
+
+} // namespace
+
+TEST_CASE("cpu: a 68020 saves the address of the instruction that caused an exception")
+{
+	const struct
+	{
+		const char *name;
+		std::initializer_list<uint16_t> code;
+		int exception;
+	} cases[] = {
+		{"DIVU.W D1,D0", {0x80C1}, 5},
+		{"DIVS.W D1,D0", {0x81C1}, 5},
+		{"DIVU.L D1,D0", {0x4C41, 0x0000}, 5},
+		{"DIVU.W ($5000),D0", {0x80F9, 0x0000, 0x5000}, 5},
+		{"CHK.W D1,D0", {0x4181}, 6},
+		{"CHK2.W (A0),D0", {0x02D0, 0x0800}, 6},
+		{"TRAPV", {0x4E76}, 7},
+		{"TRAPT", {0x50FC}, 7},
+		{"TRAPT.W #1", {0x50FA, 0x0001}, 7},
+		{"TRAPT.L #1", {0x50FB, 0x0000, 0x0001}, 7},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(std::string(c.name));
+		BareMachine m(true);
+		m.begin().setA(0, kData).setD(0, 5).setD(1, 0).setCCR(kFlagV);
+		const uint32_t instruction = kCode + 3 * 6 + 4;
+		const Result r = m.op(c.code).run();
+		CHECK(r.exception == c.exception);
+		const Frame68020 frame(r.a[7]);
+		CHECK(r.a[7] == 0x2000 - 12);
+		CHECK(frame.format == 2);
+		CHECK(frame.vectorOffset == c.exception * 4);
+		CHECK(frame.instruction == instruction);
+		CHECK(frame.pc == instruction + 2 * c.code.size());
+	}
+}
+
+TEST_CASE("cpu: a trace on a 68020 saves both the traced and the next instruction")
+{
+	BareMachine m(true);
+	/* MOVE #$A700,SR ; BRA.S *+4 */
+	const Result r = m.begin().op({0x46FC, 0xA700, 0x6002, 0x4E71, 0x4E71}).run();
+	CHECK(r.exception == 9);
+	const Frame68020 frame(r.a[7]);
+	CHECK(frame.format == 2);
+	CHECK(frame.instruction == kCode + 4);
+	CHECK(frame.pc == kCode + 8);
+}
+
+TEST_CASE("cpu: MOVEC with an unknown register is an illegal instruction")
+{
+	BareMachine m(true);
+	for (uint16_t opcode : {0x4E7A, 0x4E7B})
+	{
+		CAPTURE(opcode);
+		/* MOVEC #$123,D0 or MOVEC D0,#$123 */
+		const Result r = m.begin().setD(0, 0x55).op({opcode, 0x0123}).run();
+		CHECK(r.exception == 4);
+		CHECK(r.d[0] == 0x55);
+		const Frame68020 frame(r.a[7]);
+		CHECK(frame.format == 0);
+		CHECK(frame.pc == kCode + 6);
+	}
+}
+
+TEST_CASE("cpu: RTE with an unknown frame format leaves it there, and reports itself")
+{
+	constexpr uint32_t kFrame = 0x1F00;
+	BareMachine m(true);
+	m.word_(kFrame, 0x2700);
+	m.long_(kFrame + 2, 0x00001234);
+	m.word_(kFrame + 6, 0x5000);
+	const Result r = m.begin().setA(7, kFrame).op({0x4E73}).run();
+	CHECK(r.exception == 14);
+	CHECK(r.a[7] == kFrame - 8);
+	const Frame68020 frame(r.a[7]);
+	CHECK(frame.format == 0);
+	CHECK(frame.pc == kCode + 6);
+	CHECK(m.longAt(kFrame + 2) == 0x00001234);
+}
+
+/* ── The master stack of the 68020 ────────────────────── */
+
+namespace
+{
+
+constexpr uint32_t kInterruptStack = 0x2000;
+constexpr uint32_t kMasterStack = 0x3000;
+constexpr uint16_t kMasterBit = 0x1000;
+
+/* MOVEC D0,MSP, then a MOVE to SR */
+BareMachine &setMaster(BareMachine &m, uint16_t sr)
+{
+	return m.setD(0, kMasterStack).op({0x4E7B, 0x0803, 0x46FC, sr});
+}
+
+} // namespace
+
+TEST_CASE("cpu: a TRAP stays on the master stack")
+{
+	BareMachine m(true);
+	/* TRAP #0 */
+	const Result r = setMaster(m.begin(), 0x3700).op({0x4E40}).run();
+	CHECK(r.exception == 32);
+	CHECK(r.a[7] == kMasterStack - 8);
+	CHECK((m68k_getSR_public() & kMasterBit) != 0);
+	CHECK(Frame68020(r.a[7]).sr == 0x3700);
+}
+
+TEST_CASE("cpu: an interrupt goes from the master stack to the interrupt stack, and RTE back")
+{
+	for (uint16_t sr : {0x3000, 0x1000}) /* supervisor, user */
+	{
+		CAPTURE(sr);
+		BareMachine m(true);
+		m.handler(25, {0x60FE});
+		setMaster(m.begin(), sr).op({0x4E71}).run();
+		const uint32_t end = m68k_getPC_public();
+		m.interrupt(1);
+		uint32_t d[8], a[8];
+		m68k_getRegs(d, a);
+		const uint32_t sp = a[7];
+		CHECK(sp == kInterruptStack - 8);
+		CHECK((m68k_getSR_public() & 0x3700) == 0x2100);
+
+		const Frame68020 copy(sp), master(kMasterStack - 8);
+		CHECK(master.format == 0);
+		CHECK((master.sr & 0xFF00) == sr);
+		CHECK(master.pc == end);
+		CHECK(copy.format == 1);
+		CHECK((copy.sr & 0xFF00) == (sr | 0x2000)); /* always the supervisor */
+		CHECK(copy.pc == end);
+		CHECK(copy.vectorOffset == 25 * 4);
+
+		/* RTE */
+		m.word_(kLongHandlers + 25 * 32, 0x4E73);
+		const Result r = m.interrupt(0);
+		CHECK(r.exception == 0);
+		CHECK((m68k_getSR_public() & 0xFF00) == sr);
+		if ((sr & 0x2000) != 0) CHECK(r.a[7] == kMasterStack);
+	}
+}
+
+/* ── Traces ───────────────────────────────────────────── */
+
+TEST_CASE("cpu: T0 traces only what changes the flow")
+{
+	constexpr int kTrace = 9;
+	const struct
+	{
+		const char *name;
+		std::initializer_list<uint16_t> code;
+		bool isTraced;
+	} cases[] = {
+		{"NOP", {0x4E71}, false},
+		{"MOVE.L #0,D3", {0x263C, 0, 0}, false},
+		{"BRA.S", {0x6002, 0x4E71}, true},
+		{"BRA.W", {0x6000, 0x0004, 0x4E71}, true},
+		{"BNE.S, taken", {0x6602, 0x4E71}, true},
+		{"BEQ.S, not taken", {0x6702, 0x4E71}, false},
+		{"DBF D0, not taken", {0x51C8, 0x0004, 0x4E71}, false},
+		{"DBF D1, taken", {0x51C9, 0x0004, 0x4E71}, true},
+		{"JMP (2,PC)", {0x4EFA, 0x0002}, true},
+		{"BSR.S", {0x6102, 0x4E71}, true},
+		{"ANDI #$FFFF,SR", {0x027C, 0xFFFF}, true},
+		{"ANDI #$FF,CCR", {0x023C, 0x00FF}, false},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(std::string(c.name));
+		BareMachine m(true);
+		/* MOVE #$6700,SR ; the instruction ; NOP ; STOP #$6700 */
+		const Result r = m.begin()
+							 .setD(0, 0)
+							 .setD(1, 1)
+							 .op({0x46FC, 0x6700})
+							 .op(c.code)
+							 .op({0x4E71, 0x4E72, 0x6700})
+							 .run();
+		CHECK(r.exception == (c.isTraced ? kTrace : 0));
+		if (c.isTraced) CHECK(Frame68020(r.a[7]).instruction == kCode + 16);
+	}
+}
+
+TEST_CASE("cpu: STOP with only T0 set does stop")
+{
+	BareMachine m(true);
+	/* MOVE #$6700,SR ; STOP #$6700 ; NOP */
+	CHECK(m.begin().op({0x46FC, 0x6700, 0x4E72, 0x6700, 0x4E71}).run().exception == -1);
+}
+
+TEST_CASE("cpu: a traced TRAP takes its exception, then the trace")
+{
+	for (bool is68020 : {false, true})
+	{
+		for (uint16_t sr : {0xA700, 0x6700})
+		{
+			if (!is68020 && sr == 0x6700) continue;
+			CAPTURE(is68020);
+			CAPTURE(sr);
+			BareMachine m(is68020);
+			/* MOVE #sr,SR ; TRAP #0 */
+			m.handler(32, {0x60FE});
+			const Result r = m.begin().op({0x46FC, sr, 0x4E40}).run();
+			CHECK(r.exception == 9);
+			/* The trace returns to the start of the handler, which returns after the TRAP */
+			const uint32_t traceFrame = is68020 ? 12 : 6, trapFrame = is68020 ? 8 : 6;
+			CHECK(r.a[7] == 0x2000 - traceFrame - trapFrame);
+			CHECK(get_vm_long(r.a[7] + 2) == kLongHandlers + 32 * 32);
+			CHECK(get_vm_long(r.a[7] + traceFrame + 2) == kCode + 6);
+			if (is68020) CHECK(Frame68020(r.a[7]).instruction == kCode + 4);
+		}
+	}
+}
+
+TEST_CASE("cpu: a traced instruction that isn't executed has no trace")
+{
+	for (bool is68020 : {false, true})
+	{
+		CAPTURE(is68020);
+		BareMachine m(is68020);
+		/* MOVE #$A700,SR ; ILLEGAL, or an A-line trap */
+		m.handler(4, {0x60FE}).handler(10, {0x60FE});
+		for (uint16_t opcode : {0x4AFC, 0xA000})
+		{
+			CAPTURE(opcode);
+			CHECK(m.begin().op({0x46FC, 0xA700, opcode}).run().exception == -1);
+			CHECK(m68k_getPC_public() == kLongHandlers + (opcode == 0x4AFC ? 4 : 10) * 32);
+		}
+	}
+}
+
+/* ── Which operands exist ─────────────────────────────── */
+
+namespace
+{
+
+/* The operands of the manual's tables, one bit each */
+enum Operands : unsigned
+{
+	kDn = 1 << 0,
+	kAn = 1 << 1,
+	kMemory = 1 << 2, /* (An), (d16,An), (d8,An,Xn), (xxx).W, (xxx).L */
+	kIncDec = 1 << 3, /* (An)+, -(An) */
+	kRelative = 1 << 4,
+	kImmediate = 1 << 5,
+	kNone = 0,
+	kAlterable = kDn | kMemory | kIncDec,
+};
+
+unsigned operandOf(int mode, int reg)
+{
+	switch (mode)
+	{
+		case 0:
+			return kDn;
+		case 1:
+			return kAn;
+		case 3:
+		case 4:
+			return kIncDec;
+		case 7:
+			if (reg >= 5) return kNone;
+			return reg == 4 ? kImmediate : reg >= 2 ? kRelative : kMemory;
+		default:
+			return kMemory;
+	}
+}
+
+} // namespace
+
+TEST_CASE("cpu: an instruction with an operand that it doesn't have is illegal")
+{
+	const struct
+	{
+		const char *name;
+		uint16_t opcode; /* with an operand of 0 */
+		unsigned on68000, on68020;
+	} cases[] = {
+		{"ADD.B <ea>,D0", 0xD000, kAlterable | kRelative | kImmediate,
+		 kAlterable | kRelative | kImmediate},
+		{"SUB.B <ea>,D0", 0x9000, kAlterable | kRelative | kImmediate,
+		 kAlterable | kRelative | kImmediate},
+		{"CMP.B <ea>,D0", 0xB000, kAlterable | kRelative | kImmediate,
+		 kAlterable | kRelative | kImmediate},
+		{"ADD.W <ea>,D0", 0xD040, ~0u, ~0u},
+		{"SUB.L <ea>,D0", 0x9080, ~0u, ~0u},
+		{"CMP.W <ea>,D0", 0xB040, ~0u, ~0u},
+		{"BTST D0,<ea>", 0x0100, kAlterable | kRelative | kImmediate,
+		 kAlterable | kRelative | kImmediate},
+		{"BCHG D0,<ea>", 0x0140, kAlterable, kAlterable},
+		{"BCLR D0,<ea>", 0x0180, kAlterable, kAlterable},
+		{"BSET D0,<ea>", 0x01C0, kAlterable, kAlterable},
+		{"BTST #0,<ea>", 0x0800, kAlterable | kRelative, kAlterable | kRelative},
+		{"BCHG #0,<ea>", 0x0840, kAlterable, kAlterable},
+		{"BCLR #0,<ea>", 0x0880, kAlterable, kAlterable},
+		{"BSET #0,<ea>", 0x08C0, kAlterable, kAlterable},
+		{"TST.B", 0x4A00, kAlterable, kAlterable | kRelative | kImmediate},
+		{"TST.W", 0x4A40, kAlterable, ~0u},
+		{"TST.L", 0x4A80, kAlterable, ~0u},
+		{"CMPI.B", 0x0C00, kAlterable, kAlterable | kRelative},
+		{"CMPI.W", 0x0C40, kAlterable, kAlterable | kRelative},
+		{"CMPI.L", 0x0C80, kAlterable, kAlterable | kRelative},
+		{"CAS.B", 0x0AC0, kNone, kMemory | kIncDec},
+		{"CALLM or RTM", 0x06C0, kNone, kDn | kAn | kMemory | kRelative},
+	};
+	for (bool is68020 : {false, true})
+	{
+		for (const auto &c : cases)
+		{
+			for (int operand = 0; operand < 64; operand++)
+			{
+				const auto opcode = static_cast<uint16_t>(c.opcode | operand);
+				const int mode = operand >> 3;
+				if (mode == 1 && (c.opcode & 0xF100) == 0x0100) continue; /* MOVEP */
+				const bool exists =
+					((is68020 ? c.on68020 : c.on68000) & operandOf(mode, operand & 7)) != 0;
+				BareMachine m(is68020);
+				m.begin();
+				for (int i = 0; i < 8; i++)
+					m.setA(i, kData);
+				const uint32_t instruction = kCode + 8 * 6;
+				const Result r = m.op({opcode, 0, 0, 0, 0}).run();
+				INFO(std::string(c.name), " opcode ", opcode, " 68020 ", is68020);
+				if (exists)
+					REQUIRE(r.exception != 4);
+				else
+				{
+					REQUIRE(r.exception == 4);
+					REQUIRE(get_vm_long(r.a[7] + 2) == instruction);
+				}
+			}
+		}
+	}
+}
+
+TEST_CASE("cpu: TRAPcc has three forms, and the others are illegal")
+{
+	for (int form = 2; form < 8; form++)
+	{
+		CAPTURE(form);
+		BareMachine m(true);
+		const auto opcode = static_cast<uint16_t>(0x50F8 | form); /* TRAPT */
+		m.handler(4, {0x60FE});
+		const Result r = m.begin().op({opcode, 0, 0}).run();
+		CHECK(r.exception == (form <= 4 ? 7 : -1));
+		CHECK(r.a[7] == 0x2000 - (form <= 4 ? 12 : 8)); /* one frame, not two */
+	}
+}
+
+/* ── CALLM and RTM ────────────────────────────────────── */
+
+namespace
+{
+
+constexpr uint32_t kDescriptor = 0x5000, kModule = 0x6000, kModuleData = 0x7000;
+
+/* CALLM #8,(A0) with A2 as the register of the module. It copies A2 and A7, clears the
+   flags and returns. */
+BareMachine &setUpModule(BareMachine &m, uint8_t control)
+{
+	m.word_(kDescriptor, static_cast<uint16_t>(control << 8));
+	m.long_(kDescriptor + 4, kModule);
+	m.long_(kDescriptor + 8, kModuleData);
+	m.word_(kModule, 0xA000);	  /* A2 */
+	m.word_(kModule + 2, 0x260A); /* MOVE.L A2,D3 */
+	m.word_(kModule + 4, 0x280F); /* MOVE.L A7,D4 */
+	m.word_(kModule + 6, 0x44FC); /* MOVE #0,CCR */
+	m.word_(kModule + 8, 0x0000);
+	m.word_(kModule + 10, 0x06CA); /* RTM A2 */
+	return m.begin().setA(0, kDescriptor).setA(2, 0x12345678).setCCR(kFlagX | kFlagZ);
+}
+
+} // namespace
+
+TEST_CASE("cpu: CALLM enters a module, and RTM comes back")
+{
+	for (uint8_t control : {0x00, 0x80}) /* arguments on the stack, or by pointer */
+	{
+		CAPTURE(control);
+		BareMachine m(true);
+		const Result r = setUpModule(m, control).op({0x06D0, 0x0008}).run();
+		constexpr uint32_t kFrame = 0x2000 - 0x18;
+		CHECK(r.exception == 0);
+		CHECK(r.d[3] == kModuleData);
+		CHECK(r.d[4] == kFrame);
+		CHECK(r.a[2] == 0x12345678);
+		CHECK(r.a[7] == 0x2000 + 8); /* the arguments are gone too */
+		CHECK(r.ccr == (kFlagX | kFlagZ));
+		CHECK(m.wordAt(kFrame) == control << 8);
+		CHECK(m.wordAt(kFrame + 4) == 8);
+		CHECK(m.longAt(kFrame + 8) == kDescriptor);
+		CHECK(m.longAt(kFrame + 0xC) == kCode + 6 + 6 + 4 + 4);
+		CHECK(m.longAt(kFrame + 0x14) == (control == 0x80 ? 0x2000 : 0));
+	}
+}
+
+TEST_CASE("cpu: CALLM and RTM refuse what they don't know, or what no Mac can grant")
+{
+	for (uint8_t control : {0x01, 0x10, 0x20, 0xE0})
+	{
+		CAPTURE(control);
+		BareMachine m(true);
+		Result r = setUpModule(m, control).op({0x06D0, 0x0008}).run();
+		CHECK(r.exception == 14);
+		CHECK(r.a[7] == 0x2000 - 8);
+		CHECK(get_vm_long(r.a[7] + 2) == kCode + 16);
+		CHECK(r.a[2] == 0x12345678);
+
+		/* RTM A2 */
+		m.word_(0x1F00, static_cast<uint16_t>(control << 8));
+		r = m.begin().setA(7, 0x1F00).op({0x06CA}).run();
+		CHECK(r.exception == 14);
+		CHECK(r.a[7] == 0x1F00 - 8);
+		CHECK(get_vm_long(r.a[7] + 2) == kCode + 6);
+	}
+}
+
+/* ── Timing ───────────────────────────────────────────── */
+
+TEST_CASE("cpu: LEA, PEA, MULU and MULS take the time of a 68000")
+{
+	/* Clocks, words read, and words written: section 8 of the manual of 1993 */
+	const struct
+	{
+		const char *name;
+		uint32_t d0;
+		std::initializer_list<uint16_t> code;
+		int clocks, reads, writes;
+	} cases[] = {
+		{"LEA (A0),A1", 0, {0x43D0}, 4, 1, 0},
+		{"LEA 0(A0),A1", 0, {0x43E8, 0}, 8, 2, 0},
+		{"LEA 0(A0,D0.W),A1", 0, {0x43F0, 0}, 12, 2, 0},
+		{"LEA $0.W,A1", 0, {0x43F8, 0}, 8, 2, 0},
+		{"LEA $0.L,A1", 0, {0x43F9, 0, 0}, 12, 3, 0},
+		{"LEA 0(PC),A1", 0, {0x43FA, 0}, 8, 2, 0},
+		{"LEA 0(PC,D0.W),A1", 0, {0x43FB, 0}, 12, 2, 0},
+		{"PEA (A0)", 0, {0x4850}, 12, 1, 2},
+		{"PEA 0(A0)", 0, {0x4868, 0}, 16, 2, 2},
+		{"PEA 0(A0,D0.W)", 0, {0x4870, 0}, 20, 2, 2},
+		{"PEA $0.W", 0, {0x4878, 0}, 16, 2, 2},
+		{"PEA $0.L", 0, {0x4879, 0, 0}, 20, 3, 2},
+		{"PEA 0(PC)", 0, {0x487A, 0}, 16, 2, 2},
+		{"PEA 0(PC,D0.W)", 0, {0x487B, 0}, 20, 2, 2},
+		{"MULU by 0", 0, {0xC2C0}, 38, 1, 0},
+		{"MULU by $7FFF", 0x7FFF, {0xC2C0}, 38 + 2 * 15, 1, 0},
+		{"MULU by $8000", 0x8000, {0xC2C0}, 38 + 2, 1, 0},
+		{"MULU by $FFFF", 0xFFFFFFFF, {0xC2C0}, 38 + 2 * 16, 1, 0},
+		{"MULS by 0", 0, {0xC3C0}, 38, 1, 0},
+		{"MULS by 1", 1, {0xC3C0}, 38 + 2 * 2, 1, 0},
+		{"MULS by $5555", 0x5555, {0xC3C0}, 38 + 2 * 16, 1, 0},
+		{"MULS by $8000", 0x8000, {0xC3C0}, 38 + 2, 1, 0},
+		{"MULS by -1", 0xFFFFFFFF, {0xC3C0}, 38 + 2, 1, 0},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(c.name);
+		BareMachine m(false);
+		const double waits =
+			static_cast<double>(c.reads * RD_AVG_XTRA_CYC + c.writes * WR_AVG_XTRA_CYC) /
+			kCycleScale;
+		CHECK(m.clocks(c.d0, c.code) == doctest::Approx(c.clocks + waits).epsilon(0.01));
+	}
+}
+
+/* ── Reads before writes ──────────────────────────────── */
+
+TEST_CASE("cpu: a 68000 reads what CLR, Scc and MOVE from SR overwrite, a 68020 doesn't")
+{
+	const struct
+	{
+		const char *name;
+		uint16_t opcode;
+		const char *on68000, *on68020;
+	} cases[] = {
+		{"CLR.B (A0)", 0x4210, "RW", "W"},	  {"CLR.W (A0)", 0x4250, "RW", "W"},
+		{"CLR.L (A0)", 0x4290, "RRWW", "WW"}, {"ST (A0)", 0x50D0, "RW", "W"},
+		{"SF (A0)", 0x51D0, "RW", "W"},		  {"MOVE SR,(A0)", 0x40D0, "RW", "W"},
+		{"MOVE.B D0,(A0)", 0x1080, "W", "W"}, {"NOT.B (A0)", 0x4610, "RW", "RW"},
+	};
+	for (bool is68020 : {false, true})
+	{
+		for (const auto &c : cases)
+		{
+			CAPTURE(c.name);
+			CAPTURE(is68020);
+			BareMachine m(is68020);
+			const Result r = m.device().begin().setA(0, kDevice).op({c.opcode}).run();
+			CHECK(r.exception == 0);
+			CHECK(s_deviceLog == (is68020 ? c.on68020 : c.on68000));
+		}
+	}
+}
+
 /* ── Address errors (CPU-9) ───────────────────────────── */
 
 namespace
@@ -582,6 +1383,8 @@ TEST_CASE("cpu: a 68000 refuses words and longs at odd addresses, a 68020 doesn'
 		{"MOVEM.L (A0),D0-D1", {0x4CD0, 0x0003}, false},
 		{"TST.L (A0)", {0x4A90}, false},
 		{"ADDQ.W #1,(A0)", {0x5250}, false},
+		{"CLR.W (A0)", {0x4250}, false},
+		{"MOVE.W SR,(A0)", {0x40D0}, false},
 		{"MOVE.W D1,(A0)", {0x3081}, true},
 		{"MOVE.L D1,(A0)", {0x2081}, true},
 		{"MOVEM.L D0-D1,(A0)", {0x48D0, 0x0003}, true},
