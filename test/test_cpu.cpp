@@ -857,3 +857,41 @@ TEST_CASE("fpu: an empty FRESTORE resets it, and FSAVE then saves an empty frame
 	/* It was used again */
 	CHECK((r.d[6] >> 24) == 0x1F);
 }
+
+TEST_CASE("fpu: FRESTORE refuses a frame of another FPU")
+{
+	BareMachine m(true, true);
+	/* An idle frame of a 68882, another version of a 68881, and a BUSY frame */
+	for (uint32_t frame : {0x1F380000u, 0x20180000u, 0x1FB40000u})
+	{
+		CAPTURE(frame);
+		m.long_(kData, frame);
+		/* FRESTORE (A2)+ ; NOP */
+		Result r = m.begin().setA(2, kData).op({0xF35A, 0x4E71}).run();
+		CHECK(r.exception == 14);
+		CHECK(r.a[2] == kData);
+	}
+
+	/* Only the first word counts */
+	m.long_(kData, 0x1F18ABCD);
+	Result r = m.begin().setA(2, kData).op({0xF35A}).run();
+	CHECK(r.exception == 0);
+	CHECK(r.a[2] == kData + 28);
+
+	/* FRESTORE 2(PC), of an empty frame ; BRA.S over it */
+	r = m.begin().op({0xF37A, 0x0004, 0x6004, 0x0000, 0x0000}).run();
+	CHECK(r.exception == 0);
+}
+
+TEST_CASE("fpu: FSAVE and FRESTORE are for the supervisor")
+{
+	BareMachine m(true, true);
+	for (uint16_t op : {0xF322, 0xF35A})
+	{
+		CAPTURE(op);
+		/* MOVE #0,SR ; FSAVE -(A2) or FRESTORE (A2)+ */
+		Result r = m.begin().setA(2, kData + 64).op({0x46FC, 0x0000, op}).run();
+		CHECK(r.exception == 8);
+		CHECK(r.a[2] == kData + 64);
+	}
+}
