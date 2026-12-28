@@ -219,6 +219,11 @@ fail() {
 
 expect_rc() { [ "$RC" = "$1" ] || fail "exit status $RC, expected $1"; }
 expect_out() { grep -q "$1" "${2:-$T/out.txt}" || fail "output lacks: $1"; }
+# near VALUE WANTED MARGIN WHAT
+near() {
+	[ -n "$1" ] && [ $(($1 - $2)) -ge -"$3" ] && [ $(($1 - $2)) -le "$3" ] ||
+		fail "$4 is '$1', expected $2 (+/- $3)"
+}
 expect_file() { [ -f "$1" ] || fail "missing file: $1"; }
 expect_no_file() { [ ! -e "$1" ] || fail "unexpected file: $1"; }
 cow_files() { find "$T/home" -name '*.cow'; }
@@ -767,12 +772,6 @@ run set_unthrottled t_set_unthrottled
 
 # time_field FILE FIELD LINE: a value of the LINE-th "info time" of the script
 time_field() { sed -n "s/.*$2=\([0-9]*\).*/\1/p" "$1" | sed -n "$3p"; }
-
-# near VALUE WANTED MARGIN WHAT
-near() {
-	[ -n "$1" ] && [ $(($1 - $2)) -ge -"$3" ] && [ $(($1 - $2)) -le "$3" ] ||
-		fail "$4 is '$1', expected $2 (+/- $3)"
-}
 
 t_info_time() {
 	begin info_time time
