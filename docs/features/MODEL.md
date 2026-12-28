@@ -101,21 +101,6 @@ would write to the image.
 The code is `src/config/mac_file.cpp`, with [JSON for Modern C++](https://github.com/nlohmann/json) in
 `libs/nlohmann/`.
 
----------------|----------|------------|-------------|
-| `name`        | yes      | no  | Informal user-facing label for the Launcher card. |
-| `description` | no       | no  | Longer descriptive text.  May or may not be displayed. |
-| `active`      | no       | no  | Launcher visibility flag (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`).  Default: `true`.  If `false`, the Macintosh is hidden from Launcher pages. |
-| `page`        | no       | no  | Launcher page name used to group cards into a sober tab-like switcher.  Default: `main`. |
-| `model`       | yes      | no  | Model identifier matching a `MacModel` enum name (`Plus`, `II`, `SE`, etc.). |
-| `disk`        | no       | yes | Disk image path.  Prefix with `@` to resolve relative to `data/` (e.g. `@disks/plus-608.hfs`).  Absolute paths (`/…`) are used as-is; bare names are relative to cwd.  First occurrence is the boot disk.  Zero disks is valid — the Mac boots to the "insert disk" screen. |
-| `shared`      | no       | yes | Shared drive directory.  Prefix with `@` to resolve relative to `data/` (e.g. `@shared/shared`).  Absolute paths (`/…`) are used as-is; bare names are relative to cwd. |
-| `serial-a`    | no       | no  | Serial port A configuration (e.g. `slip`). |
-| `ram`          | no       | no  | RAM size override (e.g. `4M`).  Whole megabytes only, so a 2.5 MB Plus is not possible yet.  Replaces the Model default. |
-| `screen`       | no       | no  | Screen geometry override (e.g. `640x480x8`).  Replaces the Model default.  Depth is respected for Mac II (clamped to the video card's maximum CLUT depth).  From the 128K to the Classic, the width must be a multiple of 16. |
-| `speed`       | no       | no  | `1x` to `32x`, or `max`.  Default: `16x`. |
-| `overlay-key` | no       | no  | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option` or `right-command`.  See [UI.md](UI.md#overlay-key). |
-
-Unrecognized keys cause a parse error (fail fast).
 
 ---
 
