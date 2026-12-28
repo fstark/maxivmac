@@ -83,8 +83,6 @@ inline constexpr uint16_t kCPU_Bad_rounding_precision_in_myfp_GetFPCR = 0x0203;
 inline constexpr uint16_t kFPU_unimplemented_Floating_Point_Instruction = 0x0301;
 inline constexpr uint16_t kFPU_Invalid_FTRAPcc = 0x0302;
 inline constexpr uint16_t kFPU_FTRAPcc_trapping = 0x0303;
-inline constexpr uint16_t kFPU_Packed_Decimal_in_GetFPSource = 0x0304;
-inline constexpr uint16_t kFPU_Packed_Decimal_in_FMOVE = 0x0305;
 
 /* VIDEO */
 inline constexpr uint16_t kVIDEO_vidROMSize_too_small = 0x0A01;

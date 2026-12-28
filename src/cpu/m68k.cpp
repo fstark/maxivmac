@@ -31,6 +31,7 @@
 #include "cpu/disasm.h"
 
 #include "cpu/m68k.h"
+#include "cpu/packed_decimal.h"
 #include "cpu/trap_counter.h"
 #include "cpu/trap_tracer.h"
 #include "debugger/debugger.h"

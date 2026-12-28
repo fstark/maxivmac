@@ -107,6 +107,7 @@ set(MINIVMAC_SOURCES
 
     # CPU
     src/cpu/m68k_tables.cpp
+    src/cpu/packed_decimal.cpp
     src/cpu/m68k.cpp
     src/cpu/trap_counter.cpp
     src/cpu/trap_defs.cpp
@@ -564,8 +565,10 @@ add_test(NAME tests COMMAND tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_executable(cpu_tests
     test/test_main.cpp
     test/test_cpu.cpp
+    test/test_packed_decimal.cpp
     src/cpu/m68k.cpp
     src/cpu/m68k_tables.cpp
+    src/cpu/packed_decimal.cpp
     src/cpu/trap_counter.cpp
     src/cpu/trap_defs.cpp
     src/cpu/trap_tracer.cpp
