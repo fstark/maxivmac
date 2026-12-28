@@ -4627,7 +4627,7 @@ static void ExceptionTo(uint32_t newpc, int nr)
 			case 7: /* cpTRAPcc, TRAPCcc, TRAPv */
 			case 9: /* Trace */
 				m68k_areg(7) -= 4;
-				put_long(m68k_areg(7), m68k_getpc());
+				put_long(m68k_areg(7), s_instructionPC);
 				m68k_areg(7) -= 2;
 				put_word(m68k_areg(7), 0x2000 + nr * 4);
 				break;
@@ -6748,9 +6748,10 @@ static void DoCodeRte()
 				default:
 					REPORT_ABNORMAL_ID(AbnormalID::kCPU_unknown_rte_stack_frame_format,
 									   "unknown rte stack frame format");
+					/* The frame stays there, for the handler */
+					m68k_setpc(s_instructionPC);
 					Exception(14);
 					return;
-					break;
 			}
 		}
 		m68k_areg(7) = stackp;
@@ -6831,7 +6832,7 @@ static void DoCodeMoveP3()
 
 static void op_illg()
 {
-	BackupPC();
+	m68k_setpc(s_instructionPC); /* MOVEC finds out after its second word */
 	Exception(4);
 #if m68k_logExceptions
 	dbglog_WriteNote("*** illegal instruction exception");
@@ -7723,11 +7724,10 @@ static void DoMoveFromControl()
 								   "DoMoveFromControl: isp");
 				break;
 			default:
-				v = 0;
 				REPORT_ABNORMAL_ID(AbnormalID::kCPU_DoMoveFromControl_unknown_reg,
 								   "DoMoveFromControl: unknown reg");
 				op_illg();
-				break;
+				return;
 		}
 		V_regs.regs[regno] = v;
 	}
@@ -7772,7 +7772,6 @@ static void DoCodeTRAPcc_t()
 {
 	REPORT_ABNORMAL_ID(AbnormalID::kCPU_TRAPcc_trapping, "TRAPcc trapping");
 	Exception(7);
-	/* pc pushed onto stack wrong */
 }
 
 static void DoCodeTRAPcc_f() {}

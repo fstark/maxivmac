@@ -756,6 +756,109 @@ TEST_CASE("cpu: long multiplications match 64-bit ones, flags included")
 				}
 }
 
+/* ── The addresses in the 68020's frames (CPU-8) ──────── */
+
+namespace
+{
+
+/* What a 68020 saves in all cases, and the address of a format $2 frame */
+struct Frame68020
+{
+	uint16_t sr;
+	uint32_t pc;
+	uint16_t format;
+	uint16_t vectorOffset;
+	uint32_t instruction;
+
+	explicit Frame68020(uint32_t sp)
+		: sr(get_vm_word(sp)), pc(get_vm_long(sp + 2)), format(get_vm_word(sp + 6) >> 12),
+		  vectorOffset(get_vm_word(sp + 6) & 0xFFF), instruction(get_vm_long(sp + 8))
+	{
+	}
+};
+
+} // namespace
+
+TEST_CASE("cpu: a 68020 saves the address of the instruction that caused an exception")
+{
+	const struct
+	{
+		const char *name;
+		std::initializer_list<uint16_t> code;
+		int exception;
+	} cases[] = {
+		{"DIVU.W D1,D0", {0x80C1}, 5},
+		{"DIVS.W D1,D0", {0x81C1}, 5},
+		{"DIVU.L D1,D0", {0x4C41, 0x0000}, 5},
+		{"DIVU.W ($5000),D0", {0x80F9, 0x0000, 0x5000}, 5},
+		{"CHK.W D1,D0", {0x4181}, 6},
+		{"CHK2.W (A0),D0", {0x02D0, 0x0800}, 6},
+		{"TRAPV", {0x4E76}, 7},
+		{"TRAPT", {0x50FC}, 7},
+		{"TRAPT.W #1", {0x50FA, 0x0001}, 7},
+		{"TRAPT.L #1", {0x50FB, 0x0000, 0x0001}, 7},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(c.name);
+		BareMachine m(true);
+		m.begin().setA(0, kData).setD(0, 5).setD(1, 0).setCCR(kFlagV);
+		const uint32_t instruction = kCode + 3 * 6 + 4;
+		const Result r = m.op(c.code).run();
+		CHECK(r.exception == c.exception);
+		const Frame68020 frame(r.a[7]);
+		CHECK(r.a[7] == 0x2000 - 12);
+		CHECK(frame.format == 2);
+		CHECK(frame.vectorOffset == c.exception * 4);
+		CHECK(frame.instruction == instruction);
+		CHECK(frame.pc == instruction + 2 * c.code.size());
+	}
+}
+
+TEST_CASE("cpu: a trace on a 68020 saves both the traced and the next instruction")
+{
+	BareMachine m(true);
+	/* MOVE #$A700,SR ; BRA.S *+4 */
+	const Result r = m.begin().op({0x46FC, 0xA700, 0x6002, 0x4E71, 0x4E71}).run();
+	CHECK(r.exception == 9);
+	const Frame68020 frame(r.a[7]);
+	CHECK(frame.format == 2);
+	CHECK(frame.instruction == kCode + 4);
+	CHECK(frame.pc == kCode + 8);
+}
+
+TEST_CASE("cpu: MOVEC with an unknown register is an illegal instruction")
+{
+	BareMachine m(true);
+	for (uint16_t opcode : {0x4E7A, 0x4E7B})
+	{
+		CAPTURE(opcode);
+		/* MOVEC #$123,D0 or MOVEC D0,#$123 */
+		const Result r = m.begin().setD(0, 0x55).op({opcode, 0x0123}).run();
+		CHECK(r.exception == 4);
+		CHECK(r.d[0] == 0x55);
+		const Frame68020 frame(r.a[7]);
+		CHECK(frame.format == 0);
+		CHECK(frame.pc == kCode + 6);
+	}
+}
+
+TEST_CASE("cpu: RTE with an unknown frame format leaves it there, and reports itself")
+{
+	constexpr uint32_t kFrame = 0x1F00;
+	BareMachine m(true);
+	m.word_(kFrame, 0x2700);
+	m.long_(kFrame + 2, 0x00001234);
+	m.word_(kFrame + 6, 0x5000);
+	const Result r = m.begin().setA(7, kFrame).op({0x4E73}).run();
+	CHECK(r.exception == 14);
+	CHECK(r.a[7] == kFrame - 8);
+	const Frame68020 frame(r.a[7]);
+	CHECK(frame.format == 0);
+	CHECK(frame.pc == kCode + 6);
+	CHECK(m.longAt(kFrame + 2) == 0x00001234);
+}
+
 /* ── Address errors (CPU-9) ───────────────────────────── */
 
 namespace
