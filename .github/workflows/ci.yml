@@ -97,6 +97,11 @@ jobs:
     - name: Unit tests
       run: ctest --test-dir bld/linux --output-on-failure -j "$(getconf _NPROCESSORS_ONLN)"
 
+    - name: Script test times
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      # ctest shows the output of a test only if it fails
+      run: grep -E ' (PASS|SKIP|FAIL)|^Time of all' bld/linux/Testing/Temporary/LastTest.log
+
     - name: USB stick tests
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       run: sh test/run_usb_tests.sh bld/linux/tests

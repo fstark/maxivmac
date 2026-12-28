@@ -58,9 +58,19 @@ ENDED=0   # and those that ended
 T=""      # current test directory
 OK=1      # current test still passing
 
+# now_ms: the time in milliseconds, or in whole seconds where date can't tell
+now_ms() {
+	now="$(date +%s%N)"
+	case "$now" in
+	*[!0-9]*) echo $(($(date +%s) * 1000)) ;;
+	*) echo $((now / 1000000)) ;;
+	esac
+}
+
 # run NAME FUNCTION [args...]: start a test in the background, in its own
 # subshell, once fewer than JOBS are running.  FUNCTION calls begin and end; its
-# report goes to NAME.log.  NAME.done says that it ended, whatever the way.
+# report goes to NAME.log, and its time to NAME.time.  NAME.done says that it ended,
+# whatever the way.
 run() {
 	name="$1"
 	shift
@@ -72,7 +82,8 @@ run() {
 	NAMES="$NAMES $name"
 	STARTED=$((STARTED + 1))
 	(
-		trap ': >"$WORK/$name.done"' EXIT
+		RUN_START="$(now_ms)"
+		trap 'echo $(($(now_ms) - RUN_START)) >"$WORK/$name.time"; : >"$WORK/$name.done"' EXIT
 		"$@" "$name"
 	) >"$WORK/$name.log" 2>&1 &
 }
@@ -1886,8 +1897,9 @@ wait
 PASS=0
 FAIL=0
 SKIP=0
+set --
 for name in $NAMES; do
-	cat "$WORK/$name.log"
+	set -- "$@" "$WORK/$name.log"
 	if [ -f "$WORK/$name.ok" ]; then
 		PASS=$((PASS + 1))
 	elif [ -f "$WORK/$name.skipped" ]; then
@@ -1896,6 +1908,39 @@ for name in $NAMES; do
 		FAIL=$((FAIL + 1))
 	fi
 done
+
+# All the logs, with the time of each test after its PASS or FAIL.  In one command: on
+# Windows, starting one for each test takes seconds.
+awk '
+	FNR == 1 {
+		file = FILENAME
+		sub(/\.log$/, ".time", file)
+		ms = ""
+		getline ms <file
+		close(file)
+		name = $1
+		shown = 0
+	}
+	!shown && ms != "" && /(PASS|FAIL)$/ {
+		printf "%s %6.1f s\n", $0, ms / 1000
+		shown = 1
+		total += ms
+		time[name] = ms + 0
+		next
+	}
+	{ print }
+	END {
+		printf "\nTime of all the tests: %.0f s.  Slowest:", total / 1000
+		for (i = 0; i < 10; i++) {
+			slowest = ""
+			for (name in time)
+				if (slowest == "" || time[name] > time[slowest]) slowest = name
+			if (slowest == "") break
+			printf "%s %s %.1f", i ? "," : "", slowest, time[slowest] / 1000
+			delete time[slowest]
+		}
+		print ""
+	}' "$@"
 
 echo ""
 echo "Script tests: $PASS passed, $FAIL failed, $SKIP skipped"
