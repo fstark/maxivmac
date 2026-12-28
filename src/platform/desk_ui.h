@@ -67,7 +67,7 @@ struct Mouse
 class Ui
 {
 public:
-	// In the context of the window, before its first frame
+	// In the context of the window, before a frame: see DeskWindow::prepare()
 	void loadFonts(float scale);
 
 	// Each frame
@@ -121,13 +121,14 @@ public:
 			   Grows grows = Grows::Down);
 
 private:
-	bool reacts() const { return isInPopup_ || !hadPopup_; }
+	/* A popup that was just opened doesn't react to the click that opened it, nor before its
+	   place is known */
+	bool reacts() const { return isInPopup_ ? isPopupReady_ : popupBefore_.empty(); }
 
 	ImFont *fonts_[static_cast<int>(Font::Count)] = {};
 	ImDrawList *draw_ = nullptr;
-	std::string popup_;
-	bool hadPopup_ = false; // when the frame began
-	bool isInPopup_ = false;
+	std::string popup_, popupBefore_; // now, and when the frame began
+	bool isInPopup_ = false, isPopupReady_ = false;
 	std::map<std::string, float, std::less<>> popupHeights_;
 };
 } // namespace desk

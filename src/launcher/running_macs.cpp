@@ -6,48 +6,16 @@
 #include "config/mac_file.h"
 #include "core/config_loader.h"
 #include "core/main.h"
-#include "launcher/snapshots.h"
 #include "platform/host_shell.h"
 #include "storage/atomic_file.h"
-#include "storage/host_file.h"
 #include "util/exe_path.h"
 
 #include <SDL3/SDL.h>
 #include <algorithm>
-#include <charconv>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <thread>
-
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace fs = std::filesystem;
-using storage::HostFile;
 using namespace std::chrono_literals;
-
-static int ProcessID()
-{
-#ifdef _WIN32
-	return _getpid();
-#else
-	return getpid();
-#endif
-}
-
-static fs::path RunningFolder()
-{
-	return fs::path(UserDataDir()) / "running";
-}
-
-static fs::path LockPath(const std::string &macPath)
-{
-	return RunningFolder() / (HashOfPath(macPath) + ".lock");
-}
 
 static fs::path RequestPath(int processID, MacRequest request)
 {
@@ -55,38 +23,7 @@ static fs::path RequestPath(int processID, MacRequest request)
 		   (std::to_string(processID) + (request == MacRequest::Edit ? ".edit" : ".show"));
 }
 
-static std::string ReadAll(const fs::path &path)
-{
-	std::ifstream in(path, std::ios::binary);
-	std::ostringstream text;
-	if (in) text << in.rdbuf();
-	return text.str();
-}
-
 /* ── For the process of a Mac ─────────────────────────── */
-
-bool ClaimMachine(const std::string &macPath)
-{
-	static std::optional<HostFile> s_lock;
-	std::error_code ec;
-	fs::create_directories(RunningFolder(), ec);
-	const fs::path path = LockPath(macPath);
-	/* A launcher that looks whether the Mac is on has the file for an instant */
-	for (int i = 0; i < 20; i++, std::this_thread::sleep_for(20ms))
-	{
-		auto file = HostFile::open(path, HostFile::Access::ReadWrite, HostFile::Lock::Exclusive);
-		if (!file && file.error() == std::errc::no_such_file_or_directory)
-			file = HostFile::open(path, HostFile::Access::CreateNew, HostFile::Lock::Exclusive);
-		if (!file && !storage::IsInUse(file.error())) return true; // the disks have locks too
-		if (!file) continue;
-		const std::string id = std::to_string(ProcessID()) + "\n";
-		(void)file->resize(0);
-		(void)file->write(0, {reinterpret_cast<const uint8_t *>(id.data()), id.size()});
-		s_lock = std::move(*file);
-		return true;
-	}
-	return false;
-}
 
 MacRequest TakeMacRequest()
 {
@@ -122,21 +59,6 @@ bool ReportProblem(const std::string &problem)
 }
 
 /* ── For the launcher ─────────────────────────────────── */
-
-static std::optional<int> ParseID(std::string_view text)
-{
-	int id = 0;
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
-	return error == std::errc{} && id > 0 ? std::optional(id) : std::nullopt;
-}
-
-std::optional<int> RunningMac(const std::string &macPath)
-{
-	const fs::path path = LockPath(macPath);
-	const auto file = HostFile::open(path, HostFile::Access::ReadOnly, HostFile::Lock::Shared);
-	if (file || !storage::IsInUse(file.error())) return std::nullopt;
-	return ParseID(ReadAll(path)).value_or(0);
-}
 
 void AskMac(int processID, MacRequest request)
 {
@@ -208,7 +130,7 @@ StartingMac::State StartingMac::poll()
 	   that ended without a word */
 	static constexpr auto kPatience = 60s;
 	if (state_ != State::Starting) return state_;
-	const std::string text = ReadAll(report_);
+	const std::string text = ReadSmallFile(report_);
 	if (text.empty())
 	{
 		if (std::chrono::steady_clock::now() - started_ < kPatience) return state_;

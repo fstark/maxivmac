@@ -106,6 +106,9 @@ struct MovedDisks
 };
 MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to);
 
+// After a crash, or while a Mac is on.  Another folder with this name would get in their way.
+bool AreChangesLeftFor(const std::string &folder);
+
 // Before the file of a disk is copied or moved: adds what a crash left for it.  Nobody
 // can write to it while the result is open.  The error is a sentence for the user.
 std::expected<storage::HostFile, std::string> SettleDisk(const std::string &path);

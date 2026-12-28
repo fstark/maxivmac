@@ -3,12 +3,14 @@
 */
 
 #include "platform/desk_window.h"
+#include "platform/desk_ui.h"
 #include "stb_image_write.h"
 
 #include <backends/imgui_impl_opengl3.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <imgui.h>
 
+#include <utility>
 #include <vector>
 
 #define GL_SILENCE_DEPRECATION
@@ -81,6 +83,7 @@ void DeskWindow::close()
 	if (window_) SDL_DestroyWindow(window_);
 	gl_ = nullptr;
 	window_ = nullptr;
+	fontScale_ = 0;
 }
 
 float DeskWindow::scale() const
@@ -100,6 +103,11 @@ void DeskWindow::handleEvent(const SDL_Event &event)
 void DeskWindow::beginFrame()
 {
 	enter();
+	/* The cursor belongs to the window under it: a Mac hides it in its own */
+	ImGuiIO &io = ImGui::GetIO();
+	const bool isHere = SDL_GetMouseFocus() == window_;
+	io.ConfigFlags = isHere ? io.ConfigFlags & ~ImGuiConfigFlags_NoMouseCursorChange
+							: io.ConfigFlags | ImGuiConfigFlags_NoMouseCursorChange;
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
 }
@@ -116,6 +124,18 @@ void DeskWindow::with(const std::function<void()> &action)
 	leave();
 }
 
+void DeskWindow::prepare(desk::Ui &ui)
+{
+	if (fontScale_ == scale()) return;
+	fontScale_ = scale();
+	with(
+		[&]
+		{
+			ImGui_ImplOpenGL3_DestroyFontsTexture(); // the next frame makes it again
+			ui.loadFonts(fontScale_);
+		});
+}
+
 void DeskWindow::endFrame()
 {
 	ImGui::Render();
@@ -125,12 +145,12 @@ void DeskWindow::endFrame()
 	glClearColor(0, 0, 0, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-	if (!capturePath_.empty()) saveCapture(width, height);
+	if (!capturePath_.empty()) SaveFrame(std::exchange(capturePath_, {}), width, height);
 	SDL_GL_SwapWindow(window_);
 	leave();
 }
 
-void DeskWindow::saveCapture(int width, int height)
+void SaveFrame(const std::string &path, int width, int height)
 {
 	const size_t row = static_cast<size_t>(width) * 4;
 	std::vector<uint8_t> pixels(row * height);
@@ -140,7 +160,6 @@ void DeskWindow::saveCapture(int width, int height)
 		pixels[i] = 255;
 	/* GL starts from the bottom */
 	const uint8_t *last = pixels.data() + row * (height - 1);
-	if (!stbi_write_png(capturePath_.c_str(), width, height, 4, last, -static_cast<int>(row)))
-		fprintf(stderr, "can't write %s\n", capturePath_.c_str());
-	capturePath_.clear();
+	if (!stbi_write_png(path.c_str(), width, height, 4, last, -static_cast<int>(row)))
+		fprintf(stderr, "can't write %s\n", path.c_str());
 }

@@ -5,12 +5,14 @@
 #include "config/machine_folder.h"
 #include "config/mac_file.h"
 #include "config/mac_file_write.h"
+#include "launcher/machine_lock.h"
 #include "platform/common/disk_image.h"
 #include "platform/host_shell.h"
 #include "storage/atomic_file.h"
 
 #include <algorithm>
 #include <filesystem>
+#include <set>
 #include <vector>
 
 #ifdef __APPLE__
@@ -39,25 +41,65 @@ static fs::path FolderNamed(const std::string &name)
 
 std::string FreeMachineName(const std::string &name)
 {
-	std::error_code ec;
+	/* Nor the old name of one that crashed, and was then renamed in the Finder: its changes
+	   would be taken for those of the new one */
+	const auto isTaken = [](const fs::path &folder)
+	{
+		std::error_code ec;
+		return fs::exists(folder, ec) || AreChangesLeftFor(folder.string());
+	};
 	std::string free = name;
-	for (int i = 2; fs::exists(FolderNamed(free), ec); i++)
+	for (int i = 2; isTaken(FolderNamed(free)); i++)
 		free = name + " " + std::to_string(i);
 	return free;
 }
 
 using LockedDisks = std::vector<storage::HostFile>;
 
-/* Disks can be anywhere in the folder, so every file that could be one.  While they are
-   locked, no Mac can start to write to them. */
+/* What a machine says is in its folder: its disks, and the folders that it shares */
+struct Contents
+{
+	std::set<fs::path> disks, shared;
+};
+
+static Contents ContentsOf(const fs::path &folder)
+{
+	Contents contents;
+	MacFileEntry entry;
+	std::string mistake;
+	if (!ParseMacFile(folder.string(), entry, mistake)) return contents;
+	const auto add = [&folder](std::set<fs::path> &paths, const std::string &path)
+	{
+		if (!path.empty() && path[0] != '@') paths.insert((folder / path).lexically_normal());
+	};
+	for (const MacDrive &drive : entry.drives)
+		add(contents.disks, drive.image);
+	for (const auto &device : entry.scsi)
+		if (device) add(contents.disks, device->image);
+	for (const std::string &shared : entry.sharedDirs)
+		add(contents.shared, shared);
+	return contents;
+}
+
+/* Every file in the folder that could be a disk, also one that the machine doesn't use now.
+   While they are locked, no Mac can start to write to them. */
 static std::expected<LockedDisks, std::string> SettleDisksIn(const fs::path &folder)
 {
+	static constexpr uint64_t kSmallestDisk = 400 * 1024;
+	const Contents contents = ContentsOf(folder);
 	LockedDisks disks;
 	std::error_code ec;
-	for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+	/* Links too, as they are copied */
+	constexpr auto kOptions = fs::directory_options::follow_directory_symlink;
+	for (fs::recursive_directory_iterator it(folder, kOptions, ec), end; !ec && it != end;
+		 it.increment(ec))
 	{
-		const fs::path extension = it->path().extension();
-		if (!it->is_regular_file(ec) || extension == ".json" || extension == ".png") continue;
+		const fs::path path = it->path().lexically_normal();
+		if (contents.shared.contains(path)) it.disable_recursion_pending();
+		std::error_code ignored;
+		if (!it->is_regular_file(ignored)) continue;
+		const bool isLarge = it->file_size(ignored) >= kSmallestDisk && !ignored;
+		if (!isLarge && !contents.disks.contains(path)) continue;
 		auto disk = SettleDisk(it->path().string());
 		if (!disk) return std::unexpected(disk.error());
 		disks.push_back(std::move(*disk));
@@ -65,6 +107,13 @@ static std::expected<LockedDisks, std::string> SettleDisksIn(const fs::path &fol
 	if (ec)
 		return std::unexpected('"' + folder.string() + "\" can't be read: " + ec.message() + ".");
 	return disks;
+}
+
+/* Its disks may be elsewhere, or be discarding what it writes, so their locks say nothing */
+static std::string WhyNotWhileOn(const std::string &path)
+{
+	if (!RunningMac(path)) return {};
+	return '"' + fs::path(path).stem().string() + "\" is on. Shut it down first.";
 }
 
 static std::error_code CopyFile(const fs::path &from, const fs::path &to)
@@ -86,6 +135,7 @@ static std::error_code CopyFolder(const fs::path &from, const fs::path &to)
 {
 	std::error_code ec;
 	fs::create_directories(to, ec);
+	if (ec) return ec;
 	for (fs::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec))
 	{
 		const fs::path target = to / it->path().filename();
@@ -120,6 +170,7 @@ MachineResult CopyMachine(const std::string &from, const std::string &name)
 {
 	const fs::path to = FolderNamed(name);
 	if (std::string problem = WhyNotAt(to, name); !problem.empty()) return std::unexpected(problem);
+	if (std::string problem = WhyNotWhileOn(from); !problem.empty()) return std::unexpected(problem);
 	std::expected<LockedDisks, std::string> locked;
 	std::error_code ignored;
 	const bool isFolder = fs::is_directory(from, ignored);
@@ -154,6 +205,7 @@ MachineResult RenameMachine(const std::string &path, const std::string &name)
 {
 	const fs::path to = fs::path(path).parent_path() / (name + ".mac");
 	if (to == fs::path(path)) return path;
+	if (std::string problem = WhyNotWhileOn(path); !problem.empty()) return std::unexpected(problem);
 	std::error_code ec;
 	/* "letters" to "Letters", where these are the same */
 	const bool isSameFolder = fs::equivalent(to, path, ec);
@@ -184,6 +236,7 @@ static std::string MoveToTestTrash(const fs::path &path)
 
 std::string TrashMachine(const std::string &path)
 {
+	if (std::string problem = WhyNotWhileOn(path); !problem.empty()) return problem;
 	/* If it comes back from the Trash, its disks are complete */
 	std::error_code ec;
 	const bool isFolder = fs::is_directory(path, ec);

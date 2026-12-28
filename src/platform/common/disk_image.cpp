@@ -35,6 +35,8 @@ static size_t s_checkpoint = 0;
 static CowMode s_mode = CowMode::Flush;
 /* Full paths: "keepChanges": false in the .mac file */
 static std::set<std::string> s_disksToDiscard;
+/* The same, for those of a template that the user chose to keep, whatever s_mode is */
+static std::set<std::string> s_disksToKeep;
 
 /* For s_images and the layers of each: the thread of --time-limit flushes them too */
 static std::mutex s_imagesMutex;
@@ -338,6 +340,7 @@ MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to)
 					isAnyMoved};
 		}
 		image->path_ = path;
+		s_disksToKeep.insert(FullPath(path));
 		isAnyMoved = true;
 	}
 	return {{}, isAnyMoved};
@@ -449,6 +452,11 @@ static std::string Explain(const std::string &path, const CowError &error)
 	return QuotedName(path) + " can't be opened. " + error.message + ".";
 }
 
+bool AreChangesLeftFor(const std::string &folder)
+{
+	return CowFile::areLeftFor(folder, CowFolder());
+}
+
 std::expected<storage::HostFile, std::string> SettleDisk(const std::string &path)
 {
 	using storage::HostFile;
@@ -526,7 +534,8 @@ std::shared_ptr<DiskImage> DiskImage::open(const std::string &asked)
 		isLocked || IsShippedDisk(path) || s_disksToDiscard.contains(FullPath(path));
 	for (;;)
 	{
-		auto file = Open(path, isDiscarding ? CowMode::Discard : s_mode);
+		const CowMode mode = s_disksToKeep.contains(FullPath(path)) ? CowMode::Flush : s_mode;
+		auto file = Open(path, isDiscarding ? CowMode::Discard : mode);
 		if (file)
 		{
 			std::shared_ptr<DiskImage> image(new DiskImage(path, std::move(*file), isLocked));

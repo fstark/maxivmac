@@ -2,6 +2,7 @@
 
 #include "config/mac_file.h"
 #include "config/machine_folder.h"
+#include "launcher/machine_lock.h"
 #include "launcher/snapshots.h"
 #include "launcher/state_file.h"
 #include "platform/host_shell.h"
@@ -160,6 +161,49 @@ TEST_CASE("A machine whose disk is in use stays as it is")
 	CHECK(fs::exists(from));
 	CHECK(ScanMacDirectory(MachinesDir()).size() == 1);
 	CHECK((*user)->discard());
+}
+
+TEST_CASE("A machine that is on stays as it is, wherever its disks are")
+{
+	const Machines machines;
+	const std::string from = machines.mine("Letters");
+	REQUIRE(ClaimMachine(from));
+	CHECK(CopyMachine(from, "Copy").error().contains("is on"));
+	CHECK(RenameMachine(from, "Notes").error().contains("is on"));
+	CHECK(TrashMachine(from).contains("is on"));
+	CHECK(fs::exists(from));
+	REQUIRE(ClaimMachine((machines.user / "macs" / "Other.mac").string())); // instead
+	CHECK(RenameMachine(from, "Notes"));
+}
+
+TEST_CASE("Copy a machine: with a link to its disks, and many small files")
+{
+	const Machines machines;
+	const std::string from = machines.mine("Letters");
+	fs::rename(fs::path(from) / "disks", machines.folder.path / "elsewhere");
+	std::error_code ec;
+	fs::create_directory_symlink(machines.folder.path / "elsewhere", fs::path(from) / "disks", ec);
+	if (ec) return; // Windows, without the permission
+	fs::create_directories(fs::path(from) / "papers");
+	for (int i = 0; i < 300; i++)
+		WriteWhole(fs::path(from) / "papers" / std::to_string(i), Bytes(10, 1));
+	machines.leaveChanges(from);
+	const auto copy = CopyMachine(from, "Copy");
+	REQUIRE(copy);
+	CHECK(Machines::firstByte(*copy) == 9);
+	CHECK(fs::exists(fs::path(*copy) / "papers" / "299"));
+}
+
+TEST_CASE("A name isn't free while the changes of a machine that had it are left")
+{
+	const Machines machines;
+	const std::string from = machines.mine("My System 6");
+	machines.leaveChanges(from);
+	fs::rename(from, machines.user / "macs" / "Work.mac"); // in the Finder
+	CHECK(FreeMachineName("My System 6") == "My System 6 2");
+	CHECK(FreeMachineName("My System") == "My System");
+	CHECK(CopyMachine((machines.user / "macs" / "Work.mac").string(), "Copy")); // it adds them
+	CHECK(FreeMachineName("My System 6") == "My System 6");
 }
 
 TEST_CASE("The disks of the first alpha become machines, once")

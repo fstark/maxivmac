@@ -77,6 +77,7 @@ set(MINIVMAC_SOURCES
     src/launcher/machine_text.cpp
     src/launcher/machine_edit.cpp
     src/storage/image_kind.cpp
+    src/launcher/machine_lock.cpp
     src/launcher/running_macs.cpp
     src/launcher/keep_template.cpp
     src/core/wire_bus.cpp
@@ -543,6 +544,7 @@ add_executable(tests
     src/launcher/entry_picture.cpp
     src/launcher/machine_text.cpp
     src/config/machine_folder.cpp
+    src/launcher/machine_lock.cpp
     test/test_machine_folder.cpp
     test/test_picture_raster.cpp
     test/test_learned_systems.cpp

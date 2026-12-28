@@ -75,7 +75,8 @@ raw file.
 - **More** has Show in Finder and Delete. Delete moves the folder to the Trash.
 - **Duplicate** copies the folder, with the disks inside it.
 - **New Mac** asks which template to start from, or an empty machine, then opens the edit panel.
-- **A Mac that is on** has its screen lit. The others are dark *(proposed)*.
+- **A Mac that is on** has a green dot and "On" under its name *(proposed)*. The other screens aren't dark, as
+  their pictures are how you recognise your Macs.
 - **A Mac that can't start** says why on its card, for example "ROM missing". It can still be edited.
 
 ![The launcher, with a template selected](machines/launcher-template.png)

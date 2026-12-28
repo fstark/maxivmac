@@ -4,6 +4,7 @@
 
 #include "storage/image_kind.h"
 #include "storage/disk_copy.h"
+#include "storage/host_file.h"
 
 #include <algorithm>
 #include <array>
@@ -42,6 +43,23 @@ static bool IsIso9660(std::ifstream &in)
 	return std::ranges::equal(found, kSignature, {}, [](uint8_t b) { return static_cast<char>(b); });
 }
 
+/* What each block starts with in an image with everything that is on the disc */
+static bool IsRawCd(std::span<const uint8_t> start)
+{
+	static constexpr std::array<uint8_t, 12> kSync = {0,	0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+													  0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0};
+	return start.size() >= kSync.size() && std::ranges::equal(start.first(kSync.size()), kSync);
+}
+
+static bool CanWrite(const fs::path &path)
+{
+	const auto file = HostFile::open(path, HostFile::Access::ReadWrite, HostFile::Lock::None);
+	if (file) return true;
+	const std::error_code ec = file.error();
+	return ec != std::errc::permission_denied && ec != std::errc::read_only_file_system &&
+		   ec != std::errc::operation_not_permitted;
+}
+
 /* An Apple CD starts like a hard disk */
 static bool IsNamedAsCd(const fs::path &path)
 {
@@ -75,7 +93,10 @@ ImageInfo LookAtImage(const fs::path &path)
 	const bool isVolume = volume == kHfs || volume == kMfs;
 	const bool isBlank = !start.empty() && std::ranges::all_of(start, [](uint8_t b) { return b == 0; });
 	info.canStart = isVolume && WordAt(start, 0) == kBootBlocks;
-	if (IsIso9660(in) || ((isVolume || WordAt(start, 0) == kDriverDescriptor) && IsNamedAsCd(path)))
+	info.canWrite = CanWrite(path);
+	if (IsRawCd(start))
+		info.kind = ImageKind::RawCdrom;
+	else if (IsIso9660(in) || ((isVolume || WordAt(start, 0) == kDriverDescriptor) && IsNamedAsCd(path)))
 		info.kind = ImageKind::Cdrom;
 	else if (WordAt(start, 0) == kDriverDescriptor)
 		info.kind = ImageKind::HardDisk;

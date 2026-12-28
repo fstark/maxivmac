@@ -336,14 +336,17 @@ float MachinePanel::devicePopup(Ui &ui, SDL_Window *window, float x, float y, fl
 float MachinePanel::addDevicePopup(Ui &ui, SDL_Window *window, float x, float y, float width)
 {
 	const float top = y;
+	/* For the first one, no ID was chosen: each has its usual one */
+	const bool isFirst = !edit_.hasDevices();
 	const int id = at_;
+	const int cdId = isFirst ? MachineEdit::kCdromId : id, cardId = isFirst ? MachineEdit::kDaynaPortId : id;
 	const auto item = [&](const char *label)
 	{
 		const bool isClicked = ui.choice(label, "", {x, y, width, kChoice}, false);
 		y += kRow;
 		return isClicked;
 	};
-	y += Title(ui, x, y, width, "Add at ID " + std::to_string(id));
+	y += Title(ui, x, y, width, isFirst ? "Add a SCSI device" : "Add at ID " + std::to_string(id));
 	y += drawNote(ui, x, y, width, note_);
 	if (item("Hard disk image…"))
 	{
@@ -353,15 +356,15 @@ float MachinePanel::addDevicePopup(Ui &ui, SDL_Window *window, float x, float y,
 	if (!edit_.isPlainFile() && item("New empty hard disk…")) open(ui, "new disk", id);
 	if (item("CD-ROM drive"))
 	{
-		(void)edit_.addScsi(id, MacScsiDevice::Type::Cdrom);
-		open(ui, "device", id);
+		(void)edit_.addScsi(cdId, MacScsiDevice::Type::Cdrom);
+		open(ui, "device", cdId);
 	}
 	/* One adapter at a time: this one takes the place of the other */
 	if (edit_.cardId() < 0 && item("Network card"))
 	{
-		(void)edit_.setNetwork(NetworkChoice::Off);
-		(void)edit_.addScsi(id, MacScsiDevice::Type::DaynaPort);
-		open(ui, "device", id);
+		const std::string note = edit_.addCard(cardId);
+		open(ui, "device", cardId);
+		note_ = note;
 	}
 	return y - 2 - top;
 }

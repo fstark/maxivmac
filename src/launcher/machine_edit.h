@@ -111,6 +111,8 @@ public:
 	storage::ImageInfo look(const std::string &image) const; // also of one to create
 	bool isToCreate(const std::string &image) const { return newImages_.contains(image); }
 	std::string fullPath(const std::string &image) const;
+	// Another adapter gives its place to this one
+	std::string addCard(int id);
 	// What may surprise with these disks, or nothing
 	std::string scsiWarning() const;
 	std::string drivesWarning() const;
@@ -131,6 +133,8 @@ private:
 	std::string nameNewImage(const std::string &base) const;
 	std::string createImages(const std::string &folder) const;
 	std::string whyNotInADrive(const std::string &path) const;
+	std::string whyNotADisc(const std::string &path) const;
+	std::string whyNotAtId(int id) const;
 
 	Origin origin_ = Origin::Existing;
 	MacFileEntry original_, entry_;

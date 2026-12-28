@@ -110,7 +110,7 @@ Opens the [edit panel](EDIT_PANEL.md) in a window beside the Mac. While you try 
 **Keep this Mac** instead: it makes the template one of your Macs, with everything it did so far. A Mac
 described by options has neither.
 
-### Disks
+### This Mac: its disks
 
 One line for each disk in a drive, with its name and a **Keep changes** checkbox:
 

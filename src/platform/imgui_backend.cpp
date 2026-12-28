@@ -14,6 +14,7 @@
 #include "platform/platform.h"
 #include "platform/ui_math.h"
 #include "config/mac_file.h"
+#include "config/mac_file_write.h"
 #include "core/config_loader.h"
 #include "core/main.h"
 #include "core/speed.h"
@@ -204,7 +205,7 @@ void ImGuiBackend::runLoop()
 		{
 			if (panel_.handleEvent(event)) continue;
 			/* With the panel open, it isn't the last window: no SDL_EVENT_QUIT comes */
-			if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) g_requestMacOff = true;
+			if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) executeAction(UIAction::PowerOff);
 			ImGui_ImplSDL3_ProcessEvent(&event);
 
 #if !defined(__APPLE__)
@@ -352,6 +353,7 @@ void ImGuiBackend::runLoop()
 		}
 
 		pollOtherMacs();
+		shell_->setPanelInFront(panel_.hasFocus());
 		drawWindowedState();
 		if (const auto saved = panel_.update()) applyNow(*saved);
 	}
@@ -430,6 +432,9 @@ void ImGuiBackend::drawWindowedState()
 		glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+	if (!panel_.isOpen())
+		if (const std::string shot = UiScript::get().takeShot(); !shot.empty())
+			SaveFrame(shot, displayW, displayH);
 	SDL_GL_SwapWindow(window_);
 
 	/* Only now, as it can open a box */
@@ -438,7 +443,7 @@ void ImGuiBackend::drawWindowedState()
 	if (std::exchange(pendingEdit_, false)) editMac();
 }
 
-void ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
+bool ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
 {
 	/* The release of the overlay key goes to the box */
 	if (overlayMode_ == OverlayMode::Peek) overlayMode_ = OverlayMode::Hidden;
@@ -449,10 +454,11 @@ void ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
 			if (disk.driveNo == driveNo) question += '"' + disk.name + '"';
 		question += " since it was inserted will be lost when you close this Mac, and so will "
 					"everything it writes from now on.\n\nThe disk image stays as it was.";
-		if (!confirm("Discard the changes to this disk?", question.c_str(), "Discard")) return;
+		if (!confirm("Discard the changes to this disk?", question.c_str(), "Discard")) return false;
 	}
-	if (const std::string reason = SetKeepsChanges(driveNo, keep); !reason.empty())
-		showMessageBox("Keep changes", reason.c_str());
+	const std::string reason = SetKeepsChanges(driveNo, keep);
+	if (!reason.empty()) showMessageBox("Keep changes", reason.c_str());
+	return reason.empty();
 }
 
 void ImGuiBackend::drawFullscreenState()
@@ -468,7 +474,11 @@ void ImGuiBackend::startDroppedMac(const char *macPath)
 	if (const auto processID = RunningMac(macPath))
 		AskMac(*processID, MacRequest::Show);
 	else
-		starting_.push_back(StartingMac::start(macPath, {}));
+	{
+		const std::string &userDir = GetLaunchConfig().userDir;
+		const std::vector<std::string> options = {"--userdir=" + userDir};
+		starting_.push_back(StartingMac::start(macPath, userDir.empty() ? std::vector<std::string>{} : options));
+	}
 }
 
 void ImGuiBackend::pollOtherMacs()
@@ -514,6 +524,7 @@ void ImGuiBackend::followScript()
 	if (action == "keep") executeAction(UIAction::KeepTemplate);
 	if (action == "restart") executeAction(UIAction::Reboot);
 	if (action == "panel") executeAction(UIAction::EditMac);
+	if (action == "overlay") overlayMode_ = OverlayMode::Sticky;
 }
 
 /* Each Mac is a process, so it has its own icon there */
@@ -579,21 +590,30 @@ void ImGuiBackend::applyNow(const RunningPanel::Saved &saved)
 	const auto speedOf = [](const MacFileEntry &entry) { return entry.speed.value_or(EmulatorConfig{}.speed); };
 	if (speedOf(saved.after) != speedOf(saved.before)) g_speed = speedOf(saved.after);
 
-	for (const MacDrive &drive : saved.after.drives)
+	MacFileEntry done = saved.after;
+	for (MacDrive &drive : done.drives)
 	{
-		const std::string path = ResolveMacPath(DataDir(), drive.image, saved.after.folder);
+		const std::string path = ResolveMacPath(DataDir(), drive.image, done.folder);
 		const auto mounted = MountedDisks();
 		const auto disk = std::ranges::find(mounted, path, &MountedDisk::path);
-		const bool isNew = !std::ranges::contains(saved.before.drives, drive.image, &MacDrive::image);
-		if (disk != mounted.end())
+		const auto before = std::ranges::find(saved.before.drives, drive.image, &MacDrive::image);
+		const bool isNew = before == saved.before.drives.end();
+		if (isNew && disk == mounted.end())
 		{
-			if (disk->keepsChanges != drive.keepChanges) keepChanges(disk->driveNo, drive.keepChanges);
+			if (!drive.keepChanges) SetDiscardDisk(path);
+			shell_->insertDiskOrRom(path.c_str(), false);
 			continue;
 		}
-		if (!isNew) continue; // the Mac ejected it
-		if (!drive.keepChanges) SetDiscardDisk(path);
-		shell_->insertDiskOrRom(path.c_str(), false);
+		/* Only what was changed in the panel: --discard-disks isn't in the file */
+		const bool isChanged = isNew || before->keepChanges != drive.keepChanges;
+		const bool isMounted = disk != mounted.end(); // or the Mac ejected it
+		if (!isChanged || !isMounted || disk->keepsChanges == drive.keepChanges) continue;
+		if (!keepChanges(disk->driveNo, drive.keepChanges)) drive.keepChanges = !drive.keepChanges;
 	}
+	/* After a refusal, or Cancel, the file must not say otherwise */
+	if (done.drives == saved.after.drives) return;
+	if (const std::string problem = WriteMacFile(saved.after, done); !problem.empty())
+		showMessageBox("Edit", problem.c_str());
 }
 
 /* ── State transitions ───────────────────────────────── */
@@ -917,7 +937,7 @@ void ImGuiBackend::executeAction(UIAction action)
 			overlayMode_ = OverlayMode::Hidden;
 			break;
 		case UIAction::PowerOff:
-			g_requestMacOff = true;
+			g_requestMacOff = panel_.canClose();
 			break;
 		case UIAction::Interrupt:
 			g_wantMacInterrupt = true;
@@ -1383,19 +1403,11 @@ void ImGuiBackend::clearScreen()
 
 void ImGuiBackend::showCursor()
 {
-	if (cursorHidden_)
-	{
-		SDL_ShowCursor();
-		cursorHidden_ = false;
-	}
+	if (!SDL_CursorVisible()) SDL_ShowCursor();
 }
 void ImGuiBackend::hideCursor()
 {
-	if (!cursorHidden_)
-	{
-		SDL_HideCursor();
-		cursorHidden_ = true;
-	}
+	if (SDL_CursorVisible()) SDL_HideCursor(); // the panel may have shown it
 }
 
 void ImGuiBackend::setMouseGrab(bool grab)

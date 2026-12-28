@@ -122,7 +122,8 @@ bool MachineEdit::isChanged() const
 
 std::string MachineEdit::nameProblem() const
 {
-	return isPlainFile() ? "" : WhyNotAMachineName(name);
+	/* The Finder allows more than we do: such a name can stay */
+	return isPlainFile() || (name == originalName_ && !isNew()) ? "" : WhyNotAMachineName(name);
 }
 
 /* ── Model, memory and screen ─────────────────────────── */
@@ -269,7 +270,18 @@ std::string MachineEdit::whyNotInADrive(const std::string &path) const
 {
 	if (isUsed(path)) return Quoted(path) + " is already in this Mac.";
 	if (entry_.drives.size() >= kMostDrives) return "The six drives of this Mac have a disk.";
+	if (look(path).size == 0) return Quoted(path) + " is empty, or can't be read.";
 	return {};
+}
+
+std::string MachineEdit::whyNotADisc(const std::string &path) const
+{
+	if (isUsed(path)) return Quoted(path) + " is already in this Mac.";
+	const storage::ImageInfo disc = look(path);
+	if (disc.size == 0) return Quoted(path) + " is empty, or can't be read.";
+	if (disc.kind != ImageKind::RawCdrom) return {};
+	return Quoted(path) + " is a raw image, with blocks of 2352 bytes. Convert it to an ISO image, with blocks "
+						  "of 2048 bytes.";
 }
 
 std::string MachineEdit::addDrive(const std::string &path)
@@ -285,6 +297,7 @@ std::string MachineEdit::addImage(const std::string &path)
 {
 	const ImageKind kind = look(path).kind;
 	using Type = MacScsiDevice::Type;
+	if (kind == ImageKind::RawCdrom) return whyNotADisc(path);
 	if (hasScsi() && kind == ImageKind::Cdrom)
 	{
 		/* In the drive that is there, if it is empty */
@@ -363,10 +376,19 @@ int MachineEdit::freeId(int wanted) const
 	return -1;
 }
 
+std::string MachineEdit::whyNotAtId(int id) const
+{
+	if (!hasScsi()) return "This Mac has no SCSI.";
+	if (id < 0) return "All the SCSI IDs of this Mac are taken.";
+	return entry_.scsi.at(id) ? "SCSI ID " + std::to_string(id) + " is taken." : "";
+}
+
 std::string MachineEdit::addScsi(int id, MacScsiDevice::Type type, const std::string &path)
 {
-	if (id < 0) return "All the SCSI IDs of this Mac are taken.";
+	if (std::string problem = whyNotAtId(id); !problem.empty()) return problem;
 	if (!path.empty() && isUsed(path)) return Quoted(path) + " is already in this Mac.";
+	if (type == MacScsiDevice::Type::Cdrom && !path.empty())
+		if (std::string problem = whyNotADisc(path); !problem.empty()) return problem;
 	if (type == MacScsiDevice::Type::Disk)
 	{
 		const ImageKind kind = look(path).kind;
@@ -375,13 +397,16 @@ std::string MachineEdit::addScsi(int id, MacScsiDevice::Type type, const std::st
 		if (kind != ImageKind::HardDisk && kind != ImageKind::BlankDisk)
 			return Quoted(path) + " doesn't look like the hard disk of a Mac.";
 	}
-	entry_.scsi[id] = MacScsiDevice{type, path.empty() ? "" : portable(path), true};
-	return {};
+	/* A Mac can't start with a hard disk that is locked, unless it forgets the changes */
+	const bool isLocked = type == MacScsiDevice::Type::Disk && !look(path).canWrite;
+	entry_.scsi[id] = MacScsiDevice{type, path.empty() ? "" : portable(path), !isLocked};
+	if (!isLocked) return {};
+	return Quoted(path) + " is read-only, so what the Mac writes to it is forgotten when you close it.";
 }
 
 std::string MachineEdit::addNewHardDisk(int id, uint64_t size)
 {
-	if (id < 0) return "All the SCSI IDs of this Mac are taken.";
+	if (std::string problem = whyNotAtId(id); !problem.empty()) return problem;
 	const std::string image = nameNewImage("Hard disk");
 	newImages_[image] = size;
 	entry_.scsi[id] = MacScsiDevice{MacScsiDevice::Type::Disk, image, true};
@@ -390,8 +415,12 @@ std::string MachineEdit::addNewHardDisk(int id, uint64_t size)
 
 std::string MachineEdit::setDisc(int id, const std::string &path)
 {
-	if (!path.empty() && isUsed(path)) return Quoted(path) + " is already in this Mac.";
-	entry_.scsi.at(id)->image = path.empty() ? "" : portable(path);
+	auto &drive = entry_.scsi.at(id);
+	if (!drive || drive->type != MacScsiDevice::Type::Cdrom)
+		return "There is no CD-ROM drive at SCSI ID " + std::to_string(id) + " any more.";
+	if (!path.empty())
+		if (std::string problem = whyNotADisc(path); !problem.empty()) return problem;
+	drive->image = path.empty() ? "" : portable(path);
 	return {};
 }
 
@@ -466,6 +495,19 @@ std::string MachineEdit::setNetwork(NetworkChoice choice)
 	return note;
 }
 
+std::string MachineEdit::addCard(int id)
+{
+	const NetworkChoice before = network();
+	if (std::string problem = whyNotAtId(id); !problem.empty()) return problem;
+	(void)setNetwork(NetworkChoice::Off);
+	(void)addScsi(id, MacScsiDevice::Type::DaynaPort);
+	if (before == NetworkChoice::Off || before == NetworkChoice::Card) return {};
+	const std::string old = before == NetworkChoice::Slip		? "SLIP"
+							: before == NetworkChoice::Ethernet ? "maxivmac's Ethernet"
+																: "the other adapters";
+	return "It replaces " + old + ": a Mac uses one network adapter at a time.";
+}
+
 static std::optional<uint16_t> PortIn(const std::string &text)
 {
 	uint16_t port = 0;
@@ -534,7 +576,7 @@ std::expected<std::string, std::string> MachineEdit::save()
 	if (fs::is_directory(*path, ec)) entry_.folder = *path;
 	entry_.name = originalName_ = name;
 	std::string problem = entry_.folder.empty() ? "" : createImages(entry_.folder);
-	if (problem.empty()) problem = WriteMacFile(entry_);
+	if (problem.empty()) problem = WriteMacFile(original_, entry_);
 	if (!problem.empty()) return std::unexpected(problem);
 	newImages_.clear();
 	return path;

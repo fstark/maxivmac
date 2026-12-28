@@ -27,6 +27,8 @@ outlines what can be clicked.
 - **An orange light** on a SCSI device means that something can go wrong. Click it to read what.
 - **"Forgets"** on a disk: what the Mac writes to it is lost when you close it.
 - **Removing** a disk never deletes its file.
+- **An edit made in a text editor meanwhile stays,** except for what you changed in the panel too. A file with a mistake is
+  never replaced: the panel says what to correct.
 - **Nothing is written before Save**, or before **Create** for a new Mac, not even its empty disks.
 - **Values written by hand** that the panel doesn't offer, such as 8 MB in a Plus, are shown and stay until you change them.
 
@@ -40,6 +42,8 @@ outlines what can be clicked.
 
 The panel shows the Mac as it is now. Saving therefore also saves the speed and the disk settings that you changed in the
 overlay.
+
+The Mac keeps running while you use the panel.
 
 It can't be renamed while it is on, because that renames its folder.
 

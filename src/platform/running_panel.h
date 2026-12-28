@@ -20,6 +20,9 @@ public:
 	std::string open(MachineEdit edit);
 	void close();
 	bool isOpen() const { return panel_.has_value(); }
+	bool hasFocus() const { return isOpen() && SDL_GetKeyboardFocus() == window_.sdl(); }
+	// Asks if something isn't saved
+	bool canClose();
 
 	// True if it was for this window
 	bool handleEvent(const SDL_Event &event);

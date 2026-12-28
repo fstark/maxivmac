@@ -302,6 +302,7 @@ void LauncherApp::handleEvents()
 void LauncherApp::drawFrame()
 {
 	UiScript &script = UiScript::get();
+	window_.prepare(ui_);
 	window_.beginFrame();
 	script.nextFrame();
 	if (script.wantsQuit()) isDone_ = true;
@@ -328,7 +329,6 @@ int LauncherApp::run()
 		return kExitCannotStart;
 	}
 	if (UiScript::get().isActive()) SetTrash(UserDataDir() + "/trash");
-	window_.with([this] { ui_.loadFonts(window_.scale()); });
 	scan();
 	selectLastUsed();
 	while (!isDone_)

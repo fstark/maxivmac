@@ -3,6 +3,7 @@
 */
 
 #include "platform/running_panel.h"
+#include "config/mac_file.h"
 #include "platform/ui_script.h"
 
 #include <utility>
@@ -20,7 +21,6 @@ std::string RunningPanel::open(MachineEdit edit)
 											 static_cast<int>(desk::kHeight), isScripted);
 	if (!problem.empty()) return "The panel can't be opened: " + problem + ".";
 	ui_ = {};
-	window_.with([this] { ui_.loadFonts(window_.scale()); });
 	before_ = edit.entry();
 	panel_.emplace(std::move(edit), true);
 	return {};
@@ -32,18 +32,25 @@ void RunningPanel::close()
 	window_.close();
 }
 
+bool RunningPanel::canClose()
+{
+	return !isOpen() || !panel_->edit().isChanged() ||
+		   AskBox(window_.sdl(), "Close the panel without saving?", "Your changes will be lost.", "Close");
+}
+
 bool RunningPanel::handleEvent(const SDL_Event &event)
 {
 	if (!isOpen() || SDL_GetWindowFromEvent(&event) != window_.sdl()) return false;
 	if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
 	{
-		const bool canClose = !panel_->edit().isChanged() ||
-							  AskBox(window_.sdl(), "Close without saving?", "Your changes will be lost.", "Close");
-		if (canClose) close();
+		if (canClose()) close();
 		return true;
 	}
+	/* Another Mac: it starts, as when it is dropped on the window of this one */
+	const bool isDrop = event.type == SDL_EVENT_DROP_FILE && event.drop.data;
+	if (isDrop && IsMachinePath(event.drop.data)) return false;
 	window_.handleEvent(event);
-	if (event.type == SDL_EVENT_DROP_FILE && event.drop.data)
+	if (isDrop)
 		panel_->drop(ui_, event.drop.data, event.drop.x, event.drop.y);
 	return true;
 }
@@ -56,6 +63,7 @@ std::optional<RunningPanel::Saved> RunningPanel::update()
 	lastFrame_ = SDL_GetTicks();
 
 	UiScript &script = UiScript::get();
+	window_.prepare(ui_);
 	window_.beginFrame();
 	script.nextFrame();
 	if (std::string shot = script.takeShot(); !shot.empty()) window_.capture(std::move(shot));

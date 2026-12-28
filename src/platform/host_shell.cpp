@@ -17,7 +17,8 @@ std::string MoveToTrash(const std::string &path)
 	SHFILEOPSTRUCTW op = {};
 	op.wFunc = FO_DELETE;
 	op.pFrom = from.c_str();
-	op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+	/* It asks before deleting for good what the Recycle Bin can't take */
+	op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_NOERRORUI;
 	const int error = SHFileOperationW(&op);
 	if (error == 0 && !op.fAnyOperationsAborted) return {};
 	return "Windows refused, with error " + std::to_string(error);

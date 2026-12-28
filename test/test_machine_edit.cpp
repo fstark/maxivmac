@@ -207,6 +207,46 @@ TEST_CASE("machine edit: network")
 	CHECK(several.network() == NetworkChoice::Several);
 }
 
+TEST_CASE("machine edit: a card replaces another adapter, and says so")
+{
+	MachineEdit edit(Parsed(R"({ "model": "II", "modemPort": "slip" })"));
+	CHECK(edit.addCard(2).contains("SLIP"));
+	CHECK(edit.network() == NetworkChoice::Card);
+	CHECK(edit.cardId() == 2);
+	CHECK(edit.addScsi(2, Type::Cdrom).contains("taken"));
+	CHECK(edit.setDisc(5, "").contains("no CD-ROM drive"));
+}
+
+TEST_CASE("machine edit: images that would keep the Mac from starting")
+{
+	const Place place;
+	MachineEdit edit(Parsed(R"({ "model": "II", "scsi": { "3": { "type": "cdrom" } } })"));
+	const fs::path empty = place.make("empty.img", 0, {});
+	const fs::path raw = place.make("raw.bin", 2352, {{1, Bytes(10, 0xFF)}});
+	CHECK(edit.addImage(empty.string()).contains("is empty"));
+	CHECK(edit.setDisc(3, empty.string()).contains("is empty"));
+	CHECK(edit.setDisc(3, raw.string()).contains("raw image"));
+	CHECK(edit.addImage(raw.string()).contains("raw image"));
+	CHECK(edit.entry().drives.empty());
+	CHECK(edit.entry().scsi[3]->image.empty());
+
+	fs::permissions(place.hardDisk, fs::perms::owner_read);
+	CHECK(edit.addImage(place.hardDisk.string()).contains("read-only"));
+	fs::permissions(place.hardDisk, fs::perms::owner_all);
+	CHECK_FALSE(edit.entry().scsi[6]->keepChanges);
+}
+
+TEST_CASE("machine edit: a name from the Finder that we wouldn't give")
+{
+	MacFileEntry entry = Parsed(R"({ "model": "Plus" })");
+	entry.name = "What?";
+	entry.folder = "What?.mac";
+	MachineEdit edit(entry);
+	CHECK(edit.nameProblem().empty());
+	edit.name = "Who?";
+	CHECK_FALSE(edit.nameProblem().empty());
+}
+
 TEST_CASE("machine edit: a new machine only exists once it is saved")
 {
 	const Place place;

@@ -1444,6 +1444,14 @@ TEST_CASE("COW: to a copy of the image, refused")
 		WriteWhole(copy, Bytes(kPiece, 1));
 		CHECK_FALSE(cow->moveToCopy(copy));
 	}
+#ifndef _WIN32 // where an open image can't be replaced
+	SUBCASE("the image was replaced, so the copy is of another one")
+	{
+		fs::rename(disk.image, disk.folder.path / "old.img");
+		fs::copy_file(copy, disk.image);
+		CHECK(cow->moveToCopy(copy).error().kind == Kind::OriginalChanged);
+	}
+#endif
 	SUBCASE("the header can't be written")
 	{
 		const auto interruption = Interruption::fullDisk(disk.cows);

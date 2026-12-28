@@ -158,7 +158,6 @@ private:
 	float emuViewH_ = 0;
 	bool relativeMouseMode_ = false;
 	bool emuViewportHovered_ = false;
-	bool cursorHidden_ = false;
 	TextureFilter textureFilter_ = TextureFilter::Linear;
 	ScalingMode scalingMode_ = ScalingMode::PixelPerfect;
 	std::unique_ptr<RenderEffect> effect_;
@@ -223,7 +222,7 @@ private:
 	void openFileDialog();
 	void mountToolDisk();
 	void keepTemplate();
-	void keepChanges(DriveIndex driveNo, bool keep);
+	bool keepChanges(DriveIndex driveNo, bool keep);
 	void toggleZoom();
 
 	/* Snap window to nearest integer scale that fits the display.

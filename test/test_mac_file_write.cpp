@@ -5,6 +5,7 @@
 #include "doctest/doctest.h"
 #include "config/mac_file_write.h"
 #include "core/speed.h"
+#include "storage_test_utils.h"
 
 #include <filesystem>
 #include <utility>
@@ -108,6 +109,56 @@ TEST_CASE("Writing a .mac file: every setting comes back")
 	CHECK(MacFileText(MacFileText("", back), entry) == "{\n  \"format\": 1,\n  \"model\": \"Plus\"\n}\n");
 }
 
+TEST_CASE("Writing a .mac file: what was edited elsewhere meanwhile stays")
+{
+	const MacFileEntry before = Parsed(R"({ "model": "Plus", "drives": [ { "image": "a.hfs" } ] })");
+	MacFileEntry after = before;
+	after.speed = kMaxSpeed;
+	const std::string now = R"({ "model": "SE", "memory": "2M", "drives": [ { "image": "b.hfs" } ] })";
+	const MacFileEntry saved = Parsed(MacFileText(now, before, after));
+	CHECK(saved.speed == kMaxSpeed);
+	CHECK(saved.model == MacModel::SE);
+	CHECK(saved.ramOverrideMB == 2);
+	CHECK(saved.drives[0].image == "b.hfs");
+}
+
+TEST_CASE("Writing a .mac file: fields we don't know, in ports and CD-ROM drives")
+{
+	const std::string text = R"({ "model": "II", "scsi": { "3": { "type": "cdrom", "image": "a.iso", "x": 1 } },
+		"network": { "forwardedPorts": [ { "host": 8080, "guest": "10.0.2.15:80", "comment": "web" } ] } })";
+	MacFileEntry entry = Parsed(text);
+	entry.scsi[3]->image = "b.iso";
+	entry.ethernet = true;
+	const std::string written = MacFileText(text, entry);
+	CHECK(written.contains(R"("comment": "web")"));
+	CHECK(written.contains(R"({ "type": "cdrom", "image": "b.iso", "x": 1 })"));
+}
+
+TEST_CASE("Writing a .mac file: refused if something would be lost")
+{
+	const storage_test::TempFolder folder("mac_file_write");
+	const std::filesystem::path machine = folder.path / "A.mac", json = machine / "machine.json";
+	std::filesystem::create_directories(machine);
+	const auto write = [&json](const std::string &text)
+	{ storage_test::WriteWhole(json, {text.begin(), text.end()}); };
+	write(R"({ "model": "Plus" })");
+	MacFileEntry before;
+	std::string error;
+	REQUIRE(ParseMacFile(machine.string(), before, error));
+	MacFileEntry after = before;
+	after.speed = kMaxSpeed;
+
+	const std::string mistake = R"({ "model": "Plus" "notes": "mine" })";
+	write(mistake);
+	CHECK(WriteMacFile(before, after).contains("mistake"));
+	const auto kept = storage_test::ReadWhole(json);
+	CHECK(std::string(kept.begin(), kept.end()) == mistake);
+
+	std::filesystem::rename(machine, folder.path / "B.mac");
+	CHECK(WriteMacFile(before, after).contains("renamed"));
+	CHECK_FALSE(std::filesystem::exists(machine));
+}
+
 TEST_CASE("A plain file, for a folder")
 {
 	MacFileEntry entry;
@@ -120,5 +171,6 @@ TEST_CASE("A plain file, for a folder")
 	CHECK(back.name == "test"); // of its path
 	CHECK(back.drives[0].image == (std::filesystem::current_path() / "a.hfs").string());
 	CHECK(back.drives[1].image == "@b.hfs");
-	CHECK(back.sharedDirs[0] == "/c");
+	// On Windows, it gets the letter of the current drive
+	CHECK(back.sharedDirs[0] == std::filesystem::absolute("/c").string());
 }

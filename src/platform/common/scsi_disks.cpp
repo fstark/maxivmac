@@ -71,7 +71,7 @@ static std::string WhyNotAScsiDisk(const DiskImage &image)
 	/* Apple's driver never asks whether a disk is locked: the Mac would seem to write to it,
 	   and lose everything */
 	if (isDisk && image.isReadOnly())
-		return "the file is read-only. Make it writable, or don't keep the changes to it (--discard-disks)";
+		return "the file is read-only. Make it writable, or don't keep what the Mac writes to it";
 	if (isDisk) return {};
 	if (signatureAt(1024) == kHfs)
 		return "it is a volume, without the partitions and the driver of a hard disk. Make a "

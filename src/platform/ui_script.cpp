@@ -102,6 +102,8 @@ void UiScript::run(const Command &command)
 		isFound_ = false;
 		hovered_.clear();
 	}
+	else if (verb == "pointer")
+		hasPointer_ = true;
 	else if (verb == "type")
 		ImGui::GetIO().AddInputCharactersUTF8(argument.c_str());
 	else if (verb == "key")
@@ -131,13 +133,25 @@ void UiScript::run(const Command &command)
 		fail("unknown command \"" + verb + '"');
 }
 
-UiScript::Mouse UiScript::mouseOn(std::string_view name)
+/* ImGui gives one of these to each of the next frames */
+static void ClickAt(float x, float y)
+{
+	ImGuiIO &io = ImGui::GetIO();
+	io.AddMousePosEvent(x, y);
+	io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+	io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+}
+
+UiScript::Mouse UiScript::mouseOn(std::string_view name, float x, float y)
 {
 	if (!isActive_) return Mouse::Away;
 	if (pointing_ && pointing_->argument == name && !isFound_)
 	{
 		isFound_ = true;
-		if (pointing_->verb == "click") return Mouse::Clicks;
+		if (pointing_->verb == "click" && hasPointer_)
+			ClickAt(x, y);
+		else if (pointing_->verb == "click")
+			return Mouse::Clicks;
 		if (pointing_->verb == "hover") hovered_ = name;
 	}
 	return !hovered_.empty() && hovered_ == name ? Mouse::Over : Mouse::Away;

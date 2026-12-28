@@ -8,17 +8,14 @@
 
 #pragma once
 
+#include "launcher/machine_lock.h"
+
 #include <chrono>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 /* ── For the process of a Mac ─────────────────────────── */
-
-// Makes this process the one that runs the machine, until it ends.  False if another one
-// does.  A process can only have one machine: another claim gives up the first.
-bool ClaimMachine(const std::string &macPath);
 
 enum class MacRequest
 {
@@ -36,8 +33,6 @@ bool ReportProblem(const std::string &problem);
 
 /* ── For the launcher ─────────────────────────────────── */
 
-// The process that runs the machine, if it is on
-std::optional<int> RunningMac(const std::string &macPath);
 // Asks it, and lets it come to the front
 void AskMac(int processID, MacRequest request);
 

@@ -47,8 +47,10 @@ void MachinePanel::open(Ui &ui, const char *popup, int at)
 void MachinePanel::say(Ui &ui, const std::string &text)
 {
 	if (text.empty()) return;
+	/* Several files can be dropped together */
+	const bool isAdded = ui.isPopupOpen("message") && !note_.empty();
 	if (!ui.isPopupOpen()) ui.openPopup("message");
-	note_ = text;
+	note_ = isAdded ? note_ + "\n\n" + text : text;
 }
 
 /* Something that a click changes */
@@ -157,7 +159,7 @@ void MachinePanel::drawCompact(Ui &ui)
 	Fill(draw, {box.x + 22, box.y + 176, 12, 12}, kCaseLine, 2);
 	Screen(draw, screen, 9, Rgb(0xa3a3a3), 10);
 	/* The screen is on the Mac: what is over it is only over the screen */
-	const bool isOverScreen = !ui.isPopupOpen() && !UiScript::get().isActive() && screen.contains(ImGui::GetMousePos());
+	const bool isOverScreen = !ui.isPopupOpen() && !UiScript::get().hasMouse() && screen.contains(ImGui::GetMousePos());
 	if (!isOverScreen) thing(ui, "Mac", box, 10, "mac");
 	thing(ui, "Monitor", screen, 10, "monitor");
 }
@@ -389,8 +391,11 @@ void MachinePanel::drop(Ui &ui, const std::string &path, float x, float y)
 {
 	SDL_PathInfo info{};
 	if (!SDL_GetPathInfo(path.c_str(), &info)) return;
-	ui.closePopup();
-	note_.clear();
+	if (!ui.isPopupOpen("message"))
+	{
+		ui.closePopup();
+		note_.clear();
+	}
 	if (info.type == SDL_PATHTYPE_DIRECTORY) return say(ui, edit_.addFolder(path));
 	const bool isCd = edit_.look(path).kind == storage::ImageKind::Cdrom;
 	for (int id = 0; edit_.hasDevices() && id <= 6; id++)

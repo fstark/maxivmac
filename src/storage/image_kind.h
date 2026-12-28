@@ -19,6 +19,7 @@ enum class ImageKind
 	HardDisk,	 // with partitions: for SCSI
 	BlankDisk,	 // to format on SCSI
 	Cdrom,
+	RawCdrom, // with blocks of 2352 bytes, that maxivmac can't read
 	Unknown
 };
 
@@ -27,6 +28,7 @@ struct ImageInfo
 	ImageKind kind = ImageKind::Unknown;
 	uint64_t size = 0;
 	bool canStart = false; // a volume with boot blocks
+	bool canWrite = true;  // the file
 };
 
 ImageInfo LookAtImage(const std::filesystem::path &path);

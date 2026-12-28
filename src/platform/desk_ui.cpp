@@ -31,6 +31,7 @@ void Ui::loadFonts(float scale)
 		0,
 	};
 	ImGuiIO &io = ImGui::GetIO();
+	io.Fonts->Clear(); // those of a display with another density
 	for (size_t i = 0; i < std::size(kFonts); i++)
 	{
 		const std::string path =
@@ -51,7 +52,7 @@ void Ui::loadFonts(float scale)
 
 void Ui::begin()
 {
-	hadPopup_ = isPopupOpen();
+	popupBefore_ = popup_;
 	isInPopup_ = false;
 	ImGui::SetNextWindowPos({0, 0});
 	ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
@@ -68,7 +69,7 @@ void Ui::begin()
 
 void Ui::end()
 {
-	if (hadPopup_ && isPopupOpen() && isKeyPressed(ImGuiKey_Escape)) closePopup();
+	if (!popupBefore_.empty() && popup_ == popupBefore_ && isKeyPressed(ImGuiKey_Escape)) closePopup();
 	ImGui::End();
 }
 
@@ -160,10 +161,10 @@ Mouse Ui::area(std::string_view name, const Rect &rect)
 	if (!reacts()) return mouse;
 	if (UiScript::get().isActive())
 	{
-		const auto script = UiScript::get().mouseOn(name);
+		const auto script = UiScript::get().mouseOn(name, rect.x + rect.w / 2, rect.y + rect.h / 2);
 		mouse.isClicked = script == UiScript::Mouse::Clicks;
 		mouse.isOver = script == UiScript::Mouse::Over;
-		return mouse;
+		if (UiScript::get().hasMouse()) return mouse;
 	}
 	mouse.isOver = ImGui::IsMousePosValid() && rect.contains(ImGui::GetMousePos());
 	mouse.isClicked = mouse.isOver && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
@@ -269,7 +270,7 @@ bool Ui::textField(const char *name, const Rect &r, std::string &text, Font font
 	ImGui::PushItemWidth(r.w - 2 * padding);
 	ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1); // the popup already dims it
 	ImGui::BeginDisabled(!reacts());
-	if (mouse.isClicked && UiScript::get().isActive()) ImGui::SetKeyboardFocusHere();
+	if (mouse.isClicked && UiScript::get().hasMouse()) ImGui::SetKeyboardFocusHere();
 	const bool isChanged = ImGui::InputText(
 		(std::string("##") + name).c_str(), text.data(), text.capacity() + 1,
 		ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_AutoSelectAll, GrowText, &text);
@@ -333,7 +334,7 @@ void Ui::popup(std::string_view name, float x, float y, float width, const Conte
 {
 	static constexpr float kPadding = 16, kMargin = 10, kTitleBar = 0;
 	/* The click that opened it was in this frame */
-	if (!hadPopup_ || popup_ != name) return;
+	if (popup_ != name || popupBefore_ != name) return;
 	const auto known = popupHeights_.find(name);
 	const bool isMeasured = known != popupHeights_.end();
 	const float height = (isMeasured ? known->second : 0) + 2 * kPadding;
@@ -352,6 +353,7 @@ void Ui::popup(std::string_view name, float x, float y, float width, const Conte
 	/* Its first frame only measures it */
 	if (!isMeasured) draw_->PushClipRect({0, 0}, {0, 0});
 	isInPopup_ = true;
+	isPopupReady_ = isMeasured;
 	const std::string opened(name);
 	const float used = content(r.x + kPadding, r.y + kPadding, width - 2 * kPadding);
 	isInPopup_ = false;
@@ -359,7 +361,7 @@ void Ui::popup(std::string_view name, float x, float y, float width, const Conte
 	if (popup_ == opened) popupHeights_[opened] = used;
 
 	const bool isOutside = !r.contains(ImGui::GetMousePos());
-	if (!UiScript::get().isActive() && isOutside && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+	if (!UiScript::get().hasMouse() && isMeasured && isOutside && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
 		popup_ == opened)
 		closePopup();
 }

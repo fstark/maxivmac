@@ -4,18 +4,19 @@
 	For the tests, and for the pictures in the docs.  One command per line:
 
 	  click NAME     what has this name in the launcher or the panel
+	  pointer        from now on, "click" moves the real mouse of ImGui and presses its button
 	  hover NAME     the same, with the mouse only over it
 	  expect NAME    fails if nothing has this name
 	  absent NAME    fails if something does
 	  type TEXT      in the field that is edited
 	  key NAME       Enter, Escape, Backspace...
-	  action NAME    in a running Mac: keep, panel, or restart
+	  action NAME    in a running Mac: keep, panel, overlay or restart
 	  macs FILE      the Macs that the launcher starts get this script
 	  choose PATH    in the next file dialog
 	  drop X Y PATH  a file on the window
 	  answer yes|no  to the next question.  Boxes are printed instead of shown.
 	  wait MS
-	  shot PNG       the window as it is now
+	  shot PNG       the window as it is now, or that of the Mac if the panel is closed
 	  quit
 
 	A command that can't be done ends the program with status 1.
@@ -55,8 +56,9 @@ public:
 		Over,
 		Clicks
 	};
-	Mouse mouseOn(std::string_view name);
-	bool hasMouse() const { return isActive_; }
+	Mouse mouseOn(std::string_view name, float x, float y);
+	// Or the mouse is that of ImGui
+	bool hasMouse() const { return isActive_ && !hasPointer_; }
 
 private:
 	struct Command
@@ -67,7 +69,7 @@ private:
 	[[noreturn]] void fail(const std::string &reason);
 	bool isWaiting();
 
-	bool isActive_ = false, wantsQuit_ = false, answer_ = false;
+	bool isActive_ = false, wantsQuit_ = false, answer_ = false, hasPointer_ = false;
 	std::deque<Command> commands_;
 	std::optional<Command> pointing_; // click, hover, expect or absent
 	int pointingFrames_ = 0;

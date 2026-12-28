@@ -65,7 +65,7 @@ static MachineTexture Upload(const Pixels &pixels)
 const MachineTexture &MachineTextures::get(const MacFileEntry &entry, int size, float scale)
 {
 	Known &known = known_[entry.filePath + "\n" + std::to_string(size)];
-	std::string state = StateOf(entry);
+	std::string state = StateOf(entry) + std::format(" {}", scale);
 	if (known.state == state) return known.texture;
 	const auto old = static_cast<GLuint>(known.texture.id);
 	if (old) glDeleteTextures(1, &old);

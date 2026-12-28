@@ -11,6 +11,13 @@
 #include <string>
 
 struct ImGuiContext;
+namespace desk
+{
+class Ui;
+}
+
+// What was drawn in the current GL context, as a PNG.  Before the buffers are swapped.
+void SaveFrame(const std::string &path, int width, int height);
 
 class DeskWindow
 {
@@ -32,6 +39,8 @@ public:
 
 	// Something for the contexts of the window, outside a frame
 	void with(const std::function<void()> &action);
+	// Before each frame: loads the fonts, again if the window went to another kind of display
+	void prepare(desk::Ui &ui);
 
 	// Between the first two, input can be added.  What is drawn comes after the second.  The
 	// contexts of the caller come back at the end.
@@ -44,12 +53,12 @@ public:
 private:
 	void enter();
 	void leave();
-	void saveCapture(int width, int height);
 
 	SDL_Window *window_ = nullptr;
 	SDL_GLContext gl_ = nullptr;
 	ImGuiContext *imgui_ = nullptr;
 	std::string capturePath_;
+	float fontScale_ = 0;
 
 	SDL_Window *otherWindow_ = nullptr;
 	SDL_GLContext otherGl_ = nullptr;

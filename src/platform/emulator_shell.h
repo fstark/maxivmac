@@ -60,6 +60,8 @@ public:
 
 	/* --- Query --- */
 	bool shouldQuit() const;
+	// The edit panel of this Mac is no reason to stop it, as another program can be
+	void setPanelInFront(bool isInFront) { isPanelInFront_ = isInFront; }
 	bool isSpeedStopped() const;
 
 	/* --- Framebuffer --- */
@@ -121,6 +123,7 @@ private:
 
 	/* --- Background/speed state --- */
 	bool backgroundFlag_ = false;
+	bool isPanelInFront_ = false;
 	bool trueBackgroundFlag_ = false;
 	bool curSpeedStopped_ = true;
 

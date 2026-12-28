@@ -527,7 +527,6 @@ TEST_CASE("Disk I/O: what the Mac did with a template is kept in a copy")
 	SetDiscardDisks(true);
 	REQUIRE(drives.insert(from / "disk.img"));
 	REQUIRE(drives.insert(drives.image)); // elsewhere: it stays as it is
-	SetDiscardDisks(false);
 	CHECK(Write(0, 0, Pattern(512, 2)) == tMacErr::noErr);
 	CHECK(MoveDisksToCopy(from.string(), to.string()).problem.empty());
 	CHECK(MountedDisks()[0].keepsChanges);
@@ -540,6 +539,7 @@ TEST_CASE("Disk I/O: what the Mac did with a template is kept in a copy")
 	CHECK(Read(0, 0, 512) == Pattern(512, 2));
 	CHECK(Write(0, 1024, Pattern(512, 4)) == tMacErr::noErr);
 	UnInitDrives();
+	SetDiscardDisks(false);
 
 	Bytes expected = Pattern(kDiskSize, 1);
 	for (int i = 0; i < 3; i++)

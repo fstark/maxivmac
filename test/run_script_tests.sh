@@ -2074,7 +2074,7 @@ t_panel() {
 		click Macintosh 512Ke
 		wait 100
 		key Escape
-		absent SCSI 6
+		absent SCSI 3
 		click Save
 		wait 300
 		click New Mac
@@ -2094,6 +2094,122 @@ t_panel() {
 	end
 }
 run panel t_panel
+
+# With the mouse of ImGui: a popup that another one opens doesn't take the same click
+t_panel_mouse() {
+	begin panel_mouse short no-disk
+	mac="$T/user/macs/A.mac"
+	mkdir -p "$mac"
+	echo '{"model": "Plus"}' >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_mouse.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		pointer
+		click Edit
+		wait 200
+		click Monitor
+		wait 200
+		click Another size…
+		wait 200
+		click Width
+		wait 200
+		type 800
+		click Height
+		wait 200
+		type 600
+		click Use this size
+		wait 200
+		absent Use this size
+		click Add a SCSI device
+		wait 200
+		click New empty hard disk…
+		wait 200
+		click 160 MB
+		wait 200
+		key Escape
+		wait 200
+		click Network
+		wait 200
+		click SLIP
+		wait 200
+		click Forward a port…
+		wait 200
+		click Port of this computer
+		wait 200
+		type 8080
+		click leads to port of the Mac
+		wait 200
+		type 80
+		click Forward it
+		wait 200
+		key Escape
+		wait 200
+		click Save
+		wait 300
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '"width": 800, "height": 600' "$mac/machine.json"
+	expect_out '"host": 8080' "$mac/machine.json"
+	expect_out '"6": { "type": "disk"' "$mac/machine.json"
+	size=$(wc -c <"$mac/disks/Hard disk.img" | tr -d ' ')
+	[ "$size" = 167772160 ] || fail "the hard disk has $size bytes"
+	end
+}
+run panel_mouse t_panel_mouse
+
+# --discard-disks isn't in the file: saving the speed doesn't change what is kept
+t_panel_discard() {
+	begin panel_discard short
+	mac="$T/user/macs/My Mac.mac"
+	mkdir -p "$mac"
+	printf '{"model": "Plus", "drives": [{"image": "%s"}]}\n' "$IMAGE" >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_discard.skipped"
+		return
+	fi
+	printf '%s\n' 'wait 1000' 'action panel' 'wait 300' 'click Speed' 'wait 100' 'click 32×' 'key Escape' \
+		'click Save' 'wait 100000' >"$T/ui.txt"
+	printf 'wait text "Special" 300s\nwait for 60s\nexit 0\n' >"$T/s.dbg"
+	"$EMU" --silent --discard-disks --userdir="$T/user" --ui-script="$T/ui.txt" --dbg-script="$T/s.dbg" \
+		--time-limit=60 "$mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '"speed": "32x"' "$mac/machine.json"
+	expect_untouched
+	end
+}
+run panel_discard t_panel_discard
+
+# Cancel in the question: this run keeps the changes, so the file must say so
+t_panel_cancel() {
+	begin panel_cancel short
+	mac="$T/user/macs/My Mac.mac"
+	mkdir -p "$mac"
+	printf '{"model": "Plus", "drives": [{"image": "%s"}]}\n' "$IMAGE" >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_cancel.skipped"
+		return
+	fi
+	printf '%s\n' 'wait 1000' 'action panel' 'wait 300' 'click disk.hfs' 'wait 100' \
+		'click Keep what the Mac writes' 'key Escape' 'answer no' 'click Save' 'wait 1000' 'quit' >"$T/ui.txt"
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" "$mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out "question: Discard the changes"
+	! grep -q '"keepChanges": false' "$mac/machine.json" || fail "the file says that changes are lost"
+	end
+}
+run panel_cancel t_panel_cancel
 
 # The panel of a Mac that is on: the floppy it creates is inserted at once
 t_panel_running() {

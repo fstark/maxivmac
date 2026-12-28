@@ -523,7 +523,8 @@ void EmulatorShell::processSavedTasks()
 		}
 	}
 
-	if (curSpeedStopped_ != (g_speedStopped || (backgroundFlag_ && !g_runInBackground)))
+	const bool stopsBehind = !g_runInBackground && !isPanelInFront_;
+	if (curSpeedStopped_ != (g_speedStopped || (backgroundFlag_ && stopsBehind)))
 	{
 		curSpeedStopped_ = !curSpeedStopped_;
 		if (curSpeedStopped_)

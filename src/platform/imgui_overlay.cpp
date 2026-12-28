@@ -272,7 +272,7 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 
 void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks, ImGuiBackend *backend)
 {
-	ImGui::SeparatorText("Disks");
+	ImGui::SeparatorText("This Mac");
 	const bool isTemplate = IsTryingTemplate();
 	if (isTemplate)
 	{
