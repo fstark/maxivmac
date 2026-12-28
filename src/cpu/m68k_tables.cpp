@@ -456,7 +456,7 @@ static bool CheckValidAddrMode(WorkR *p, uint8_t m, uint8_t r, uint8_t v, bool s
 	return IsOk;
 }
 
-static uint8_t LeaPeaEACalcCyc(WorkR *p, uint8_t m, uint8_t r)
+static uint16_t LeaPeaEACalcCyc(WorkR *p, uint8_t m, uint8_t r)
 {
 	uint16_t v;
 

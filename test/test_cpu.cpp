@@ -192,6 +192,22 @@ public:
 		return resume(end);
 	}
 
+	/* How long an instruction takes on average, in clocks: how often does it run in 8000? */
+	double clocks(uint32_t d0, std::initializer_list<uint16_t> code)
+	{
+		begin().setD(0, d0).setA(0, kData).setA(7, 0x1F000);
+		const uint32_t start = pc_;
+		while (pc_ < kData - 16)
+			op(code);
+		ipl_ = 0;
+		m68k_reset();
+		while (m68k_getPC_public() < start)
+			m68k_go_nCycles(1);
+		const uint32_t from = m68k_getPC_public();
+		m68k_go_nCycles(8000 * kCycleScale);
+		return 8000.0 * 2 * code.size() / (m68k_getPC_public() - from);
+	}
+
 	/* Change the interrupt level, as the VIA does, then run on */
 	Result interrupt(uint8_t level)
 	{
@@ -1245,6 +1261,53 @@ TEST_CASE("cpu: CALLM and RTM refuse what they don't know, or what no Mac can gr
 		CHECK(r.exception == 14);
 		CHECK(r.a[7] == 0x1F00 - 8);
 		CHECK(get_vm_long(r.a[7] + 2) == kCode + 6);
+	}
+}
+
+/* ── Timing ───────────────────────────────────────────── */
+
+TEST_CASE("cpu: LEA, PEA, MULU and MULS take the time of a 68000")
+{
+	/* Clocks, words read, and words written: section 8 of the manual of 1993 */
+	const struct
+	{
+		const char *name;
+		uint32_t d0;
+		std::initializer_list<uint16_t> code;
+		int clocks, reads, writes;
+	} cases[] = {
+		{"LEA (A0),A1", 0, {0x43D0}, 4, 1, 0},
+		{"LEA 0(A0),A1", 0, {0x43E8, 0}, 8, 2, 0},
+		{"LEA 0(A0,D0.W),A1", 0, {0x43F0, 0}, 12, 2, 0},
+		{"LEA $0.W,A1", 0, {0x43F8, 0}, 8, 2, 0},
+		{"LEA $0.L,A1", 0, {0x43F9, 0, 0}, 12, 3, 0},
+		{"LEA 0(PC),A1", 0, {0x43FA, 0}, 8, 2, 0},
+		{"LEA 0(PC,D0.W),A1", 0, {0x43FB, 0}, 12, 2, 0},
+		{"PEA (A0)", 0, {0x4850}, 12, 1, 2},
+		{"PEA 0(A0)", 0, {0x4868, 0}, 16, 2, 2},
+		{"PEA 0(A0,D0.W)", 0, {0x4870, 0}, 20, 2, 2},
+		{"PEA $0.W", 0, {0x4878, 0}, 16, 2, 2},
+		{"PEA $0.L", 0, {0x4879, 0, 0}, 20, 3, 2},
+		{"PEA 0(PC)", 0, {0x487A, 0}, 16, 2, 2},
+		{"PEA 0(PC,D0.W)", 0, {0x487B, 0}, 20, 2, 2},
+		{"MULU by 0", 0, {0xC2C0}, 38, 1, 0},
+		{"MULU by $7FFF", 0x7FFF, {0xC2C0}, 38 + 2 * 15, 1, 0},
+		{"MULU by $8000", 0x8000, {0xC2C0}, 38 + 2, 1, 0},
+		{"MULU by $FFFF", 0xFFFFFFFF, {0xC2C0}, 38 + 2 * 16, 1, 0},
+		{"MULS by 0", 0, {0xC3C0}, 38, 1, 0},
+		{"MULS by 1", 1, {0xC3C0}, 38 + 2 * 2, 1, 0},
+		{"MULS by $5555", 0x5555, {0xC3C0}, 38 + 2 * 16, 1, 0},
+		{"MULS by $8000", 0x8000, {0xC3C0}, 38 + 2, 1, 0},
+		{"MULS by -1", 0xFFFFFFFF, {0xC3C0}, 38 + 2, 1, 0},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(c.name);
+		BareMachine m(false);
+		const double waits =
+			static_cast<double>(c.reads * RD_AVG_XTRA_CYC + c.writes * WR_AVG_XTRA_CYC) /
+			kCycleScale;
+		CHECK(m.clocks(c.d0, c.code) == doctest::Approx(c.clocks + waits).epsilon(0.01));
 	}
 }
 

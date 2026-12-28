@@ -6245,18 +6245,8 @@ static void DoCodeMulU()
 	uint32_t dstvalue = *dstp;
 
 	dstvalue = static_cast<uint32_t>(ui5r_FromUWord(dstvalue) * ui5r_FromUWord(srcvalue));
-	{
-		uint32_t v = srcvalue;
-
-		while (v != 0)
-		{
-			if ((v & 1) != 0)
-			{
-				V_MaxCyclesToGo -= (2 * kCycleScale);
-			}
-			v >>= 1;
-		}
-	}
+	/* 2 clocks for each 1 of the source */
+	V_MaxCyclesToGo -= 2 * kCycleScale * std::popcount(static_cast<uint16_t>(srcvalue));
 
 	V_regs.LazyFlagKind = kLazyFlagsTstL;
 	V_regs.LazyFlagArgDst = dstvalue;
@@ -6275,18 +6265,9 @@ static void DoCodeMulS()
 	uint32_t dstvalue = *dstp;
 
 	dstvalue = static_cast<uint32_t>((int32_t)(int16_t)dstvalue * (int32_t)(int16_t)srcvalue);
-	{
-		uint32_t v = (srcvalue << 1);
-
-		while (v != 0)
-		{
-			if ((v & 1) != ((v >> 1) & 1))
-			{
-				V_MaxCyclesToGo -= (2 * kCycleScale);
-			}
-			v >>= 1;
-		}
-	}
+	/* 2 clocks for each 01 or 10 of the source, with a 0 added on its right */
+	V_MaxCyclesToGo -=
+		2 * kCycleScale * std::popcount(static_cast<uint16_t>(srcvalue ^ (srcvalue << 1)));
 
 	V_regs.LazyFlagKind = kLazyFlagsTstL;
 	V_regs.LazyFlagArgDst = dstvalue;
