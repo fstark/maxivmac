@@ -81,7 +81,6 @@ bytes are right too.
 |---|---|---|
 | Plus or SE, 6.0.8, EtherTalk chosen | "Address error" at each restart | A bug of Dayna's driver: it reads through a global that isn't set yet while the Mac starts. [A real SE](https://tinkerdifferent.com/threads/bluescsi-v2-daynaport-wifi.2857/page-8) with the same software crashes at each start too. 7.0.1 is fine |
 | Plus or SE, 6.0.8, MacTCP already loaded | "Could not switch to EtherTalk" | There isn't enough memory for both. 7.0.1 is fine |
-| SE or Mac II, above 1x (the default is 16x), AppleTalk 58 | "Divide by zero" when AppleTalk starts, without the card too | Our emulation: AppleTalk times a loop, but above 1x the Mac's timers stand still during the extra CPU time, so it can measure 0. Use `--speed=1x` |
 
 ### Two adapters in one Mac
 

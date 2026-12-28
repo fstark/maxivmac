@@ -463,16 +463,21 @@ CyclesScaledPerSubTick = CyclesScaledPerTick / 16
 | 2     | `MouseDevice::endTickNotify()`        |
 | 3     | `ScreenDevice::endTickNotify()`       |
 
-### Extra Time (between ticks)
+### Extra time
 
-`ExtraTimeBeginNotify()` / `ExtraTimeEndNotify()` pause/resume VIA timers
-to avoid timer drift during extra emulation cycles between ticks.
+At 16×, a tick has the CPU time of 1×, then 15 times as much again.  The VIA
+timers run through all of it, 16 times slower (`VIABase::setTimerSlowdown`), so
+they still count one tick per tick.  A program that times a loop finds 1/16 of
+the time, as with a real accelerator.
 
-Exception: timer 2 keeps running when it was loaded with a short interval
+At Max, the speed of a tick is only known afterwards: `MaxSpeedTimers` uses the
+average of the last ticks, and makes up for the error in the next one.
+
+Exception: timer 2 isn't slowed down when it was loaded with a short interval
 (`T2C_ShortTime`), because some sound code crashes if too many instructions
-run during it.  See the comment in `src/devices/via_base.h`.  It also keeps
-running until the ROM turns on the 60 Hz interrupt, because ROMs from the SE on
-measure the CPU speed with it at startup (`VIABase::measuringCPU`).
+run during it.  See the comment in `src/devices/via_base.h`.  Nor is it until
+the ROM turns on the 60 Hz interrupt, because ROMs from the SE on measure the
+CPU speed with it at startup (`VIABase::measuringCPU`).
 
 ### Cycle Counting
 

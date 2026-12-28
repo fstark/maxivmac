@@ -154,9 +154,9 @@ preparing a disk for a real Mac, which is the need of Beatrix in
 a Mac II too: see [ETHERNET.md](features/ETHERNET.md#2-the-scsi-card).
 
 **AppleTalk above 1x.** On their SE, starting AppleTalk on the DaynaPORT stops with "divide
-by zero" unless `--speed=1x`. It measures the CPU against a timer that stands still during
-our extra cycles. We have it too, on the SE and Mac II, with AppleTalk 58 and even without the
-card. DEV-18 only covers startup.
+by zero" unless `--speed=1x`. It measures the CPU against a timer that stood still during
+the extra cycles. We had it too, on the SE and Mac II, with AppleTalk 58 and even without the
+card. Fixed since: the timers now run through the whole tick (#90).
 
 **Access to the host, on both sides.** From the Mac, `10.0.2.2` is the host's own
 `127.0.0.1`, so programs in the Mac can reach services meant to be private to the host. It
