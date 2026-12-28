@@ -21,7 +21,14 @@ the data directory (and `--datadir`), restarting from the Finder and with
 `guest reset`, `guest clipboard`, Max speed, `--unthrottled`, `set unthrottled`, `info time`, sound recording, `--disk-cost`, the host clock, the watchdog signals, `--time-limit`, and disks: locking, `kill -9` while
 the Mac writes, every way out of the emulator, and images that changed after a crash.  Each test runs in its own temporary directory, from a
 different current directory, so script-relative paths are checked too.
-Each has its own user data folder.  The tests run in parallel, one per CPU; `JOBS=1`
+Each has its own user data folder.
+
+Most tests run with `--unthrottled`: the Mac runs at 1×, and nothing waits for real
+time.  Use `emu_real` in a test that needs real time, or 16×, the default speed of
+users: the boot of each model, restarting, typing, and what other programs do to a
+running emulator.
+
+The tests run in parallel, one per CPU; `JOBS=1`
 runs them one at a time.
 `KEEP=1` keeps the work directory (screenshots, logs) for inspection.
 
