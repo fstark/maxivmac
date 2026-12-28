@@ -539,6 +539,44 @@ TEST_CASE("cpu: STOP with interrupts masked, tracing and user mode")
 	CHECK(m.begin().op({0x46FC, 0x0000, 0x4E72, 0x2700, 0x4E71}).run().exception == 8);
 }
 
+/* ── DIVS (CPU-5) ─────────────────────────────────────── */
+
+TEST_CASE("cpu: DIVS.W matches a 64-bit division")
+{
+	for (bool is68020 : {false, true})
+	{
+		BareMachine m(is68020);
+		for (uint32_t dividend : kValues)
+		{
+			for (uint32_t source : kValues)
+			{
+				const int64_t divisor = static_cast<int16_t>(source);
+				if (divisor == 0) continue;
+				CAPTURE(is68020);
+				CAPTURE(dividend);
+				CAPTURE(source);
+				const int64_t n = static_cast<int32_t>(dividend);
+				const int64_t q = n / divisor;
+				const Result r =
+					m.begin().setD(0, dividend).setD(1, source).setCCR(0).op({0x81C1}).run();
+				CHECK(r.exception == 0);
+				if (q < -0x8000 || q > 0x7FFF)
+				{
+					/* Such as $80000000 / -1. N and Z are undefined */
+					CHECK(r.d[0] == dividend);
+					CHECK((r.ccr & (kFlagV | kFlagC)) == kFlagV);
+				}
+				else
+				{
+					CHECK(r.d[0] == ((static_cast<uint32_t>(n % divisor) << 16) |
+									 (static_cast<uint32_t>(q) & 0xFFFF)));
+					CHECK(r.ccr == ((q < 0 ? kFlagN : 0) | (q == 0 ? kFlagZ : 0)));
+				}
+			}
+		}
+	}
+}
+
 /* ── Address errors (CPU-9) ───────────────────────────── */
 
 namespace

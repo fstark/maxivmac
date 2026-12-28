@@ -6324,10 +6324,12 @@ static void DoCodeDivS()
 	}
 	else
 	{
-		int32_t newv = (int32_t)dstvalue / (int32_t)(int16_t)srcvalue;
-		uint16_t rem = (int32_t)dstvalue % (int32_t)(int16_t)srcvalue;
+		/* In 64 bits: $80000000 / -1 overflows 32 bits, and a trap would end the emulator */
+		const int64_t dividend = static_cast<int32_t>(dstvalue);
+		const int64_t divisor = static_cast<int16_t>(srcvalue);
+		const int64_t quotient = dividend / divisor;
 		V_MaxCyclesToGo -= (150 * kCycleScale);
-		if (((newv & 0xffff8000) != 0) && ((newv & 0xffff8000) != 0xffff8000))
+		if (quotient != static_cast<int16_t>(quotient))
 		{
 			NeedDefaultLazyAllFlags();
 
@@ -6336,18 +6338,15 @@ static void DoCodeDivS()
 		}
 		else
 		{
-			if (((int16_t)rem < 0) != ((int32_t)dstvalue < 0))
-			{
-				rem = -rem;
-			}
 			VFLG = CFLG = 0;
-			ZFLG = Bool2Bit(((int16_t)(newv)) == 0);
-			NFLG = Bool2Bit(((int16_t)(newv)) < 0);
+			ZFLG = Bool2Bit(quotient == 0);
+			NFLG = Bool2Bit(quotient < 0);
 
 			V_regs.LazyFlagKind = kLazyFlagsDefault;
 
-			newv = (newv & 0xffff) | ((uint32_t)rem << 16);
-			dstvalue = newv;
+			/* The remainder has the sign of the dividend, as in C++ */
+			dstvalue = (static_cast<uint32_t>(quotient) & 0xFFFF) |
+					   (static_cast<uint32_t>(dividend % divisor) << 16);
 		}
 	}
 
