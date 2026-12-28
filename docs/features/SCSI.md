@@ -281,7 +281,8 @@ the same 41 commands as ours with an AppleCD 300, and ejects the disc. As a `CDU
 #### What changes between the models
 
 The values are in the ROM of each drive: the
-[AppleCD SC](https://archive.org/details/apple-cd-sc-audio-board_202203), version 3.2i, and the
+[AppleCD SC](../../macdocs/hardware/applecd-sc/README.md), version 3.2i, which we have with notes on
+its code, and the
 [AppleCD 300](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/sony/cdrom/CDU561-25/), the
 same in versions 1.7w, 1.8f and 1.9a.
 
@@ -300,7 +301,7 @@ same in versions 1.7w, 1.8f and 1.9a.
 |---|---|
 | 0 | The first and last track, and two zeros |
 | 1 | The end of the disc: minute, second, frame, and a zero |
-| 2 | From the track in byte 5, for each one: what it is (`$14`, data), minute, second, frame |
+| 2 | From the track in byte 5, for each one: what it is, minute, second, frame. We send `$14` for data, as MAME does |
 
 Apple's driver only asks for 1 while starting. If the drive refuses, our Plus hangs, and the others
 go on. The other commands of the AppleCD SC (`$C2`, `$C3`, `$C8` to `$CD`) are about sound, or not
