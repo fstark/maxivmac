@@ -69,7 +69,6 @@ inline constexpr uint16_t kCPU_Link_L = 0x011A;
 inline constexpr uint16_t kCPU_TRAPcc_trapping = 0x011B;
 inline constexpr uint16_t kCPU_TRAPcc_word_data = 0x011C;
 inline constexpr uint16_t kCPU_TRAPcc_long_data = 0x011D;
-inline constexpr uint16_t kCPU_TRAPcc_illegal_format = 0x011E;
 inline constexpr uint16_t kCPU_PACK = 0x011F;
 inline constexpr uint16_t kCPU_UNPK = 0x0120;
 inline constexpr uint16_t kCPU_MMU_op = 0x0121;

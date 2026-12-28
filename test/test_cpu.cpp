@@ -1045,6 +1045,192 @@ TEST_CASE("cpu: a traced instruction that isn't executed has no trace")
 	}
 }
 
+/* ── Which operands exist ─────────────────────────────── */
+
+namespace
+{
+
+/* The operands of the manual's tables, one bit each */
+enum Operands : unsigned
+{
+	kDn = 1 << 0,
+	kAn = 1 << 1,
+	kMemory = 1 << 2, /* (An), (d16,An), (d8,An,Xn), (xxx).W, (xxx).L */
+	kIncDec = 1 << 3, /* (An)+, -(An) */
+	kRelative = 1 << 4,
+	kImmediate = 1 << 5,
+	kNone = 0,
+	kAlterable = kDn | kMemory | kIncDec,
+};
+
+unsigned operandOf(int mode, int reg)
+{
+	switch (mode)
+	{
+		case 0:
+			return kDn;
+		case 1:
+			return kAn;
+		case 3:
+		case 4:
+			return kIncDec;
+		case 7:
+			if (reg >= 5) return kNone;
+			return reg == 4 ? kImmediate : reg >= 2 ? kRelative : kMemory;
+		default:
+			return kMemory;
+	}
+}
+
+} // namespace
+
+TEST_CASE("cpu: an instruction with an operand that it doesn't have is illegal")
+{
+	const struct
+	{
+		const char *name;
+		uint16_t opcode; /* with an operand of 0 */
+		unsigned on68000, on68020;
+	} cases[] = {
+		{"ADD.B <ea>,D0", 0xD000, kAlterable | kRelative | kImmediate,
+		 kAlterable | kRelative | kImmediate},
+		{"SUB.B <ea>,D0", 0x9000, kAlterable | kRelative | kImmediate,
+		 kAlterable | kRelative | kImmediate},
+		{"CMP.B <ea>,D0", 0xB000, kAlterable | kRelative | kImmediate,
+		 kAlterable | kRelative | kImmediate},
+		{"ADD.W <ea>,D0", 0xD040, ~0u, ~0u},
+		{"SUB.L <ea>,D0", 0x9080, ~0u, ~0u},
+		{"CMP.W <ea>,D0", 0xB040, ~0u, ~0u},
+		{"BTST D0,<ea>", 0x0100, kAlterable | kRelative | kImmediate,
+		 kAlterable | kRelative | kImmediate},
+		{"BCHG D0,<ea>", 0x0140, kAlterable, kAlterable},
+		{"BCLR D0,<ea>", 0x0180, kAlterable, kAlterable},
+		{"BSET D0,<ea>", 0x01C0, kAlterable, kAlterable},
+		{"BTST #0,<ea>", 0x0800, kAlterable | kRelative, kAlterable | kRelative},
+		{"BCHG #0,<ea>", 0x0840, kAlterable, kAlterable},
+		{"BCLR #0,<ea>", 0x0880, kAlterable, kAlterable},
+		{"BSET #0,<ea>", 0x08C0, kAlterable, kAlterable},
+		{"TST.B", 0x4A00, kAlterable, kAlterable | kRelative | kImmediate},
+		{"TST.W", 0x4A40, kAlterable, ~0u},
+		{"TST.L", 0x4A80, kAlterable, ~0u},
+		{"CMPI.B", 0x0C00, kAlterable, kAlterable | kRelative},
+		{"CMPI.W", 0x0C40, kAlterable, kAlterable | kRelative},
+		{"CMPI.L", 0x0C80, kAlterable, kAlterable | kRelative},
+		{"CAS.B", 0x0AC0, kNone, kMemory | kIncDec},
+		{"CALLM or RTM", 0x06C0, kNone, kDn | kAn | kMemory | kRelative},
+	};
+	for (bool is68020 : {false, true})
+	{
+		for (const auto &c : cases)
+		{
+			for (int operand = 0; operand < 64; operand++)
+			{
+				const auto opcode = static_cast<uint16_t>(c.opcode | operand);
+				const int mode = operand >> 3;
+				if (mode == 1 && (c.opcode & 0xF100) == 0x0100) continue; /* MOVEP */
+				const bool exists =
+					((is68020 ? c.on68020 : c.on68000) & operandOf(mode, operand & 7)) != 0;
+				BareMachine m(is68020);
+				m.begin();
+				for (int i = 0; i < 8; i++)
+					m.setA(i, kData);
+				const uint32_t instruction = kCode + 8 * 6;
+				const Result r = m.op({opcode, 0, 0, 0, 0}).run();
+				INFO(std::string(c.name), " opcode ", opcode, " 68020 ", is68020);
+				if (exists)
+					REQUIRE(r.exception != 4);
+				else
+				{
+					REQUIRE(r.exception == 4);
+					REQUIRE(get_vm_long(r.a[7] + 2) == instruction);
+				}
+			}
+		}
+	}
+}
+
+TEST_CASE("cpu: TRAPcc has three forms, and the others are illegal")
+{
+	for (int form = 2; form < 8; form++)
+	{
+		CAPTURE(form);
+		BareMachine m(true);
+		const auto opcode = static_cast<uint16_t>(0x50F8 | form); /* TRAPT */
+		m.handler(4, {0x60FE});
+		const Result r = m.begin().op({opcode, 0, 0}).run();
+		CHECK(r.exception == (form <= 4 ? 7 : -1));
+		CHECK(r.a[7] == 0x2000 - (form <= 4 ? 12 : 8)); /* one frame, not two */
+	}
+}
+
+/* ── CALLM and RTM ────────────────────────────────────── */
+
+namespace
+{
+
+constexpr uint32_t kDescriptor = 0x5000, kModule = 0x6000, kModuleData = 0x7000;
+
+/* CALLM #8,(A0) with A2 as the register of the module. It copies A2 and A7, clears the
+   flags and returns. */
+BareMachine &setUpModule(BareMachine &m, uint8_t control)
+{
+	m.word_(kDescriptor, static_cast<uint16_t>(control << 8));
+	m.long_(kDescriptor + 4, kModule);
+	m.long_(kDescriptor + 8, kModuleData);
+	m.word_(kModule, 0xA000);	  /* A2 */
+	m.word_(kModule + 2, 0x260A); /* MOVE.L A2,D3 */
+	m.word_(kModule + 4, 0x280F); /* MOVE.L A7,D4 */
+	m.word_(kModule + 6, 0x44FC); /* MOVE #0,CCR */
+	m.word_(kModule + 8, 0x0000);
+	m.word_(kModule + 10, 0x06CA); /* RTM A2 */
+	return m.begin().setA(0, kDescriptor).setA(2, 0x12345678).setCCR(kFlagX | kFlagZ);
+}
+
+} // namespace
+
+TEST_CASE("cpu: CALLM enters a module, and RTM comes back")
+{
+	for (uint8_t control : {0x00, 0x80}) /* arguments on the stack, or by pointer */
+	{
+		CAPTURE(control);
+		BareMachine m(true);
+		const Result r = setUpModule(m, control).op({0x06D0, 0x0008}).run();
+		constexpr uint32_t kFrame = 0x2000 - 0x18;
+		CHECK(r.exception == 0);
+		CHECK(r.d[3] == kModuleData);
+		CHECK(r.d[4] == kFrame);
+		CHECK(r.a[2] == 0x12345678);
+		CHECK(r.a[7] == 0x2000 + 8); /* the arguments are gone too */
+		CHECK(r.ccr == (kFlagX | kFlagZ));
+		CHECK(m.wordAt(kFrame) == control << 8);
+		CHECK(m.wordAt(kFrame + 4) == 8);
+		CHECK(m.longAt(kFrame + 8) == kDescriptor);
+		CHECK(m.longAt(kFrame + 0xC) == kCode + 6 + 6 + 4 + 4);
+		CHECK(m.longAt(kFrame + 0x14) == (control == 0x80 ? 0x2000 : 0));
+	}
+}
+
+TEST_CASE("cpu: CALLM and RTM refuse what they don't know, or what no Mac can grant")
+{
+	for (uint8_t control : {0x01, 0x10, 0x20, 0xE0})
+	{
+		CAPTURE(control);
+		BareMachine m(true);
+		Result r = setUpModule(m, control).op({0x06D0, 0x0008}).run();
+		CHECK(r.exception == 14);
+		CHECK(r.a[7] == 0x2000 - 8);
+		CHECK(get_vm_long(r.a[7] + 2) == kCode + 16);
+		CHECK(r.a[2] == 0x12345678);
+
+		/* RTM A2 */
+		m.word_(0x1F00, static_cast<uint16_t>(control << 8));
+		r = m.begin().setA(7, 0x1F00).op({0x06CA}).run();
+		CHECK(r.exception == 14);
+		CHECK(r.a[7] == 0x1F00 - 8);
+		CHECK(get_vm_long(r.a[7] + 2) == kCode + 6);
+	}
+}
+
 /* ── Address errors (CPU-9) ───────────────────────────── */
 
 namespace

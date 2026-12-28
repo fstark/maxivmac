@@ -6725,6 +6725,13 @@ static void DoCodeNbcd()
 	ArgSetDstValue(dstvalue);
 }
 
+/* The faulty data stays where it is, for the handler */
+static void FormatError()
+{
+	m68k_setpc(s_instructionPC);
+	Exception(14);
+}
+
 static void DoCodeRte()
 {
 	/* Rte 0100111001110011 */
@@ -6786,9 +6793,7 @@ static void DoCodeRte()
 					default:
 						REPORT_ABNORMAL_ID(AbnormalID::kCPU_unknown_rte_stack_frame_format,
 										   "unknown rte stack frame format");
-						/* The frame stays there, for the handler */
-						m68k_setpc(s_instructionPC);
-						Exception(14);
+						FormatError();
 						return;
 				}
 			}
@@ -7055,10 +7060,84 @@ static void DoCodeReset()
 	}
 }
 
+/*
+	Modules of the 68020: APPENDIX D of its manual.
+
+	CALLM saves the state of the caller in a frame, and enters a module through its
+	descriptor. A module can ask for other access rights (type $01), which some hardware must
+	grant. No Mac has it: nothing answers, and that is a format error.
+*/
+namespace module_call
+{
+
+constexpr uint32_t kFrameSize = 0x18;
+constexpr uint32_t kArgumentsOnStack = 0, kArgumentsByPointer = 4;
+
+/* The first byte of a descriptor or of a frame: how arguments are passed, and the type */
+static bool IsSupported(uint32_t control)
+{
+	const uint32_t option = control >> 5, type = control & 0x1F;
+	return type == 0 && (option == kArgumentsOnStack || option == kArgumentsByPointer);
+}
+
+static void Call()
+{
+	const uint32_t argumentCount = nextiword_nm() & 0xFF;
+	const uint32_t descriptor = DecodeDst();
+	const uint32_t control = get_byte(descriptor) & 0xFF;
+	if (!IsSupported(control))
+	{
+		FormatError();
+		return;
+	}
+
+	/* The module starts with a word that names a register for its data */
+	const uint32_t entry = get_long(descriptor + 4);
+	CheckJump(entry);
+	uint32_t &dataPointer = V_regs.regs[(get_word(entry) >> 12) & 0xF];
+
+	const uint32_t callerStack = m68k_areg(7);
+	const uint32_t frame = callerStack - kFrameSize;
+	put_word(frame, control << 8);
+	put_word(frame + 2, m68k_getCR());
+	put_word(frame + 4, argumentCount);
+	put_long(frame + 8, descriptor);
+	put_long(frame + 0xC, m68k_getpc());
+	put_long(frame + 0x10, dataPointer);
+	if ((control >> 5) == kArgumentsByPointer) put_long(frame + 0x14, callerStack);
+
+	dataPointer = get_long(descriptor + 8);
+	m68k_areg(7) = frame; /* last: the register can be A7 */
+	m68k_setpc(entry + 2);
+}
+
+static void Return()
+{
+	const uint32_t frame = m68k_areg(7);
+	if (!IsSupported(get_byte(frame) & 0xFF))
+	{
+		FormatError();
+		return;
+	}
+	const uint32_t argumentCount = get_word(frame + 4) & 0xFF;
+	const uint32_t returnAddress = get_long(frame + 0xC);
+	CheckJump(returnAddress);
+	m68k_setCR(get_word(frame + 2));
+	V_regs.regs[V_regs.CurDecOpY.v[1].ArgDat] = get_long(frame + 0x10);
+	m68k_areg(7) = frame + kFrameSize + argumentCount; /* last: the register can be A7 */
+	m68k_setpc(returnAddress);
+}
+
+} // namespace module_call
+
 static void DoCodeCallMorRtm()
 {
 	/* CALLM or RTM 0000011011mmmrrr */
 	REPORT_ABNORMAL_ID(AbnormalID::kCPU_CALLM_or_RTM_instruction, "CALLM or RTM instruction");
+	if (V_regs.CurDecOpY.v[0].ArgDat != 0)
+		module_call::Return();
+	else
+		module_call::Call();
 }
 
 static void DoCodeMoveCCREa()
@@ -7834,9 +7913,7 @@ static void DoCodeTRAPcc()
 			/* ReportAbnormal("TRAPcc no data"); */
 			/* no optional data */
 			break;
-		default:
-			REPORT_ABNORMAL_ID(AbnormalID::kCPU_TRAPcc_illegal_format, "TRAPcc illegal format");
-			op_illg();
+		default: /* the decoder refuses the others */
 			break;
 	}
 	cctrue(DoCodeTRAPcc_t, DoCodeTRAPcc_f);
