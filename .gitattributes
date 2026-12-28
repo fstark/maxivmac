@@ -15,3 +15,6 @@
 /assets/video export-ignore
 # macOS's tar takes these for its own metadata and fails to unpack the archive
 ._* export-ignore
+
+# Some PDFs look like text to git, which could change their line endings
+*.pdf binary

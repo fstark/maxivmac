@@ -12,6 +12,12 @@ For the highest-traffic content, pre-extracted markdown files are available in `
 - [TRAP_TABLE.md](ref/TRAP_TABLE.md) — System trap number → routine name mapping
 - [GLOBAL_VARS.md](ref/GLOBAL_VARS.md) — Low-memory global variable addresses
 
+## Chips
+
+- [mc68881](hardware/mc68881/README.md) — The FPU of the Mac II: Motorola's user's manual, with its text and an index
+- [w65c22](hardware/w65c22/w65c22.txt) — The VIA: data sheet
+- [applecd-sc](hardware/applecd-sc/README.md) — Apple's first CD-ROM drive: what its firmware answers
+
 ## Cross-Reference
 
 See [EMULATOR_MAP.md](EMULATOR_MAP.md) for mappings between emulator source files (`src/devices/`, `src/core/`) and documentation sections.
