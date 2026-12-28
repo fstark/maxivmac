@@ -592,6 +592,27 @@ TEST_CASE("cpu: DIVS.W matches a 64-bit division")
 	}
 }
 
+/* ── BTST ─────────────────────────────────────────────── */
+
+TEST_CASE("cpu: BTST can test a bit of an immediate value")
+{
+	for (bool is68020 : {false, true})
+	{
+		BareMachine m(is68020);
+		for (int bit = 0; bit < 16; bit++)
+		{
+			CAPTURE(is68020);
+			CAPTURE(bit);
+			/* BTST D0,#$A5 */
+			const Result r =
+				m.begin().setD(0, bit).setCCR(kFlagX | kFlagC).op({0x013C, 0x00A5}).run();
+			CHECK(r.exception == 0);
+			const bool isSet = ((0xA5 >> (bit % 8)) & 1) != 0;
+			CHECK(r.ccr == (kFlagX | kFlagC | (isSet ? 0 : kFlagZ)));
+		}
+	}
+}
+
 /* ── MOVEP ────────────────────────────────────────────── */
 
 TEST_CASE("cpu: MOVEP sign-extends its displacement")

@@ -5892,7 +5892,7 @@ static inline uint32_t DecodeGetSrcGetDstValueSetZ()
 {
 	WillSetZFLG();
 
-	return DecodeGetSrcSetDstValue();
+	return DecodeGetSrcGetDstValue();
 }
 
 static void DoCodeBTstB()
