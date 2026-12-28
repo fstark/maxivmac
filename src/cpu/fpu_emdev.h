@@ -14,6 +14,7 @@ static struct fpustruct
 {
 	myfpr fp[8];
 	uint32_t FPIAR; /* Floating point instruction address register */
+	bool isReset;	/* and no instruction since: FSAVE then saves an empty frame */
 } fpu_dat;
 
 static void myfp_SetFPIAR(uint32_t v)
@@ -24,6 +25,16 @@ static void myfp_SetFPIAR(uint32_t v)
 static uint32_t myfp_GetFPIAR()
 {
 	return fpu_dat.FPIAR;
+}
+
+static void ResetFPU()
+{
+	for (myfpr &r : fpu_dat.fp)
+		myfp_FromExtendedFormat(&r, 0x7FFF, 0xFFFFFFFF, 0xFFFFFFFF);
+	myfp_SetFPCR(0);
+	myfp_SetFPSR(0);
+	myfp_SetFPIAR(0);
+	fpu_dat.isReset = true;
 }
 
 static bool DecodeAddrModeRegister(uint32_t sz)
@@ -236,80 +247,95 @@ static void DoCodeFPU_dflt()
 	DoCodeFdefault();
 }
 
+/* The frames of a 68881, from the M68000 Family Programmer's Reference Manual, 6-11 to
+   6-16.  The high byte of the format word is the version of the FPU, 0 in an empty frame;
+   the low byte is the size of the rest.  We never save a BUSY frame, because each instruction
+   ends before the next one starts.
+
+   The rest is in the MC68881/MC68882 User's Manual, 6-28 to 6-34.  In an idle frame of ours,
+   no instruction, exception or transfer is pending: a flag of 0 would mean that one is. */
+static constexpr uint16_t kFpuNullFormat = 0x0018;
+static constexpr uint16_t kFpuIdleFormat = 0x1F18;
+static constexpr uint32_t kFpuNullFrameSize = 4;
+static constexpr uint32_t kFpuIdleFrameSize = 28;
+static constexpr uint32_t kFpuNoCommand = 0x0000FFFF;
+static constexpr uint32_t kFpuNothingPending = 0x7C00FFFF;
+
 static void DoCodeFPU_Save()
 {
-	uint16_t opcode = ((uint16_t)(V_regs.CurDecOpY.v[0].AMd) << 8) | V_regs.CurDecOpY.v[0].ArgDat;
-	if ((opcode == 0xF327) || (opcode == 0xF32D))
+	if (0 == V_regs.s)
 	{
-		/* 28 byte 68881 IDLE frame */
+		DoPrivilegeViolation();
+		return;
+	}
 
-		if (!DecodeAddrModeRegister(28))
-		{
-			DoCodeFPU_dflt();
-			dbglog_writeln("DecodeAddrModeRegister fails in DoCodeFPU_Save");
-		}
-		else
-		{
-			put_long(V_regs.ArgAddr.mem, 0x1f180000);
-			put_long(V_regs.ArgAddr.mem + 4, 0);
-			put_long(V_regs.ArgAddr.mem + 8, 0);
-			put_long(V_regs.ArgAddr.mem + 12, 0);
-			put_long(V_regs.ArgAddr.mem + 16, 0);
-			put_long(V_regs.ArgAddr.mem + 20, 0);
-			put_long(V_regs.ArgAddr.mem + 24, 0x70000000);
-		}
+	const uint16_t themode = (V_regs.CurDecOpY.v[0].ArgDat >> 3) & 7;
+	const uint16_t thereg = V_regs.CurDecOpY.v[0].ArgDat & 7;
+	const uint32_t size = fpu_dat.isReset ? kFpuNullFrameSize : kFpuIdleFrameSize;
+
+	/* Predecrement, or what can be written to */
+	if (3 == themode || (7 == themode && thereg > 1) || !DecodeAddrModeRegister(size))
+	{
+		DoCodeFPU_dflt();
+		dbglog_writeln("bad address mode in FSAVE");
+	}
+	else if (fpu_dat.isReset)
+	{
+		put_long(V_regs.ArgAddr.mem, kFpuNullFormat << 16);
 	}
 	else
 	{
-		DoCodeFPU_dflt();
-		dbglog_writeln("unimplemented FPU Save");
+		put_long(V_regs.ArgAddr.mem, kFpuIdleFormat << 16);
+		put_long(V_regs.ArgAddr.mem + 4, kFpuNoCommand);
+		for (uint32_t at = 8; at < kFpuIdleFrameSize - 4; at += 4)
+			put_long(V_regs.ArgAddr.mem + at, 0);
+		put_long(V_regs.ArgAddr.mem + kFpuIdleFrameSize - 4, kFpuNothingPending);
 	}
 }
 
 static void DoCodeFPU_Restore()
 {
-	uint16_t opcode = ((uint16_t)(V_regs.CurDecOpY.v[0].AMd) << 8) | V_regs.CurDecOpY.v[0].ArgDat;
-	uint16_t themode = (opcode >> 3) & 7;
-	uint16_t thereg = opcode & 7;
-	if ((opcode == 0xF35F) || (opcode == 0xF36D))
+	if (0 == V_regs.s)
 	{
-		uint32_t dstvalue;
+		DoPrivilegeViolation();
+		return;
+	}
 
-		if (!DecodeAddrModeRegister(4))
-		{
-			DoCodeFPU_dflt();
-			dbglog_writeln("DecodeAddrModeRegister fails in DoCodeFPU_Restore");
-		}
-		else
-		{
-			dstvalue = get_long(V_regs.ArgAddr.mem);
-			if (dstvalue != 0)
-			{
-				if (0x1f180000 == dstvalue)
-				{
-					if (3 == themode)
-					{
-						m68k_areg(thereg) = V_regs.ArgAddr.mem + 28;
-					}
-				}
-				else
-				{
-					DoCodeFPU_dflt();
-					dbglog_writeln("unknown restore");
-					/* not a null state we saved */
-				}
-			}
-		}
+	const uint16_t themode = (V_regs.CurDecOpY.v[0].ArgDat >> 3) & 7;
+	const uint16_t thereg = V_regs.CurDecOpY.v[0].ArgDat & 7;
+	const uint32_t pc = m68k_getpc() - 2;
+
+	/* Postincrement, or any place in memory */
+	if (4 == themode || (7 == themode && thereg > 3) || !DecodeAddrModeRegister(4))
+	{
+		DoCodeFPU_dflt();
+		dbglog_writeln("bad address mode in FRESTORE");
+		return;
+	}
+
+	const uint32_t frame = V_regs.ArgAddr.mem;
+	const uint16_t format = get_long(frame) >> 16;
+	if (0 == (format >> 8))
+	{
+		ResetFPU();
+	}
+	else if (kFpuIdleFormat == format)
+	{
+		fpu_dat.isReset = false;
+		if (3 == themode) m68k_areg(thereg) = frame + kFpuIdleFrameSize;
 	}
 	else
 	{
-		DoCodeFPU_dflt();
-		dbglog_writeln("unimplemented FPU Restore");
+		/* Not a frame of this FPU: a format error, as if nothing had been done */
+		if (3 == themode) m68k_areg(thereg) = frame;
+		m68k_setpc(pc);
+		Exception(14);
 	}
 }
 
 static void DoCodeFPU_FBccW()
 {
+	fpu_dat.isReset = false;
 	/*
 		Also get here for a NOP instruction (opcode 0xF280),
 		which is simply a FBF.w with offset 0
@@ -330,6 +356,7 @@ static void DoCodeFPU_FBccW()
 
 static void DoCodeFPU_FBccL()
 {
+	fpu_dat.isReset = false;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
 
 	if (CheckFPCondition(Dat & 0x3F))
@@ -344,6 +371,7 @@ static void DoCodeFPU_FBccL()
 
 static void DoCodeFPU_DBcc()
 {
+	fpu_dat.isReset = false;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
 	uint16_t thereg = Dat & 7;
 	uint16_t word2 = (int)nextiword();
@@ -374,6 +402,7 @@ static void DoCodeFPU_DBcc()
 
 static void DoCodeFPU_Trapcc()
 {
+	fpu_dat.isReset = false;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
 	uint16_t thereg = Dat & 7;
 
@@ -408,6 +437,7 @@ static void DoCodeFPU_Trapcc()
 
 static void DoCodeFPU_Scc()
 {
+	fpu_dat.isReset = false;
 	uint16_t word2 = (int)nextiword();
 
 	if (!DecodeModeRegister(1))
@@ -1230,6 +1260,7 @@ static void DoCodeFPU_Move_FP_EA(uint16_t word2)
 
 static void DoCodeFPU_md60()
 {
+	fpu_dat.isReset = false;
 	uint16_t word2 = (int)nextiword();
 
 	switch ((word2 >> 13) & 0x7)

@@ -37,6 +37,7 @@ For the most common lookups, pre-extracted files exist:
 - `macdocs/ref/TRAP_TABLE.md` — System trap numbers → routine names
 - `macdocs/ref/GLOBAL_VARS.md` — Low-memory global variable addresses
 - `macdocs/ref/MACPLUSROM.md` — Mac Plus ROM procedure map, boot sequence, ROM resource table
+- `macdocs/hardware/mc68881/README.md` — FPU (68881/68882) user's manual, with an index of its text
 
 If the question is about hardware registers, address map, trap numbers, or ROM internals, read the appropriate ref file directly.
 

@@ -160,6 +160,7 @@ set(MINIVMAC_SOURCES
     src/devices/serial_factory.cpp
     src/devices/rtc.cpp
     src/devices/rom.cpp
+    src/devices/rom_sums.cpp
     src/devices/scsi.cpp
     src/devices/scsi_block_device.cpp
     src/devices/scsi_cdrom.cpp
@@ -538,6 +539,8 @@ add_executable(tests
     test/test_scsi_daynaport.cpp
     test/test_scsi_disk.cpp
     test/test_scsi_mac_ii.cpp
+    test/test_rom_sums.cpp
+    src/devices/rom_sums.cpp
 )
 target_include_directories(tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/libs/stb" "${CMAKE_SOURCE_DIR}/tools/icon_extract")
 target_compile_options(tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
