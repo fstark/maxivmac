@@ -2,6 +2,7 @@
 	mac_file.cpp
 
 	.mac file parser, directory scanner, and validator.
+	The format is described in docs/features/MODEL.md.
 */
 
 #include "config/mac_file.h"
@@ -11,12 +12,15 @@
 #include "core/speed.h"
 #include "util/exe_path.h"
 #include <algorithm>
-#include <cctype>
+#include <array>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
+#include <set>
 #include <sstream>
 
 #ifdef __APPLE__
@@ -32,118 +36,193 @@ std::string ResolveMacPath(std::string_view dataDir, std::string_view raw)
 	return std::string(raw);
 }
 
-// Trim leading and trailing whitespace
-static std::string_view trim(std::string_view s)
-{
-	while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())))
-		s.remove_prefix(1);
-	while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
-		s.remove_suffix(1);
-	return s;
-}
-
 // Parse RAM size: "4M", "8M" etc. Returns MB or 0 on error.
 static uint32_t parseRamSpec(std::string_view val, std::string &errorOut)
 {
-	if (val.empty())
+	const char suffix = val.empty() ? '\0' : val.back();
+	const bool hasMB = suffix == 'M' || suffix == 'm';
+	const bool hasKB = suffix == 'K' || suffix == 'k';
+	uint32_t n = 0;
+	const char *end = val.data() + val.size() - (val.empty() ? 0 : 1);
+	const auto [last, ec] = std::from_chars(val.data(), end, n);
+	if ((!hasMB && !hasKB) || ec != std::errc{} || last != end || n == 0)
 	{
-		errorOut = "empty RAM value";
+		errorOut = "'" + std::string(val) + "' is not a memory size, such as \"4M\"";
 		return 0;
 	}
-
-	// Strip trailing whitespace
-	val = trim(val);
-
-	char suffix = val.back();
-	bool hasMB = (suffix == 'M' || suffix == 'm');
-	bool hasKB = (suffix == 'K' || suffix == 'k');
-
-	if (!hasMB && !hasKB)
-	{
-		errorOut = "RAM size must end with M or K";
-		return 0;
-	}
-
-	std::string_view digits = val.substr(0, val.size() - 1);
-	if (digits.empty())
-	{
-		errorOut = "RAM size has no numeric value";
-		return 0;
-	}
-
-	unsigned long n = 0;
-	for (char c : digits)
-	{
-		if (!std::isdigit(static_cast<unsigned char>(c)))
-		{
-			errorOut = "RAM size contains non-digit";
-			return 0;
-		}
-		n = n * 10 + (c - '0');
-	}
-
-	if (hasMB) return static_cast<uint32_t>(n);
-
-	// KB: v1.0 only supports MB granularity
+	if (hasMB) return n;
 	if (n % 1024 != 0)
 	{
-		errorOut = "sub-MB RAM sizes not supported (use whole MB)";
+		errorOut = "sizes with a part of a megabyte aren't supported";
 		return 0;
 	}
-	return static_cast<uint32_t>(n / 1024);
+	return n / 1024;
 }
 
-// Parse screen spec: "640x480x8" → W, H, depth (log2 bpp)
-static bool parseScreenSpec(std::string_view val, uint16_t &w, uint16_t &h, uint8_t &depth,
-							std::string &errorOut)
+namespace
 {
-	unsigned int tw = 0, th = 0, td = 0;
-	// manual parse since string_view doesn't work with sscanf easily
-	std::string s(val);
-	if (sscanf(s.c_str(), "%ux%ux%u", &tw, &th, &td) == 3)
-	{
-		if (td == 0 || (td & (td - 1)) != 0 || td > 32)
-		{
-			errorOut = "invalid bit depth: must be 1, 2, 4, 8, 16, or 32";
-			return false;
-		}
-		w = static_cast<uint16_t>(tw);
-		h = static_cast<uint16_t>(th);
-		uint8_t d = 0;
-		unsigned int bits = td;
-		while (bits > 1)
-		{
-			bits >>= 1;
-			d++;
-		}
-		depth = d;
-		return true;
-	}
-	errorOut = "invalid screen spec (expected WxHxD)";
-	return false;
-}
+using Json = nlohmann::json;
 
-// Parse booleans: true/false, yes/no, on/off, or 1/0.
-static bool parseBoolSpec(std::string_view val, bool &outValue, std::string &errorOut)
+struct MacFileError
 {
-	std::string lower;
-	for (char c : val)
-		lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	std::string text;
+};
 
-	if (lower == "true" || lower == "yes" || lower == "on" || lower == "1")
+/* The fields of one object of the file.  Those that nobody asked for are unknown. */
+class Fields
+{
+public:
+	Fields(const Json &object, std::string where) : object_(object), where_(std::move(where))
 	{
-		outValue = true;
-		return true;
-	}
-	if (lower == "false" || lower == "no" || lower == "off" || lower == "0")
-	{
-		outValue = false;
-		return true;
+		if (!object.is_object()) throw MacFileError{prefix() + "must be between { and }"};
 	}
 
-	errorOut = "invalid boolean (expected true/false, yes/no, on/off, or 1/0)";
-	return false;
+	const Json *find(const char *key)
+	{
+		known_.insert(key);
+		const auto it = object_.find(key);
+		return it == object_.end() ? nullptr : &*it;
+	}
+	std::optional<std::string> text(const char *key)
+	{
+		const Json *v = find(key);
+		if (!v) return {};
+		if (!v->is_string()) fail(key, "must be a text, between quotes");
+		return v->get<std::string>();
+	}
+	std::optional<bool> boolean(const char *key)
+	{
+		const Json *v = find(key);
+		if (!v) return {};
+		if (!v->is_boolean()) fail(key, "must be true or false");
+		return v->get<bool>();
+	}
+	std::optional<uint32_t> number(const char *key, uint32_t highest)
+	{
+		const Json *v = find(key);
+		if (!v) return {};
+		if (!v->is_number_unsigned() || *v == 0 || *v > highest)
+			fail(key, "must be a whole number, from 1 to " + std::to_string(highest));
+		return v->get<uint32_t>();
+	}
+	const Json &list(const char *key)
+	{
+		static const Json kEmpty = Json::array();
+		const Json *v = find(key);
+		if (!v) return kEmpty;
+		if (!v->is_array()) fail(key, "must be a list, between [ and ]");
+		return *v;
+	}
+
+	[[noreturn]] void fail(const std::string &key, const std::string &problem) const
+	{
+		throw MacFileError{pathOf(key) + ": " + problem};
+	}
+	std::string pathOf(const std::string &key) const
+	{
+		return where_.empty() ? key : where_ + "." + key;
+	}
+	void noteUnknown(std::vector<std::string> &out) const
+	{
+		for (const auto &item : object_.items())
+			if (!known_.contains(item.key())) out.push_back(pathOf(item.key()));
+	}
+
+private:
+	std::string prefix() const { return where_.empty() ? "the file " : where_ + ": "; }
+
+	const Json &object_;
+	std::string where_; // "screen", or empty for the whole file
+	std::set<std::string> known_;
+};
+
+void ReadScreen(const Json &json, MacFileEntry &out)
+{
+	Fields screen(json, "screen");
+	const auto width = screen.number("width", UINT16_MAX);
+	const auto height = screen.number("height", UINT16_MAX);
+	const auto colors = screen.number("colors", 1u << 24);
+	if (!width || !height || !colors)
+		throw MacFileError{"screen: needs a width, a height and a number of colors"};
+	out.screenW = static_cast<uint16_t>(*width);
+	out.screenH = static_cast<uint16_t>(*height);
+
+	// In the order of screenDepth.  Of 16 bits per pixel, 15 are used, and 24 of 32.
+	static constexpr std::array<uint32_t, 6> kColors = {2, 4, 16, 256, 1u << 15, 1u << 24};
+	const auto it = std::ranges::find(kColors, *colors);
+	if (it == kColors.end()) screen.fail("colors", "must be 2, 4, 16, 256, 32768 or 16777216");
+	out.screenDepth = static_cast<uint8_t>(it - kColors.begin());
+	screen.noteUnknown(out.unknownFields);
 }
+
+void ReadDrives(const Json &list, MacFileEntry &out)
+{
+	for (size_t i = 0; i < list.size(); i++)
+	{
+		Fields drive(list[i], "drives[" + std::to_string(i) + "]");
+		const auto image = drive.text("image");
+		if (!image || image->empty()) drive.fail("image", "is missing");
+		// Ignoring it would write to an image that must not change
+		if (!drive.boolean("keepChanges").value_or(true))
+			drive.fail("keepChanges", "can't be false yet: use --discard-disks");
+		out.disks.push_back(*image);
+		drive.noteUnknown(out.unknownFields);
+	}
+}
+
+void ReadMachine(const Json &json, MacFileEntry &out)
+{
+	Fields file(json, "");
+	if (file.number("format", UINT32_MAX).value_or(1) != 1)
+		file.fail("format", "this file is for a newer maxivmac");
+
+	if (const auto name = file.text("name"); name && !name->empty()) out.name = *name;
+	out.description = file.text("description").value_or("");
+	file.text("notes"); // for people
+	out.active = file.boolean("active").value_or(true);
+	if (const auto page = file.text("page"))
+	{
+		if (page->empty()) file.fail("page", "must not be empty");
+		out.page = *page;
+	}
+
+	const auto model = file.text("model");
+	if (!model) file.fail("model", "is missing");
+	if (!ParseModelName(*model, out.model)) file.fail("model", "unknown model '" + *model + "'");
+
+	std::string problem;
+	if (const auto memory = file.text("memory"))
+	{
+		out.ramOverrideMB = parseRamSpec(*memory, problem);
+		if (!problem.empty()) file.fail("memory", problem);
+	}
+	if (const Json *screen = file.find("screen")) ReadScreen(*screen, out);
+	ReadDrives(file.list("drives"), out);
+	for (const Json &folder : file.list("sharedFolders"))
+	{
+		if (!folder.is_string()) file.fail("sharedFolders", "must be a list of paths");
+		out.sharedDirs.push_back(folder.get<std::string>());
+	}
+	out.serialA = file.text("modemPort").value_or("");
+
+	if (const auto name = file.text("case"))
+	{
+		out.caseId = ParseCaseName(*name);
+		if (!out.caseId) file.fail("case", "unknown case '" + *name + "'");
+	}
+	if (const auto speed = file.text("speed"))
+	{
+		out.speed = ParseSpeed(*speed, out.filePath + ": speed");
+		if (!out.speed) file.fail("speed", SpeedProblem(*speed));
+	}
+	if (const auto key = file.text("overlayKey"))
+	{
+		out.overlayKey = ParseOverlayKey(*key);
+		if (!out.overlayKey) file.fail("overlayKey", "unknown overlay key '" + *key + "'");
+	}
+	file.noteUnknown(out.unknownFields);
+}
+} // namespace
 
 bool ParseMacFileFromString(std::string_view content, std::string_view path, MacFileEntry &out,
 							std::string &errorOut)
@@ -152,152 +231,26 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 	errorOut.clear();
 	out.page = "main";
 	out.filePath = std::string(path);
+	out.name = fs::path(out.filePath).stem().string();
 
-	std::string contentStr(content);
-	std::istringstream stream(contentStr);
-	std::string line;
-	int lineNum = 0;
-	bool hasName = false;
-	bool hasModel = false;
-
-	while (std::getline(stream, line))
+	const std::string where = out.filePath + ": ";
+	try
 	{
-		lineNum++;
-
-		// Strip comments
-		auto hashPos = line.find('#');
-		if (hashPos != std::string::npos) line.erase(hashPos);
-
-		auto trimmed = trim(std::string_view(line));
-		if (trimmed.empty()) continue;
-
-		// Split on first '='
-		auto eqPos = trimmed.find('=');
-		if (eqPos == std::string_view::npos)
-		{
-			errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": line missing '='";
-			return false;
-		}
-
-		auto key = trim(trimmed.substr(0, eqPos));
-		auto val = trim(trimmed.substr(eqPos + 1));
-
-		if (key == "name")
-		{
-			out.name = std::string(val);
-			hasName = true;
-		}
-		else if (key == "description")
-		{
-			out.description = std::string(val);
-		}
-		else if (key == "active")
-		{
-			if (!parseBoolSpec(val, out.active, errorOut))
-			{
-				errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": " + errorOut;
-				return false;
-			}
-		}
-		else if (key == "page")
-		{
-			out.page = std::string(val);
-			if (out.page.empty())
-			{
-				errorOut = std::string(path) + ":" + std::to_string(lineNum) +
-						   ": page must not be empty";
-				return false;
-			}
-		}
-		else if (key == "model")
-		{
-			if (!ParseModelName(std::string(val), out.model))
-			{
-				errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": unknown model '" +
-						   std::string(val) + "'";
-				return false;
-			}
-			hasModel = true;
-		}
-		else if (key == "disk")
-		{
-			out.disks.push_back(std::string(val));
-		}
-		else if (key == "shared")
-		{
-			out.sharedDirs.push_back(std::string(val));
-		}
-		else if (key == "serial-a")
-		{
-			out.serialA = std::string(val);
-		}
-		else if (key == "ram")
-		{
-			out.ramOverrideMB = parseRamSpec(val, errorOut);
-			if (!errorOut.empty())
-			{
-				errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": " + errorOut;
-				return false;
-			}
-		}
-		else if (key == "screen")
-		{
-			if (!parseScreenSpec(val, out.screenW, out.screenH, out.screenDepth, errorOut))
-			{
-				errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": " + errorOut;
-				return false;
-			}
-		}
-		else if (key == "case")
-		{
-			out.caseId = ParseCaseName(val);
-			if (!out.caseId)
-			{
-				errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": unknown case '" +
-						   std::string(val) + "'";
-				return false;
-			}
-		}
-		else if (key == "speed")
-		{
-			const std::string where = std::string(path) + ":" + std::to_string(lineNum);
-			out.speed = ParseSpeed(val, where);
-			if (!out.speed)
-			{
-				errorOut = where + ": " + SpeedProblem(val);
-				return false;
-			}
-		}
-		else if (key == "overlay-key")
-		{
-			out.overlayKey = ParseOverlayKey(val);
-			if (!out.overlayKey)
-			{
-				errorOut = std::string(path) + ":" + std::to_string(lineNum) +
-						   ": unknown overlay key '" + std::string(val) + "'";
-				return false;
-			}
-		}
-		else
-		{
-			errorOut = std::string(path) + ":" + std::to_string(lineNum) + ": unknown key '" +
-					   std::string(key) + "'";
-			return false;
-		}
+		ReadMachine(Json::parse(content), out);
+		return true;
 	}
-
-	if (!hasName)
+	catch (const MacFileError &e)
 	{
-		errorOut = std::string(path) + ": missing required field 'name'";
-		return false;
+		errorOut = where + e.text;
 	}
-	if (!hasModel)
+	catch (const Json::exception &e)
 	{
-		errorOut = std::string(path) + ": missing required field 'model'";
-		return false;
+		// "[json.exception.parse_error.101] parse error at line 3, column 1: ..."
+		const std::string text = e.what();
+		const size_t id = text.find("] ");
+		errorOut = where + "not a JSON file: " + (id == std::string::npos ? text : text.substr(id + 2));
 	}
-
-	return true;
+	return false;
 }
 
 bool ParseMacFile(std::string_view path, MacFileEntry &out, std::string &errorOut)
@@ -314,6 +267,9 @@ bool ParseMacFile(std::string_view path, MacFileEntry &out, std::string &errorOu
 	ss << f.rdbuf();
 	std::string content = ss.str();
 	if (!ParseMacFileFromString(content, path, out, errorOut)) return false;
+	for (const std::string &field : out.unknownFields)
+		fprintf(stderr, "Warning: %s: '%s' is unknown, so it is ignored\n", pathStr.c_str(),
+				field.c_str());
 	out.rawContent = content;
 	return true;
 }

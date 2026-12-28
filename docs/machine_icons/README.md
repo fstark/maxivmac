@@ -31,7 +31,7 @@ collected here.
   shaded look with soft strokes were tried and dropped.
 - **96 px icons** on the launcher cards, drawn with ImDrawList every frame.
 - **The ROM model picks the default case.** One ROM can match several
-  real cases, so a cosmetic `case =` key in the `.mac` file overrides it:
+  real cases, so a cosmetic `case` field in the `.mac` file overrides it:
   a beige or platinum Plus, a 512K drawn for a 512Ke, an SE with two
   floppies or with a hard disk. Emulation never reads this key. Only
   machines maxivmac really emulates get a case: no SE/30 or IIcx while

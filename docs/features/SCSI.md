@@ -152,8 +152,7 @@ image as a big floppy. In a partitioned image, only the first HFS partition is u
 ### For every device
 
 - **Choosing it:** which device is at which SCSI ID (0 to 6), in the `.mac` file, and later
-  in a visual inspector and editor. A `disk` line holds only a path today, so this waits
-  for a more structured `.mac` format, like the settings in [COW.md](COW.md).
+  in a visual inspector and editor. The [format](MODEL.md#mac-file-format) has room for it now, but no field yet.
 - **Saving its state,** so that snapshots remain possible.
 - **Tracing:** the debugger can show the commands a device receives. It helps us, and
   people who write Mac drivers.

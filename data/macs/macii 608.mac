@@ -1,8 +1,10 @@
-# Mac II · System 6
-name = Mac II · System 6
-description = Color Macintosh.
-model = II
-disk = @disks/plus-608.hfs
-shared = @shared/shared
-shared = @shared/shared2
-shared = macsrc/init
+{
+  "format": 1,
+  "name": "Mac II · System 6",
+  "description": "Color Macintosh.",
+  "model": "II",
+  "drives": [
+    { "image": "@disks/plus-608.hfs" }
+  ],
+  "sharedFolders": ["@shared/shared", "@shared/shared2", "macsrc/init"]
+}

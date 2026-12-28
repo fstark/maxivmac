@@ -79,7 +79,7 @@ struct LaunchConfig
 	// Direct .mac file launch (positional arg ending in .mac)
 	std::string macFilePath;
 
-	// Key that opens the overlay (--overlay-key=, or overlay-key in the .mac file)
+	// Key that opens the overlay (--overlay-key=, or overlayKey in the .mac file)
 	std::optional<OverlayKey> overlayKey;
 };
 

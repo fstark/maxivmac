@@ -1,10 +1,13 @@
-# Mac Plus · System 6
-name = Mac Plus · System 6
-description = The classic compact Macintosh experience.
-model = Plus
-disk = @disks/plus-608.hfs
-shared = @shared/shared
-shared = macsrc/init
-speed = 1x
-# MacBook Pro M5 14 inches
-screen = 736x474x1
+{
+  "format": 1,
+  "name": "Mac Plus · System 6",
+  "description": "The classic compact Macintosh experience.",
+  "notes": "The screen is for a MacBook Pro M5 14 inches.",
+  "model": "Plus",
+  "speed": "1x",
+  "screen": { "width": 736, "height": 474, "colors": 2 },
+  "drives": [
+    { "image": "@disks/plus-608.hfs" }
+  ],
+  "sharedFolders": ["@shared/shared", "macsrc/init"]
+}

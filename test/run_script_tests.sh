@@ -680,7 +680,7 @@ run clipboard t_clipboard
 
 t_max_speed() {
 	begin max_speed boot_wait
-	printf 'name = Max\nmodel = Plus\nspeed = max\ndisk = %s\n' "$T/cwd/disk.hfs" >"$T/max.mac"
+	printf '{"model": "Plus", "speed": "max", "drives": [{"image": "%s"}]}\n' "$T/cwd/disk.hfs" >"$T/max.mac"
 	(cd "$T/cwd" && exec "$EMU" --headless --silent --datadir="$DIR/data" \
 		--dbg-script="$T/boot_wait.dbg" "$T/max.mac" </dev/null >"$T/out.txt" 2>&1) &
 	BG=$!
@@ -983,21 +983,21 @@ run no_disks t_no_start 3 "The disk image 'nope2.hfs' can't be opened" \
 mkdir -p "$WORK/folder"
 run folder_disk t_no_start 3 "The disk image '$WORK/folder' can't be opened" \
 	"--model=MacPlus $WORK/folder"
-printf 'name = X\nmodel = Plus\ndisk = %s\n' "$WORK/nope.hfs" >"$WORK/no-disk.mac"
+printf '{"model": "Plus", "drives": [{"image": "%s"}]}\n' "$WORK/nope.hfs" >"$WORK/no-disk.mac"
 run no_disk_mac t_no_start 3 "The disk image '$WORK/nope.hfs' can't be opened: No such file" \
 	"--datadir=$DIR/data $WORK/no-disk.mac"
 
 run bad_option t_no_start 2 "unknown option '--bogus'" "--model=MacPlus --bogus disk.hfs"
 run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736" \
 	"--model=MacPlus --screen=728x474x1 disk.hfs"
-printf 'name = X\nmodel = Plus\nscreen = 728x474x1\n' >"$WORK/bad-width.mac"
+printf '{"model": "Plus", "screen": {"width": 728, "height": 474, "colors": 2}}\n' >"$WORK/bad-width.mac"
 run bad_width_mac t_no_start 2 "can't be 728 pixels wide on a MacPlus" \
 	"--datadir=$DIR/data $WORK/bad-width.mac"
 run bad_speed t_no_start 2 "'16' is not a speed: did you mean 16x?" "--model=MacPlus --speed=16 disk.hfs"
 run bad_speed_word t_no_start 2 "'fast' is not a speed: it is 1x to 32x, or max" \
 	"--model=MacPlus --speed fast disk.hfs"
-printf 'name = X\nmodel = Plus\nspeed = 40x\n' >"$WORK/bad-speed.mac"
-run bad_speed_mac t_no_start 3 "bad-speed.mac:3: '40x' is not a speed" \
+printf '{"model": "Plus", "speed": "40x"}\n' >"$WORK/bad-speed.mac"
+run bad_speed_mac t_no_start 3 "bad-speed.mac: speed: '40x' is not a speed" \
 	"--datadir=$DIR/data $WORK/bad-speed.mac"
 run bad_redir t_no_start 2 "net-redir is tcp:.* not 'tcp:8080'" \
 	"--model=MacPlus --ethernet --net-redir=tcp:8080 disk.hfs"
@@ -1491,7 +1491,7 @@ t_discard_shipped() {
 	cp -R "$DIR/data/debug" "$DIR/data/roms" "$T/data/"
 	cp "$DISK" "$T/data/disks/disk.hfs"
 	: >"$T/data/.installed"
-	printf 'name = X\nmodel = Plus\ndisk = @disks/disk.hfs\n' >"$T/x.mac"
+	printf '{"model": "Plus", "drives": [{"image": "@disks/disk.hfs"}]}\n' >"$T/x.mac"
 	echo 'wait text "Trash" 120s
 guest disk keep 0 on' >"$T/keep.dbg"
 	(cd "$T/cwd" && "$EMU" --headless --silent --discard-disks --datadir="$T/data" \
@@ -1850,7 +1850,7 @@ rec() {
 # A .mac file is recorded, verified and traced like --model
 t_record_mac_file() {
 	begin "$1" short
-	printf 'name = Rec\nmodel = Plus\ndisk = %s\n' "$T/cwd/disk.hfs" >"$T/cwd/rec.mac"
+	printf '{"model": "Plus", "drives": [{"image": "%s"}]}\n' "$T/cwd/disk.hfs" >"$T/cwd/rec.mac"
 	rec rec.mac --record=a.golden --max-instructions=1000000
 	expect_rc 0
 	expect_file "$T/cwd/a.golden"
@@ -1869,7 +1869,7 @@ run record_mac_file t_record_mac_file
 # The command line wins over the .mac file
 t_mac_file_options() {
 	begin "$1" short
-	printf 'name = Rec\nmodel = Plus\nram = 4M\nspeed = max\ndisk = %s\n' "$T/cwd/disk.hfs" \
+	printf '{"model": "Plus", "memory": "4M", "speed": "max", "drives": [{"image": "%s"}]}\n' "$T/cwd/disk.hfs" \
 		>"$T/cwd/rec.mac"
 	rec MacPlus --speed=2x --ram=1M --record=a.golden --max-instructions=1000000
 	expect_rc 0

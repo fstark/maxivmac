@@ -1,8 +1,11 @@
-# A build machine for the guest-side components
-name = THINK C 5 Build System
-description = A disk for automatic think C builds
-# Using a Macintosh II, so host-enabled shutdown
-# cleanly exists the emulator
-model = II
-disk = macsrc/build.hfs
-shared = macsrc/init
+{
+  "format": 1,
+  "name": "THINK C 5 Build System",
+  "description": "A disk for automatic think C builds",
+  "notes": "Uses a Macintosh II, so that a shutdown from the host cleanly ends the emulator.",
+  "model": "II",
+  "drives": [
+    { "image": "macsrc/build.hfs" }
+  ],
+  "sharedFolders": ["macsrc/init"]
+}

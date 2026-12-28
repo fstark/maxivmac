@@ -1,8 +1,12 @@
-# Debugging shared drive
-name = DEBUG
-description = DEBUG
-page = dev
-model = Plus
-disk = @disks/ii-753.hfs
-disk = macsrc/build.hfs
-shared = macsrc/init
+{
+  "format": 1,
+  "name": "DEBUG",
+  "description": "DEBUG",
+  "page": "dev",
+  "model": "Plus",
+  "drives": [
+    { "image": "@disks/ii-753.hfs" },
+    { "image": "macsrc/build.hfs" }
+  ],
+  "sharedFolders": ["macsrc/init"]
+}

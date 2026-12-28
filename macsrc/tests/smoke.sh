@@ -97,7 +97,6 @@ PASS=0
 FAIL=0
 
 for cfg in "${CONFIGS[@]}"; do
-    MAC_FILE="$TEST_DIR/${cfg}.mac"
     echo ""
     echo "━━━ Testing: $cfg ━━━"
 
@@ -107,15 +106,18 @@ for cfg in "${CONFIGS[@]}"; do
         -e "s|%%SHARED_DRIVE%%|${SHARED_DRIVE}|g" \
         "$TEST_DIR/${cfg}.dbg.in" > "$DBG_SCRIPT"
 
-    # Point the .mac file at the tmp copy of the disk
-    # (create a temp .mac that overrides the disk path)
+    # A machine for this configuration, on the tmp copy of its disk
     TMP_MAC="$TMP_DIR/${cfg}.mac"
-    if [[ "$cfg" == *608* ]]; then
-        DISK_IMG="$TMP_DIR/608.hfs"
-    else
-        DISK_IMG="$TMP_DIR/701.hfs"
-    fi
-    sed "s|^disk = .*|disk = ${DISK_IMG}|;s|^shared = .*|shared = ${SHARED_DIR}|" "$MAC_FILE" > "$TMP_MAC"
+    case "$cfg" in
+        *608) DISK_IMG="$TMP_DIR/608.hfs" ;;
+        *)    DISK_IMG="$TMP_DIR/701.hfs" ;;
+    esac
+    case "$cfg" in
+        plus*) MODEL=Plus ;;
+        *)     MODEL=II ;;
+    esac
+    printf '{ "model": "%s", "drives": [ { "image": "%s" } ], "sharedFolders": [ "%s" ] }\n' \
+        "$MODEL" "$DISK_IMG" "$SHARED_DIR" > "$TMP_MAC"
 
     if "$MAXIVMAC" --diag=INIT,CLIP --silent \
         --dbg-script="$DBG_SCRIPT" "$TMP_MAC" 2>"$TMP_DIR/${cfg}.log"; then

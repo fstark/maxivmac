@@ -4,7 +4,7 @@ Design for keeping what the Mac writes apart from its disk images.
 
 **Status:** all the steps of section 8 are done: the library, `src/storage/cow_file.h`, every
 disk goes through it, the checksums of Disk Copy images are kept right, discard mode, and
-`checkpoint`. The `.mac` setting for discard mode is missing: it waits for the new syntax.
+`checkpoint`. The `.mac` setting for discard mode is missing: `keepChanges` is reserved for it.
 Points marked *(proposed)* were not discussed yet; the others are decided.
 
 ---
@@ -52,10 +52,8 @@ What we get:
 
 The setting is per disk. Flush is the default, and behaves like a normal disk.
 
-It is an attribute of the mounted disk, not another kind of disk. How a `.mac` file
-says so is left open: today, a `disk` line holds only a path, with no place for
-attributes, and a new key for each one would not scale. That is a question for the
-`.mac` format, not for this design.
+It is an attribute of the mounted disk, not another kind of disk. In a `.mac` file, it will be
+`keepChanges`, beside the `image` of a drive.
 
 On the command line, `--discard-disks` makes every disk of that run discard, those inserted
 later and those made by the Mac included. It wins over the `.mac` file.
@@ -401,7 +399,7 @@ Each step leaves the emulator working:
    window offers to discard changes that can't be added. Done.
 3. Disk Copy checksums at flush. Done.
 4. Discard: the command-line option, changing the mode during a run, shipped disks
-   without a copy. Done. The `.mac` setting follows once its syntax is decided.
+   without a copy. Done. The `.mac` setting, `keepChanges`, is not done.
 5. `checkpoint` on top of it, without its own changes in memory. Done.
 
 ### Tests
