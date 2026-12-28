@@ -11,6 +11,8 @@
 	  key NAME       Enter, Escape, Backspace...
 	  action NAME    in a running Mac: keep, panel, or restart
 	  macs FILE      the Macs that the launcher starts get this script
+	  choose PATH    in the next file dialog
+	  drop X Y PATH  a file on the window
 	  answer yes|no  to the next question.  Boxes are printed instead of shown.
 	  wait MS
 	  shot PNG       the window as it is now
@@ -43,6 +45,7 @@ public:
 	std::string takeShot() { return std::exchange(shot_, {}); }
 	std::string takeAction() { return std::exchange(action_, {}); }
 	const std::string &scriptOfMacs() const { return scriptOfMacs_; }
+	std::string takeChoice() { return std::exchange(choice_, {}); }
 	bool takeAnswer() { return std::exchange(answer_, false); }
 
 	// Called for everything that has a name, each time it is drawn
@@ -69,7 +72,7 @@ private:
 	std::optional<Command> pointing_; // click, hover, expect or absent
 	int pointingFrames_ = 0;
 	bool isFound_ = false;
-	std::string hovered_, shot_, action_, scriptOfMacs_;
+	std::string hovered_, shot_, action_, scriptOfMacs_, choice_;
 	uint64_t waitUntil_ = 0;
 };
 

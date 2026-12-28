@@ -2034,6 +2034,67 @@ t_launcher() {
 }
 run launcher t_launcher
 
+# The edit panel: a new Mac with a floppy to create, then a change of model
+t_panel() {
+	begin panel short no-disk
+	mkdir -p "$T/user/macs"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		click New Mac
+		wait 100
+		click An empty Mac
+		wait 100
+		click Name
+		wait 100
+		type Letters
+		wait 100
+		key Enter
+		click Add a disk
+		wait 100
+		click New empty floppy
+		wait 100
+		expect Floppy.img
+		click Add a SCSI device
+		wait 100
+		click CD-ROM drive
+		wait 100
+		key Escape
+		click Create
+		wait 300
+		expect Letters
+		click Edit
+		wait 100
+		click Mac
+		wait 100
+		click Macintosh 512Ke
+		wait 100
+		key Escape
+		absent SCSI 6
+		click Save
+		wait 300
+		click New Mac
+		wait 100
+		click An empty Mac
+		wait 100
+		click Cancel
+		wait 100
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '"model": "512Ke"' "$T/user/macs/Letters.mac/machine.json"
+	expect_file "$T/user/macs/Letters.mac/disks/Floppy.img"
+	! grep -q scsi "$T/user/macs/Letters.mac/machine.json" || fail "a 512Ke has SCSI devices"
+	[ "$(ls "$T/user/macs")" = Letters.mac ] || fail "Cancel left a machine"
+	end
+}
+run panel t_panel
+
 # ── Report ─────────────────────────────────────────────────────────────
 
 wait

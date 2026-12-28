@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <sstream>
 #include <utility>
 
 UiScript &UiScript::get()
@@ -79,6 +80,18 @@ static ImGuiKey KeyNamed(const std::string &name)
 	return ImGuiKey_None;
 }
 
+static void DropFile(const std::string &argument)
+{
+	std::istringstream in(argument);
+	SDL_Event event{};
+	event.type = SDL_EVENT_DROP_FILE;
+	in >> event.drop.x >> event.drop.y >> std::ws;
+	static std::string s_path; // SDL doesn't copy it
+	std::getline(in, s_path);
+	event.drop.data = s_path.c_str();
+	SDL_PushEvent(&event);
+}
+
 void UiScript::run(const Command &command)
 {
 	const auto &[verb, argument] = command;
@@ -102,6 +115,10 @@ void UiScript::run(const Command &command)
 		action_ = argument;
 	else if (verb == "macs")
 		scriptOfMacs_ = argument;
+	else if (verb == "choose")
+		choice_ = argument;
+	else if (verb == "drop")
+		DropFile(argument);
 	else if (verb == "answer")
 		answer_ = argument == "yes";
 	else if (verb == "wait")

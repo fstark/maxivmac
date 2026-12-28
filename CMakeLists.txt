@@ -75,6 +75,8 @@ set(MINIVMAC_SOURCES
     src/launcher/picture_raster.cpp
     src/launcher/entry_picture.cpp
     src/launcher/machine_text.cpp
+    src/launcher/machine_edit.cpp
+    src/storage/image_kind.cpp
     src/launcher/running_macs.cpp
     src/launcher/keep_template.cpp
     src/core/wire_bus.cpp
@@ -219,6 +221,9 @@ set(MINIVMAC_SOURCES
     src/platform/crt_effect.cpp
     src/platform/gl_texture.cpp
     src/platform/launcher_view.cpp
+    src/platform/machine_panel.cpp
+    src/platform/machine_panel_popups.cpp
+    src/platform/file_dialog.cpp
     src/platform/machine_textures.cpp
     src/platform/desk_ui.cpp
     src/platform/desk_window.cpp
@@ -525,7 +530,9 @@ add_executable(tests
     test/test_mac_file.cpp
     test/test_mac_file_write.cpp
     test/test_machine_text.cpp
-    src/launcher/machine_text.cpp
+    test/test_machine_edit.cpp
+    src/launcher/machine_edit.cpp
+    src/storage/image_kind.cpp
     test/test_machine_picture.cpp
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp

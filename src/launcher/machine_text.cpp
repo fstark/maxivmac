@@ -82,6 +82,16 @@ std::string CapacityOf(const MacFileEntry &entry, const std::string &image)
 	return ec ? std::string{} : CapacityText(size);
 }
 
+std::string ShortPath(const std::string &path, const std::string &userFolder)
+{
+	std::string folder = userFolder;
+	while (folder.size() > 1 && (folder.ends_with('/') || folder.ends_with('\\')))
+		folder.pop_back();
+	if (folder.size() < 2 || !path.starts_with(folder)) return path;
+	const std::string rest = path.substr(folder.size());
+	return rest.empty() || rest[0] == '/' || rest[0] == '\\' ? "~" + rest : path;
+}
+
 /* ── Last used ────────────────────────────────────────── */
 
 /* { "/path/of/My Mac.mac": 1798500000 } */

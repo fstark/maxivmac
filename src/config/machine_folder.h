@@ -25,6 +25,8 @@ std::string FreeMachineName(const std::string &name);
 // A copy of a folder, with the disks inside it, in the user's machines.  A plain file becomes
 // a folder.
 MachineResult CopyMachine(const std::string &from, const std::string &name);
+// A new one, with this machine.json
+MachineResult CreateMachine(const std::string &name, const std::string &json);
 MachineResult RenameMachine(const std::string &path, const std::string &name);
 // The first alpha kept what the Mac wrote in copies of its two disks, in the user data
 // directory.  Moves each into a machine of the user, and returns their paths.

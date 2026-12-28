@@ -112,7 +112,13 @@ public:
 	// Draws the content from its top left corner, and returns the height it took.  The popup
 	// has the height of its content, and is moved to stay in the window.
 	using Content = std::function<float(float x, float y, float width)>;
-	void popup(std::string_view name, float x, float y, float width, const Content &content);
+	enum class Grows
+	{
+		Down, // y is its top
+		Up	  // y is its bottom
+	};
+	void popup(std::string_view name, float x, float y, float width, const Content &content,
+			   Grows grows = Grows::Down);
 
 private:
 	bool reacts() const { return isInPopup_ || !hadPopup_; }

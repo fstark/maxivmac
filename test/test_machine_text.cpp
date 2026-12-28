@@ -39,6 +39,14 @@ TEST_CASE("machine text: capacity")
 	CHECK(CapacityOf(MacFileEntry{}, "/no/such/disk.hfs").empty());
 }
 
+TEST_CASE("machine text: short paths")
+{
+	CHECK(ShortPath("/Users/me/Disks/a.hfs", "/Users/me/") == "~/Disks/a.hfs");
+	CHECK(ShortPath("/Users/meg/a.hfs", "/Users/me/") == "/Users/meg/a.hfs");
+	CHECK(ShortPath("/Volumes/a.hfs", "/Users/me") == "/Volumes/a.hfs");
+	CHECK(ShortPath("/Volumes/a.hfs", "") == "/Volumes/a.hfs");
+}
+
 static std::time_t LocalNoon(int year, int month, int day)
 {
 	std::tm time{};

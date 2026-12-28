@@ -11,6 +11,7 @@
 #include "platform/desk_window.h"
 #include "platform/host_shell.h"
 #include "platform/launcher_view.h"
+#include "platform/machine_panel.h"
 #include "platform/ui_script.h"
 #include "util/exit_status.h"
 #include "util/stop_signal.h"
@@ -20,6 +21,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <optional>
 
 namespace
 {
@@ -41,6 +43,11 @@ private:
 	void copy(const std::string &macPath);
 	void remove(const std::string &macPath);
 	void edit(const std::string &macPath);
+	void openPanel(MachineEdit edit);
+	void closePanel();
+	void reloadPanel();
+	void drawPanel();
+	bool canLeavePanel();
 	void showFile(const std::string &macPath);
 	void explain(const std::string &problem);
 	const ShelfMachine *find(const std::string &macPath) const;
@@ -50,6 +57,7 @@ private:
 	desk::Ui ui_;
 	MachineTextures textures_;
 	LauncherView view_;
+	std::optional<MachinePanel> panel_; // instead of the shelves
 	std::vector<ShelfMachine> machines_;
 	std::map<std::string, std::string> problems_; // why a start failed, by path
 	std::vector<StartingMac> starting_;
@@ -138,8 +146,10 @@ void LauncherApp::handle(const LauncherRequest &request)
 			if (!UiScript::get().isActive()) RevealFile(request.path);
 			return;
 		case Delete: return remove(request.path);
-		case NewFrom: return copy(request.path);
-		case NewEmpty: return;
+		case NewFrom:
+			if (const ShelfMachine *machine = find(request.path)) openPanel(MachineEdit::fromTemplate(machine->entry));
+			return;
+		case NewEmpty: return openPanel(MachineEdit::empty());
 	}
 }
 
@@ -185,7 +195,58 @@ void LauncherApp::showFile(const std::string &macPath)
 
 void LauncherApp::edit(const std::string &macPath)
 {
-	showFile(macPath);
+	/* The panel of a Mac that is on is in its own process */
+	if (const auto processID = RunningMac(macPath)) return AskMac(*processID, MacRequest::Edit);
+	MacFileEntry entry;
+	std::string problem;
+	if (!ParseMacFile(macPath, entry, problem)) return explain(problem);
+	openPanel(MachineEdit(std::move(entry)));
+}
+
+/* ── The edit panel ───────────────────────────────────── */
+
+void LauncherApp::openPanel(MachineEdit edit)
+{
+	ui_.closePopup();
+	panel_.emplace(std::move(edit));
+}
+
+void LauncherApp::closePanel()
+{
+	ui_.closePopup();
+	panel_.reset();
+	scan();
+}
+
+void LauncherApp::drawPanel()
+{
+	switch (panel_->draw(ui_, window_.sdl()))
+	{
+		case MachinePanel::Result::None: return;
+		case MachinePanel::Result::Cancelled: return closePanel();
+		case MachinePanel::Result::Saved:
+			problems_.erase(panel_->savedPath());
+			view_.select(panel_->savedPath());
+			return closePanel();
+	}
+}
+
+/* The file may have been changed in a text editor.  What the user changed here wins. */
+void LauncherApp::reloadPanel()
+{
+	if (!panel_ || panel_->edit().isNew() || panel_->edit().isChanged()) return;
+	const MacFileEntry &shown = panel_->edit().entry();
+	MacFileEntry entry;
+	std::string problem;
+	if (!ParseMacFile(shown.filePath, entry, problem) || entry.rawContent == shown.rawContent) return;
+	openPanel(MachineEdit(std::move(entry)));
+}
+
+bool LauncherApp::canLeavePanel()
+{
+	if (!panel_ || !panel_->edit().isChanged()) return true;
+	const std::string question = "Quit without saving \"" + panel_->edit().name + "\"?";
+	return AskBox(window_.sdl(), question.c_str(), "Your changes will be lost.", "Quit");
 }
 
 void LauncherApp::copy(const std::string &macPath)
@@ -222,12 +283,19 @@ void LauncherApp::handleEvents()
 	while (SDL_PollEvent(&event))
 	{
 		window_.handleEvent(event);
-		if (event.type == SDL_EVENT_QUIT) isDone_ = true;
+		if (event.type == SDL_EVENT_QUIT) isDone_ = canLeavePanel();
 		/* A machine may have been renamed in the Finder meanwhile */
-		if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) scan();
+		if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+		{
+			scan();
+			reloadPanel();
+		}
 		/* Also a double-click on a machine, on macOS */
-		if (event.type == SDL_EVENT_DROP_FILE && event.drop.data && IsMachinePath(event.drop.data))
+		if (event.type != SDL_EVENT_DROP_FILE || !event.drop.data) continue;
+		if (IsMachinePath(event.drop.data))
 			startOrShow(event.drop.data);
+		else if (panel_)
+			panel_->drop(ui_, event.drop.data, event.drop.x, event.drop.y);
 	}
 }
 
@@ -240,7 +308,11 @@ void LauncherApp::drawFrame()
 	if (std::string shot = script.takeShot(); !shot.empty()) window_.capture(std::move(shot));
 	window_.newFrame();
 	ui_.begin();
-	const LauncherRequest request = view_.draw(ui_, textures_, window_.scale(), machines_);
+	LauncherRequest request;
+	if (panel_)
+		drawPanel();
+	else
+		request = view_.draw(ui_, textures_, window_.scale(), machines_);
 	ui_.end();
 	window_.endFrame();
 	handle(request);

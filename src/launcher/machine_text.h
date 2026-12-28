@@ -33,6 +33,9 @@ std::string CapacityText(uint64_t bytes);
 // Of an image of the machine, or empty if it isn't there
 std::string CapacityOf(const MacFileEntry &entry, const std::string &image);
 
+// "~/Disks/7.1.hfs" for one in the folder of the user
+std::string ShortPath(const std::string &path, const std::string &userFolder);
+
 // When the machine was last started by the launcher or from a terminal
 std::optional<std::time_t> LastUsed(const std::string &macPath);
 void NoteUsed(const std::string &macPath);

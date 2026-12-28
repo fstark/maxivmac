@@ -137,6 +137,19 @@ MachineResult CopyMachine(const std::string &from, const std::string &name)
 	return std::unexpected("\"" + name + "\" can't be created: " + ec.message() + ".");
 }
 
+MachineResult CreateMachine(const std::string &name, const std::string &json)
+{
+	const fs::path folder = FolderNamed(name);
+	if (std::string problem = WhyNotAt(folder, name); !problem.empty()) return std::unexpected(problem);
+	std::error_code ec;
+	fs::create_directories(folder, ec);
+	if (!ec) ec = storage::ReplaceFile(folder / "machine.json", json);
+	if (!ec) return folder.string();
+	std::error_code ignored;
+	fs::remove(folder, ignored); // only if it is empty
+	return std::unexpected("\"" + name + "\" can't be created: " + ec.message() + ".");
+}
+
 MachineResult RenameMachine(const std::string &path, const std::string &name)
 {
 	const fs::path to = fs::path(path).parent_path() / (name + ".mac");

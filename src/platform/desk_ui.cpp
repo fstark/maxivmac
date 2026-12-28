@@ -267,14 +267,14 @@ bool Ui::textField(const char *name, const Rect &r, std::string &text, Font font
 	ImGui::PushStyleColor(ImGuiCol_Text, kInk);
 	ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, Rgb(0x1f5fd0, 90));
 	ImGui::PushItemWidth(r.w - 2 * padding);
+	ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1); // the popup already dims it
 	ImGui::BeginDisabled(!reacts());
-	ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1);
 	if (mouse.isClicked && UiScript::get().isActive()) ImGui::SetKeyboardFocusHere();
 	const bool isChanged = ImGui::InputText(
 		(std::string("##") + name).c_str(), text.data(), text.capacity() + 1,
 		ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_AutoSelectAll, GrowText, &text);
-	ImGui::PopStyleVar();
 	ImGui::EndDisabled();
+	ImGui::PopStyleVar();
 	ImGui::PopItemWidth();
 	ImGui::PopStyleColor(3);
 	ImGui::PopStyleVar(2);
@@ -329,7 +329,7 @@ void Ui::openPopup(std::string name)
 	popup_ = std::move(name);
 }
 
-void Ui::popup(std::string_view name, float x, float y, float width, const Content &content)
+void Ui::popup(std::string_view name, float x, float y, float width, const Content &content, Grows grows)
 {
 	static constexpr float kPadding = 16, kMargin = 10, kTitleBar = 0;
 	/* The click that opened it was in this frame */
@@ -338,7 +338,7 @@ void Ui::popup(std::string_view name, float x, float y, float width, const Conte
 	const bool isMeasured = known != popupHeights_.end();
 	const float height = (isMeasured ? known->second : 0) + 2 * kPadding;
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
-	Rect r{x, y, width, height};
+	Rect r{x, grows == Grows::Up ? y - height : y, width, height};
 	r.x = std::clamp(r.x, kMargin, std::max(kMargin, screen.x - width - kMargin));
 	r.y = std::clamp(r.y, kMargin + kTitleBar, std::max(kMargin, screen.y - height - kMargin));
 
