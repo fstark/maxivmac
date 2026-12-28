@@ -57,3 +57,50 @@ TEST_CASE("speed: faster and slower go from preset to preset")
 	CHECK(FasterSpeed(6) == 8);
 	CHECK(SlowerSpeed(6) == 4);
 }
+
+TEST_CASE("speed: at Max, the timers count one tick per tick")
+{
+	MaxSpeedTimers timers;
+	double counted = 0; // by the Mac's timers, in ticks
+	int ticks = 0;
+	auto run = [&](double speed)
+	{
+		const uint32_t slowdown = timers.slowdown();
+		counted += speed / slowdown;
+		ticks++;
+		timers.tickDone(slowdown, speed);
+		return speed / slowdown;
+	};
+	auto settle = [&](double speed) // the first guess may be far off
+	{
+		for (int i = 0; i < 100; i++)
+			run(speed);
+		counted = ticks = 0;
+	};
+
+	SUBCASE("a fast host")
+	{
+		settle(300);
+		for (int i = 0; i < 600; i++)
+			run(300);
+	}
+	SUBCASE("a host too slow for more than 1x")
+	{
+		settle(1);
+		for (int i = 0; i < 600; i++)
+			run(1);
+	}
+	SUBCASE("a speed that changes all the time")
+	{
+		for (int i = 0; i < 600; i++)
+			run(40 + (i * 37) % 60);
+	}
+	SUBCASE("a tick cut short by the host doesn't make the next ones jump")
+	{
+		settle(70);
+		run(1);
+		for (int i = 0; i < 100; i++)
+			CHECK(run(70) < 2.5);
+	}
+	CHECK(counted == doctest::Approx(ticks).epsilon(0.02));
+}

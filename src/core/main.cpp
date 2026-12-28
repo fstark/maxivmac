@@ -229,16 +229,16 @@ static void SixtiethEndNotify()
 	CheckTimeLimit();
 }
 
-static void ExtraTimeBeginNotify()
+static void SetTimerSlowdown(uint32_t slowdown)
 {
-	if (auto *d = g_rig->findDevice<VIA1Device>()) d->extraTimeBegin();
-	if (auto *d = g_rig->findDevice<VIA2Device>()) d->extraTimeBegin();
+	if (auto *d = g_rig->findDevice<VIA1Device>()) d->setTimerSlowdown(slowdown);
+	if (auto *d = g_rig->findDevice<VIA2Device>()) d->setTimerSlowdown(slowdown);
 }
 
-static void ExtraTimeEndNotify()
+static bool PlayingStartupSound()
 {
-	if (auto *d = g_rig->findDevice<VIA1Device>()) d->extraTimeEnd();
-	if (auto *d = g_rig->findDevice<VIA2Device>()) d->extraTimeEnd();
+	const auto *asc = g_rig->findDevice<ASCDevice>();
+	return asc && asc->playingStartupSound();
 }
 
 // Allocate RAM, VidROM, and VidMem buffers per machine config.
@@ -413,8 +413,6 @@ static void m68k_go_nCycles_1(uint32_t n)
 	} while (n != 0);
 }
 
-static uint32_t s_extraSubTicksToDo = 0;
-
 /*
 	At Max speed, how long a tick may keep the host busy.  A tick is due every
 	16.6 ms; the rest is left for events, drawing and sound.
@@ -423,8 +421,7 @@ static constexpr auto kMaxSpeedBudget = std::chrono::milliseconds(12);
 
 /*
 	Emulate one 60 Hz tick: run SixtiethSecondNotify, execute the
-	cycle budget, then SixtiethEndNotify.  Extra sub-ticks are
-	accumulated for speed multipliers.
+	cycle budget, then SixtiethEndNotify.
 */
 static void DoEmulateOneTick()
 {
@@ -452,61 +449,35 @@ static void DoEmulateOneTick()
 	m68k_go_nCycles_1(CYCLES_SCALED_PER_TICK);
 
 	SixtiethEndNotify();
-
-	if (g_speed == kMaxSpeed)
-	{
-		s_extraSubTicksToDo = 0; /* limited by time instead */
-	}
-	else
-	{
-		uint32_t ExtraAdd = kNumSubTicks * (g_speed - 1);
-		uint32_t ExtraLimit = ExtraAdd << 3;
-
-		s_extraSubTicksToDo += ExtraAdd;
-		if (s_extraSubTicksToDo > ExtraLimit)
-		{
-			s_extraSubTicksToDo = ExtraLimit;
-		}
-	}
 }
 
-static void DoEmulateExtraTime(std::chrono::steady_clock::time_point tickStart)
+/*
+	Run extra sub-ticks for the speed multiplier (anything over 1x), and return
+	how many.
+*/
+static uint32_t DoEmulateExtraTime(std::chrono::steady_clock::time_point tickStart)
 {
-	/* Run extra sub-ticks for speed multiplier (anything over 1x).
-	   VIA timers are frozen for the duration. */
-
-	if (auto *asc = g_rig->findDevice<ASCDevice>(); asc && asc->playingStartupSound())
-	{
-		s_extraSubTicksToDo = 0;
-		return;
-	}
-
-	auto moreToDo = [tickStart]()
+	uint32_t done = 0;
+	auto moreToDo = [tickStart, &done]()
 	{
 		if (g_speed == kMaxSpeed)
 			return std::chrono::steady_clock::now() - tickStart < kMaxSpeedBudget;
-		return s_extraSubTicksToDo > 0;
+		return done < kNumSubTicks * (g_speed - 1u);
 	};
 
-	if (moreToDo())
+	while (moreToDo())
 	{
-		ExtraTimeBeginNotify();
-		do
-		{
-			{
-				uint32_t NewQuietSubTicks = g_quietSubTicks + 1;
+		uint32_t NewQuietSubTicks = g_quietSubTicks + 1;
 
-				if (NewQuietSubTicks > g_quietSubTicks)
-				{
-					/* if not overflow */
-					g_quietSubTicks = NewQuietSubTicks;
-				}
-			}
-			m68k_go_nCycles_1(CYCLES_SCALED_PER_SUB_TICK);
-			if (s_extraSubTicksToDo > 0) --s_extraSubTicksToDo;
-		} while (moreToDo());
-		ExtraTimeEndNotify();
+		if (NewQuietSubTicks > g_quietSubTicks)
+		{
+			/* if not overflow */
+			g_quietSubTicks = NewQuietSubTicks;
+		}
+		m68k_go_nCycles_1(CYCLES_SCALED_PER_SUB_TICK);
+		++done;
 	}
+	return done;
 }
 
 void RunEmulatedTicksToTrueTime()
@@ -516,9 +487,19 @@ void RunEmulatedTicksToTrueTime()
 	   is no catch-up loop.  If the host falls behind wall-clock
 	   time, ticks are simply dropped. */
 
+	static MaxSpeedTimers maxSpeedTimers;
+
 	const auto tickStart = std::chrono::steady_clock::now();
+	const uint8_t speed = PlayingStartupSound() ? 1 : g_speed;
+	const uint32_t slowdown = speed == kMaxSpeed ? maxSpeedTimers.slowdown() : speed;
+	SetTimerSlowdown(slowdown);
 	DoEmulateOneTick();
-	DoEmulateExtraTime(tickStart);
+	if (speed != 1 && !PlayingStartupSound()) /* it may have just started */
+	{
+		const uint32_t extra = DoEmulateExtraTime(tickStart);
+		if (speed == kMaxSpeed)
+			maxSpeedTimers.tickDone(slowdown, 1 + static_cast<double>(extra) / kNumSubTicks);
+	}
 
 	DoneWithDrawingForTick();
 }

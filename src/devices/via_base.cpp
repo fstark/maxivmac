@@ -13,6 +13,7 @@
 #include "devices/via_base.h"
 #include "core/wire_bus.h"
 #include "core/rig.h"
+#include <algorithm>
 
 #define BIT_MASK(p) (1 << (p))
 #define TEST_BIT(i, p) (((i) & BIT_MASK(p)) != 0)
@@ -242,8 +243,27 @@ uint8_t VIABase::shiftOutData()
 	}
 }
 
-#define CYCLES_PER_VIA_TIME (10 * rig_->config().clockMult)
-#define CYCLES_SCALED_PER_VIA_TIME (kCycleScale * CYCLES_PER_VIA_TIME)
+/*
+	The timers count in 1/64 of a VIA cycle: at 1x, this many scaled CPU cycles.
+	Above 1x a tick has more CPU cycles, and the timers must still count one tick
+	in it, so each count takes more of them.
+*/
+uint64_t VIABase::cyclesPerCount(uint32_t slowdown) const
+{
+	return uint64_t{10} * rig_->config().clockMult * slowdown;
+}
+
+static constexpr uint64_t kCountsInFullTimer = uint64_t{0x10000} * kCycleScale;
+
+/* When to look at a timer again.  Before it expires is fine: it is then
+   scheduled again. */
+static void ScheduleTimer(int task, uint32_t timer, uint64_t cyclesPerCount)
+{
+	static constexpr uint64_t kLongestDelay = 1u << 30; /* the scheduler compares in 32 bits */
+	const uint64_t counts =
+		timer == 0 ? kCountsInFullTimer : uint64_t{1} + (timer >> (16 - kLn2CycleScale));
+	g_ict.add(task, static_cast<uint32_t>(std::min(counts * cyclesPerCount, kLongestDelay)));
+}
 
 /*
 	Update Timer 1: subtract elapsed cycles, fire interrupt
@@ -252,97 +272,82 @@ uint8_t VIABase::shiftOutData()
 */
 void VIABase::doTimer1Check()
 {
-	if (T1Running)
+	const uint64_t perCount = cyclesPerCount(slowdown_);
+	InstructionCount NewTime = g_ict.getCurrent();
+	InstructionCount deltaTime = (NewTime - T1LastTime);
+	if (deltaTime != 0)
 	{
-		InstructionCount NewTime = g_ict.getCurrent();
-		InstructionCount deltaTime = (NewTime - T1LastTime);
-		if (deltaTime != 0)
+		uint32_t Temp = d_.T1C_F;
+		uint32_t deltaTemp = (deltaTime / perCount) << (16 - kLn2CycleScale);
+		uint32_t NewTemp = Temp - deltaTemp;
+		if ((deltaTime > (kCountsInFullTimer * perCount)) || ((Temp <= deltaTemp) && (Temp != 0)))
 		{
-			uint32_t Temp = d_.T1C_F;
-			uint32_t deltaTemp = (deltaTime / CYCLES_PER_VIA_TIME) << (16 - kLn2CycleScale);
-			uint32_t NewTemp = Temp - deltaTemp;
-			if ((deltaTime > (0x00010000UL * CYCLES_SCALED_PER_VIA_TIME)) ||
-				((Temp <= deltaTemp) && (Temp != 0)))
-			{
-				if ((d_.ACR & 0x40) != 0)
-				{ /* Free Running? */
-					const auto &t1cfg = viaConfig();
-					uint16_t v = (d_.T1L_H << 8) + d_.T1L_L;
-					uint16_t ntrans = 1 + ((v == 0) ? 0 : (((deltaTemp - Temp) / v) >> 16));
-					NewTemp += (((uint32_t)v * ntrans) << 16);
-					if (TEST_BIT(t1cfg.orbCanOut, 7))
-					{
-						if ((d_.ACR & 0x80) != 0)
-						{ /* invert ? */
-							if ((ntrans & 1) != 0)
+			if ((d_.ACR & 0x40) != 0)
+			{ /* Free Running? */
+				const auto &t1cfg = viaConfig();
+				uint16_t v = (d_.T1L_H << 8) + d_.T1L_L;
+				uint16_t ntrans = 1 + ((v == 0) ? 0 : (((deltaTemp - Temp) / v) >> 16));
+				NewTemp += (((uint32_t)v * ntrans) << 16);
+				if (TEST_BIT(t1cfg.orbCanOut, 7))
+				{
+					if ((d_.ACR & 0x80) != 0)
+					{ /* invert ? */
+						if ((ntrans & 1) != 0)
+						{
+							int b7Wire = t1cfg.portBWires[7];
+							if (b7Wire >= 0)
 							{
-								int b7Wire = t1cfg.portBWires[7];
-								if (b7Wire >= 0)
-								{
-									g_wires.set(b7Wire, g_wires.get(b7Wire) ^ 1);
-								}
+								g_wires.set(b7Wire, g_wires.get(b7Wire) ^ 1);
 							}
 						}
 					}
+				}
+				setInterruptFlag(kIntT1);
+			}
+			else
+			{
+				if (T1_Active == 1)
+				{
+					T1_Active = 0;
 					setInterruptFlag(kIntT1);
 				}
-				else
-				{
-					if (T1_Active == 1)
-					{
-						T1_Active = 0;
-						setInterruptFlag(kIntT1);
-					}
-				}
 			}
-
-			d_.T1C_F = NewTemp;
-			T1LastTime = NewTime;
 		}
 
-		T1IntReady = false;
-		if ((d_.IFR & (1 << kIntT1)) == 0)
+		d_.T1C_F = NewTemp;
+		T1LastTime = NewTime - deltaTime % perCount; /* keep the fraction */
+	}
+
+	T1IntReady = false;
+	if ((d_.IFR & (1 << kIntT1)) == 0)
+	{
+		if (((d_.ACR & 0x40) != 0) || (T1_Active == 1))
 		{
-			if (((d_.ACR & 0x40) != 0) || (T1_Active == 1))
-			{
-				uint32_t NewTemp = d_.T1C_F;
-				uint32_t NewTimer;
-				if (NewTemp == 0)
-				{
-					NewTimer = (0x00010000UL * CYCLES_SCALED_PER_VIA_TIME);
-				}
-				else
-				{
-					NewTimer = (1 + (NewTemp >> (16 - kLn2CycleScale))) * CYCLES_PER_VIA_TIME;
-				}
-				g_ict.add(ictTimer1_, NewTimer);
-				T1IntReady = true;
-			}
+			uint32_t NewTemp = d_.T1C_F;
+			ScheduleTimer(ictTimer1_, NewTemp, perCount);
+			T1IntReady = true;
 		}
 	}
 }
 
 void VIABase::checkT1IntReady()
 {
-	if (T1Running)
+	bool NewT1IntReady = false;
+
+	if ((d_.IFR & (1 << kIntT1)) == 0)
 	{
-		bool NewT1IntReady = false;
-
-		if ((d_.IFR & (1 << kIntT1)) == 0)
+		if (((d_.ACR & 0x40) != 0) || (T1_Active == 1))
 		{
-			if (((d_.ACR & 0x40) != 0) || (T1_Active == 1))
-			{
-				NewT1IntReady = true;
-			}
+			NewT1IntReady = true;
 		}
+	}
 
-		if (T1IntReady != NewT1IntReady)
+	if (T1IntReady != NewT1IntReady)
+	{
+		T1IntReady = NewT1IntReady;
+		if (NewT1IntReady)
 		{
-			T1IntReady = NewT1IntReady;
-			if (NewT1IntReady)
-			{
-				doTimer1Check();
-			}
+			doTimer1Check();
 		}
 	}
 }
@@ -364,39 +369,27 @@ uint16_t VIABase::getT1InvertTime()
 
 void VIABase::doTimer2Check()
 {
-	if (T2Running || T2C_ShortTime)
+	const uint64_t perCount = cyclesPerCount(T2C_ShortTime ? 1 : slowdown_);
+	InstructionCount NewTime = g_ict.getCurrent();
+	uint32_t Temp = d_.T2C_F;
+	InstructionCount deltaTime = (NewTime - T2LastTime);
+	uint32_t deltaTemp = (deltaTime / perCount) << (16 - kLn2CycleScale);
+	uint32_t NewTemp = Temp - deltaTemp;
+	if (T2_Active == 1)
 	{
-		InstructionCount NewTime = g_ict.getCurrent();
-		uint32_t Temp = d_.T2C_F;
-		InstructionCount deltaTime = (NewTime - T2LastTime);
-		uint32_t deltaTemp = (deltaTime / CYCLES_PER_VIA_TIME) << (16 - kLn2CycleScale);
-		uint32_t NewTemp = Temp - deltaTemp;
-		if (T2_Active == 1)
+		if ((deltaTime > (kCountsInFullTimer * perCount)) || ((Temp <= deltaTemp) && (Temp != 0)))
 		{
-			if ((deltaTime > (0x00010000UL * CYCLES_SCALED_PER_VIA_TIME)) ||
-				((Temp <= deltaTemp) && (Temp != 0)))
-			{
-				T2C_ShortTime = false;
-				T2_Active = 0;
-				setInterruptFlag(kIntT2);
-			}
-			else
-			{
-				uint32_t NewTimer;
-				if (NewTemp == 0)
-				{
-					NewTimer = (0x00010000UL * CYCLES_SCALED_PER_VIA_TIME);
-				}
-				else
-				{
-					NewTimer = (1 + (NewTemp >> (16 - kLn2CycleScale))) * CYCLES_PER_VIA_TIME;
-				}
-				g_ict.add(ictTimer2_, NewTimer);
-			}
+			T2C_ShortTime = false;
+			T2_Active = 0;
+			setInterruptFlag(kIntT2);
 		}
-		d_.T2C_F = NewTemp;
-		T2LastTime = NewTime;
+		else
+		{
+			ScheduleTimer(ictTimer2_, NewTemp, perCount);
+		}
 	}
+	d_.T2C_F = NewTemp;
+	T2LastTime = NewTime - deltaTime % perCount; /* keep the fraction */
 }
 
 static constexpr int kORB = 0x00;
@@ -539,10 +532,7 @@ uint32_t VIABase::access(uint32_t Data, bool WriteMem, uint32_t addr)
 				clrInterruptFlag(kIntT2);
 				T2_Active = 1;
 
-				if (((d_.T2C_F < (128UL << 16)) && (d_.T2C_F != 0)) || measuringCPU())
-				{
-					T2C_ShortTime = true;
-				}
+				T2C_ShortTime = ((d_.T2C_F < (128UL << 16)) && (d_.T2C_F != 0)) || measuringCPU();
 				T2LastTime = g_ict.getCurrent();
 				doTimer2Check();
 			}
@@ -748,37 +738,14 @@ bool VIABase::measuringCPU() const
 	return viaNum_ == 1 && (d_.IER & (1 << kIntCA1)) == 0;
 }
 
-void VIABase::extraTimeBegin()
+void VIABase::setTimerSlowdown(uint32_t slowdown)
 {
-	if (T1Running)
-	{
-		doTimer1Check();
-		T1Running = false;
-	}
-	if (T2Running)
-	{
-		doTimer2Check();
-		T2Running = false;
-	}
-}
-
-void VIABase::extraTimeEnd()
-{
-	if (!T1Running)
-	{
-		T1Running = true;
-		T1LastTime = g_ict.getCurrent();
-		doTimer1Check();
-	}
-	if (!T2Running)
-	{
-		T2Running = true;
-		if (!T2C_ShortTime)
-		{
-			T2LastTime = g_ict.getCurrent();
-		}
-		doTimer2Check();
-	}
+	if (slowdown == slowdown_) return;
+	doTimer1Check(); /* count what has passed at the old rate */
+	doTimer2Check();
+	slowdown_ = slowdown;
+	doTimer1Check(); /* and schedule at the new one */
+	doTimer2Check();
 }
 
 void VIABase::iCA1_PulseNtfy()

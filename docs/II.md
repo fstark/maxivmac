@@ -431,8 +431,8 @@ CyclesScaledPerSubTick = CyclesScaledPerTick / 16
 
 ### Extra Time
 
-`ExtraTimeBeginNotify()` / `ExtraTimeEndNotify()` pause **both** VIA1
-and VIA2 timers to avoid drift between ticks.
+Above 1×, a tick goes on with extra CPU time. The timers of **both** VIAs are
+slowed down by the speed, as on the [Plus](PLUS.md#extra-time).
 
 ---
 

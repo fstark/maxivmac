@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 #include <limits>
@@ -85,4 +86,19 @@ std::string SpeedProblem(std::string_view text)
 	if (IsMultiplier(ParseNumber(text)))
 		return problem + "did you mean " + std::string(text) + "x?";
 	return problem + "it is 1x to " + SpeedName(kHighestSpeed) + ", or max";
+}
+
+uint32_t MaxSpeedTimers::slowdown() const
+{
+	// At most twice too fast or too slow, whatever the error
+	const double correction = 1 + std::clamp(ticksAhead_, -0.5, 1.0);
+	return static_cast<uint32_t>(std::max(1.0, std::round(averageSpeed_ * correction)));
+}
+
+void MaxSpeedTimers::tickDone(uint32_t slowdown, double speed)
+{
+	static constexpr double kTicksInAverage = 8;
+	static constexpr double kMostAhead = 4; // the host was busy elsewhere: forget the rest
+	averageSpeed_ += (speed - averageSpeed_) / kTicksInAverage;
+	ticksAhead_ = std::clamp(ticksAhead_ + speed / slowdown - 1, -kMostAhead, kMostAhead);
 }

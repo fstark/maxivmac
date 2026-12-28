@@ -1,0 +1,73 @@
+# A loop of a few ms, timed 200 times with timer 1 of the VIA, as AppleTalk 58 does.  VIA is the
+# address of the low byte of the counter; the high byte is $200 further.
+set default-timeout 1000s
+wait text "Trash"
+wait for 5s
+# move #$2700,sr
+set *$40000.w = $46FC
+set *$40002.w = $2700
+# movea.l #VIA,a0
+set *$40004.w = $207C
+set *$40006.l = VIA
+# moveq #-1,d6        the shortest
+set *$4000A.w = $7CFF
+# moveq #0,d7         the longest
+set *$4000C.w = $7E00
+# move.w #199,d5
+set *$4000E.w = $3A3C
+set *$40010.w = $00C7
+# loop: bsr read
+set *$40012.w = $6100
+set *$40014.w = $0024
+# move.w d0,d4
+set *$40016.w = $3800
+# move.w #2500,d1
+set *$40018.w = $323C
+set *$4001A.w = $09C4
+# dbra d1,*
+set *$4001C.w = $51C9
+set *$4001E.w = $FFFE
+# bsr read
+set *$40020.w = $6100
+set *$40022.w = $0016
+# sub.w d0,d4         it counts down
+set *$40024.w = $9840
+# cmp.w d4,d6
+set *$40026.w = $BC44
+# bls.s *+4
+set *$40028.w = $6302
+# move.w d4,d6
+set *$4002A.w = $3C04
+# cmp.w d4,d7
+set *$4002C.w = $BE44
+# bcc.s *+4
+set *$4002E.w = $6402
+# move.w d4,d7
+set *$40030.w = $3E04
+# dbra d5,loop
+set *$40032.w = $51CD
+set *$40034.w = $FFDE
+# nop
+set *$40036.w = $4E71
+# read: move.b $200(a0),d0
+set *$40038.w = $1028
+set *$4003A.w = $0200
+# lsl.w #8,d0
+set *$4003C.w = $E148
+# move.b (a0),d0
+set *$4003E.w = $1010
+# move.w d0,d2
+set *$40040.w = $3400
+# lsr.w #8,d2
+set *$40042.w = $E04A
+# cmp.b $200(a0),d2   the same high byte?
+set *$40044.w = $B428
+set *$40046.w = $0200
+# bne.s read
+set *$40048.w = $66EE
+# rts
+set *$4004A.w = $4E75
+set pc = $40000
+wait $40036
+print d6
+print d7

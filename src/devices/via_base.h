@@ -31,9 +31,8 @@ public:
 	void doTimer1Check();
 	void doTimer2Check();
 
-	// Extra time (pause/resume timers during extra emulation cycles)
-	void extraTimeBegin();
-	void extraTimeEnd();
+	// The timers run this many times slower than the CPU cycles say: the speed of the tick
+	void setTimerSlowdown(uint32_t slowdown);
 
 	// Pulse notifications (interrupt sources)
 	void iCA1_PulseNtfy();
@@ -72,14 +71,12 @@ public:
 	uint8_t T1_Active = 0;
 	uint8_t T2_Active = 0;
 	bool T1IntReady = false;
-	bool T1Running = true;
 	uint64_t T1LastTime = 0;
-	bool T2Running = true;
 	/*
-		Set when timer 2 is loaded with a short interval.  The timers
-		pause during the extra cycles of speeds above 1x, but timer 2
-		must then keep running: executing too many instructions during a
-		short interval can crash code that plays sounds.  Known cases:
+		Set when timer 2 is loaded with a short interval.  Above 1x the
+		timers are slowed down, but timer 2 must then follow the CPU:
+		executing too many instructions during a short interval can crash
+		code that plays sounds.  Known cases:
 		the completion sound in Jigsaw Puzzle (Captain's Software),
 		HyperCard's ballerina demo and "The Manhole", alert sounds in
 		the Sound control panel, and ResEdit's "Try Scale With Sound".
@@ -99,6 +96,10 @@ protected:
 	int ictTimer2_;			// kICT_VIA{1,2}_Timer2Check
 
 private:
+	uint32_t slowdown_ = 1;
+
+	uint64_t cyclesPerCount(uint32_t slowdown) const;
+
 	uint8_t getORA(uint8_t selection);
 	uint8_t getORB(uint8_t selection);
 	void putORA(uint8_t selection, uint8_t data);
