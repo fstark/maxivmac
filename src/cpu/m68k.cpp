@@ -4704,19 +4704,9 @@ static void DoCodeMOVEMRmML()
 	uint32_t *dstp = &V_regs.regs[dstreg];
 	uint32_t p = *dstp;
 
-	if (s_cpuConfig->use68020)
-	{
-		int n = 0;
-
-		for (z = 0; z < 16; ++z)
-		{
-			if ((regmask & (1 << z)) != 0)
-			{
-				n++;
-			}
-		}
-		*dstp = p - n * 4;
-	}
+	/* If it is in the list, the 68020 stores the address register minus one operand, and
+	   the 68000 its initial value */
+	if (s_cpuConfig->use68020) *dstp = p - 4;
 	for (z = 16; --z >= 0;)
 	{
 		if ((regmask & (1 << (15 - z))) != 0)
@@ -4726,10 +4716,7 @@ static void DoCodeMOVEMRmML()
 			put_long(p, V_regs.regs[z]);
 		}
 	}
-	if (!s_cpuConfig->use68020)
-	{
-		*dstp = p;
-	}
+	*dstp = p;
 }
 
 static void DoCodeMOVEMApRL()
@@ -6505,19 +6492,9 @@ static void DoCodeMOVEMRmMW()
 	uint32_t *dstp = &V_regs.regs[dstreg];
 	uint32_t p = *dstp;
 
-	if (s_cpuConfig->use68020)
-	{
-		int n = 0;
-
-		for (z = 0; z < 16; ++z)
-		{
-			if ((regmask & (1 << z)) != 0)
-			{
-				n++;
-			}
-		}
-		*dstp = p - n * 2;
-	}
+	/* If it is in the list, the 68020 stores the address register minus one operand, and
+	   the 68000 its initial value */
+	if (s_cpuConfig->use68020) *dstp = p - 2;
 	for (z = 16; --z >= 0;)
 	{
 		if ((regmask & (1 << (15 - z))) != 0)
@@ -6527,10 +6504,7 @@ static void DoCodeMOVEMRmMW()
 			put_word(p, V_regs.regs[z]);
 		}
 	}
-	if (!s_cpuConfig->use68020)
-	{
-		*dstp = p;
-	}
+	*dstp = p;
 }
 
 static void DoCodeMOVEMrmW()
@@ -7245,94 +7219,61 @@ static void DoCAS()
 	}
 }
 
+/* Sets the flags for destination - source. Words must be sign-extended. */
+static void CompareForCAS2(int32_t destination, int32_t source, bool isWord)
+{
+	const int64_t difference = int64_t{destination} - source;
+	const int32_t result =
+		isWord ? static_cast<int16_t>(difference) : static_cast<int32_t>(difference);
+
+	ZFLG = Bool2Bit(result == 0);
+	NFLG = Bool2Bit(result < 0);
+	VFLG = Bool2Bit(result != difference);
+	CFLG = Bool2Bit(static_cast<uint32_t>(destination) < static_cast<uint32_t>(source));
+	V_regs.LazyFlagKind = kLazyFlagsDefault;
+}
+
 static void DoCAS2()
 {
 	/* CAS2 00001ss011111100 */
-	uint32_t extra = nextilong();
-	int dc2 = extra & 7;
-	int du2 = (extra >> 6) & 7;
-	int dc1 = (extra >> 16) & 7;
-	int du1 = (extra >> 22) & 7;
-	uint32_t rn1 = V_regs.regs[(extra >> 28) & 0x0F];
-	uint32_t rn2 = V_regs.regs[(extra >> 12) & 0x0F];
-	int32_t src = m68k_dreg(dc1);
-	int32_t dst1;
-	int32_t dst2;
+	const uint32_t extra = nextilong();
+	const uint32_t address1 = V_regs.regs[(extra >> 28) & 0x0F];
+	const uint32_t address2 = V_regs.regs[(extra >> 12) & 0x0F];
+	const uint32_t update1 = m68k_dreg((extra >> 22) & 7);
+	const uint32_t update2 = m68k_dreg((extra >> 6) & 7);
+	uint32_t &compare1 = m68k_dreg((extra >> 16) & 7);
+	uint32_t &compare2 = m68k_dreg(extra & 7);
+	const bool isWord = V_regs.CurDecOpY.v[0].ArgDat == 2;
+
+	const auto sized = [isWord](uint32_t v)
+	{ return isWord ? static_cast<int16_t>(v) : static_cast<int32_t>(v); };
+	const auto load = [isWord](uint32_t &reg, uint32_t v)
+	{ reg = isWord ? (reg & ~0xFFFFu) | (v & 0xFFFF) : v; };
 
 	REPORT_ABNORMAL_ID(AbnormalID::kCPU_DoCAS2_instruction, "DoCAS2 instruction");
-	if (V_regs.CurDecOpY.v[0].ArgDat == 2)
+
+	const int32_t memory1 = sized(isWord ? get_word(address1) : get_long(address1));
+	const int32_t memory2 = sized(isWord ? get_word(address2) : get_long(address2));
+
+	NeedDefaultLazyAllFlags(); /* X doesn't change */
+	CompareForCAS2(memory1, sized(compare1), isWord);
+	if (ZFLG != 0) CompareForCAS2(memory2, sized(compare2), isWord);
+
+	if (ZFLG == 0)
 	{
-		dst1 = get_word(rn1);
-		dst2 = get_word(rn2);
-		src = (int32_t)(int16_t)src;
+		/* In this order: if both are the same register, it gets the first operand */
+		load(compare2, memory2);
+		load(compare1, memory1);
+	}
+	else if (isWord)
+	{
+		put_word(address1, update1);
+		put_word(address2, update2);
 	}
 	else
 	{
-		dst1 = get_long(rn1);
-		dst2 = get_long(rn2);
-	}
-	{
-		int flgs = src < 0;
-		int flgo = dst1 < 0;
-		int32_t newv = dst1 - src;
-		if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-		{
-			newv = (uint16_t)newv;
-		}
-		ZFLG = Bool2Bit(newv == 0);
-		NFLG = Bool2Bit(newv < 0);
-		VFLG = Bool2Bit((flgs != flgo) && ((NFLG != 0) != flgo));
-		CFLG = Bool2Bit((flgs && !flgo) || ((NFLG != 0) && ((!flgo) || flgs)));
-
-		V_regs.LazyFlagKind = kLazyFlagsDefault;
-
-		if (ZFLG != 0)
-		{
-			src = m68k_dreg(dc2);
-			if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-			{
-				src = (int32_t)(int16_t)src;
-			}
-			flgs = src < 0;
-			flgo = dst2 < 0;
-			newv = dst2 - src;
-			if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-			{
-				newv = (uint16_t)newv;
-			}
-			ZFLG = Bool2Bit(newv == 0);
-			NFLG = Bool2Bit(newv < 0);
-			VFLG = Bool2Bit((flgs != flgo) && ((NFLG != 0) != flgo));
-			CFLG = Bool2Bit((flgs && !flgo) || ((NFLG != 0) && ((!flgo) || flgs)));
-
-			V_regs.LazyFlagKind = kLazyFlagsDefault;
-			if (ZFLG != 0)
-			{
-				if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-				{
-					put_word(rn1, m68k_dreg(du1));
-					put_word(rn2, m68k_dreg(du2));
-				}
-				else
-				{
-					put_word(rn1, m68k_dreg(du1));
-					put_word(rn2, m68k_dreg(du2));
-				}
-			}
-		}
-	}
-	if (ZFLG == 0)
-	{
-		if (V_regs.CurDecOpY.v[0].ArgDat == 2)
-		{
-			m68k_dreg(du1) = (m68k_dreg(du1) & ~0xffff) | ((uint32_t)dst1 & 0xffff);
-			m68k_dreg(du2) = (m68k_dreg(du2) & ~0xffff) | ((uint32_t)dst2 & 0xffff);
-		}
-		else
-		{
-			m68k_dreg(du1) = dst1;
-			m68k_dreg(du2) = dst2;
-		}
+		put_long(address1, update1);
+		put_long(address2, update2);
 	}
 }
 
@@ -7400,11 +7341,6 @@ static void Ui6r_Negate(ui6r0 *v)
 	}
 }
 
-static bool Ui6r_IsZero(ui6r0 *v)
-{
-	return (v->hi == 0) && (v->lo == 0);
-}
-
 static bool Ui6r_IsNeg(ui6r0 *v)
 {
 	return ((int32_t)v->hi) < 0;
@@ -7461,6 +7397,16 @@ static bool div_unsigned(ui6r0 *src, uint32_t div, uint32_t *quot, uint32_t *rem
 	return false;
 }
 
+/* N and Z are those of what is kept of the product. V is set later, if it doesn't fit. */
+static void SetMulLFlags(const ui6r0 &product, bool keeps64Bits)
+{
+	VFLG = CFLG = 0;
+	ZFLG = Bool2Bit(product.lo == 0 && (!keeps64Bits || product.hi == 0));
+	NFLG = Bool2Bit(((keeps64Bits ? product.hi : product.lo) & 0x80000000) != 0);
+
+	V_regs.LazyFlagKind = kLazyFlagsDefault;
+}
+
 static void DoCodeMulL()
 {
 	/* MULU 0100110000mmmrrr 0rrr0s0000000rrr */
@@ -7485,22 +7431,18 @@ static void DoCodeMulL()
 		/* used by Sys 7.5.5 boot extensions */
 		if (s1)
 		{
-			src1 = -src1;
+			src1 = static_cast<int32_t>(0u - static_cast<uint32_t>(src1));
 		}
 		if (s2)
 		{
-			src2 = -src2;
+			src2 = static_cast<int32_t>(0u - static_cast<uint32_t>(src2));
 		}
 		mul_unsigned((uint32_t)src1, (uint32_t)src2, &dst);
 		if (sr)
 		{
 			Ui6r_Negate(&dst);
 		}
-		VFLG = CFLG = 0;
-		ZFLG = Bool2Bit(Ui6r_IsZero(&dst));
-		NFLG = Bool2Bit(Ui6r_IsNeg(&dst));
-
-		V_regs.LazyFlagKind = kLazyFlagsDefault;
+		SetMulLFlags(dst, (extra & 0x400) != 0);
 
 		if (extra & 0x400)
 		{
@@ -7533,11 +7475,7 @@ static void DoCodeMulL()
 
 		mul_unsigned(srcvalue, dstvalue, &dst);
 
-		VFLG = CFLG = 0;
-		ZFLG = Bool2Bit(Ui6r_IsZero(&dst));
-		NFLG = Bool2Bit(Ui6r_IsNeg(&dst));
-
-		V_regs.LazyFlagKind = kLazyFlagsDefault;
+		SetMulLFlags(dst, (extra & 0x400) != 0);
 
 		if (extra & 0x400)
 		{

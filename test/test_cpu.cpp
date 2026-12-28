@@ -615,6 +615,147 @@ TEST_CASE("cpu: MOVEP sign-extends its displacement")
 	}
 }
 
+/* ── CAS2 (CPU-6) ─────────────────────────────────────── */
+
+TEST_CASE("cpu: CAS2 updates both operands, or loads both compare registers")
+{
+	constexpr uint32_t kSecond = kData + 8;
+	constexpr uint32_t kUpdate1 = 0xAAAABBBB, kUpdate2 = 0xCCCCDDDD;
+	const uint32_t values[] = {0x00010002, 0x00018002, 0x80000001, 0x7FFFFFFF, 0xFFFFFFFF};
+	BareMachine m(true);
+	for (bool isWord : {false, true})
+	{
+		const int bits = isWord ? 16 : 32;
+		const uint32_t mask = sizeMask(bits);
+		/* In memory, a word is the upper half of a long */
+		const auto inMemory = [&](uint32_t old, uint32_t v)
+		{ return isWord ? (v << 16) | (old & 0xFFFF) : v; };
+		const auto read = [&](uint32_t v) { return isWord ? v >> 16 : v; };
+		for (uint32_t memory1 : values)
+			for (uint32_t memory2 : values)
+				for (uint32_t compare1 : values)
+					for (uint32_t compare2 : values)
+					{
+						m.long_(kData, memory1);
+						m.long_(kSecond, memory2);
+						/* CAS2 D0:D1,D2:D3,(A0):(A1) */
+						const Result r = m.begin()
+											 .setA(0, kData)
+											 .setA(1, kSecond)
+											 .setD(0, compare1)
+											 .setD(1, compare2)
+											 .setD(2, kUpdate1)
+											 .setD(3, kUpdate2)
+											 .setCCR(kFlagX)
+											 .op({static_cast<uint16_t>(isWord ? 0x0CFC : 0x0EFC),
+												  0x8080, 0x90C1})
+											 .run();
+						const bool isFirst = read(memory1) == (compare1 & mask);
+						const bool isSecond = read(memory2) == (compare2 & mask);
+						const uint32_t d = isFirst ? read(memory2) : read(memory1);
+						const uint32_t s = (isFirst ? compare2 : compare1) & mask;
+						const uint32_t diff = (d - s) & mask;
+						const uint32_t top = 1u << (bits - 1);
+						const int ccr =
+							kFlagX | ((diff & top) ? kFlagN : 0) | (diff == 0 ? kFlagZ : 0) |
+							(((d ^ s) & (d ^ diff) & top) ? kFlagV : 0) | (s > d ? kFlagC : 0);
+						INFO("word ", isWord, " memory ", memory1, " ", memory2, " compare ",
+							 compare1, " ", compare2);
+						REQUIRE(r.ccr == ccr);
+						const bool ok = isFirst && isSecond;
+						REQUIRE(m.longAt(kData) == (ok ? inMemory(memory1, kUpdate1) : memory1));
+						REQUIRE(m.longAt(kSecond) == (ok ? inMemory(memory2, kUpdate2) : memory2));
+						REQUIRE(r.d[0] == (ok ? compare1 : (compare1 & ~mask) | read(memory1)));
+						REQUIRE(r.d[1] == (ok ? compare2 : (compare2 & ~mask) | read(memory2)));
+						REQUIRE(r.d[2] == kUpdate1);
+						REQUIRE(r.d[3] == kUpdate2);
+					}
+	}
+
+	/* One compare register for both gets the first operand: CAS2.L D0:D0,D2:D3,(A0):(A1) */
+	m.long_(kData, 1);
+	m.long_(kSecond, 2);
+	const Result r =
+		m.begin().setA(0, kData).setA(1, kSecond).setD(0, 3).op({0x0EFC, 0x8080, 0x90C0}).run();
+	CHECK(r.d[0] == 1);
+}
+
+/* ── MOVEM (CPU-7) ────────────────────────────────────── */
+
+TEST_CASE(
+	"cpu: MOVEM to -(An) stores An minus one operand on a 68020, its initial value on a 68000")
+{
+	for (bool is68020 : {false, true})
+	{
+		for (int size : {2, 4})
+		{
+			CAPTURE(is68020);
+			CAPTURE(size);
+			BareMachine m(is68020);
+			/* MOVEM D0/A0/A1,-(A0) */
+			const auto opcode = static_cast<uint16_t>(size == 4 ? 0x48E0 : 0x48A0);
+			const Result r = m.begin()
+								 .setA(0, kData)
+								 .setA(1, 0x11112222)
+								 .setD(0, 0x33334444)
+								 .op({opcode, 0x80C0})
+								 .run();
+			const uint32_t stored = is68020 ? kData - size : kData;
+			CHECK(r.a[0] == kData - 3 * size);
+			if (size == 4)
+			{
+				CHECK(m.longAt(kData - 12) == 0x33334444);
+				CHECK(m.longAt(kData - 8) == stored);
+				CHECK(m.longAt(kData - 4) == 0x11112222);
+			}
+			else
+			{
+				CHECK(m.wordAt(kData - 6) == 0x4444);
+				CHECK(m.wordAt(kData - 4) == stored);
+				CHECK(m.wordAt(kData - 2) == 0x2222);
+			}
+		}
+	}
+}
+
+/* ── MULU.L and MULS.L ────────────────────────────────── */
+
+TEST_CASE("cpu: long multiplications match 64-bit ones, flags included")
+{
+	BareMachine m(true);
+	for (bool isSigned : {false, true})
+		for (bool keeps64Bits : {false, true})
+			for (uint32_t a : kValues)
+				for (uint32_t b : kValues)
+				{
+					const uint64_t product =
+						isSigned ? static_cast<uint64_t>(int64_t{static_cast<int32_t>(a)} *
+														 static_cast<int32_t>(b))
+								 : uint64_t{a} * b;
+					const auto lo = static_cast<uint32_t>(product);
+					const auto hi = static_cast<uint32_t>(product >> 32);
+					const uint32_t extension = (isSigned && (lo >> 31) != 0) ? 0xFFFFFFFF : 0;
+					const bool isNegative = ((keeps64Bits ? hi : lo) >> 31) != 0;
+					const bool isZero = lo == 0 && (!keeps64Bits || hi == 0);
+					const bool isOverflow = !keeps64Bits && hi != extension;
+					/* MULx.L D1,D0 or MULx.L D1,D2:D0 */
+					const auto extra = static_cast<uint16_t>(0x0002 | (isSigned ? 0x800 : 0) |
+															 (keeps64Bits ? 0x400 : 0));
+					const Result r = m.begin()
+										 .setD(0, a)
+										 .setD(1, b)
+										 .setD(2, 0x55555555)
+										 .setCCR(kFlagX | kFlagC)
+										 .op({0x4C01, extra})
+										 .run();
+					INFO("signed ", isSigned, " 64 bits ", keeps64Bits, " ", a, " * ", b);
+					REQUIRE(r.d[0] == lo);
+					REQUIRE(r.d[2] == (keeps64Bits ? hi : 0x55555555));
+					REQUIRE(r.ccr == (kFlagX | (isNegative ? kFlagN : 0) | (isZero ? kFlagZ : 0) |
+									  (isOverflow ? kFlagV : 0)));
+				}
+}
+
 /* ── Address errors (CPU-9) ───────────────────────────── */
 
 namespace
