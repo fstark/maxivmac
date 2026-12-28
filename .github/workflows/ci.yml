@@ -158,15 +158,16 @@ jobs:
     strategy:
       fail-fast: false # one machine failing must not hide the other
       matrix:
-        include:
-          - runner: windows-latest
-            msystem: MINGW64
-            pkg-prefix: mingw-w64-x86_64
-            preset: windows
-          - runner: windows-11-arm
-            msystem: CLANGARM64
-            pkg-prefix: mingw-w64-clang-aarch64
-            preset: windows
+        # Windows on ARM isn't tested on pull requests: it is the slowest, as the tools of
+        # MSYS2 are emulated there, and x64 finds nearly all the problems of Windows.  The
+        # first list is for master, the second one for pull requests.
+        include: >-
+          ${{ fromJSON(github.event_name == 'push' && '[
+            {"runner": "windows-latest", "msystem": "MINGW64", "pkg-prefix": "mingw-w64-x86_64", "preset": "windows"},
+            {"runner": "windows-11-arm", "msystem": "CLANGARM64", "pkg-prefix": "mingw-w64-clang-aarch64", "preset": "windows"}
+          ]' || '[
+            {"runner": "windows-latest", "msystem": "MINGW64", "pkg-prefix": "mingw-w64-x86_64", "preset": "windows"}
+          ]') }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
