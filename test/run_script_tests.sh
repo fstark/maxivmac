@@ -135,8 +135,17 @@ on() {
 }
 
 # emu MODEL SCRIPT [args...]: run headless from $T/cwd, output in $T/out.txt,
-# exit status in $RC
+# exit status in $RC.  At 1x, unless there is a --speed, and without waiting for real
+# time: nearly all the time of a test would be spent waiting.
 emu() {
+	model="$1"
+	script="$2"
+	shift 2
+	emu_real "$model" "$script" --unthrottled "$@"
+}
+
+# emu_real MODEL SCRIPT [args...]: the same in real time, at 16x, as users do
+emu_real() {
 	model="$1"
 	script="$2"
 	shift 2
@@ -145,7 +154,7 @@ emu() {
 	RC=$?
 }
 
-# emu_bg MODEL SCRIPT LOG [args...]: same, in the background; PID in $BG
+# emu_bg MODEL SCRIPT LOG [args...]: emu_real in the background; PID in $BG
 emu_bg() {
 	model="$1"
 	script="$2"
@@ -199,7 +208,7 @@ end() {
 
 t_boot_wait() {
 	begin "$2" boot_wait
-	emu "$1" boot_wait
+	emu_real "$1" boot_wait
 	expect_rc 0
 	expect_out 'text match "Trash"'
 	expect_out '^\[text\] [A-Za-z]*: "File"$'  # the text alone, without its address
@@ -217,7 +226,7 @@ run boot_wait-MacIIFDHD t_boot_wait MacIIFDHD
 t_large_screen() {
 	begin "$3" large_screen no-disk
 	DISK_ARG=""
-	emu "$1" large_screen --unthrottled --screen="$2x474x1"
+	emu "$1" large_screen --screen="$2x474x1"
 	expect_rc 0
 	expect_out 'address error: jump to \$00400001'
 	errors=$(grep -c 'address error' "$T/out.txt")
@@ -233,7 +242,7 @@ done
 # The delays the ROM measures at startup must not depend on --speed
 t_cpu_timing() {
 	begin "$4" cpu_timing
-	emu "$1" cpu_timing --unthrottled --speed="$2"
+	emu "$1" cpu_timing --speed="$2"
 	expect_rc 0
 	expect_out "^\\\$00000D00: $3"
 	end
@@ -249,7 +258,7 @@ t_timed_loop() {
 	begin "$3" timed_loop
 	sed "s/= VIA\$/= $2/" "$SCRIPTS/timed_loop.dbg" >"$T/timed_loop.dbg"
 	for speed in 1x 2x 6x 16x 32x max; do
-		emu "$1" timed_loop --unthrottled --speed=$speed
+		emu "$1" timed_loop --speed=$speed
 		expect_rc 0
 		times="$(sed -n 's/^\$....\(....\) (.*/0x\1/p' "$T/out.txt")"
 		shortest=$(($(echo "$times" | sed -n 1p)))
@@ -276,7 +285,7 @@ run timed_loop-MacII t_timed_loop MacII '$50F00800'
 t_rom_checksum() {
 	begin "$3" rom_checksum
 	sed "s/= WORDS\$/= $2/" "$SCRIPTS/rom_checksum.dbg" >"$T/rom_checksum.dbg"
-	emu "$1" rom_checksum --unthrottled --speed=max
+	emu "$1" rom_checksum --speed=max
 	expect_rc 0
 	sums="$(sed -n 's/^\$\(........\) (.*/\1/p' "$T/out.txt")"
 	computed=$(echo "$sums" | sed -n 1p)
@@ -291,7 +300,7 @@ run rom_checksum-MacIIFDHD t_rom_checksum MacIIFDHD '$1FFFE'
 
 t_asc_registers() {
 	begin asc_registers asc_registers
-	emu MacII asc_registers --unthrottled --speed=max
+	emu MacII asc_registers --speed=max
 	expect_rc 0
 	expect_out "^\\\$......A4 "
 	expect_out "^\\\$......03 "
@@ -559,7 +568,7 @@ run key_hold-MacII t_key_hold MacII
 
 t_type_finder() {
 	begin "$2" type_finder
-	emu "$1" type_finder
+	emu_real "$1" type_finder
 	expect_rc 0
 	expect_out 'text match "Hi There ƒπ"'
 	expect_file "$T/typed.png"
@@ -601,9 +610,13 @@ run datadir_option t_datadir_option
 
 # ── Restart: the disks must still be there ─────────────────────────────
 
+# t_restart MODEL SCRIPT NAME, in real time if NAME starts with "restart-"
 t_restart() {
 	begin "$3" "$2"
-	emu "$1" "$2"
+	case "$3" in
+	restart-*) emu_real "$1" "$2" ;;
+	*) emu "$1" "$2" ;;
+	esac
 	expect_rc 0
 	expect_out 'text match "Welcome to Macintosh"'
 	end
@@ -680,11 +693,11 @@ ticks() { sed -n 's/.*\$0000016A: *\([0-9A-F]*\).*/\1/p' "$1" | tail -1; }
 # The same script takes the guest to the same place, only sooner
 t_unthrottled() {
 	begin unthrottled ticks
-	emu MacPlus ticks --speed=1x
+	emu_real MacPlus ticks --speed=1x
 	expect_rc 0
 	normal="$(ticks "$T/out.txt")"
 	start="$(date +%s)"
-	emu MacPlus ticks --unthrottled
+	emu MacPlus ticks
 	expect_rc 0
 	[ $(($(date +%s) - start)) -le 5 ] || fail "10 s of guest time took more than 5 s"
 	fast="$(ticks "$T/out.txt")"
@@ -701,7 +714,7 @@ run unthrottled t_unthrottled
 t_set_unthrottled() {
 	begin set_unthrottled set_unthrottled
 	start="$(date +%s)"
-	emu MacPlus set_unthrottled --unthrottled
+	emu MacPlus set_unthrottled
 	took=$(($(date +%s) - start))
 	expect_rc 0
 	expect_out 'unthrottled = off'
@@ -723,7 +736,7 @@ near() {
 
 t_info_time() {
 	begin info_time time
-	emu MacPlus time --unthrottled
+	emu MacPlus time
 	expect_rc 0
 	[ "$(time_field "$T/out.txt" since-last 1)" = 0 ] || fail "the first since-last isn't 0"
 	near "$(time_field "$T/out.txt" since-last 2)" 7833545 200 "one second"
@@ -743,10 +756,10 @@ loud() {
 # The Mac beeps when it starts, then the idle Finder is silent
 t_audio_out() {
 	begin audio_out time
-	emu MacPlus time --unthrottled --audio-out=one.wav
+	emu MacPlus time --audio-out=one.wav
 	expect_rc 0
 	cp "$DISK" "$T/cwd/disk.hfs" # the first run wrote to it
-	emu MacPlus time --unthrottled --audio-out=two.wav
+	emu MacPlus time --audio-out=two.wav
 	cmp -s "$T/cwd/one.wav" "$T/cwd/two.wav" || fail "two runs give different sounds"
 	end="$(time_field "$T/out.txt" cycle 2)"
 	end=$((${end:-0} / 130240))
@@ -782,7 +795,7 @@ run startup_sound t_startup_sound
 # bytes, then a read without any cost
 t_disk_cost() {
 	begin disk_cost disk_cost
-	emu MacPlus disk_cost --unthrottled --disk-cost=off
+	emu MacPlus disk_cost --disk-cost=off
 	expect_rc 0
 	expect_out '^disk-cost = 5ms,250$'
 	out="$T/out.txt"
@@ -799,7 +812,7 @@ run disk_cost t_disk_cost
 
 t_disk_cost_errors() {
 	begin disk_cost_errors disk_cost
-	emu MacPlus disk_cost --unthrottled
+	emu MacPlus disk_cost
 	expect_rc 1
 	expect_out 'start the emulator with --disk-cost=off'
 	emu MacPlus disk_cost --disk-cost=5,250
@@ -845,7 +858,7 @@ seconds_of() {
 # A script that waits for ever, then one that ends at the prompt with nobody there
 t_time_limit() {
 	begin time_limit hang
-	seconds_of emu MacPlus hang --unthrottled --time-limit=3
+	seconds_of emu MacPlus hang --time-limit=3
 	expect_rc 124
 	[ $SECS -le 6 ] || fail "took $SECS s instead of 3"
 	expect_out 'TIME LIMIT (3 s) (script waiting at line 3): screenshot saved'
@@ -876,7 +889,7 @@ run time_limit t_time_limit
 t_checkpoint_time_limit() {
 	begin checkpoint_time_limit hang
 	printf 'checkpoint\nrestore\nwait text "Nowhere"\n' >"$T/hang.dbg"
-	seconds_of emu MacPlus hang --unthrottled --time-limit=3
+	seconds_of emu MacPlus hang --time-limit=3
 	expect_rc 124
 	[ $SECS -le 6 ] || fail "took $SECS s instead of 3"
 	expect_out '^Restored'
@@ -1055,7 +1068,7 @@ run disk_killed t_disk_killed
 t_disk_exit() {
 	begin "$4" disk_write
 	printf "$2" >>"$T/disk_write.dbg"
-	emu MacPlus disk_write --disk-cost=off --unthrottled $3
+	emu MacPlus disk_write --disk-cost=off $3
 	expect_rc "$1"
 	expect_flushed
 	end
@@ -1355,7 +1368,7 @@ run discard_restart t_discard_restart
 t_discard_exit() {
 	begin "$3" disk_write
 	printf "$2" >>"$T/disk_write.dbg"
-	emu MacPlus disk_write --disk-cost=off --unthrottled --discard-disks --time-limit=20
+	emu MacPlus disk_write --disk-cost=off --discard-disks --time-limit=20
 	expect_rc "$1"
 	expect_untouched
 	end
@@ -1472,12 +1485,12 @@ cp "$DIR/data/system/tools.hfs" "$WORK/tools.hfs"
 t_scsi_restart() {
 	begin "$4" scsi_restart
 	sed "s/PICTURE/$2/" "$SCRIPTS/scsi_restart.dbg" >"$T/scsi_restart.dbg"
-	emu "$1" scsi_restart --unthrottled $3
+	emu "$1" scsi_restart $3
 	expect_rc 0
 	expect_out "text match \"$2\""
 	expect_no_changes
 	printf 'wait text "%s" 120s\nexit 0\n' "$2" >"$T/again.dbg"
-	emu "$1" again --unthrottled $3
+	emu "$1" again $3
 	expect_rc 0
 	expect_no_changes
 	end
@@ -1506,7 +1519,7 @@ number_at() { od -An -tx1 -j "$2" -N 4 "$1" | tr -d ' '; }
 
 t_scsi_discard() {
 	begin "$1" disk_write
-	emu MacPlus disk_write --disk-cost=off --unthrottled --discard-disks
+	emu MacPlus disk_write --disk-cost=off --discard-disks
 	expect_rc 0
 	cmp -s "$ORIGINAL" "$IMAGE" || fail "the image was written"
 	expect_no_changes
@@ -1519,7 +1532,7 @@ t_scsi_and_sony() {
 	begin "$1" scsi_and_sony
 	cp "$SCRIPTS/disk_op.dbg" "$T/"
 	cp "$DISK" "$T/cwd/disk.hfs"
-	emu "$MODEL" scsi_and_sony --unthrottled disk.hfs
+	emu "$MODEL" scsi_and_sony disk.hfs
 	expect_rc 0
 	[ "$(grep -c '^  ([0-9]*,[0-9]*) "Macintosh"$' "$T/out.txt")" = 2 ] || fail "not two startup disks"
 	expect_out '^  ([0-9]*,[0-9]*) "maxivmac Tools"$'
@@ -1537,7 +1550,7 @@ run scsi_and_sony-MacII on MacII with_scsi "$WORK/two.img" t_scsi_and_sony
 t_scsi_shutdown() {
 	begin "$1" scsi_shutdown
 	cp "$DISK" "$T/cwd/disk.hfs"
-	emu MacPlus scsi_shutdown --unthrottled disk.hfs
+	emu MacPlus scsi_shutdown disk.hfs
 	expect_rc 1
 	expect_out 'the emulator quit before the end of the script'
 	cmp -s "$ORIGINAL" "$IMAGE" && fail "the SCSI disk was not written"
@@ -1549,7 +1562,7 @@ run scsi_shutdown with_scsi "$WORK/6.0.8.img" t_scsi_shutdown
 # --diag=scsi shows the commands
 t_scsi_diag() {
 	begin "$1" boot_wait
-	emu MacPlus boot_wait --unthrottled --discard-disks --diag=scsi
+	emu MacPlus boot_wait --discard-disks --diag=scsi
 	expect_rc 0
 	expect_out '^\[SCSI\] ID 0: 08 .*, READ(6)$'
 	expect_out '^\[SCSI\] ID 0: 28 .*, READ(10)$'
@@ -1561,7 +1574,7 @@ run scsi_diag with_scsi "$WORK/6.0.8.img" t_scsi_diag
 # Two DaynaPORT cards: each sends a frame to the other
 t_daynaport() {
 	begin "$1" daynaport
-	emu MacPlus daynaport --unthrottled --discard-disks --scsi3=daynaport --scsi4=daynaport disk.hfs
+	emu MacPlus daynaport --discard-disks --scsi3=daynaport --scsi4=daynaport disk.hfs
 	expect_rc 0
 	expect_out '^\$00100500: 00 40 00 00 00 00 FF FF FF FF FF FF 52 55 0A 00'
 	expect_out '^\$00100510: 02 0F 88 B5 70 69 6E 67'
@@ -1587,7 +1600,7 @@ run scsi_missing t_no_start 3 "'nope.img' can't be opened: No such file" \
 t_scsi_blank() {
 	begin "$1" boot_wait
 	cp "$DISK" "$T/cwd/disk.hfs"
-	emu "$MODEL" boot_wait --unthrottled --diag=scsi disk.hfs
+	emu "$MODEL" boot_wait --diag=scsi disk.hfs
 	expect_rc 0
 	expect_out '^\[SCSI\] ID 0: 08 .*, READ(6)$'
 	cmp -s "$ORIGINAL" "$IMAGE" || fail "the blank disk was written"
