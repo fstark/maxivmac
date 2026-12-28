@@ -544,6 +544,8 @@ device's `init()` method then applies patches:
    is installed at ROM offset `0x17D30` (for Plus).
 4. **Disk icon**: A custom floppy-disk icon is patched into ROM after the
    Sony driver.
+5. **Checksum kept**: unused bytes of the old driver are changed, so that the ROM
+   still adds up to its checksum (`src/devices/rom_sums.h`).
 
 ### Memory Overlay Mechanism
 

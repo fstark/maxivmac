@@ -270,6 +270,25 @@ run timed_loop-MacPlus t_timed_loop MacPlus '$EFE9FE'
 run timed_loop-MacSE t_timed_loop MacSE '$EFE9FE'
 run timed_loop-MacII t_timed_loop MacII '$50F00800'
 
+# ── The ROM, as MacTest Pro checks it ───────────────────────────────────
+
+# Our patches must not change the checksum
+t_rom_checksum() {
+	begin "$3" rom_checksum
+	sed "s/= WORDS\$/= $2/" "$SCRIPTS/rom_checksum.dbg" >"$T/rom_checksum.dbg"
+	emu "$1" rom_checksum --unthrottled --speed=max
+	expect_rc 0
+	sums="$(sed -n 's/^\$\(........\) (.*/\1/p' "$T/out.txt")"
+	computed=$(echo "$sums" | sed -n 1p)
+	stored=$(echo "$sums" | sed -n 2p)
+	[ -n "$stored" ] && [ "$computed" = "$stored" ] || fail "the ROM adds up to $computed, not $stored"
+	end
+}
+run rom_checksum-MacPlus t_rom_checksum MacPlus '$FFFE'
+run rom_checksum-MacSE t_rom_checksum MacSE '$1FFFE'
+run rom_checksum-MacII t_rom_checksum MacII '$1FFFE'
+run rom_checksum-MacIIFDHD t_rom_checksum MacIIFDHD '$1FFFE'
+
 # ── Timeouts and durations (#3, #4, #8) ────────────────────────────────
 
 t_must_timeout() {

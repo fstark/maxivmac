@@ -1,0 +1,33 @@
+# Add up the words of the ROM, as the Mac itself and Apple's MacTest do.  WORDS is their number,
+# without the checksum at the start.
+set default-timeout 1000s
+wait text "Trash"
+# move #$2700,sr
+set *$40000.w = $46FC
+set *$40002.w = $2700
+# movea.l ROMBase,a0
+set *$40004.w = $2078
+set *$40006.w = $02AE
+# move.l (a0)+,d1
+set *$40008.w = $2218
+# move.l #WORDS,d2
+set *$4000A.w = $243C
+set *$4000C.l = WORDS
+# moveq #0,d0
+set *$40010.w = $7000
+# moveq #0,d3
+set *$40012.w = $7600
+# loop: move.w (a0)+,d3
+set *$40014.w = $3618
+# add.l d3,d0
+set *$40016.w = $D083
+# subq.l #1,d2
+set *$40018.w = $5382
+# bne.s loop
+set *$4001A.w = $66F8
+# nop
+set *$4001C.w = $4E71
+set pc = $40000
+wait $4001C
+print d0
+print d1

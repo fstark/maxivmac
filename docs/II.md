@@ -487,6 +487,11 @@ then applied:
    delay loops
 3. **Sony driver patch**: installed at ROM offset `0x2D72C` (differs from
    the Plus offset `0x17D30`). See §12 for details.
+4. **Checksums kept**: bytes of Apple's driver that nothing uses any more are
+   changed, so that each of the four ROM chips adds up to what it did
+   (`src/devices/rom_sums.h`). The checksum at the start of the ROM, by which
+   programs know it, and those of the chips at `$30` then stay right. Apple's
+   MacTest Pro checks them.
 
 ### Memory Overlay Mechanism
 

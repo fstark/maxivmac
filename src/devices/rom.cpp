@@ -12,10 +12,13 @@
 #include "core/common.h"
 
 #include "devices/rom.h"
+#include "devices/rom_sums.h"
 #include "devices/sony.h"
 #include "core/rig.h"
 #include "core/config_loader.h"
 #include "core/main.h"
+
+#include <span>
 
 
 /* Sony driver patch is used for all models except PB100 */
@@ -334,6 +337,11 @@ static uint32_t getSonyDriverBase()
 }
 #define Sony_DriverBase getSonyDriverBase()
 
+/* Apple's driver takes at least 3700 bytes from there.  Ours and what follows it end well
+   before kSpareAt, and nothing uses the rest. */
+static constexpr uint32_t kSpareAt = 0x400;
+static constexpr uint32_t kSpareSize = 0xA00;
+
 /*
 	For --disk-cost: add a loop at pto that asks the host whether the wait is over,
 	then goes on to the driver's Prime routine, and make it the new Prime.
@@ -420,10 +428,12 @@ static void Sony_Install()
 /*
 	Patch the g_rom image: disable checksum/g_ram test, install
 	the Sony replacement driver, apply Happy Mac hack,
-	and scramble for multi-bank configurations.
+	and keep its checksums right.
 */
 bool ROMDevice::init()
 {
+	const std::span<uint8_t> rom(g_rom, g_rig->config().romSize);
+	const RomSums sums = SumRomChips(rom);
 
 	/* skip the rom checksum */
 	{
@@ -487,6 +497,11 @@ bool ROMDevice::init()
 		if (m != MacModel::PB100)
 		{
 			Sony_Install();
+			if (!RestoreRomSums(rom, sums, Sony_DriverBase + kSpareAt, kSpareSize))
+			{
+				fprintf(stderr, "Error: no room to keep the checksums of the ROM\n");
+				return false;
+			}
 		}
 		else if (GetLaunchConfig().diskCost)
 		{
