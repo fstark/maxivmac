@@ -100,6 +100,29 @@ These don't:
 The ROM prefers the highest ID, for a CD too. If a disc gets in the way, give the hard disk a
 higher ID than the CD-ROM drive, or insert the disc once the Mac runs.
 
+### Several disks on a Plus
+
+**Give the highest ID to a disk with Apple's driver**, such as those of `imgutil`. In another
+order, a Plus may crash at startup, with a black screen. Other Macs don't.
+
+The ROM loads the driver of each disk, from ID 6 down to 0, into the system heap. At that point,
+the heap has 14,836 bytes in all: its end, `$4E00`, is in the ROM. A driver can enlarge it when it
+starts, but not all do. If the next one doesn't fit, `_NewPtrSys` answers 0, the ROM of the Plus
+doesn't check (`$407DAA`), and it loads the driver at address 0, over the vectors.
+
+| Driver | Takes | When it is first, leaves for the next |
+|---|---|---|
+| Apple's | 9,728 bytes | 13,112 |
+| Lido 7.56 | 9,216 | 9,440 |
+| Silverlining 5.31 | 5,632 | 6,954 |
+| Apple's for the CD-ROM, on the MacTest Pro disc | 8,192 | 3,606 |
+
+The one for the CD-ROM enlarges the heap too, but it first makes the ROM load the drivers of the
+other disks. The SE's ROM has the check, and a larger heap.
+
+We think that a real Plus does the same, but it isn't tested yet
+([#100](https://github.com/fstark/maxivmac/issues/100)).
+
 ### An Ethernet card
 
 `--scsi4=daynaport` is a DaynaPORT SCSI/Link. See [ETHERNET.md](ETHERNET.md#2-the-scsi-card).
