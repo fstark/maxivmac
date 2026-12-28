@@ -1,0 +1,228 @@
+# Machines, the launcher and the edit panel
+
+How users see, start, create and change their Macs.
+
+**Status:** draft. Of all this, only the JSON format of `.mac` files is done, without the fields of
+[section 6](#6-what-the-mac-file-needs). Points marked *(proposed)* were not discussed. The
+drawings show the intended look and placement, not the final details.
+
+Today's launcher is described in [LAUNCHER.md](LAUNCHER.md).
+
+---
+
+## 1. Principles
+
+1. **You click the thing you want to change.** To change the monitor, click the monitor. The page itself has
+   no menus and no checkboxes.
+2. **Nobody needs to know the `.mac` file exists,** but it is always one click away.
+3. **You are only offered what works.** By default, that is what the real Mac could have.
+4. **Nothing is changed or copied behind your back.** If one choice forces another, the panel says so.
+
+---
+
+## 2. A machine is a folder
+
+```
+My Mac II.mac/
+├── machine.json     what the machine is
+├── icon.png         its picture in the launcher
+├── pram.bin         its saved PRAM, later
+└── disks/           the disks that belong to it
+```
+
+- **The name of the folder is the name of the machine.** Renaming one renames the other.
+- **Relative paths start from the folder,** so a machine still works after it is moved.
+- **A disk is in the folder, or elsewhere.** One elsewhere is only referred to: it is never copied, and never deleted
+  with the machine.
+- **On macOS,** the app declares `.mac` folders as packages: the Finder shows one icon, and a double-click starts the
+  Mac.
+- **A plain `.mac` file** still works, for scripts and development. It is the same JSON, without a folder for the rest.
+
+### Templates
+
+The app comes with a few machines to start from, now a Plus with System 6.0.8 and a Mac II with System 7.1. Each is a
+folder with its disk inside, and never changes.
+
+| | |
+|---|---|
+| **Try it** | Starts the template. What the Mac writes is kept across a restart, and forgotten when it is closed |
+| **Make it mine** | Copies the folder. The copy is one of your machines, and keeps everything |
+
+While you try a template, **Keep this Mac** in the overlay makes it yours, with what you did in it. We could also ask
+when it is closed, if the Mac wrote more than the few KB that it always writes. That can wait.
+
+So there is no "reset": make the template yours again.
+
+---
+
+## 3. The launcher
+
+![The launcher, with one of the user's Macs selected](machines/launcher.png)
+
+**On the left, the Macs stand on shelves:** yours, then the templates. Each shows its picture, its name and its model.
+The first line ends with **New Mac**.
+
+**On the right, a card describes the selected Mac.** It replaces the text under each icon, and the "?" window with the
+raw file.
+
+| | One of your Macs | A template |
+|---|---|---|
+| Main button | **Start**, or **Show** if it is on | **Try it** |
+| Others | Edit, Duplicate, More | Make it mine |
+| Below | Screen, disks and SCSI devices with their capacity, shared folders | The same, and a reminder that nothing is kept |
+
+- **When the launcher opens,** the last Mac used is selected, so Return starts it. A double-click starts any Mac.
+- **More** has Show in Finder and Delete. Delete moves the folder to the Trash.
+- **Duplicate** copies the folder, with the disks inside it.
+- **New Mac** asks which template to start from, or an empty machine, then opens the edit panel.
+- **A Mac that is on** has its screen lit. The others are dark *(proposed)*.
+- **A Mac that can't start** says why on its card, for example "ROM missing". It can still be edited.
+
+![The launcher, with a template selected](machines/launcher-template.png)
+
+---
+
+## 4. The edit panel
+
+![The edit panel](machines/panel.png)
+
+It is in the same window as the launcher, at the same size. **Edit** moves the Mac from its shelf to the desk, and
+what is plugged into it appears around it. **Save** and **Cancel** put it back.
+
+| You click | You can change |
+|---|---|
+| **The name** | The name |
+| **The monitor**, or the text about the screen | The monitor, from a list of real ones, and the number of colors. "Another size…" takes any |
+| **The Mac**, or the text about it | The model and the memory |
+| **A disk** | Keep what the Mac writes, start from this disk, show it in the Finder, remove it |
+| **Add a disk** | An image, or a new empty one |
+| **A SCSI device** | Its ID, and its own settings. The IDs already taken are grayed out |
+| **An empty SCSI ID** | What to add there: a hard disk, a new empty one, a CD-ROM drive, a network card |
+| **Network** | One adapter, or none, and the forwarded ports |
+| **Shared folders**, **Speed** | The folders, and the speed |
+
+![A monitor, a SCSI device, a change of model, and a disk](machines/panel-states.png)
+
+- **Hovering** highlights what can be clicked.
+- **The drawing follows each change:** the monitor has the right shape, and a Plus has its own screen.
+- **Dropping an image** on the Mac puts it in a drive, and on a SCSI ID, makes it a device there. We look inside the
+  image to know what it can be.
+- **Removing a disk** never deletes its file.
+- **Show the file** opens `machine.json` in a text editor.
+
+### Disks and SCSI
+
+- **There are 6 drives.** The first disk is the startup disk.
+- **Without any SCSI device,** the desk only shows "Add a SCSI device". With one, it shows all the IDs, from 6 to 0, as the
+  Mac's own SCSI tools do.
+- **Macs without SCSI** don't show it at all.
+- **New devices get a free ID:** 6 and down for a hard disk, 3 for a CD-ROM drive, 4 for a network card.
+- **Two warnings are needed.** A Mac that starts from SCSI
+  [ejects a data disk in a drive](../features/SCSI.md#1-today), and a Plus can
+  [crash at startup](../features/SCSI.md#several-disks-on-a-plus) if the highest ID has a disk without Apple's
+  driver.
+
+### Network
+
+One adapter at a time, as MacTCP uses only one. Several are still possible by editing the file.
+
+| Choice | The panel says to install |
+|---|---|
+| **Off** | |
+| **Ethernet** | The maxivmac extension |
+| **Ethernet card** | Dayna's driver. The card also appears among the SCSI devices, and removing it there turns the network off |
+| **SLIP** | InterSLIP. It uses the modem port |
+
+It also shows the address to type in MacTCP. Forwarded ports are only open to this computer, unless the user chooses
+otherwise.
+
+### When one choice forces another
+
+Changing a Mac II with 8 MB into a Plus leaves 4 MB, and no monitor. The panel does it and says so, next to the
+model. Cancel brings everything back.
+
+**A file edited by hand may ask for more,** such as a Plus with a larger memory. The panel shows it as it is, and only
+changes what the user changes. Later, a **padlock** will allow such choices in the panel too.
+
+---
+
+## 5. Several Macs at once
+
+**The launcher stays open, and each Mac has its own window.** Each one is a separate process: the launcher starts maxivmac
+again, with the path of the machine.
+
+- **Quitting the launcher leaves the Macs running.** When it opens again, it finds them.
+- **Each Mac has its own icon in the Dock,** with its own picture.
+- **One of your machines is never started twice.** It holds a lock while it is on, which also tells the launcher about
+  those started from a terminal.
+- **A template can be tried several times at once,** as it never changes.
+- **If a Mac can't start,** its card says why.
+
+The launcher only asks three things: start this machine, show it, and is it on? What is behind them can change
+without touching the UI, for example if several Macs share one process one day.
+
+### Changing a Mac that is on
+
+The panel is part of the same program, so **a Mac opens its own**, from the overlay. In the launcher, Edit brings that
+Mac to the front and opens its panel *(proposed)*.
+
+- **What can change at once does.** At first, that is what the overlay can already do: insert a disk, keep what it
+  writes or not, and the speed. SCSI devices and the network can follow.
+- **The rest says "at the next start",** such as the model and the memory.
+- **What you change in the overlay is only for this run,** as today, unless you save it in the panel *(proposed)*.
+
+---
+
+## 6. What the `.mac` file needs
+
+The current format is in [MODEL.md](../features/MODEL.md#mac-file-format). To add:
+
+```json
+{
+  "drives": [
+    { "image": "disks/7.1.hfs" },
+    { "image": "/Users/me/Disks/Games.hfs", "keepChanges": false }
+  ],
+  "scsi": {
+    "3": { "type": "cdrom", "image": "/Users/me/Disks/MacTest.iso" },
+    "4": { "type": "daynaport" },
+    "6": { "type": "disk", "image": "disks/big.img", "keepChanges": true }
+  },
+  "network": {
+    "ethernet": true,
+    "forwardedPorts": [ { "host": 8080, "guest": "10.0.2.15:80" } ]
+  }
+}
+```
+
+- **Each fact is in one place.** The network card is only in `scsi`, and SLIP only in `modemPort`.
+- **When the panel saves,** it writes only what differs from the defaults, and keeps the fields it doesn't know.
+
+---
+
+## 7. Order
+
+Each step is useful by itself:
+
+1. **Machines as folders,** and templates with their disk inside.
+2. **Each Mac in its own process,** with the launcher staying open.
+3. **The new launcher:** shelves and card, with Duplicate, Make it mine and Delete. It needs a real font: today's launcher
+   uses the default one of ImGui.
+4. **The missing fields of the format:** `keepChanges`, `scsi`, `network`.
+5. **The edit panel,** first from the launcher, then in a Mac that is on.
+
+Later: saved PRAM and its reset button, the padlock, realistic speed for each disk.
+
+Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISKS.md). Nothing here depends on it.
+
+---
+
+## 8. Open questions
+
+1. **Where are the user's machines?** *Proposed:* in `macs/`, in the user's data folder. One elsewhere can be opened with a
+   double-click, but isn't on the shelf.
+2. **Which models do we offer?** The code has 12, including the Twiggy prototypes.
+3. **Which memory sizes work for each model?** Nothing checks them today, so they must be tried.
+4. **What about the `page` and `active` fields?** *Proposed:* the shelves replace the pages, and `active` goes too.
+5. **How do we show that a disk forgets its changes?** The drawings say "40 MB, forgets". To be seen with some use.
+6. **The plain `.mac` files of `data/macs`,** for development: on which shelf? *Proposed:* with yours.

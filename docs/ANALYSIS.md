@@ -269,7 +269,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
 | UI-1 | **"Max" speed freezes the app.** It queues 4 billion sub-ticks and runs them all before handling events (`src/core/main.cpp:408-466`). The overlay button, key 9 and `speed = max` all reach it. | **Done.** Each tick may use 12 ms of host time at Max | C | S |
-| UI-2 | **Control is mapped to a Mini vMac pseudo-key**, `0x80`, which is masked to `0x00`, the A key (`platform_config.h:9`, `osglu_common.cpp:542`). Right-click sends it too. The documented workaround, Right Option, maps to Option. | **Done.** Control works, and a right-click is a Control-click. `--overlay-key=`, or `overlay-key =` in a `.mac` file, frees the left Control key for the guest | C | S |
+| UI-2 | **Control is mapped to a Mini vMac pseudo-key**, `0x80`, which is masked to `0x00`, the A key (`platform_config.h:9`, `osglu_common.cpp:542`). Right-click sends it too. The documented workaround, Right Option, maps to Option. | **Done.** Control works, and a right-click is a Control-click. `--overlay-key=`, or `overlayKey` in a `.mac` file, frees the left Control key for the guest | C | S |
 | UI-3 | **Errors go only to stderr:** missing data folder, invalid `.mac`, failed start, failed disk or shared-folder mount (`app_main.cpp:76-130`). | **Partly done:** a disk that can't be opened, at the start or later, gives a message with the reason. Still to do: the rest, with one `notify()` call feeding toasts and dialogs | C | M |
 | UI-4 | **One key can end the session.** After a tap on Ctrl, Q powers off and R restarts without asking, even with disks mounted (`imgui_backend.cpp:70`). | Confirm when disks are mounted | C | S |
 | UI-5 | **The open overlay swallows system events**, including window close, focus loss, file drop and key release (`imgui_backend.cpp:308`). | **Done.** Only presses, moves and scrolling are kept from the guest | C | S |
@@ -471,8 +471,9 @@ It is derived from Apple's code, so consult it, but don't copy it into this repo
 
 ### Current order (agreed 2026-12-25)
 
-The next release is for macOS only, and new features wait until it is out. This
-order takes priority over the phases below, which still list the items in detail.
+The next release is for macOS only, and new features wait until it is out, except
+creating and editing machines (added on 2026-12-28). This order takes priority over the
+phases below, which still list the items in detail.
 
 1. [x] Make the golden tests trustworthy (TST-2)
 2. [x] Delete dead code
@@ -493,11 +494,14 @@ order takes priority over the phases below, which still list the items in detail
    - [x] ~~Protect host files (SD-3, 5, 6, 7, 11, 16, 27)~~ done
    - [x] ~~Make it reliable (SD-10, 13, 14, 23, 24, 30)~~ done
    - [x] ~~Polish on System 7 (SD-32, and SD-18)~~ done
-8. [ ] Publish through Homebrew (PKG-1), with errors shown in the app (UI-3), and make the
+8. [ ] Let users create and edit machines (#27, #20, #22, #23): agree on the UI, then on
+   the `.mac` format it needs
+9. [ ] Publish through Homebrew (PKG-1), with errors shown in the app (UI-3), and make the
    README images, which are all missing (`media/MEDIA_NEEDED.md`)
 
-**Ready when:** the Plus and Mac II machines run from the launcher, no known bug
-can damage host files, and `brew install` gives a working app.
+**Ready when:** the Plus and Mac II machines run from the launcher, a user can create
+and edit a machine without a text editor, no known bug can damage host files, and
+`brew install` gives a working app.
 
 Each phase ends with a check, so it is clear when it is done. Phases 0 and 1 are
 mostly small fixes and give the best return.
@@ -548,7 +552,8 @@ platform.
 ### Phase 3: A complete everyday Mac
 
 - [ ] Saved PRAM and settings (DEV-3, UI-13)
-- [ ] User machines, then the launcher's create, edit and reset (#27, #20, #22, #23)
+- [ ] User machines, then the launcher's create, edit and reset (#27, #20, #22, #23):
+      now part of the next release, see the current order above
 - [ ] Return to the launcher
 - [ ] Shared drive: new catalog and fork buffers, several drives, restart,
       partial paths (SD-7, SD-10 to SD-20, SD-22 to SD-26)
