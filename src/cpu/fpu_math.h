@@ -67,7 +67,7 @@
 
 
 /*
-	REPORT_ABNORMAL_ID unused 0x0204 - 0x02FF
+	REPORT_ABNORMAL_ID unused 0x0200 - 0x02FF
 */
 
 
@@ -166,7 +166,18 @@ static int8_t float_exception_flags = 0;
 | values are 32, 64, and 80.
 *----------------------------------------------------------------------------*/
 
-static int8_t floatx80_rounding_precision = 80;
+/* Always the whole mantissa: fpu_arith.h rounds to the precision that the program chose */
+static constexpr int8_t floatx80_rounding_precision = 80;
+
+/* What roundAndPackFloatx80 was last given, for fpu_arith.h to round it itself */
+static struct
+{
+	bool isSet;
+	flag sign;
+	int32_t exponent;
+	ui6b mantissa;
+	ui6b rest;
+} s_unrounded;
 
 /*----------------------------------------------------------------------------
 | Primitive arithmetic functions, including multi-word arithmetic, and
@@ -1281,6 +1292,7 @@ static floatx80 roundAndPackFloatx80(int8_t roundingPrecision, flag zSign, int32
 	flag roundNearestEven, increment, isTiny;
 	si6r roundIncrement, roundMask, roundBits;
 
+	s_unrounded = {true, zSign, zExp, zSig0, zSig1};
 	roundingMode = float_rounding_mode;
 	roundNearestEven = (roundingMode == float_round_nearest_even);
 	if (roundingPrecision == 80) goto precision80;
@@ -2232,112 +2244,6 @@ static floatx80 floatx80_div(floatx80 a, floatx80 b)
 		zSig1 |= ((rem1 | rem2) != 0);
 	}
 	return roundAndPackFloatx80(floatx80_rounding_precision, zSign, zExp, zSig0, zSig1);
-}
-
-/*----------------------------------------------------------------------------
-| Returns the remainder of the extended double-precision floating-point value
-| `a' with respect to the corresponding value `b'.  The operation is performed
-| according to the IEC/IEEE Standard for Binary Floating-Point Arithmetic.
-*----------------------------------------------------------------------------*/
-
-static floatx80 floatx80_rem(floatx80 a, floatx80 b)
-{
-	flag aSign, /* bSign, */ zSign;
-	int32_t aExp, bExp, expDiff;
-	ui6b aSig0, aSig1, bSig;
-	ui6b q, term0, term1, alternateASig0, alternateASig1;
-	floatx80 z;
-
-	aSig0 = extractFloatx80Frac(a);
-	aExp = extractFloatx80Exp(a);
-	aSign = extractFloatx80Sign(a);
-	bSig = extractFloatx80Frac(b);
-	bExp = extractFloatx80Exp(b);
-	/*
-		not used. should it be?
-		bSign = extractFloatx80Sign( b );
-	*/
-	if (aExp == 0x7FFF)
-	{
-		if ((ui6b)(aSig0 << 1) || ((bExp == 0x7FFF) && (ui6b)(bSig << 1)))
-		{
-			return propagateFloatx80NaN(a, b);
-		}
-		goto invalid;
-	}
-	if (bExp == 0x7FFF)
-	{
-		if ((ui6b)(bSig << 1)) return propagateFloatx80NaN(a, b);
-		return a;
-	}
-	if (bExp == 0)
-	{
-		if (bSig == 0)
-		{
-		invalid:
-			float_raise(float_flag_invalid);
-			z.low = floatx80_default_nan_low;
-			z.high = floatx80_default_nan_high;
-			return z;
-		}
-		normalizeFloatx80Subnormal(bSig, &bExp, &bSig);
-	}
-	if (aExp == 0)
-	{
-		if ((ui6b)(aSig0 << 1) == 0) return a;
-		normalizeFloatx80Subnormal(aSig0, &aExp, &aSig0);
-	}
-	bSig |= LIT64(0x8000000000000000);
-	zSign = aSign;
-	expDiff = aExp - bExp;
-	aSig1 = 0;
-	if (expDiff < 0)
-	{
-		if (expDiff < -1) return a;
-		shift128Right(aSig0, 0, 1, &aSig0, &aSig1);
-		expDiff = 0;
-	}
-	q = (bSig <= aSig0);
-	if (q) aSig0 -= bSig;
-	expDiff -= 64;
-	while (0 < expDiff)
-	{
-		q = estimateDiv128To64(aSig0, aSig1, bSig);
-		q = (2 < q) ? q - 2 : 0;
-		mul64To128(bSig, q, &term0, &term1);
-		sub128(aSig0, aSig1, term0, term1, &aSig0, &aSig1);
-		shortShift128Left(aSig0, aSig1, 62, &aSig0, &aSig1);
-		expDiff -= 62;
-	}
-	expDiff += 64;
-	if (0 < expDiff)
-	{
-		q = estimateDiv128To64(aSig0, aSig1, bSig);
-		q = (2 < q) ? q - 2 : 0;
-		q >>= 64 - expDiff;
-		mul64To128(bSig, q << (64 - expDiff), &term0, &term1);
-		sub128(aSig0, aSig1, term0, term1, &aSig0, &aSig1);
-		shortShift128Left(0, bSig, 64 - expDiff, &term0, &term1);
-		while (le128(term0, term1, aSig0, aSig1))
-		{
-			++q;
-			sub128(aSig0, aSig1, term0, term1, &aSig0, &aSig1);
-		}
-	}
-	else
-	{
-		term1 = 0;
-		term0 = bSig;
-	}
-	sub128(term0, term1, aSig0, aSig1, &alternateASig0, &alternateASig1);
-	if (lt128(alternateASig0, alternateASig1, aSig0, aSig1) ||
-		(eq128(alternateASig0, alternateASig1, aSig0, aSig1) && (q & 1)))
-	{
-		aSig0 = alternateASig0;
-		aSig1 = alternateASig1;
-		zSign = !zSign;
-	}
-	return normalizeRoundAndPackFloatx80(80, zSign, bExp + expDiff, aSig0, aSig1);
 }
 
 /*----------------------------------------------------------------------------
@@ -3578,46 +3484,6 @@ static floatx80 floatx80_chs(floatx80 *x)
 
 
 /*----------------------------------------------------------------------------
-| Separate the source extended double-precision floating point value `a'
-| into its exponent and significand, store the significant back to the
-| 'a' and return the exponent. The operation performed is a superset of
-| the IEC/IEEE recommended logb(x) function.
-*----------------------------------------------------------------------------*/
-
-static floatx80 floatx80_extract(floatx80 *a)
-{
-	Bit64u aSig = extractFloatx80Frac(*a);
-	Bit32s aExp = extractFloatx80Exp(*a);
-	int aSign = extractFloatx80Sign(*a);
-
-
-	if (aExp == 0x7FFF)
-	{
-		if ((Bit64u)(aSig << 1))
-		{
-			*a = propagateOneFloatx80NaN(a);
-			return *a;
-		}
-		return packFloatx80(0, 0x7FFF, LIT64(0x8000000000000000));
-	}
-	if (aExp == 0)
-	{
-		if (aSig == 0)
-		{
-			float_raise(float_flag_divbyzero);
-			*a = packFloatx80(aSign, 0, 0);
-			return packFloatx80(1, 0x7FFF, LIT64(0x8000000000000000));
-		}
-		float_raise(float_flag_denormal);
-		normalizeFloatx80Subnormal(aSig, &aExp, &aSig);
-	}
-
-	a->high = (aSign << 15) + 0x3FFF;
-	a->low = aSig;
-	return int32_to_floatx80(aExp - 0x3FFF);
-}
-
-/*----------------------------------------------------------------------------
 | Scales extended double-precision floating-point value in operand `a' by
 | value `b'. The function truncates the value in the second operand 'b' to
 | an integral value and adds that value to the exponent of the operand 'a'.
@@ -3724,164 +3590,6 @@ static floatx80 floatx80_scale(floatx80 a, floatx80 b)
 
 
 /* ----- end from original file "softfloatx80.cc" ----- */
-
-/* ----- from original file "fprem.cc" ----- */
-
-/*
-	["original Stanislav Shwartsman Copyright notice" went here, included near top of this file.]
-*/
-
-#define USE_estimateDiv128To64
-
-/* executes single exponent reduction cycle */
-static Bit64u remainder_kernel(Bit64u aSig0, Bit64u bSig, int expDiff, Bit64u *zSig0, Bit64u *zSig1)
-{
-	Bit64u term0, term1;
-	Bit64u aSig1 = 0;
-	Bit64u q;
-
-	shortShift128Left(aSig1, aSig0, expDiff, &aSig1, &aSig0);
-	q = estimateDiv128To64(aSig1, aSig0, bSig);
-	mul64To128(bSig, q, &term0, &term1);
-	sub128(aSig1, aSig0, term0, term1, zSig1, zSig0);
-	while ((Bit64s)(*zSig1) < 0)
-	{
-		--q;
-		add128(*zSig1, *zSig0, 0, bSig, zSig1, zSig0);
-	}
-	return q;
-}
-
-static floatx80 do_fprem(floatx80 a, floatx80 b, Bit64u *q, int rounding_mode)
-{
-	Bit32s aExp, bExp, zExp, expDiff;
-	Bit64u aSig0, aSig1, bSig;
-	int aSign;
-	*q = 0;
-
-
-	aSig0 = extractFloatx80Frac(a);
-	aExp = extractFloatx80Exp(a);
-	aSign = extractFloatx80Sign(a);
-	bSig = extractFloatx80Frac(b);
-	bExp = extractFloatx80Exp(b);
-
-	if (aExp == 0x7FFF)
-	{
-		if ((Bit64u)(aSig0 << 1) || ((bExp == 0x7FFF) && (Bit64u)(bSig << 1)))
-		{
-			return propagateFloatx80NaN(a, b);
-		}
-		float_raise(float_flag_invalid);
-		return floatx80_default_nan;
-	}
-	if (bExp == 0x7FFF)
-	{
-		if ((Bit64u)(bSig << 1)) return propagateFloatx80NaN(a, b);
-		if (aExp == 0 && aSig0)
-		{
-			float_raise(float_flag_denormal);
-			normalizeFloatx80Subnormal(aSig0, &aExp, &aSig0);
-			return (a.low & LIT64(0x8000000000000000)) ? packFloatx80(aSign, aExp, aSig0) : a;
-		}
-		return a;
-	}
-	if (bExp == 0)
-	{
-		if (bSig == 0)
-		{
-			float_raise(float_flag_invalid);
-			return floatx80_default_nan;
-		}
-		float_raise(float_flag_denormal);
-		normalizeFloatx80Subnormal(bSig, &bExp, &bSig);
-	}
-	if (aExp == 0)
-	{
-		if (aSig0 == 0) return a;
-		float_raise(float_flag_denormal);
-		normalizeFloatx80Subnormal(aSig0, &aExp, &aSig0);
-	}
-	expDiff = aExp - bExp;
-	aSig1 = 0;
-
-	if (expDiff >= 64)
-	{
-		int n = (expDiff & 0x1f) | 0x20;
-		remainder_kernel(aSig0, bSig, n, &aSig0, &aSig1);
-		zExp = aExp - n;
-		*q = (Bit64u)-1;
-	}
-	else
-	{
-		zExp = bExp;
-
-		if (expDiff < 0)
-		{
-			if (expDiff < -1)
-				return (a.low & LIT64(0x8000000000000000)) ? packFloatx80(aSign, aExp, aSig0) : a;
-			shift128Right(aSig0, 0, 1, &aSig0, &aSig1);
-			expDiff = 0;
-		}
-
-		if (expDiff > 0)
-		{
-			*q = remainder_kernel(aSig0, bSig, expDiff, &aSig0, &aSig1);
-		}
-		else
-		{
-			if (bSig <= aSig0)
-			{
-				aSig0 -= bSig;
-				*q = 1;
-			}
-		}
-
-		if (rounding_mode == float_round_nearest_even)
-		{
-			Bit64u term0, term1;
-			shift128Right(bSig, 0, 1, &term0, &term1);
-
-			if (!lt128(aSig0, aSig1, term0, term1))
-			{
-				int lt = lt128(term0, term1, aSig0, aSig1);
-				int eq = eq128(aSig0, aSig1, term0, term1);
-
-				if ((eq && (*q & 1)) || lt)
-				{
-					aSign = !aSign;
-					++*q;
-				}
-				if (lt) sub128(bSig, 0, aSig0, aSig1, &aSig0, &aSig1);
-			}
-		}
-	}
-
-	return normalizeRoundAndPackFloatx80(80, aSign, zExp, aSig0, aSig1);
-}
-
-/*----------------------------------------------------------------------------
-| Returns the remainder of the extended double-precision floating-point value
-| `a' with respect to the corresponding value `b'.  The operation is performed
-| according to the IEC/IEEE Standard for Binary Floating-Point Arithmetic.
-*----------------------------------------------------------------------------*/
-
-
-/*----------------------------------------------------------------------------
-| Returns the remainder of the extended double-precision floating-point value
-| `a' with  respect to  the corresponding value `b'. Unlike previous function
-| the  function  does not compute  the remainder  specified  in  the IEC/IEEE
-| Standard  for Binary  Floating-Point  Arithmetic.  This  function  operates
-| differently  from the  previous  function in  the way  that it  rounds  the
-| quotient of 'a' divided by 'b' to an integer.
-*----------------------------------------------------------------------------*/
-
-static floatx80 floatx80_remainder(floatx80 a, floatx80 b, Bit64u *q)
-{
-	return do_fprem(a, b, q, float_round_to_zero);
-}
-
-/* ----- end from original file "fprem.cc" ----- */
 
 /* ----- from original file "fpu_constant.h" ----- */
 
@@ -5230,11 +4938,6 @@ static void myfp_FromLong(myfpr *r, uint32_t x)
 	*r = int32_to_floatx80(x);
 }
 
-static uint32_t myfp_ToLong(myfpr *x)
-{
-	return floatx80_to_int32(*x);
-}
-
 static bool myfp_IsNan(myfpr *x)
 {
 	return floatx80_is_nan(*x);
@@ -5275,40 +4978,6 @@ static void myfp_Div(myfpr *r, const myfpr *a, const myfpr *b)
 	*r = floatx80_div(*a, *b);
 }
 
-static void myfp_Rem(myfpr *r, const myfpr *a, const myfpr *b)
-{
-	*r = floatx80_rem(*a, *b);
-}
-
-static void myfp_Sqrt(myfpr *r, myfpr *x)
-{
-	*r = floatx80_sqrt(*x);
-}
-
-static void myfp_Mod(myfpr *r, myfpr *a, myfpr *b)
-{
-	Bit64u q;
-	*r = floatx80_remainder(*a, *b, &q);
-	/* should save low byte of q */
-}
-
-static void myfp_Scale(myfpr *r, myfpr *a, myfpr *b)
-{
-	*r = floatx80_scale(*a, *b);
-}
-
-static void myfp_GetMan(myfpr *r, myfpr *x)
-{
-	*r = *x;
-	(void)floatx80_extract(r);
-}
-
-static void myfp_GetExp(myfpr *r, myfpr *x)
-{
-	floatx80 t0 = *x;
-	*r = floatx80_extract(&t0);
-}
-
 static void myfp_floor(myfpr *r, myfpr *x)
 {
 	int8_t SaveRoundingMode = float_rounding_mode;
@@ -5332,67 +5001,62 @@ static void myfp_Int(myfpr *r, myfpr *x)
 	*r = floatx80_round_to_int(*x);
 }
 
-static void myfp_RoundToSingle(myfpr *r, myfpr *x)
-{
-	float32 t0 = floatx80_to_float32(*x);
-
-	*r = float32_to_floatx80(t0);
-}
-
-static void myfp_RoundToDouble(myfpr *r, myfpr *x)
-{
-	float64 t0 = floatx80_to_float64(*x);
-
-	*r = float64_to_floatx80(t0);
-}
-
-static void myfp_Abs(myfpr *r, myfpr *x)
-{
-	*r = *x;
-	r->high &= 0x7FFF;
-}
-
 static void myfp_Neg(myfpr *r, myfpr *x)
 {
 	*r = *x;
 	r->high ^= 0x8000;
 }
 
-static void myfp_TwoToX(myfpr *r, myfpr *x)
+/* e^x and 10^x are 2 to the power of these */
+static void myfp_EToXExponent(myfpr *r, myfpr *x)
 {
-	floatx80 t2;
-	floatx80 t3;
-	floatx80 t4;
-	floatx80 t5;
-	myfp_floor(&t2, x);
-	t3 = floatx80_sub(*x, t2);
-	t4 = f2xm1(t3);
-	t5 = floatx80_add(t4, floatx80_one);
-	*r = floatx80_scale(t5, t2);
-}
-
-static void myfp_TenToX(myfpr *r, myfpr *x)
-{
-	floatx80 t1;
 	const floatx80 t = /* 1.0 / log(2.0) */
 		packFloatx80m(0, 0x3fff, LIT64(0xb8aa3b295c17f0bc));
+	*r = floatx80_mul(*x, t);
+}
+
+static void myfp_TenToXExponent(myfpr *r, myfpr *x)
+{
 	const floatx80 t2 = /* log(10.0) */
 		packFloatx80m(0, 0x4000, LIT64(0x935d8dddaaa8ac17));
-	t1 = floatx80_mul(floatx80_mul(*x, t), t2);
-	myfp_TwoToX(r, &t1);
+	myfpr t1;
+	myfp_EToXExponent(&t1, x);
+	*r = floatx80_mul(t1, t2);
 }
 
 static void myfp_EToX(myfpr *r, myfpr *x)
 {
 	floatx80 t1;
-	const floatx80 t = /* 1.0 / log(2.0) */
-		packFloatx80m(0, 0x3fff, LIT64(0xb8aa3b295c17f0bc));
-	t1 = floatx80_mul(*x, t);
-	myfp_TwoToX(r, &t1);
+	floatx80 t2;
+	floatx80 t3;
+	myfp_EToXExponent(&t1, x);
+	myfp_floor(&t2, &t1);
+	t3 = floatx80_add(f2xm1(floatx80_sub(t1, t2)), floatx80_one);
+	*r = floatx80_scale(t3, t2);
+}
+
+/* Near 0, e^x is so close to 1 that subtracting 1 would leave no digit.  The series
+   x + x^2/2! + x^3/3! ... keeps them all; from 1/2 down, 18 terms fill a mantissa. */
+static floatx80 ExponentialMinusOneNearZero(floatx80 x)
+{
+	floatx80 sum = floatx80_one;
+	for (int term = 18; term > 1; --term)
+	{
+		const floatx80 ratio = floatx80_div(x, int32_to_floatx80(term));
+		sum = floatx80_add(floatx80_one, floatx80_mul(ratio, sum));
+	}
+	return floatx80_mul(x, sum);
 }
 
 static void myfp_EToXM1(myfpr *r, myfpr *x)
 {
+	const bool isBelowHalf = (x->high & 0x7FFF) < 0x3FFE;
+	if (isBelowHalf)
+	{
+		*r = ExponentialMinusOneNearZero(*x);
+		return;
+	}
+
 	floatx80 t1;
 	floatx80 t2;
 	floatx80 t3;
@@ -5482,24 +5146,24 @@ static void myfp_ACos(myfpr *r, myfpr *x)
 	*r = fpatan(*x, cx);
 }
 
-static const floatx80 floatx80_zero = packFloatx80m(0, 0x0000, LIT64(0x0000000000000000));
-
 static const floatx80 floatx80_Two = packFloatx80m(0, 0x4000, LIT64(0x8000000000000000));
 
-static const floatx80 floatx80_Ten = packFloatx80m(0, 0x4002, LIT64(0xa000000000000000));
-
+/* With z = e^|x| - 1: (z + z / (z + 1)) / 2, and the sign of x */
 static void myfp_Sinh(myfpr *r, myfpr *x)
 {
-	myfpr ex;
-	myfpr nx;
-	myfpr enx;
-	myfpr t1;
+	myfpr absolute = *x;
+	myfpr z;
+	myfpr zPlus1;
+	myfpr quotient;
+	myfpr sum;
 
-	myfp_EToX(&ex, x);
-	myfp_Neg(&nx, x);
-	myfp_EToX(&enx, &nx);
-	myfp_Sub(&t1, &ex, &enx);
-	myfp_Div(r, &t1, &floatx80_Two);
+	absolute.high &= 0x7FFF;
+	myfp_EToXM1(&z, &absolute);
+	myfp_Add(&zPlus1, &z, &floatx80_one);
+	myfp_Div(&quotient, &z, &zPlus1);
+	myfp_Add(&sum, &z, &quotient);
+	myfp_Div(r, &sum, &floatx80_Two);
+	r->high |= x->high & 0x8000;
 }
 
 static void myfp_Cosh(myfpr *r, myfpr *x)
@@ -5516,173 +5180,50 @@ static void myfp_Cosh(myfpr *r, myfpr *x)
 	myfp_Div(r, &t1, &floatx80_Two);
 }
 
+/* With z = e^(2|x|) - 1: z / (z + 2), and the sign of x */
 static void myfp_Tanh(myfpr *r, myfpr *x)
 {
-	myfpr x2;
-	myfpr ex2;
-	myfpr ex2m1;
-	myfpr ex2p1;
+	myfpr twice;
+	myfpr z;
+	myfpr zPlus2;
 
-	myfp_Mul(&x2, x, &floatx80_Two);
-	myfp_EToX(&ex2, &x2);
-	myfp_Sub(&ex2m1, &ex2, &floatx80_one);
-	myfp_Add(&ex2p1, &ex2, &floatx80_one);
-	myfp_Div(r, &ex2m1, &ex2p1);
+	myfp_Mul(&twice, x, &floatx80_Two);
+	twice.high &= 0x7FFF;
+	myfp_EToXM1(&z, &twice);
+	myfp_Add(&zPlus2, &z, &floatx80_Two);
+	myfp_Div(r, &z, &zPlus2);
+	r->high |= x->high & 0x8000;
 }
 
+/* ln(1 + 2|x| / (1 - |x|)) / 2, with the sign of x */
 static void myfp_ATanh(myfpr *r, myfpr *x)
 {
-	myfpr onepx;
-	myfpr onemx;
-	myfpr dv;
-	myfpr ldv;
+	myfpr absolute = *x;
+	myfpr twice;
+	myfpr rest;
+	myfpr quotient;
+	myfpr logarithm;
 
-	myfp_Add(&onepx, x, &floatx80_one);
-	myfp_Sub(&onemx, x, &floatx80_one);
-	myfp_Div(&dv, &onepx, &onemx);
-	myfp_LogN(&ldv, &dv);
-	myfp_Div(r, &ldv, &floatx80_Two);
+	absolute.high &= 0x7FFF;
+	myfp_Mul(&twice, &absolute, &floatx80_Two);
+	myfp_Sub(&rest, &floatx80_one, &absolute);
+	myfp_Div(&quotient, &twice, &rest);
+	myfp_LogNP1(&logarithm, &quotient);
+	myfp_Div(r, &logarithm, &floatx80_Two);
+	r->high |= x->high & 0x8000;
 }
 
-static void myfp_SinCos(myfpr *r_sin, myfpr *r_cos, myfpr *source)
+/* Floating point control and status registers */
+
+static struct myfp_envStruct
 {
-	(void)fsincos(*source, r_sin, r_cos);
-}
-
-static bool myfp_getCR(myfpr *r, uint16_t opmode)
-{
-	switch (opmode)
-	{
-		case 0x00:
-			*r = floatx80_pi; /* M_PI */
-			break;
-		case 0x0B:
-		{
-			const floatx80 t = packFloatx80m(0, 0x3ffd, LIT64(0x9a209a84fbcff798));
-			*r = t; /* log10(2.0) = ln(2) / ln(10), unknown accuracy */
-		}
-		break;
-		case 0x0C:
-		{
-			const floatx80 t = packFloatx80m(0, 0x4000, LIT64(0xadf85458a2bb4a9b));
-			*r = t; /* exp(1.0), unknown accuracy */
-		}
-		break;
-		case 0x0D:
-		{
-			const floatx80 t = packFloatx80m(0, 0x3fff, LIT64(0xb8aa3b295c17f0bc));
-			*r = t; /* 1.0 / log(2.0) */
-		}
-		break;
-		case 0x0E:
-		{
-			const floatx80 t = packFloatx80m(0, 0x3ffd, LIT64(0xde5bd8a937287195));
-			*r = t; /* 1.0 / log(10.0), unknown accuracy */
-		}
-		break;
-		case 0x0F:
-			*r = floatx80_zero; /* 0.0 */
-			break;
-		case 0x30:
-		{
-			const floatx80 t = packFloatx80m(0, 0x3ffe, LIT64(0xb17217f7d1cf79ac));
-			*r = t; /* log(2.0) */
-		}
-		break;
-		case 0x31:
-		{
-			const floatx80 t = packFloatx80m(0, 0x4000, LIT64(0x935d8dddaaa8ac17));
-			*r = t; /* log(10.0) */
-		}
-		break;
-		case 0x32:
-			*r = floatx80_one; /* 1.0 */
-			break;
-		case 0x33:
-			*r = floatx80_Ten; /* 10.0 */
-			break;
-		case 0x34:
-		{
-			const floatx80 t = packFloatx80m(0, 0x4005, LIT64(0xc800000000000000));
-			*r = t; /* 100.0 */
-		}
-		break;
-		case 0x35:
-		{
-			const floatx80 t = packFloatx80m(0, 0x400c, LIT64(0x9c40000000000000));
-			*r = t; /* 10000.0 */
-		}
-		break;
-		case 0x36:
-		{
-			const floatx80 t = packFloatx80m(0, 0x4019, LIT64(0xbebc200000000000));
-			*r = t; /* 1.0e8 */
-		}
-		break;
-		case 0x37:
-		{
-			const floatx80 t = packFloatx80m(0, 0x4034, LIT64(0x8e1bc9bf04000000));
-			*r = t; /* 1.0e16 */
-		}
-		break;
-		case 0x38:
-		{
-			const floatx80 t = packFloatx80m(0, 0x4069, LIT64(0x9dc5ada82b70b59e));
-			*r = t; /* 1.0e32 */
-		}
-		break;
-		case 0x39:
-		{
-			const floatx80 t = packFloatx80m(0, 0x40d3, LIT64(0xc2781f49ffcfa6d5));
-			*r = t; /* 1.0e64 */
-		}
-		break;
-		case 0x3A:
-		{
-			const floatx80 t = packFloatx80m(0, 0x41a8, LIT64(0x93ba47c980e98ce0));
-			*r = t; /* 1.0e128 */
-		}
-		break;
-		case 0x3B:
-		{
-			const floatx80 t = packFloatx80m(0, 0x4351, LIT64(0xaa7eebfb9df9de8e));
-			*r = t; /* 1.0e256 */
-		}
-		break;
-		case 0x3C:
-		{
-			const floatx80 t = packFloatx80m(0, 0x46a3, LIT64(0xe319a0aea60e91c7));
-			*r = t; /* 1.0e512 */
-		}
-		break;
-		case 0x3D:
-		{
-			const floatx80 t = packFloatx80m(0, 0x4d48, LIT64(0xc976758681750c17));
-			*r = t; /* 1.0e1024 */
-		}
-		break;
-		case 0x3E:
-		{
-			const floatx80 t = packFloatx80m(0, 0x5a92, LIT64(0x9e8b3b5dc53d5de5));
-			*r = t; /* 1.0e2048 */
-		}
-		break;
-		case 0x3F:
-		{
-			const floatx80 t = packFloatx80m(0, 0x7525, LIT64(0xc46052028a20979b));
-			*r = t; /* 1.0e4096 */
-		}
-		break;
-		default:
-			return false;
-	}
-	return true;
-}
-
-/* Floating point control register */
+	uint32_t FPCR;
+	uint32_t FPSR;
+} myfp_env;
 
 static void myfp_SetFPCR(uint32_t v)
 {
+	myfp_env.FPCR = v & 0xFFF0; /* the others are always 0 */
 	switch ((v >> 4) & 0x03)
 	{
 		case 0:
@@ -5698,75 +5239,12 @@ static void myfp_SetFPCR(uint32_t v)
 			float_rounding_mode = float_round_up;
 			break;
 	}
-	switch ((v >> 6) & 0x03)
-	{
-		case 0:
-			floatx80_rounding_precision = 80;
-			break;
-		case 1:
-			floatx80_rounding_precision = 32;
-			break;
-		case 2:
-			floatx80_rounding_precision = 64;
-			break;
-		case 3:
-			REPORT_ABNORMAL_ID(AbnormalID::kCPU_Bad_rounding_precision_in_myfp_SetFPCR,
-							   "Bad rounding precision in myfp_SetFPCR");
-			floatx80_rounding_precision = 80;
-			break;
-	}
-	if (0 != (v & 0xF))
-	{
-		REPORT_ABNORMAL_ID(AbnormalID::kCPU_Reserved_bits_not_zero_in_myfp_SetFPCR,
-						   "Reserved bits not zero in myfp_SetFPCR");
-	}
 }
 
 static uint32_t myfp_GetFPCR()
 {
-	uint32_t v = 0;
-
-	switch (float_rounding_mode)
-	{
-		case float_round_nearest_even:
-			/* v |= (0 << 4); */
-			break;
-		case float_round_to_zero:
-			v |= (1 << 4);
-			break;
-		case float_round_down:
-			v |= (2 << 4);
-			break;
-		case float_round_up:
-			v |= (3 << 4);
-			break;
-	}
-
-	if (80 == floatx80_rounding_precision)
-	{
-		/* v |= (0 << 6); */
-	}
-	else if (32 == floatx80_rounding_precision)
-	{
-		v |= (1 << 6);
-	}
-	else if (64 == floatx80_rounding_precision)
-	{
-		v |= (2 << 6);
-	}
-	else
-	{
-		REPORT_ABNORMAL_ID(AbnormalID::kCPU_Bad_rounding_precision_in_myfp_GetFPCR,
-						   "Bad rounding precision in myfp_GetFPCR");
-	}
-
-	return v;
+	return myfp_env.FPCR;
 }
-
-static struct myfp_envStruct
-{
-	uint32_t FPSR; /* Floating point status register */
-} myfp_env;
 
 static void myfp_SetFPSR(uint32_t v)
 {
