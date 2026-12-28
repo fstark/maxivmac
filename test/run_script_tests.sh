@@ -242,6 +242,33 @@ for speed in 1x 2x 4x 6x 8x 16x 32x; do
 	run cpu_timing-MacII-$speed t_cpu_timing MacII $speed '04E5 022A'
 done
 
+# A program that times a loop must find 1/speed of the time at 1x, and never 0
+# (#90).  At Max the speed varies: only check that it isn't 0.
+t_timed_loop() {
+	begin "$3" timed_loop
+	sed "s/= VIA\$/= $2/" "$SCRIPTS/timed_loop.dbg" >"$T/timed_loop.dbg"
+	for speed in 1x 2x 6x 16x 32x max; do
+		emu "$1" timed_loop --unthrottled --speed=$speed
+		expect_rc 0
+		times="$(sed -n 's/^\$....\(....\) (.*/0x\1/p' "$T/out.txt")"
+		shortest=$(($(echo "$times" | sed -n 1p)))
+		longest=$(($(echo "$times" | sed -n 2p)))
+		case $speed in
+		1x) at_1x=$longest ;;
+		max) [ "$shortest" -gt 0 ] || fail "the shortest time at Max is 0" ;;
+		*)
+			expected=$((at_1x / ${speed%x}))
+			near "$shortest" $expected $((expected / 20 + 2)) "shortest time at $speed"
+			near "$longest" $expected $((expected / 20 + 2)) "longest time at $speed"
+			;;
+		esac
+	done
+	end
+}
+run timed_loop-MacPlus t_timed_loop MacPlus '$EFE9FE'
+run timed_loop-MacSE t_timed_loop MacSE '$EFE9FE'
+run timed_loop-MacII t_timed_loop MacII '$50F00800'
+
 # ── Timeouts and durations (#3, #4, #8) ────────────────────────────────
 
 t_must_timeout() {

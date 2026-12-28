@@ -29,3 +29,21 @@ std::optional<uint8_t> ParseSpeed(std::string_view text, std::string_view where)
 
 // Why ParseSpeed() refused it, and what to write instead
 std::string SpeedProblem(std::string_view text);
+
+/*
+	The timers of the Mac must count one tick per tick, so they are slowed down by the speed of the
+	tick.  At Max that speed is only known afterwards: use the average of the last ticks, and make
+   up for the error in the next one.
+*/
+class MaxSpeedTimers
+{
+public:
+	uint32_t slowdown() const; // for the next tick
+
+	// The tick just run: the slowdown it had, and how many times the CPU time of 1x it got
+	void tickDone(uint32_t slowdown, double speed);
+
+private:
+	double averageSpeed_ = kHighestSpeed; // a first guess
+	double ticksAhead_ = 0;				  // what the timers counted too many
+};
