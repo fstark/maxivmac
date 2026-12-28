@@ -6798,9 +6798,7 @@ static void DoCodeMoveP0()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint32_t *dstp = &V_regs.regs[dstreg];
 
-	uint32_t Displacement = nextiword_nm();
-	/* shouldn't this sign extend ? */
-	uint32_t memp = *srcp + Displacement;
+	uint32_t memp = *srcp + nextiSWord();
 
 	uint16_t val = ((get_byte(memp) & 0x00FF) << 8) | (get_byte(memp + 2) & 0x00FF);
 
@@ -6815,9 +6813,7 @@ static void DoCodeMoveP1()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint32_t *dstp = &V_regs.regs[dstreg];
 
-	uint32_t Displacement = nextiword_nm();
-	/* shouldn't this sign extend ? */
-	uint32_t memp = *srcp + Displacement;
+	uint32_t memp = *srcp + nextiSWord();
 
 	uint32_t val = ((get_byte(memp) & 0x00FF) << 24) | ((get_byte(memp + 2) & 0x00FF) << 16) |
 				   ((get_byte(memp + 4) & 0x00FF) << 8) | (get_byte(memp + 6) & 0x00FF);
@@ -6833,9 +6829,7 @@ static void DoCodeMoveP2()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint32_t *dstp = &V_regs.regs[dstreg];
 
-	uint32_t Displacement = nextiword_nm();
-	/* shouldn't this sign extend ? */
-	uint32_t memp = *srcp + Displacement;
+	uint32_t memp = *srcp + nextiSWord();
 
 	uint16_t val = *dstp;
 
@@ -6851,9 +6845,7 @@ static void DoCodeMoveP3()
 	uint32_t dstreg = V_regs.CurDecOpY.v[1].ArgDat;
 	uint32_t *dstp = &V_regs.regs[dstreg];
 
-	uint32_t Displacement = nextiword_nm();
-	/* shouldn't this sign extend ? */
-	uint32_t memp = *srcp + Displacement;
+	uint32_t memp = *srcp + nextiSWord();
 
 	uint32_t val = *dstp;
 

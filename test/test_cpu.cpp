@@ -1,7 +1,7 @@
 /*
 	test_cpu.cpp — Runs real 68000/68020 code on the CPU core, on its own.
 
-	The core is linked with 64 KB of RAM and nothing else: no ROM, no devices.
+	The core is linked with 128 KB of RAM and nothing else: no ROM, no devices.
 	Each test assembles a few opcodes by hand, runs them, and looks at the
 	registers. Where it is cheap, the result is compared with a slow, obvious
 	model over many values instead of with a few constants.
@@ -192,7 +192,8 @@ private:
 	MachineConfig config_{};
 	ATTer att_{};
 	uint8_t ipl_ = 0;
-	uint8_t ram_[0x10000] = {};
+	/* More than 64 KB, or a displacement that lost its sign would still work */
+	uint8_t ram_[0x20000] = {};
 	uint32_t pc_ = kCode;
 };
 
@@ -573,6 +574,43 @@ TEST_CASE("cpu: DIVS.W matches a 64-bit division")
 					CHECK(r.ccr == ((q < 0 ? kFlagN : 0) | (q == 0 ? kFlagZ : 0)));
 				}
 			}
+		}
+	}
+}
+
+/* ── MOVEP ────────────────────────────────────────────── */
+
+TEST_CASE("cpu: MOVEP sign-extends its displacement")
+{
+	constexpr uint32_t kValue = 0x12345678;
+	for (bool is68020 : {false, true})
+	{
+		for (int displacement : {6, 0, -2, -0x100})
+		{
+			CAPTURE(is68020);
+			CAPTURE(displacement);
+			const auto d16 = static_cast<uint16_t>(displacement);
+			const uint32_t target = kData + displacement;
+			BareMachine m(is68020);
+
+			/* MOVEP.L D0,(d16,A0) ; MOVEP.L (d16,A0),D1 */
+			Result r =
+				m.begin().setA(0, kData).setD(0, kValue).op({0x01C8, d16, 0x0348, d16}).run();
+			CHECK(r.exception == 0);
+			for (int i = 0; i < 4; i++)
+				CHECK(m.wordAt(target + 2 * i) == (((kValue >> (24 - 8 * i)) & 0xFF) << 8));
+			CHECK(r.d[1] == kValue);
+
+			/* MOVEP.W D0,(d16,A0) ; MOVEP.W (d16,A0),D1 */
+			r = m.begin()
+					.setA(0, kData)
+					.setD(0, kValue)
+					.setD(1, 0xAAAAAAAA)
+					.op({0x0188, d16, 0x0308, d16})
+					.run();
+			CHECK(m.wordAt(target) == 0x5600);
+			CHECK(m.wordAt(target + 2) == 0x7800);
+			CHECK(r.d[1] == 0xAAAA5678);
 		}
 	}
 }
