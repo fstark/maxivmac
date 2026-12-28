@@ -5035,8 +5035,28 @@ static void myfp_EToX(myfpr *r, myfpr *x)
 	*r = floatx80_scale(t3, t2);
 }
 
+/* Near 0, e^x is so close to 1 that subtracting 1 would leave no digit.  The series
+   x + x^2/2! + x^3/3! ... keeps them all; from 1/2 down, 18 terms fill a mantissa. */
+static floatx80 ExponentialMinusOneNearZero(floatx80 x)
+{
+	floatx80 sum = floatx80_one;
+	for (int term = 18; term > 1; --term)
+	{
+		const floatx80 ratio = floatx80_div(x, int32_to_floatx80(term));
+		sum = floatx80_add(floatx80_one, floatx80_mul(ratio, sum));
+	}
+	return floatx80_mul(x, sum);
+}
+
 static void myfp_EToXM1(myfpr *r, myfpr *x)
 {
+	const bool isBelowHalf = (x->high & 0x7FFF) < 0x3FFE;
+	if (isBelowHalf)
+	{
+		*r = ExponentialMinusOneNearZero(*x);
+		return;
+	}
+
 	floatx80 t1;
 	floatx80 t2;
 	floatx80 t3;
@@ -5128,18 +5148,22 @@ static void myfp_ACos(myfpr *r, myfpr *x)
 
 static const floatx80 floatx80_Two = packFloatx80m(0, 0x4000, LIT64(0x8000000000000000));
 
+/* With z = e^|x| - 1: (z + z / (z + 1)) / 2, and the sign of x */
 static void myfp_Sinh(myfpr *r, myfpr *x)
 {
-	myfpr ex;
-	myfpr nx;
-	myfpr enx;
-	myfpr t1;
+	myfpr absolute = *x;
+	myfpr z;
+	myfpr zPlus1;
+	myfpr quotient;
+	myfpr sum;
 
-	myfp_EToX(&ex, x);
-	myfp_Neg(&nx, x);
-	myfp_EToX(&enx, &nx);
-	myfp_Sub(&t1, &ex, &enx);
-	myfp_Div(r, &t1, &floatx80_Two);
+	absolute.high &= 0x7FFF;
+	myfp_EToXM1(&z, &absolute);
+	myfp_Add(&zPlus1, &z, &floatx80_one);
+	myfp_Div(&quotient, &z, &zPlus1);
+	myfp_Add(&sum, &z, &quotient);
+	myfp_Div(r, &sum, &floatx80_Two);
+	r->high |= x->high & 0x8000;
 }
 
 static void myfp_Cosh(myfpr *r, myfpr *x)
@@ -5156,32 +5180,37 @@ static void myfp_Cosh(myfpr *r, myfpr *x)
 	myfp_Div(r, &t1, &floatx80_Two);
 }
 
+/* With z = e^(2|x|) - 1: z / (z + 2), and the sign of x */
 static void myfp_Tanh(myfpr *r, myfpr *x)
 {
-	myfpr x2;
-	myfpr ex2;
-	myfpr ex2m1;
-	myfpr ex2p1;
+	myfpr twice;
+	myfpr z;
+	myfpr zPlus2;
 
-	myfp_Mul(&x2, x, &floatx80_Two);
-	myfp_EToX(&ex2, &x2);
-	myfp_Sub(&ex2m1, &ex2, &floatx80_one);
-	myfp_Add(&ex2p1, &ex2, &floatx80_one);
-	myfp_Div(r, &ex2m1, &ex2p1);
+	myfp_Mul(&twice, x, &floatx80_Two);
+	twice.high &= 0x7FFF;
+	myfp_EToXM1(&z, &twice);
+	myfp_Add(&zPlus2, &z, &floatx80_Two);
+	myfp_Div(r, &z, &zPlus2);
+	r->high |= x->high & 0x8000;
 }
 
+/* ln(1 + 2|x| / (1 - |x|)) / 2, with the sign of x */
 static void myfp_ATanh(myfpr *r, myfpr *x)
 {
-	myfpr onepx;
-	myfpr onemx;
-	myfpr dv;
-	myfpr ldv;
+	myfpr absolute = *x;
+	myfpr twice;
+	myfpr rest;
+	myfpr quotient;
+	myfpr logarithm;
 
-	myfp_Add(&onepx, x, &floatx80_one);
-	myfp_Sub(&onemx, x, &floatx80_one);
-	myfp_Div(&dv, &onepx, &onemx);
-	myfp_LogN(&ldv, &dv);
-	myfp_Div(r, &ldv, &floatx80_Two);
+	absolute.high &= 0x7FFF;
+	myfp_Mul(&twice, &absolute, &floatx80_Two);
+	myfp_Sub(&rest, &floatx80_one, &absolute);
+	myfp_Div(&quotient, &twice, &rest);
+	myfp_LogNP1(&logarithm, &quotient);
+	myfp_Div(r, &logarithm, &floatx80_Two);
+	r->high |= x->high & 0x8000;
 }
 
 /* Floating point control and status registers */

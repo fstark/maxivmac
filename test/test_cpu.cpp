@@ -1323,6 +1323,22 @@ TEST_CASE("fpu: FMOD and FREM keep 7 bits of the quotient")
 	CHECK(load(m, kResultAt) == kOne);
 }
 
+TEST_CASE("fpu: functions near zero keep their digits")
+{
+	constexpr Extended kSmall{0x3FFF - 50, kTopBit};
+	BareMachine m(true, true);
+	/* FSINH, FETOXM1, FTANH, FATANH of 2^-50 are close to 2^-50 */
+	for (uint16_t operation : {0x02, 0x08, 0x09, 0x0D})
+	{
+		CAPTURE(operation);
+		readBack(calculate(m, 0, operation, kOne, kSmall));
+		const Extended result = load(m, kResultAt);
+		const bool isJustBelow = result.signAndExponent == 0x3FFF - 51;
+		CHECK((isJustBelow || result.signAndExponent == 0x3FFF - 50));
+		CHECK((isJustBelow ? ~result.mantissa : result.mantissa - kTopBit) < 0x10000);
+	}
+}
+
 TEST_CASE("fpu: the sine and cosine of a very large angle")
 {
 	/* 2^70 times pi/2: a whole number of turns.  From 2^63 on, the library gives up */
