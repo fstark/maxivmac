@@ -75,7 +75,7 @@ puts it back. So an ejected one stays open, with its lock.
 
 The mode is a field in the COW file's header, so it can change while the Mac runs. It
 applies to everything written since the disk was mounted, or since its last flush. The user
-does it with a checkbox in the overlay ([UI.md](UI.md#disks)), or `guest disk keep` in the
+does it with a checkbox in the overlay ([UI.md](UI.md#this-mac-its-disks)), or `guest disk keep` in the
 debugger ([SCRIPTING.md](SCRIPTING.md#guest-disk)).
 
 - **Flush to discard:** the header changes first, then the lock on the image becomes a shared
