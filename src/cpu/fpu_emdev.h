@@ -6,7 +6,7 @@
 */
 
 /*
-	REPORT_ABNORMAL_ID unused 0x0306 - 0x03FF
+	REPORT_ABNORMAL_ID unused 0x0304 - 0x03FF
 */
 
 
@@ -118,6 +118,40 @@ static void write_long_double(uint32_t addr, myfpr *xx)
 	put_word(addr + 2, 0);
 	put_long(addr + 4, v1);
 	put_long(addr + 8, v0);
+}
+
+static DecimalRounding CurrentDecimalRounding()
+{
+	switch (float_rounding_mode)
+	{
+		case float_round_to_zero:
+			return DecimalRounding::ToZero;
+		case float_round_down:
+			return DecimalRounding::Down;
+		case float_round_up:
+			return DecimalRounding::Up;
+		default:
+			return DecimalRounding::Nearest;
+	}
+}
+
+static void ReadPackedDecimal(uint32_t addr, myfpr *r)
+{
+	const PackedDecimal packed{get_long(addr), get_long(addr + 4), get_long(addr + 8)};
+	const ExtendedReal value = FromPackedDecimal(packed, CurrentDecimalRounding()).value;
+	r->high = value.signAndExponent;
+	r->low = value.mantissa;
+}
+
+/* The k-factor is a signed number of 7 bits */
+static void WritePackedDecimal(uint32_t addr, const myfpr *xx, uint32_t kFactor)
+{
+	const int k = static_cast<int>((kFactor & 0x7F) ^ 0x40) - 0x40;
+	const PackedDecimal packed =
+		ToPackedDecimal({xx->high, xx->low}, k, CurrentDecimalRounding()).value;
+	put_long(addr, packed[0]);
+	put_long(addr + 4, packed[1]);
+	put_long(addr + 8, packed[2]);
 }
 
 static void read_double(uint32_t addr, myfpr *r)
@@ -1104,17 +1138,14 @@ static void DoCodeFPU_GenOpEA(uint16_t word2)
 			}
 			break;
 		case 3: /* packed-decimal real */
-			if (!DecodeAddrModeRegister(16))
+			if (!DecodeAddrModeRegister(12))
 			{
 				DoCodeF_InvalidPlusWord();
 				dbglog_writeln("DecodeAddrModeRegister fails GetFPSource P");
 			}
 			else
 			{
-				REPORT_ABNORMAL_ID(AbnormalID::kFPU_Packed_Decimal_in_GetFPSource,
-								   "Packed Decimal in GetFPSource");
-				/* correct? just set to a constant for now */
-				/* *r = 9123456789.0; */
+				ReadPackedDecimal(V_regs.ArgAddr.mem, &source);
 				DoCodeFPU_GenOp(word2, &source);
 			}
 			break;
@@ -1206,16 +1237,18 @@ static void DoCodeFPU_Move_FP_EA(uint16_t word2)
 			}
 			break;
 		case 3: /* packed-decimal real */
-			if (!DecodeAddrModeRegister(16))
+		case 7:
+			if (!DecodeAddrModeRegister(12))
 			{
 				DoCodeF_InvalidPlusWord();
 				dbglog_writeln("DecodeAddrModeRegister fails FMOVE P");
 			}
 			else
 			{
-				REPORT_ABNORMAL_ID(AbnormalID::kFPU_Packed_Decimal_in_FMOVE,
-								   "Packed Decimal in FMOVE");
-				/* ? */
+				/* The k-factor is in the instruction, or in a data register */
+				const bool isInRegister = ((word2 >> 10) & 7) == 7;
+				WritePackedDecimal(V_regs.ArgAddr.mem, source,
+								   isInRegister ? m68k_dreg((word2 >> 4) & 7) : word2);
 			}
 			break;
 		case 4: /* Word integer */

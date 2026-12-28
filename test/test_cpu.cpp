@@ -901,3 +901,85 @@ TEST_CASE("fpu: FSAVE and FRESTORE are for the supervisor")
 		CHECK(r.a[2] == kData + 64);
 	}
 }
+
+TEST_CASE("fpu: packed decimal, stored and loaded")
+{
+	BareMachine m(true, true);
+	/* FMOVE.L D0,FP0 ; FMOVE.P FP0,(A2)+{#3} ; MOVE.L (A3),D1 ; MOVE.L 4(A3),D2 */
+	Result r = m.begin()
+				   .setA(2, kData)
+				   .setA(3, kData)
+				   .setD(0, static_cast<uint32_t>(-12345))
+				   .op({0xF200, 0x4000, 0xF21A, 0x6C03, 0x2213, 0x242B, 0x0004})
+				   .run();
+	REQUIRE(r.exception == 0);
+	CHECK(r.d[1] == 0x80040001);
+	CHECK(r.d[2] == 0x23000000);
+	CHECK(r.a[2] == kData + 12);
+
+	/* The k-factor in D4, of which only 7 bits count: FMOVE.P FP0,-(A2){D4} */
+	r = m.begin()
+			.setA(2, kData + 12)
+			.setA(3, kData)
+			.setD(0, 12345)
+			.setD(4, 0xFFFFFF85)
+			.op({0xF200, 0x4000, 0xF222, 0x7C40, 0x2213, 0x242B, 0x0004})
+			.run();
+	REQUIRE(r.exception == 0);
+	CHECK(r.d[1] == 0x00040001);
+	CHECK(r.d[2] == 0x23450000);
+	CHECK(r.a[2] == kData);
+
+	/* -1.2345E+4: FMOVE.P (A2)+,FP1 ; FMOVE.L FP1,D1 */
+	m.long_(kData, 0x80040001);
+	m.long_(kData + 4, 0x23450000);
+	m.long_(kData + 8, 0);
+	r = m.begin().setA(2, kData).op({0xF21A, 0x4C80, 0xF201, 0x6080}).run();
+	REQUIRE(r.exception == 0);
+	CHECK(r.d[1] == static_cast<uint32_t>(-12345));
+	CHECK(r.a[2] == kData + 12);
+
+	/* As a constant, in arithmetic: FMOVE.L D0,FP0 ; FADD.P #2.5E+0,FP0 ; FMOVE.L FP0,D1 */
+	r = m.begin()
+			.setD(0, 40)
+			.op({0xF200, 0x4000, 0xF23C, 0x4C22, 0x0000, 0x0002, 0x5000, 0x0000, 0x0000, 0x0000,
+				 0xF200, 0x6000, 0x2200})
+			.run();
+	REQUIRE(r.exception == 0);
+	CHECK(r.d[1] == 42); /* 42.5, to even */
+}
+
+TEST_CASE("fpu: a store in packed decimal rounds as the control register says")
+{
+	BareMachine m(true, true);
+	/* FMOVE.L D3,FPCR ; FMOVE.L D0,FP0 ; FMOVE.P FP0,(A2){#1} ; MOVE.L (A2),D1 */
+	for (const auto &[fpcr, digit] :
+		 {std::pair{0x00u, 2u}, std::pair{0x10u, 2u}, std::pair{0x20u, 2u}, std::pair{0x30u, 3u}})
+	{
+		CAPTURE(fpcr);
+		Result r = m.begin()
+					   .setA(2, kData)
+					   .setD(0, 25)
+					   .setD(3, fpcr)
+					   .op({0xF203, 0x9000, 0xF200, 0x4000, 0xF212, 0x6C01, 0x2212})
+					   .run();
+		REQUIRE(r.exception == 0);
+		CHECK(r.d[1] == (0x00010000 | digit));
+	}
+}
+
+TEST_CASE("fpu: an infinity in packed decimal")
+{
+	BareMachine m(true, true);
+	m.long_(kData, 0xFFFF0000);
+	m.long_(kData + 4, 0);
+	m.long_(kData + 8, 0);
+	/* FMOVE.P (A2),FP0 ; FMOVE.L FPSR,D1 ; FMOVE.P FP0,12(A2){#17} ; MOVE.L 12(A2),D2 */
+	Result r = m.begin()
+				   .setA(2, kData)
+				   .op({0xF212, 0x4C00, 0xF201, 0xA800, 0xF22A, 0x6C11, 0x000C, 0x242A, 0x000C})
+				   .run();
+	REQUIRE(r.exception == 0);
+	CHECK((r.d[1] >> 24) == 0x0A); /* N and I */
+	CHECK(r.d[2] == 0xFFFF0000);
+}
