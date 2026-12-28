@@ -270,7 +270,7 @@ run timed_loop-MacPlus t_timed_loop MacPlus '$EFE9FE'
 run timed_loop-MacSE t_timed_loop MacSE '$EFE9FE'
 run timed_loop-MacII t_timed_loop MacII '$50F00800'
 
-# ── The ROM, as MacTest Pro checks it ───────────────────────────────────
+# ── The ROM and sound registers, as MacTest Pro checks them ────────────
 
 # Our patches must not change the checksum
 t_rom_checksum() {
@@ -288,6 +288,16 @@ run rom_checksum-MacPlus t_rom_checksum MacPlus '$FFFE'
 run rom_checksum-MacSE t_rom_checksum MacSE '$1FFFE'
 run rom_checksum-MacII t_rom_checksum MacII '$1FFFE'
 run rom_checksum-MacIIFDHD t_rom_checksum MacIIFDHD '$1FFFE'
+
+t_asc_registers() {
+	begin asc_registers asc_registers
+	emu MacII asc_registers --unthrottled --speed=max
+	expect_rc 0
+	expect_out "^\\\$......A4 "
+	expect_out "^\\\$......03 "
+	end
+}
+run asc_registers t_asc_registers
 
 # ── Timeouts and durations (#3, #4, #8) ────────────────────────────────
 

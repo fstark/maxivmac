@@ -1,0 +1,27 @@
+# The volume and clock rate of the Apple Sound Chip read back as written.
+set default-timeout 1000s
+wait text "Trash"
+wait for 5s
+# move #$2700,sr
+set *$40000.w = $46FC
+set *$40002.w = $2700
+# movea.l #$50F14806,a0
+set *$40004.w = $207C
+set *$40006.l = $50F14806
+# move.w #$A403,(a0)
+set *$4000A.w = $30BC
+set *$4000C.w = $A403
+# move.b (a0),d0
+set *$4000E.w = $1010
+# move.b 1(a0),d1
+set *$40010.w = $1228
+set *$40012.w = $0001
+# clr.b 1(a0)
+set *$40014.w = $4228
+set *$40016.w = $0001
+# nop
+set *$40018.w = $4E71
+set pc = $40000
+wait $40018
+print d0
+print d1

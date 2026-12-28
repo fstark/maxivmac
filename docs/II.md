@@ -255,8 +255,8 @@ and a wavetable synthesiser.
 | 0x803   | FIFO Mode           | R/W    | FIFO configuration                       |
 | 0x804   | FIFO IRQ Status     | R/W    | Half-full/full flags; write triggers VIA2 CB1 |
 | 0x805   | Wave Control        | W      | Wavetable control                        |
-| 0x806   | Volume              | R/W    | Bits 7–5 = volume level (0–7)            |
-| 0x807   | Clock Rate          | R/W    | Must be 0 (standard rate)                |
+| 0x806   | Volume              | R/W    | Bits 7–5 = volume level (0–7). All bits read back |
+| 0x807   | Clock Rate          | R/W    | Reads back as written, but has no effect: we always play at the standard rate (0) |
 | 0x810–0x82F | Wavetable Channels | R/W  | 4 channels × frequency (4 B) + phase (4 B) |
 
 ### FIFO Operation

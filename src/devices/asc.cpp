@@ -15,7 +15,7 @@
 /* Global singleton */
 
 /*
-	REPORT_ABNORMAL_ID unused 0x0F0E, 0x0F1E - 0x0FFF
+	REPORT_ABNORMAL_ID unused 0x0F0E, 0x0F12, 0x0F13, 0x0F15, 0x0F1E - 0x0FFF
 */
 
 static uint8_t s_soundReg801 = 0;
@@ -23,8 +23,8 @@ static uint8_t s_soundReg802 = 0;
 static uint8_t s_soundReg803 = 0;
 static uint8_t s_soundReg804 = 0;
 static uint8_t s_soundReg805 = 0;
-static uint8_t s_soundRegVolume = 0; /* 0x806 */
-/* static uint8_t SoundReg807 = 0; */
+static uint8_t s_soundRegVolume = 0; /* 0x806: only the high 3 bits count */
+static uint8_t s_soundReg807 = 0;
 
 static uint8_t s_ascSampBuff[0x800];
 
@@ -364,24 +364,17 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 			case 0x806: /* VOLUME */
 				if (WriteMem)
 				{
-					s_soundRegVolume = Data >> 5;
-					if (0 != (Data & 0x1F))
-					{
-						REPORT_ABNORMAL_ID(AbnormalID::kASC_unexpected_volume_value,
-										   "ASC - unexpected volume value");
-					}
+					s_soundRegVolume = Data;
 				}
 				else
 				{
-					Data = s_soundRegVolume << 5;
-					REPORT_ABNORMAL_ID(AbnormalID::kASC_reading_volume_register,
-									   "ASC - reading volume register");
+					Data = s_soundRegVolume;
 				}
 				break;
 			case 0x807: /* CLOCK RATE */
 				if (WriteMem)
 				{
-					/* SoundReg807 = Data; */
+					s_soundReg807 = Data;
 					if (0 != Data)
 					{
 						REPORT_ABNORMAL_ID(AbnormalID::kASC_nonstandard_CLOCK_RATE,
@@ -390,9 +383,7 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 				}
 				else
 				{
-					/* Data = SoundReg807; */
-					REPORT_ABNORMAL_ID(AbnormalID::kASC_reading_CLOCK_RATE,
-									   "ASC - reading CLOCK RATE");
+					Data = s_soundReg807;
 				}
 				break;
 			case 0x808: /* CONTROL */
@@ -499,7 +490,7 @@ void ASCDevice::subTick(int SubTick)
 	SoundSamplePtr p;
 	uint16_t i;
 	uint16_t n = SubTick_n[SubTick];
-	uint8_t SoundVolume = s_soundRegVolume;
+	uint8_t SoundVolume = s_soundRegVolume >> 5;
 
 	while (n > 0)
 	{
