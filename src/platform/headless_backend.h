@@ -1,9 +1,9 @@
 /*
 	headless_backend.h — headless (no-window, no-audio) backend
 
-	All platform primitives are no-ops. The run loop drives emulation
-	at maximum speed with no rendering or event polling. Suitable for
-	CI golden-file testing via --verify.
+	All platform primitives are no-ops. The run loop has no rendering or
+	event polling. It sleeps until the next tick, or never waits with
+	--unthrottled or --verify.
 */
 
 #ifndef HEADLESS_BACKEND_H

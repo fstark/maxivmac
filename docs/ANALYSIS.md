@@ -108,10 +108,9 @@ Time to verify 30 million instructions, best of 5 runs, including startup:
 
 That is more than 30 million guest instructions per second.
 
-A headless run without `--verify` spends most of its time polling the clock,
-because `HeadlessBackend::runLoop` never sleeps (`headless_backend.cpp:32`).
-`--unthrottled` uses that time: a Plus at 1× then runs about 20 times faster than
-a real one.
+A headless run without `--verify` spends most of its time asleep, until the next
+tick.  `--unthrottled` uses that time: a Plus at 1× then runs about 20 times faster
+than a real one.
 
 ### Line coverage
 
@@ -420,7 +419,7 @@ idle use and host integration.
 
 | Item | Current state | Expected gain | Size |
 |------|---------------|---------------|:----:|
-| Headless loop | Never sleeps; uses a full core | Large for CI and scripts. Add a sleep, or an unthrottled mode for scripts | S |
+| ~~Headless loop~~ | ~~Never sleeps; uses a full core~~ | **Done:** it sleeps until the next tick, and `--unthrottled` doesn't wait | S |
 | Shared-drive rescans | Whole cache dropped every 120 frames; every text file converted again to get its size | Large with big folders. Cache by date and size, then use file-system events | M |
 | Text and resource fork I/O | Every read converts the whole file; every write rewrites it, so copying is quadratic | Large on big files. Buffer per open fork | M |
 | Idle guest | No idle detection: the auto-slow code is gone, and `STOP` is not implemented | Lower power use | M |
