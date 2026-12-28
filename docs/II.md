@@ -20,7 +20,7 @@ Source: `src/core/model_defs.h` — `kModelDefs` (II entry); `src/core/machine_c
 | `romSize`         | `0x00040000` (256 KB)       | Mac II ROM                                          |
 | `romBase`         | `0x00800000`                | ROM at 8 MB (24-bit address)                        |
 | `romFileName`     | `"MacII.ROM"`               | 256 KB ROM image                                    |
-| `romMD5`          | `2a8a4c7f2a38e0ab0771f59a9a0f1ee4` | Expected ROM checksum                        |
+| `romMD5`          | `66223be1497460f1e60885eeb35e03cc` | Expected ROM checksum                        |
 | `extnBlockBase`   | `0x50F0C000`                | 32-bit extension block (NuBus I/O space)            |
 | `emVIA1`          | `true`                      | VIA1 present (6522)                                 |
 | `emVIA2`          | `true`                      | VIA2 present (6522) — Mac II only                   |

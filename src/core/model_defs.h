@@ -222,7 +222,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 		true, true, false,                            // 68020, FPU, no MMU
 		0x00400000, 0x00400000,                       // RAM: 4MB+4MB
 		{"MacII.ROM", 0x00040000, 0x00800000,
-		 "2a8a4c7f2a38e0ab0771f59a9a0f1ee4"},         // ROM: 256KB, base 0x800000
+		 "66223be1497460f1e60885eeb35e03cc"},         // ROM: 256KB, base 0x800000
 		{640, 480, 3},                               // 8bpp
 		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
 		true, false,                                  // ASC, no classic sound
