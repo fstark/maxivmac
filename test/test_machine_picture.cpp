@@ -44,6 +44,7 @@ TEST_CASE("Default case per model")
 	CHECK(DefaultCaseFor(MacModel::SEFDHD) == CaseId::SEFDHD);
 	CHECK(DefaultCaseFor(MacModel::PB100) == CaseId::PB100);
 	CHECK(DefaultCaseFor(MacModel::II) == CaseId::MacII);
+	CHECK(DefaultCaseFor(MacModel::IIFDHD) == CaseId::MacII);
 }
 
 TEST_CASE("Monitor matching follows MONITORS.md")

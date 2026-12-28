@@ -8,9 +8,9 @@
 #include "core/model_defs.h"
 #include "core/config_loader.h"
 
-TEST_CASE("ModelDef table has 11 entries")
+TEST_CASE("ModelDef table has 12 entries")
 {
-	CHECK(kModelDefs.size() == 11);
+	CHECK(kModelDefs.size() == 12);
 }
 
 TEST_CASE("ModelDef table covers all MacModel values")
@@ -18,7 +18,7 @@ TEST_CASE("ModelDef table covers all MacModel values")
 	constexpr MacModel allModels[] = {
 		MacModel::Twig43,  MacModel::Twiggy, MacModel::Mac128K, MacModel::Mac512Ke,
 		MacModel::Kanji,   MacModel::Plus,	 MacModel::SE,		MacModel::SEFDHD,
-		MacModel::Classic, MacModel::PB100,	 MacModel::II,
+		MacModel::Classic, MacModel::PB100,	 MacModel::II,		MacModel::IIFDHD,
 	};
 	for (auto m : allModels)
 	{
@@ -66,6 +66,21 @@ TEST_CASE("ModelDefFor returns correct entry for II")
 	CHECK(def->ramBSize == 0x00400000);
 }
 
+TEST_CASE("The II FDHD is a II with another ROM")
+{
+	const MachineConfig ii = MachineConfigForModel(MacModel::II);
+	const MachineConfig fdhd = MachineConfigForModel(MacModel::IIFDHD);
+	CHECK(ii.isIIFamily());
+	CHECK(fdhd.isIIFamily());
+	CHECK(fdhd.use68020 == ii.use68020);
+	CHECK(fdhd.emFPU == ii.emFPU);
+	CHECK(fdhd.ramSize() == ii.ramSize());
+	CHECK(fdhd.extnBlockBase == ii.extnBlockBase);
+	CHECK(fdhd.clockMult == ii.clockMult);
+	CHECK(ModelDefFor(MacModel::IIFDHD)->rom.filename == "MacIIFDHD.ROM");
+	CHECK(ModelDefFor(MacModel::IIFDHD)->rom.md5 != ModelDefFor(MacModel::II)->rom.md5);
+}
+
 TEST_CASE("ModelDefForSlug finds Plus")
 {
 	const ModelDef *def = ModelDefForSlug("Plus");
@@ -95,7 +110,7 @@ TEST_CASE("ModelDefForSlug finds all models by slug")
 {
 	const char *slugs[] = {
 		"Twig43", "Twiggy", "128K",	   "512Ke", "Kanji", "Plus",
-		"SE",	  "SEFDHD", "Classic", "PB100", "II",
+		"SE",	  "SEFDHD", "Classic", "PB100", "II",	  "IIFDHD",
 	};
 	for (const char *s : slugs)
 	{
@@ -144,7 +159,7 @@ TEST_CASE("ModelToString round-trips")
 	constexpr MacModel allModels[] = {
 		MacModel::Twig43,  MacModel::Twiggy, MacModel::Mac128K, MacModel::Mac512Ke,
 		MacModel::Kanji,   MacModel::Plus,	 MacModel::SE,		MacModel::SEFDHD,
-		MacModel::Classic, MacModel::PB100,	 MacModel::II,
+		MacModel::Classic, MacModel::PB100,	 MacModel::II,		MacModel::IIFDHD,
 	};
 	for (auto m : allModels)
 	{

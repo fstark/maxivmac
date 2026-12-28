@@ -48,6 +48,7 @@ enum class MacModel : int
 	Classic = 8,
 	PB100 = 9,
 	II = 10,
+	IIFDHD = 11,
 };
 
 /* Relational operators for MacModel — ordered by enum value. */
@@ -118,7 +119,7 @@ struct MachineConfig
 	VIAConfig via2Config;
 
 	// Helper predicates
-	bool isIIFamily() const { return model == MacModel::II; }
+	bool isIIFamily() const { return model == MacModel::II || model == MacModel::IIFDHD; }
 	bool isCompactMac() const { return model <= MacModel::Plus; }
 	bool isSEFamily() const
 	{

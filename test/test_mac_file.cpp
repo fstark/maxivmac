@@ -358,6 +358,24 @@ TEST_CASE("ScreenWidthProblem: a line is a whole number of words on a 68000")
 	CHECK(ScreenWidthProblem(MacModel::II, 728).empty());
 }
 
+TEST_CASE("ValidateMacEntry: each Mac II has its own ROM")
+{
+	if (!fs::is_directory("data/roms"))
+	{
+		MESSAGE("Skipping: data/roms not found");
+		return;
+	}
+	for (MacModel model : {MacModel::II, MacModel::IIFDHD})
+	{
+		MacFileEntry e;
+		e.model = model;
+		ValidateMacEntry(e, "data");
+		INFO("Model: " << ModelToString(model));
+		CHECK(e.validationError == "");
+		CHECK(e.romAvailable);
+	}
+}
+
 TEST_CASE("ValidateMacEntry: a screen the Mac can't have")
 {
 	if (!fs::is_directory("data/roms"))

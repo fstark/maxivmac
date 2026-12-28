@@ -22,7 +22,7 @@ export HOME="$WORK" XDG_DATA_HOME="$WORK" APPDATA="$WORK"
 
 # ── Models to record ──────────────────────────────────
 # Add new models here as they become bootable.
-ALL_MODELS="MacPlus MacSE MacII Classic Mac512Ke"
+ALL_MODELS="MacPlus MacSE MacII MacIIFDHD Classic Mac512Ke"
 # PB100 Mac128K
 
 if [ $# -gt 0 ]; then
