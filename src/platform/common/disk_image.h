@@ -130,6 +130,8 @@ void DropDisksAfterCheckpoint(size_t checkpoint);
 // Every disk opened from now on is in discard mode: what the Mac writes to it is lost
 // when this Mac is closed, and its image never changes.
 void SetDiscardDisks(bool discard);
+// The same for one disk, before it is opened, until setKeepsChanges(true)
+void SetDiscardDisk(const std::string &path);
 
 // Why disk images could not be opened or made since the last call, for the user.
 // Empty if there was no problem.

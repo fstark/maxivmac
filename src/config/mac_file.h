@@ -9,11 +9,35 @@
 
 #include "core/emulator_config.h"
 #include "core/machine_config.h"
+#include "devices/port_forward.h"
 #include "launcher/machine_picture.h"
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+/* A disk image, as it is written in the file: see ResolveMacPath() */
+struct MacDrive
+{
+	std::string image;
+	bool keepChanges = true;
+	bool operator==(const MacDrive &) const = default;
+};
+
+struct MacScsiDevice
+{
+	enum class Type
+	{
+		Disk,
+		Cdrom,
+		DaynaPort // an Ethernet card
+	};
+	Type type = Type::Disk;
+	std::string image; // none for a card, and for a CD-ROM drive without a disc
+	bool keepChanges = true;
+	bool operator==(const MacScsiDevice &) const = default;
+};
 
 struct MacFileEntry
 {
@@ -29,7 +53,14 @@ struct MacFileEntry
 	MacModel model = MacModel::II;
 
 	// Disks (first = boot disk)
-	std::vector<std::string> disks;
+	std::vector<MacDrive> drives;
+
+	// By ID.  7 is the Mac.
+	std::array<std::optional<MacScsiDevice>, 7> scsi;
+
+	// Network
+	bool ethernet = false; // for our own Ethernet driver
+	std::vector<PortForward> forwardedPorts;
 
 	// Shared drives
 	std::vector<std::string> sharedDirs;
@@ -79,6 +110,16 @@ std::vector<MacFileEntry> ScanMacDirectory(std::string_view dirPath);
 
 // Validate ROM and disk availability, and the screen, for a single entry.
 void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir);
+
+// The number of colors of a screenDepth: 2, 4, 16, 256, 32768 or 16777216
+uint32_t ColorsOfDepth(uint8_t screenDepth);
+
+// "disk", "cdrom" or "daynaport"
+const char *ScsiTypeName(MacScsiDevice::Type type);
+// Whether maxivmac has a SCSI bus for this model
+bool HasScsi(MacModel model);
+// "7.1.hfs" of "disks/7.1.hfs"
+std::string ImageName(std::string_view image);
 
 // Resolve a path from a .mac file value.
 //   @path  → dataDir/path   (@ = data directory root)

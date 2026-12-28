@@ -2,8 +2,8 @@
 
 How users see, start, create and change their Macs.
 
-**Status:** being built, in the order of [DESIGN.md](machines/DESIGN.md). Done: the JSON format, and machines and
-templates as folders. Points marked *(proposed)* were not discussed. The
+**Status:** being built, in the order of [DESIGN.md](machines/DESIGN.md). Done: the JSON format, machines and
+templates as folders, and one process for each Mac. Points marked *(proposed)* were not discussed. The
 drawings show the intended look and placement, not the final details.
 
 Today's launcher is described in [LAUNCHER.md](LAUNCHER.md).
@@ -175,7 +175,7 @@ Mac to the front and opens its panel *(proposed)*.
 
 ## 6. What the `.mac` file needs
 
-The current format is in [MODEL.md](../features/MODEL.md#mac-file-format). To add:
+Done: the whole format is in [MODEL.md](../features/MODEL.md#mac-file-format). These were added:
 
 ```json
 {

@@ -2,8 +2,8 @@
 
 What we want from Ethernet and the other ways to put an emulated Mac on a network.
 
-**Status:** SLIP, our Ethernet driver and a SCSI card work, alone or together, on one network. The
-`.mac` file is not done.
+**Status:** SLIP, our Ethernet driver and a SCSI card work, alone or together, on one network, from
+the command line or a [`.mac` file](MODEL.md#mac-file-format).
 
 Related: [NETWORKING.md](NETWORKING.md) is about SLIP, and
 [macsrc/ethernet/ETHERNET.md](../../macsrc/ethernet/ETHERNET.md) about our driver.
@@ -170,11 +170,7 @@ use the same port at the same time, and a forwarded port can lead to an address 
 
 | | Today | Goal |
 |---|---|---|
-| `.mac` file | SLIP only, through `modemPort` | Every adapter, and forwarded ports |
 | Hardware address | One per adapter, but the same ones in every emulator | Different in every emulator, for several Macs on one network |
-
-The [format](MODEL.md#mac-file-format) has room for them now, but no fields yet. The same goes for
-SCSI devices ([SCSI.md](SCSI.md)).
 
 ---
 
@@ -193,4 +189,4 @@ SCSI devices ([SCSI.md](SCSI.md)).
 
 1. One network, one address per adapter, forwarded ports opened once: done.
 2. The SCSI card: done.
-3. All of it in the `.mac` file.
+3. All of it in the `.mac` file: done.

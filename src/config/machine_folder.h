@@ -22,7 +22,8 @@ std::string WhyNotAMachineName(std::string_view name);
 // The name, or the first of "name 2", "name 3" that no machine of the user has
 std::string FreeMachineName(const std::string &name);
 
-// A copy of a folder, with the disks inside it, in the user's machines
+// A copy of a folder, with the disks inside it, in the user's machines.  A plain file becomes
+// a folder.
 MachineResult CopyMachine(const std::string &from, const std::string &name);
 MachineResult RenameMachine(const std::string &path, const std::string &name);
 // The first alpha kept what the Mac wrote in copies of its two disks, in the user data

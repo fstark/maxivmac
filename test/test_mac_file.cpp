@@ -37,7 +37,7 @@ TEST_CASE("ParseMacFile: every field")
 		"case": "Plus-Platinum",
 		"overlayKey": "right-option",
 		"screen": { "width": 640, "height": 480, "colors": 256 },
-		"drives": [ { "image": "/C# projects/boot.hfs", "keepChanges": true }, { "image": "b.hfs" } ],
+		"drives": [ { "image": "/C# projects/boot.hfs", "keepChanges": true }, { "image": "b.hfs", "keepChanges": false } ],
 		"sharedFolders": [ "dir1/", "/absolute/dir2" ],
 		"modemPort": "slip"
 	})",
@@ -56,10 +56,39 @@ TEST_CASE("ParseMacFile: every field")
 	CHECK(e.screenW == 640);
 	CHECK(e.screenH == 480);
 	CHECK(e.screenDepth == 3); // log2(8)=3
-	CHECK(e.disks == std::vector<std::string>{"/C# projects/boot.hfs", "b.hfs"});
+	CHECK(e.drives == std::vector<MacDrive>{{"/C# projects/boot.hfs"}, {"b.hfs", false}});
 	CHECK(e.sharedDirs == std::vector<std::string>{"dir1/", "/absolute/dir2"});
 	CHECK(e.serialA == "slip");
 	CHECK(e.unknownFields.empty());
+}
+
+TEST_CASE("ParseMacFile: SCSI devices and the network")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({
+		"model": "II",
+		"drives": [ { "image": "a.hfs", "keepChanges": false } ],
+		"scsi": {
+			"3": { "type": "cdrom" },
+			"4": { "type": "daynaport" },
+			"5": { "type": "cdrom", "image": "@cd/apps.iso" },
+			"6": { "type": "disk", "image": "/big.img", "keepChanges": false }
+		},
+		"network": { "ethernet": true, "forwardedPorts": [
+			{ "host": 8080, "guest": "10.0.2.15:80" },
+			{ "host": "0.0.0.0:69", "guest": "10.0.2.15:69", "protocol": "udp" } ] }
+	})",
+				  e, err));
+	CHECK(e.unknownFields.empty());
+	const LaunchConfig lc = LaunchConfigFromMacEntry(e, "/data");
+	CHECK(lc.scsiDevices ==
+		  std::array<std::string, 7>{"", "", "", "cd:", "daynaport", "cd:/data/cd/apps.iso", "/big.img"});
+	CHECK(lc.disksToDiscard == std::vector<std::string>{"a.hfs", "/big.img"});
+	CHECK(lc.ethernet);
+	REQUIRE(lc.netRedirs.size() == 2);
+	CHECK(FormatPortForward(lc.netRedirs[0]) == "tcp 127.0.0.1:8080 -> 10.0.2.15:80");
+	CHECK(FormatPortForward(lc.netRedirs[1]) == "udp 0.0.0.0:69 -> 10.0.2.15:69");
 }
 
 TEST_CASE("ParseMacFile: only the model is needed")
@@ -76,7 +105,7 @@ TEST_CASE("ParseMacFile: only the model is needed")
 	CHECK_FALSE(e.speed);
 	CHECK_FALSE(e.overlayKey);
 	CHECK(BuildEmulatorConfig(LaunchConfigFromMacEntry(e, "")).overlayKey == OverlayKey::Ctrl);
-	CHECK(e.disks.empty());
+	CHECK(e.drives.empty());
 }
 
 TEST_CASE("ParseMacFile: unknown fields are noted, and the rest is used")
@@ -88,7 +117,7 @@ TEST_CASE("ParseMacFile: unknown fields are noted, and the rest is used")
 		"drives": [ { "image": "a.hfs", "id": 3 } ] })",
 				  e, err));
 	CHECK(e.unknownFields == std::vector<std::string>{"screen.depth", "drives[0].id", "bogus"});
-	CHECK(e.disks.size() == 1);
+	CHECK(e.drives.size() == 1);
 }
 
 TEST_CASE("ParseMacFile: speeds")
@@ -149,8 +178,16 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Plus", "drives": "a.hfs" })", "test.mac: drives: must be a list"},
 		{R"({ "model": "Plus", "drives": [ "a.hfs" ] })", "test.mac: drives[0]: must be between {"},
 		{R"({ "model": "Plus", "drives": [ {} ] })", "test.mac: drives[0].image: is missing"},
-		{R"({ "model": "Plus", "drives": [ { "image": "a", "keepChanges": false } ] })",
-		 "test.mac: drives[0].keepChanges: can't be false yet"},
+		{R"({ "model": "Plus", "scsi": [] })", "test.mac: scsi: must be between {"},
+		{R"({ "model": "Plus", "scsi": { "7": { "type": "cdrom" } } })", "test.mac: scsi.7: a SCSI ID"},
+		{R"({ "model": "Plus", "scsi": { "0": {} } })", "test.mac: scsi.0.type: is missing"},
+		{R"({ "model": "Plus", "scsi": { "0": { "type": "tape" } } })", "test.mac: scsi.0.type: must be"},
+		{R"({ "model": "Plus", "scsi": { "0": { "type": "disk" } } })", "test.mac: scsi.0.image: is missing"},
+		{R"({ "model": "Plus", "network": { "ethernet": 1 } })", "test.mac: network.ethernet: must be"},
+		{R"({ "model": "Plus", "network": { "forwardedPorts": [ { "host": 80 } ] } })",
+		 "test.mac: network.forwardedPorts[0].guest: is missing"},
+		{R"({ "model": "Plus", "network": { "forwardedPorts": [ { "host": 80, "guest": "80" } ] } })",
+		 "test.mac: network.forwardedPorts[0].host: needs a port"},
 		{R"({ "model": "Plus", "sharedFolders": [ 1 ] })", "test.mac: sharedFolders: must be a"},
 	};
 	for (const auto &[text, expected] : cases)
@@ -304,7 +341,7 @@ TEST_CASE("ValidateMacEntry: disk missing")
 
 	MacFileEntry e;
 	e.model = MacModel::Plus;
-	e.disks.push_back("@disks/missing.hfs");
+	e.drives.push_back({"@disks/missing.hfs"});
 	ValidateMacEntry(e, tmpDir.string());
 
 	// ROM will fail MD5 check since it's all zeros
@@ -374,7 +411,7 @@ TEST_CASE("LaunchConfigFromMacEntry: basic conversion")
 	e.name = "Test";
 	e.model = MacModel::Plus;
 	e.romPath = "/data/roms/MacPlus.ROM";
-	e.disks = {"@disks/boot.hfs"};
+	e.drives = {{"@disks/boot.hfs"}};
 	e.sharedDirs = {"@shared/"};
 	e.serialA = "slip";
 	e.ramOverrideMB = 8;
@@ -398,7 +435,7 @@ TEST_CASE("LaunchConfigFromMacEntry: disk paths resolved")
 	MacFileEntry e;
 	e.name = "Test";
 	e.model = MacModel::Plus;
-	e.disks = {"@disks/boot.hfs", "@disks/data.hfs"};
+	e.drives = {{"@disks/boot.hfs"}, {"@disks/data.hfs"}};
 
 	LaunchConfig lc = LaunchConfigFromMacEntry(e, "/mydata");
 	REQUIRE(lc.diskPaths.size() == 2);
@@ -567,7 +604,7 @@ TEST_CASE("ValidateMacEntry: a name the system can't look up is missing")
 	}
 	e = {};
 	e.model = MacModel::Plus;
-	e.disks.push_back("/" + longName + ".hfs");
+	e.drives.push_back({"/" + longName + ".hfs"});
 	ValidateMacEntry(e, "data");
 	CHECK(e.romAvailable);
 	CHECK(e.validationError.starts_with("disk missing"));

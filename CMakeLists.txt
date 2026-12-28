@@ -66,6 +66,7 @@ set(MINIVMAC_SOURCES
     src/core/config_loader.cpp
     src/core/speed.cpp
     src/config/mac_file.cpp
+    src/config/mac_file_write.cpp
     src/config/machine_folder.cpp
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp
@@ -520,6 +521,7 @@ add_executable(tests
     test/test_ui.cpp
     test/test_model_defs.cpp
     test/test_mac_file.cpp
+    test/test_mac_file_write.cpp
     test/test_machine_picture.cpp
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp
@@ -538,6 +540,7 @@ add_executable(tests
     src/core/speed.cpp
     test/test_speed.cpp
     src/config/mac_file.cpp
+    src/config/mac_file_write.cpp
     src/util/exe_path.cpp
     src/guest/guest_dialog.cpp
     src/guest/guest_mem.cpp

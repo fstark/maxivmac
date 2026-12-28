@@ -4,8 +4,10 @@
 
 #include "config/machine_folder.h"
 #include "config/mac_file.h"
+#include "config/mac_file_write.h"
 #include "platform/common/disk_image.h"
 #include "platform/host_shell.h"
+#include "storage/atomic_file.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -93,6 +95,17 @@ static std::error_code CopyFolder(const fs::path &from, const fs::path &to)
 	return ec;
 }
 
+/* A plain .mac file becomes a folder.  Its disks stay where they are. */
+static std::error_code FolderOfPlainFile(const std::string &from, const fs::path &to)
+{
+	MacFileEntry entry;
+	std::string problem;
+	if (!ParseMacFile(from, entry, problem)) return std::make_error_code(std::errc::invalid_argument);
+	std::error_code ec;
+	fs::create_directories(to, ec);
+	return ec ? ec : storage::ReplaceFile(to / "machine.json", TextForFolder(entry));
+}
+
 /* Why there can't be a machine at this place, or an empty string */
 static std::string WhyNotAt(const fs::path &folder, const std::string &name)
 {
@@ -108,15 +121,16 @@ MachineResult CopyMachine(const std::string &from, const std::string &name)
 	const fs::path to = FolderNamed(name);
 	if (std::string problem = WhyNotAt(to, name); !problem.empty()) return std::unexpected(problem);
 	std::expected<LockedDisks, std::string> locked;
-	if (!IsTemplate(from)) locked = SettleDisksIn(from);
+	std::error_code ignored;
+	const bool isFolder = fs::is_directory(from, ignored);
+	if (isFolder && !IsTemplate(from)) locked = SettleDisksIn(from);
 	if (!locked) return std::unexpected(locked.error());
 
 	/* Under a name that isn't a machine's until it is complete */
 	fs::path partial = to;
 	partial += ".partial";
-	std::error_code ignored;
 	fs::remove_all(partial, ignored);
-	std::error_code ec = CopyFolder(from, partial);
+	std::error_code ec = isFolder ? CopyFolder(from, partial) : FolderOfPlainFile(from, partial);
 	if (!ec) fs::rename(partial, to, ec);
 	if (!ec) return to.string();
 	fs::remove_all(partial, ignored);

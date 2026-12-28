@@ -33,6 +33,8 @@ static std::vector<std::shared_ptr<DiskImage>> s_images;
 static size_t s_checkpoint = 0;
 /* For the disks that are opened */
 static CowMode s_mode = CowMode::Flush;
+/* Full paths: "keepChanges": false in the .mac file */
+static std::set<std::string> s_disksToDiscard;
 
 /* For s_images and the layers of each: the thread of --time-limit flushes them too */
 static std::mutex s_imagesMutex;
@@ -271,6 +273,11 @@ void SetDiscardDisks(bool discard)
 	s_mode = discard ? CowMode::Discard : CowMode::Flush;
 }
 
+void SetDiscardDisk(const std::string &path)
+{
+	s_disksToDiscard.insert(FullPath(path));
+}
+
 bool DiskImage::keepsChanges() const
 {
 	const std::lock_guard lock(s_imagesMutex);
@@ -291,6 +298,7 @@ std::string DiskImage::setKeepsChanges(bool keep)
 			   " can't be kept: this disk comes with maxivmac, which never changes it. Use a "
 			   "copy of it instead.";
 	const auto changed = onImage().setMode(keep ? CowMode::Flush : CowMode::Discard);
+	if (changed && keep) s_disksToDiscard.erase(FullPath(path_));
 	if (changed) return {};
 	return "The changes to " + name + " can't be " + (keep ? "kept" : "discarded") + ". " +
 		   changed.error().message + ".";
@@ -514,7 +522,8 @@ std::shared_ptr<DiskImage> DiskImage::open(const std::string &asked)
 	}
 	/* In discard mode several emulators can use it, and it can't change */
 	const bool isLocked = IsToolDisk(path);
-	const bool isDiscarding = isLocked || IsShippedDisk(path);
+	const bool isDiscarding =
+		isLocked || IsShippedDisk(path) || s_disksToDiscard.contains(FullPath(path));
 	for (;;)
 	{
 		auto file = Open(path, isDiscarding ? CowMode::Discard : s_mode);

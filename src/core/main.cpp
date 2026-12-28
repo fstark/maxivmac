@@ -658,6 +658,9 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	{ all.insert(all.begin(), own.begin(), own.end()); };
 	putFirst(s_launchConfig.diskPaths, lc.diskPaths);
 	putFirst(s_launchConfig.sharedDirs, lc.sharedDirs);
+	putFirst(s_launchConfig.disksToDiscard, lc.disksToDiscard);
+	for (size_t id = 0; id < lc.scsiDevices.size(); id++)
+		if (s_launchConfig.scsiDevices[id].empty()) s_launchConfig.scsiDevices[id] = lc.scsiDevices[id];
 	if (s_launchConfig.screenW == 0) /* --screen gives all three */
 	{
 		s_launchConfig.screenW = lc.screenW;
@@ -733,6 +736,7 @@ void ProgramEarlyInit(int argc, char *argv[])
 
 	s_launchConfig = ParseCommandLine(argc, argv);
 	if (!s_launchConfig.dataDir.empty()) SetDataDirOverride(s_launchConfig.dataDir);
+	if (!s_launchConfig.userDir.empty()) SetUserDataDirOverride(s_launchConfig.userDir);
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
 	if (s_launchConfig.unthrottled) g_skipThrottle = true;
 	if (s_launchConfig.timeLimit) StartTimeLimit(s_launchConfig.timeLimit);

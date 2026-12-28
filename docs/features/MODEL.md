@@ -88,8 +88,16 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
   "screen": { "width": 640, "height": 480, "colors": 256 },
   "drives": [
     { "image": "@disks/macii-7.hfs" },
-    { "image": "/Users/me/Disks/Games.hfs" }
+    { "image": "/Users/me/Disks/Games.hfs", "keepChanges": false }
   ],
+  "scsi": {
+    "3": { "type": "cdrom", "image": "/Users/me/Disks/MacTest.iso" },
+    "6": { "type": "disk", "image": "disks/big.img" }
+  },
+  "network": {
+    "ethernet": true,
+    "forwardedPorts": [ { "host": 8080, "guest": "10.0.2.15:80" } ]
+  },
   "sharedFolders": ["@shared/shared"],
   "modemPort": "slip"
 }
@@ -106,7 +114,9 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 | `model` | Identifier of a `MacModel` (`Plus`, `II`, `SE`, etc.) |
 | `memory` | Such as `"4M"`. Whole megabytes only, so a 2.5 MB Plus is not possible yet. Default: from the Model |
 | `screen` | `width`, `height` and `colors`, all three: 2, 4, 16, 256, 32768 or 16777216 colors. Default: from the Model. A Mac II can't have more colors than its video card. From the 128K to the Classic, the width must be a multiple of 16 |
-| `drives` | The disks, each with its `image`. The first is the startup disk. Without any, the Mac asks for a disk |
+| `drives` | The disks, each with its `image`. The first is the startup disk. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true` |
+| `scsi` | The devices, by ID, `"0"` to `"6"`. The `type` is `disk`, with an `image` and `keepChanges`, `cdrom`, with an `image` or none for an empty drive, or `daynaport`, an Ethernet card. See [SCSI.md](SCSI.md) |
+| `network` | `ethernet`: `true` for the network of maxivmac's own driver. `forwardedPorts`: each `host` port, such as `8080`, leads to a `guest` address and port. `"0.0.0.0:8080"` opens it to the whole network. `"protocol": "udp"` is possible. See [ETHERNET.md](ETHERNET.md) |
 | `sharedFolders` | Folders of the host, mounted as shared drives |
 | `modemPort` | What is on the modem port, as with `--serial-a` (e.g. `slip`) |
 | `speed` | `"1x"` to `"32x"`, or `"max"`. Default: `"16x"` |
@@ -117,12 +127,11 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 current directory for a plain file. On Windows, write them with `/`, or double each `\`.
 
 **Unknown fields** are ignored, with a warning. A wrong value is an error that names the field, such as
-`screen.colors`. `keepChanges` in a drive is reserved: `false` is refused until it works, as ignoring it
-would write to the image.
+`screen.colors`.
 
-**Not there yet:** SCSI devices, the other network adapters, and forwarded ports. They are only on the command line.
+**When maxivmac writes the file,** it only changes what you changed: the order, the notes and the unknown fields stay.
 
-The code is `src/config/mac_file.cpp`, with [JSON for Modern C++](https://github.com/nlohmann/json) in
+The code is `src/config/mac_file.cpp` and `mac_file_write.cpp`, with [JSON for Modern C++](https://github.com/nlohmann/json) in
 `libs/nlohmann/`.
 
 

@@ -15,6 +15,7 @@ struct PortForward
 	uint16_t hostPort = 0;
 	std::string guestAddr;
 	uint16_t guestPort = 0;
+	bool operator==(const PortForward &) const = default;
 };
 
 // "tcp:8080:10.0.2.15:80", or "tcp:0.0.0.0:8080:10.0.2.15:80" to choose the

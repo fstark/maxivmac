@@ -472,9 +472,9 @@ void Launcher::drawCardText(const MacFileEntry &e, float cardW, bool valid)
 	}
 
 	/* Boot disk filename or validation error */
-	if (valid && !e.disks.empty())
+	if (valid && !e.drives.empty())
 	{
-		drawCenteredText(e.disks[0].c_str(), cardW);
+		drawCenteredText(e.drives[0].image.c_str(), cardW);
 	}
 	else if (!valid)
 	{

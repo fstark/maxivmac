@@ -259,6 +259,9 @@ bool EmulatorShell::initMachine()
 	if (!backend_->audioInit()) return false;
 	if (!createMainWindow()) return false;
 
+	for (const std::string &path : lc.disksToDiscard)
+		SetDiscardDisk(path);
+
 	/* Insert disk images from command line */
 	bool allInserted = true;
 	for (const auto &diskPath : lc.diskPaths)

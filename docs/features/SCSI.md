@@ -4,8 +4,8 @@ What we want from SCSI, and what we know about getting there.
 
 **Status:** steps 1 to 5 of the [order](#8-order) are done: the chip, a hard disk that the Plus,
 SE, SE FDHD, Classic and Mac II start from, blank disks that the Mac formats, and a CD-ROM drive
-for data discs. There is also an Ethernet card. It is on the command line only: `--scsi0=PATH` to
-`--scsi6=PATH`.
+for data discs. There is also an Ethernet card. Devices are chosen on the command line, `--scsi0=PATH` to
+`--scsi6=PATH`, or in the [`.mac` file](MODEL.md#mac-file-format).
 
 ---
 
@@ -151,8 +151,8 @@ image as a big floppy. In a partitioned image, only the first HFS partition is u
 
 ### For every device
 
-- **Choosing it:** which device is at which SCSI ID (0 to 6), in the `.mac` file, and later
-  in a visual inspector and editor. The [format](MODEL.md#mac-file-format) has room for it now, but no field yet.
+- **Choosing it:** which device is at which SCSI ID (0 to 6), in the `.mac` file (done), and in the
+  edit panel ([MACHINES.md](../specs/MACHINES.md)).
 - **Saving its state,** so that snapshots remain possible.
 - **Tracing:** the debugger can show the commands a device receives. It helps us, and
   people who write Mac drivers.

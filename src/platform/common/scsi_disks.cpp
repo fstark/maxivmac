@@ -3,6 +3,7 @@
 */
 
 #include "platform/common/scsi_disks.h"
+#include "config/mac_file.h"
 #include "core/config_loader.h"
 #include "core/rig.h"
 #include "core/ict_scheduler.h"
@@ -28,21 +29,9 @@
 static std::string WhyNoScsi(MacModel model)
 {
 	const std::string name = ModelToString(model);
-	switch (model)
-	{
-		case MacModel::Kanji:
-		case MacModel::Plus:
-		case MacModel::SE:
-		case MacModel::SEFDHD:
-		case MacModel::Classic:
-		case MacModel::II:
-		case MacModel::IIFDHD:
-			return {};
-		case MacModel::PB100:
-			return "maxivmac has no SCSI disks for " + name + " yet";
-		default:
-			return name + " has no SCSI";
-	}
+	if (HasScsi(model)) return {};
+	if (model == MacModel::PB100) return "maxivmac has no SCSI disks for " + name + " yet";
+	return name + " has no SCSI";
 }
 
 /* A new disk, that a tool in the Mac can format.  Apple's tool begins with erasing the
@@ -82,7 +71,7 @@ static std::string WhyNotAScsiDisk(const DiskImage &image)
 	/* Apple's driver never asks whether a disk is locked: the Mac would seem to write to it,
 	   and lose everything */
 	if (isDisk && image.isReadOnly())
-		return "the file is read-only. Make it writable, or use --discard-disks";
+		return "the file is read-only. Make it writable, or don't keep the changes to it (--discard-disks)";
 	if (isDisk) return {};
 	if (signatureAt(1024) == kHfs)
 		return "it is a volume, without the partitions and the driver of a hard disk. Make a "
@@ -131,7 +120,7 @@ bool AttachScsiDevice(int id, const std::string &what)
 {
 	if (const std::string reason = WhyNoScsi(g_rig->config().model); !reason.empty())
 	{
-		NoteDiskProblem("--scsi" + std::to_string(id) + " can't be used: " + reason + ".");
+		NoteDiskProblem("SCSI device " + std::to_string(id) + " can't be used: " + reason + ".");
 		return false;
 	}
 	if (what == "daynaport") return AttachDaynaPort(id);

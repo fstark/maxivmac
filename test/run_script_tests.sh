@@ -1575,6 +1575,28 @@ t_scsi_restart() {
 	expect_no_changes
 	end
 }
+# The same from a .mac file, that says not to keep the changes: they last until the end
+t_mac_scsi() {
+	begin mac_scsi scsi_restart no-disk
+	cp "$WORK/6.0.8.img" "$T/disk.img"
+	mkdir -p "$T/My Plus.mac"
+	printf '{"model": "Plus", "scsi": {"6": {"type": "disk", "image": "../disk.img", "keepChanges": false},
+		"4": {"type": "daynaport"}, "3": {"type": "cdrom"}},
+		"network": {"forwardedPorts": [{"host": 28080, "guest": "10.0.2.15:80"}]}}\n' \
+		>"$T/My Plus.mac/machine.json"
+	sed "s/PICTURE/Screen 0/" "$SCRIPTS/scsi_restart.dbg" >"$T/scsi_restart.dbg"
+	"$EMU" --headless --silent --unthrottled --userdir="$T/user" --dbg-script="$T/scsi_restart.dbg" \
+		"$T/My Plus.mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out 'text match "Screen 0"'
+	cmp -s "$WORK/6.0.8.img" "$T/disk.img" || fail "the image changed"
+	[ -d "$T/user/running" ] || fail "--userdir isn't used"
+	[ ! -e "$T/home/Library" ] || fail "something is in the user's own folder"
+	end
+}
+run mac_scsi t_mac_scsi
+
 for model in MacPlus MacSE Classic; do
 	run scsi-$model-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart $model 'Screen 0' ''
 	run scsi-$model-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart $model 'Picture 1' ''
@@ -1665,7 +1687,7 @@ t_daynaport() {
 run daynaport t_daynaport
 
 disk="--scsi0=$WORK/6.0.8.img"
-run scsi_no_scsi t_no_start 3 "scsi0 can't be used: Mac512Ke has no SCSI" "--model=Mac512Ke $disk"
+run scsi_no_scsi t_no_start 3 "SCSI device 0 can't be used: Mac512Ke has no SCSI" "--model=Mac512Ke $disk"
 run scsi_id t_no_start 2 "to --scsi6=PATH, .* not '--scsi7=x'" \
 	"--model=MacPlus --scsi7=x"
 run scsi_two_same_id t_no_start 2 "two devices for --scsi0" "--model=MacPlus $disk $disk"
@@ -1788,7 +1810,7 @@ t_scsi_cd_checkpoint() {
 not_on_windows 'no checkpoints' scsi_cd_checkpoint t_scsi_cd_checkpoint
 not_on_windows 'no checkpoints' scsi_cd_checkpoint-MacII on MacII t_scsi_cd_checkpoint
 
-run scsi_cd_no_scsi t_no_start 3 "scsi3 can't be used: Mac512Ke has no SCSI" \
+run scsi_cd_no_scsi t_no_start 3 "SCSI device 3 can't be used: Mac512Ke has no SCSI" \
 	"--model=Mac512Ke --scsi3=cd:"
 run scsi_cd_missing t_no_start 3 "'nope.iso' can't be used: No such file" \
 	"--model=MacPlus --scsi3=cd:nope.iso"

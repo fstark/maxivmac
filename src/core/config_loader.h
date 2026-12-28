@@ -44,8 +44,10 @@ struct LaunchConfig
 	std::string title;		  // --title: window title (platform-specific)
 	std::string romDir;		  // --romdir: directory to search for ROM files
 	std::string dbglogPath;	  // --dbglog: emulator debug log file (default: none)
+	std::string userDir; // --userdir: instead of UserDataDir()
 	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
 
+	std::vector<std::string> disksToDiscard; // "keepChanges": false in the .mac file
 	bool discardDisks = false;		  // --discard-disks: never write to the disk images
 	std::optional<DiskCost> diskCost; // --disk-cost: set, even to "off", if scripts may change it
 
@@ -89,6 +91,8 @@ struct LaunchConfig
 
 // Parse an overlay key name: ctrl, right-ctrl, right-option or right-command.
 std::optional<OverlayKey> ParseOverlayKey(std::string_view name);
+
+std::string_view OverlayKeyName(OverlayKey key);
 
 // The key's name as shown to the user (e.g. "Right Option").
 const char *OverlayKeyLabel(OverlayKey key);
