@@ -15,6 +15,10 @@ static struct fpustruct
 	myfpr fp[8];
 	uint32_t FPIAR; /* Floating point instruction address register */
 	bool isReset;	/* and no instruction since: FSAVE then saves an empty frame */
+
+	/* The last instruction asked for an exception, which the next one takes */
+	bool isExceptionPending;
+	myfpr exceptionalOperand;
 } fpu_dat;
 
 static void myfp_SetFPIAR(uint32_t v)
@@ -35,7 +39,104 @@ static void ResetFPU()
 	myfp_SetFPSR(0);
 	myfp_SetFPIAR(0);
 	fpu_dat.isReset = true;
+	fpu_dat.isExceptionPending = false;
+	fpu_dat.exceptionalOperand = {};
 }
+
+/* ── Exceptions ───────────────────────────────────────── */
+
+/* The vector of the first exception that happened and is enabled, or 0 (6.1.9, 6.1.10) */
+static int EnabledFpuException()
+{
+	static constexpr std::pair<uint32_t, int> kVectors[] = {
+		{kFpuBranchOnUnordered, 48}, {kFpuSignalingNaN, 54},  {kFpuOperandError, 52},
+		{kFpuOverflow, 53},			 {kFpuUnderflow, 51},	  {kFpuDivideByZero, 50},
+		{kFpuInexact, 49},			 {kFpuInexactDecimal, 49}};
+
+	uint32_t happened = myfp_GetFPSR();
+	/* An overflow is inexact too */
+	if ((happened & kFpuOverflow) != 0) happened |= kFpuInexact;
+	for (const auto &[exception, vector] : kVectors)
+	{
+		if ((happened & myfp_GetFPCR() & exception) != 0) return vector;
+	}
+	return 0;
+}
+
+/* 2.3.4: the accrued exceptions stay until the program clears them */
+static void AccrueFpuExceptions(uint32_t exceptions)
+{
+	constexpr uint32_t kInvalid = 0x80, kOverflow = 0x40, kUnderflow = 0x20, kZero = 0x10,
+					   kInexact = 0x08;
+	uint32_t accrued = 0;
+	if ((exceptions & (kFpuBranchOnUnordered | kFpuSignalingNaN | kFpuOperandError)) != 0)
+		accrued |= kInvalid;
+	if ((exceptions & kFpuOverflow) != 0) accrued |= kOverflow;
+	if ((exceptions & kFpuUnderflow) != 0 && (exceptions & kFpuInexact) != 0) accrued |= kUnderflow;
+	if ((exceptions & kFpuDivideByZero) != 0) accrued |= kZero;
+	if ((exceptions & (kFpuInexact | kFpuInexactDecimal | kFpuOverflow)) != 0) accrued |= kInexact;
+	myfp_SetFPSR(myfp_GetFPSR() | accrued);
+}
+
+/* What an instruction found, in place of what the previous one did */
+static void SetFpuExceptions(uint32_t exceptions, const myfpr &operand)
+{
+	myfp_SetFPSR((myfp_GetFPSR() & ~kFpuAllExceptions) | exceptions);
+	AccrueFpuExceptions(exceptions);
+	fpu_dat.exceptionalOperand = operand;
+}
+
+/* Interrupts the instruction before it does anything: it starts again after the handler */
+static void TakePreInstructionException(uint32_t instruction, int vector)
+{
+	m68k_setpc(instruction);
+	Exception(vector);
+}
+
+/*
+	Every instruction starts here, except FSAVE and FRESTORE.  The 68881 works
+	on its own: it reports an exception when the program gives it the next
+	instruction.  Returns true if this one must not run.
+
+	The manual says that FMOVE of a control register and FMOVEM don't report it
+	(4-68, 4-72).  Apple's MacTest Pro only passes if they do: it divides by
+	zero, reads the FPSR, and expects that its handler ran.
+*/
+static bool StartFpuInstruction(uint32_t instruction)
+{
+	fpu_dat.isReset = false;
+	if (!fpu_dat.isExceptionPending) return false;
+
+	fpu_dat.isExceptionPending = false;
+	const int vector = EnabledFpuException();
+	if (vector == 0) return false;
+	TakePreInstructionException(instruction, vector);
+	return true;
+}
+
+/* 6.1.1: half of the conditions don't expect a NaN.  Returns true if the instruction must not
+   run. */
+static bool IsStoppedByUnordered(uint32_t instruction, uint16_t predicate)
+{
+	const bool expectsNoNaN = (predicate & 0x10) != 0;
+	const bool isUnordered = (myfp_GetConditionCodeByte() & 1) != 0;
+	if (!expectsNoNaN || !isUnordered) return false;
+
+	myfp_SetFPSR(myfp_GetFPSR() | kFpuBranchOnUnordered);
+	AccrueFpuExceptions(kFpuBranchOnUnordered);
+	if ((myfp_GetFPCR() & kFpuBranchOnUnordered) == 0) return false;
+	TakePreInstructionException(instruction, 48);
+	return true;
+}
+
+/* 2.4: only a program that enabled an exception needs to know which instruction caused it */
+static void NoteInstructionAddress(uint32_t instruction)
+{
+	if ((myfp_GetFPCR() & kFpuAllExceptions & ~kFpuBranchOnUnordered) != 0)
+		myfp_SetFPIAR(instruction);
+}
+
+/* ── Operands ─────────────────────────────────────────── */
 
 static bool DecodeAddrModeRegister(uint32_t sz)
 {
@@ -87,25 +188,6 @@ static void read_long_double(uint32_t addr, myfpr *r)
 	myfp_FromExtendedFormat(r, v2, v1, v0);
 }
 
-/*
-	A mantissa can have leading zeros: the 68881 accepts such an operand, and
-	normalizes it.  SANE relies on it to load a 64-bit integer, with the
-	exponent that makes its lowest bit worth 1.  The library below doesn't
-	know these numbers, and would give 0 or a NaN.
-*/
-static void NormalizeOperand(myfpr *r)
-{
-	const int exponent = r->high & 0x7FFF;
-	const bool isNumber = exponent != 0 && exponent != 0x7FFF;
-	if (!isNumber) return;
-
-	/* 63 at most: a mantissa of 0 has 64 zeros, and C++ doesn't define a shift by 64 */
-	const int shift = std::min({std::countl_zero(static_cast<uint64_t>(r->low)), exponent - 1, 63});
-	r->low <<= shift;
-	const bool isNormal = (r->low >> 63) != 0;
-	r->high = (r->high & 0x8000) | (isNormal ? exponent - shift : 0);
-}
-
 static void write_long_double(uint32_t addr, myfpr *xx)
 {
 	uint16_t v2;
@@ -135,47 +217,78 @@ static DecimalRounding CurrentDecimalRounding()
 	}
 }
 
-static void ReadPackedDecimal(uint32_t addr, myfpr *r)
+/* A number from memory, as the instructions use it */
+struct FpuOperand
+{
+	myfpr value;
+	uint32_t exceptions = 0;
+};
+
+static FpuOperand ReadExtended(uint32_t addr)
+{
+	FpuOperand operand;
+	read_long_double(addr, &operand.value);
+	return operand;
+}
+
+static FpuOperand ReadPackedDecimal(uint32_t addr)
 {
 	const PackedDecimal packed{get_long(addr), get_long(addr + 4), get_long(addr + 8)};
-	const ExtendedReal value = FromPackedDecimal(packed, CurrentDecimalRounding()).value;
-	r->high = value.signAndExponent;
-	r->low = value.mantissa;
+	const UnpackedResult number = FromPackedDecimal(packed, CurrentDecimalRounding());
+	return {{number.value.mantissa, number.value.signAndExponent},
+			number.inexact ? kFpuInexactDecimal : 0};
 }
 
-/* The k-factor is a signed number of 7 bits */
-static void WritePackedDecimal(uint32_t addr, const myfpr *xx, uint32_t kFactor)
+/* The library would make a signaling NaN quiet, and the program would never know */
+static FpuOperand FpuSingleOperand(uint32_t x)
+{
+	FpuOperand operand;
+	myfp_FromSingleFormat(&operand.value, x);
+	if (FpuIsNaN(operand.value)) operand.value.low = kFpuTopBit | (uint64_t{x & 0x7FFFFF} << 40);
+	return operand;
+}
+
+static FpuOperand ReadDouble(uint32_t addr)
+{
+	const uint32_t high = get_long(addr), low = get_long(addr + 4);
+	FpuOperand operand;
+	myfp_FromDoubleFormat(&operand.value, high, low);
+	if (FpuIsNaN(operand.value))
+		operand.value.low = kFpuTopBit | (uint64_t{high & 0xFFFFF} << 43) | (uint64_t{low} << 11);
+	return operand;
+}
+
+static FpuOperand FpuIntegerOperand(uint32_t x)
+{
+	FpuOperand operand;
+	myfp_FromLong(&operand.value, x);
+	return operand;
+}
+
+static void WriteDouble(uint32_t addr, myfpr value)
+{
+	uint32_t high, low;
+	myfp_ToDoubleFormat(&value, &high, &low);
+	put_long(addr, high);
+	put_long(addr + 4, low);
+}
+
+/* The k-factor is a signed number of 7 bits.  Returns the exceptions. */
+static uint32_t WritePackedDecimal(uint32_t addr, const myfpr &value, uint32_t kFactor)
 {
 	const int k = static_cast<int>((kFactor & 0x7F) ^ 0x40) - 0x40;
-	const PackedDecimal packed =
-		ToPackedDecimal({xx->high, xx->low}, k, CurrentDecimalRounding()).value;
-	put_long(addr, packed[0]);
-	put_long(addr + 4, packed[1]);
-	put_long(addr + 8, packed[2]);
+	const myfpr quiet = FpuQuiet(value);
+	const PackedResult packed =
+		ToPackedDecimal({quiet.high, quiet.low}, k, CurrentDecimalRounding());
+	put_long(addr, packed.value[0]);
+	put_long(addr + 4, packed.value[1]);
+	put_long(addr + 8, packed.value[2]);
+
+	if (FpuIsSignalingNaN(value)) return kFpuSignalingNaN;
+	return (packed.inexact ? kFpuInexact : 0) | (packed.operandError ? kFpuOperandError : 0);
 }
 
-static void read_double(uint32_t addr, myfpr *r)
-{
-	uint32_t v1;
-	uint32_t v0;
-
-	v1 = get_long(addr + 0);
-	v0 = get_long(addr + 4);
-
-	myfp_FromDoubleFormat(r, v1, v0);
-}
-
-static void write_double(uint32_t addr, myfpr *dd)
-{
-	uint32_t v1;
-	uint32_t v0;
-
-	myfp_ToDoubleFormat(dd, &v1, &v0);
-
-	put_long(addr + 0, v1);
-	put_long(addr + 4, v0);
-}
-
+/* ── Conditions ───────────────────────────────────────── */
 
 static int CheckFPCondition(uint16_t predicate)
 {
@@ -287,13 +400,14 @@ static void DoCodeFPU_dflt()
    ends before the next one starts.
 
    The rest is in the MC68881/MC68882 User's Manual, 6-28 to 6-34.  In an idle frame of ours,
-   no instruction, exception or transfer is pending: a flag of 0 would mean that one is. */
+   no instruction or transfer is pending, and an exception can be: a flag of 0 means that it is. */
 static constexpr uint16_t kFpuNullFormat = 0x0018;
 static constexpr uint16_t kFpuIdleFormat = 0x1F18;
 static constexpr uint32_t kFpuNullFrameSize = 4;
 static constexpr uint32_t kFpuIdleFrameSize = 28;
 static constexpr uint32_t kFpuNoCommand = 0x0000FFFF;
 static constexpr uint32_t kFpuNothingPending = 0x7C00FFFF;
+static constexpr uint32_t kFpuNoExceptionPending = 0x08000000;
 
 static void DoCodeFPU_Save()
 {
@@ -321,9 +435,11 @@ static void DoCodeFPU_Save()
 	{
 		put_long(V_regs.ArgAddr.mem, kFpuIdleFormat << 16);
 		put_long(V_regs.ArgAddr.mem + 4, kFpuNoCommand);
-		for (uint32_t at = 8; at < kFpuIdleFrameSize - 4; at += 4)
-			put_long(V_regs.ArgAddr.mem + at, 0);
-		put_long(V_regs.ArgAddr.mem + kFpuIdleFrameSize - 4, kFpuNothingPending);
+		write_long_double(V_regs.ArgAddr.mem + 8, &fpu_dat.exceptionalOperand);
+		put_long(V_regs.ArgAddr.mem + 20, 0); /* operand register */
+		put_long(V_regs.ArgAddr.mem + 24,
+				 kFpuNothingPending & ~(fpu_dat.isExceptionPending ? kFpuNoExceptionPending : 0));
+		fpu_dat.isExceptionPending = false;
 	}
 }
 
@@ -356,6 +472,9 @@ static void DoCodeFPU_Restore()
 	else if (kFpuIdleFormat == format)
 	{
 		fpu_dat.isReset = false;
+		read_long_double(frame + 8, &fpu_dat.exceptionalOperand);
+		/* The handler can change this flag, to clear an exception or to cause one */
+		fpu_dat.isExceptionPending = (get_long(frame + 24) & kFpuNoExceptionPending) == 0;
 		if (3 == themode) m68k_areg(thereg) = frame + kFpuIdleFrameSize;
 	}
 	else
@@ -369,12 +488,14 @@ static void DoCodeFPU_Restore()
 
 static void DoCodeFPU_FBccW()
 {
-	fpu_dat.isReset = false;
+	const uint32_t instruction = m68k_getpc() - 2;
+	if (StartFpuInstruction(instruction)) return;
 	/*
 		Also get here for a NOP instruction (opcode 0xF280),
 		which is simply a FBF.w with offset 0
 	*/
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
+	if (IsStoppedByUnordered(instruction, Dat & 0x3F)) return;
 
 	if (CheckFPCondition(Dat & 0x3F))
 	{
@@ -390,8 +511,10 @@ static void DoCodeFPU_FBccW()
 
 static void DoCodeFPU_FBccL()
 {
-	fpu_dat.isReset = false;
+	const uint32_t instruction = m68k_getpc() - 2;
+	if (StartFpuInstruction(instruction)) return;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
+	if (IsStoppedByUnordered(instruction, Dat & 0x3F)) return;
 
 	if (CheckFPCondition(Dat & 0x3F))
 	{
@@ -405,12 +528,14 @@ static void DoCodeFPU_FBccL()
 
 static void DoCodeFPU_DBcc()
 {
-	fpu_dat.isReset = false;
+	const uint32_t instruction = m68k_getpc() - 2;
+	if (StartFpuInstruction(instruction)) return;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
 	uint16_t thereg = Dat & 7;
 	uint16_t word2 = (int)nextiword();
 
 	uint16_t predicate = word2 & 0x3F;
+	if (IsStoppedByUnordered(instruction, predicate)) return;
 
 	int condition_true = CheckFPCondition(predicate);
 
@@ -436,13 +561,15 @@ static void DoCodeFPU_DBcc()
 
 static void DoCodeFPU_Trapcc()
 {
-	fpu_dat.isReset = false;
+	const uint32_t instruction = m68k_getpc() - 2;
+	if (StartFpuInstruction(instruction)) return;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
 	uint16_t thereg = Dat & 7;
 
 	uint16_t word2 = (int)nextiword();
 
 	uint16_t predicate = word2 & 0x3F;
+	if (IsStoppedByUnordered(instruction, predicate)) return;
 
 	int condition_true = CheckFPCondition(predicate);
 
@@ -471,8 +598,10 @@ static void DoCodeFPU_Trapcc()
 
 static void DoCodeFPU_Scc()
 {
-	fpu_dat.isReset = false;
+	const uint32_t instruction = m68k_getpc() - 2;
+	if (StartFpuInstruction(instruction)) return;
 	uint16_t word2 = (int)nextiword();
+	if (IsStoppedByUnordered(instruction, word2 & 0x3F)) return;
 
 	if (!DecodeModeRegister(1))
 	{
@@ -744,7 +873,38 @@ static void DoCodeFPU_MoveM_list_EA(uint16_t word2)
 	}
 }
 
-static void DoCodeFPU_MoveCR(uint16_t word2)
+/*
+	A mantissa can have leading zeros: the 68881 accepts such an operand, and
+	normalizes it.  SANE relies on it to load a 64-bit integer, with the
+	exponent that makes its lowest bit worth 1.  The library below doesn't
+	know these numbers, and would give 0 or a NaN.
+*/
+static void NormalizeOperand(myfpr *r)
+{
+	const int exponent = r->high & 0x7FFF;
+	const bool isNumber = exponent != 0 && exponent != 0x7FFF;
+	if (!isNumber) return;
+
+	/* 63 at most: a mantissa of 0 has 64 zeros, and C++ doesn't define a shift by 64 */
+	const int shift = std::min({std::countl_zero(static_cast<uint64_t>(r->low)), exponent, 63});
+	r->low <<= shift;
+	const bool isNormal = (r->low >> 63) != 0;
+	r->high = (r->high & 0x8000) | (isNormal ? exponent - shift : 0);
+}
+
+/* Ends an instruction that gives a number.  With a trap for a NaN, an operand error or a
+   division by zero, the handler must supply the result: ours is not stored. */
+static void FinishFpuOperation(FpuResult result, uint32_t inputExceptions, myfpr *destination)
+{
+	SetFpuExceptions(result.exceptions | inputExceptions, result.exceptionalOperand);
+	myfp_SetConditionCodeByteFromResult(&result.value);
+
+	constexpr uint32_t kWithoutResult = kFpuSignalingNaN | kFpuOperandError | kFpuDivideByZero;
+	if ((result.exceptions & myfp_GetFPCR() & kWithoutResult) == 0) *destination = result.value;
+	fpu_dat.isExceptionPending = EnabledFpuException() != 0;
+}
+
+static void DoCodeFPU_MoveCR(uint16_t word2, uint32_t instruction)
 {
 	/* FMOVECR */
 	uint16_t opcode = ((uint16_t)(V_regs.CurDecOpY.v[0].AMd) << 8) | V_regs.CurDecOpY.v[0].ArgDat;
@@ -753,559 +913,222 @@ static void DoCodeFPU_MoveCR(uint16_t word2)
 	{
 		DoCodeF_InvalidPlusWord();
 		dbglog_writeln("bad opcode in FMOVECR");
+		return;
+	}
+	NoteInstructionAddress(instruction);
+	FinishFpuOperation(FpuConstant(word2 & 0x7F), 0, &fpu_dat.fp[(word2 >> 7) & 0x7]);
+}
+
+/* FCMP and FTST: only the condition codes change */
+static void DoCodeFPU_Compare(bool isTest, const myfpr &destination, const FpuOperand &source)
+{
+	const uint16_t operation = isTest ? 0x3A : 0x38;
+	FpuResult result{};
+	if (FpuIsNaN(source.value) || (!isTest && FpuIsNaN(destination)))
+	{
+		result = FpuNaNResult(operation, destination, source.value);
+		myfp_SetConditionCodeByteFromResult(&result.value);
+	}
+	else if (isTest)
+	{
+		myfpr value = source.value;
+		myfp_SetConditionCodeByteFromResult(&value);
 	}
 	else
 	{
-		uint16_t RomOffset = word2 & 0x7F;
-		uint16_t DestReg = (word2 >> 7) & 0x7;
-
-		if (!myfp_getCR(&fpu_dat.fp[DestReg], RomOffset))
-		{
-			DoCodeF_InvalidPlusWord();
-			dbglog_writeln("Invalid constant number in FMOVECR");
-		}
+		myfp_SetConditionCodeByte(FpuCompare(destination, source.value));
 	}
+	SetFpuExceptions(result.exceptions | source.exceptions, result.exceptionalOperand);
+	fpu_dat.isExceptionPending = EnabledFpuException() != 0;
 }
 
-static void SaveResultAndFPSR(myfpr *DestReg, myfpr *result)
+static void DoCodeFPU_GenOp(uint16_t word2, uint32_t instruction, FpuOperand source)
 {
-	*DestReg = *result;
-	myfp_SetConditionCodeByteFromResult(result);
-}
+	const uint16_t operation = word2 & 0x7F;
+	myfpr *destination = &fpu_dat.fp[(word2 >> 7) & 0x7];
+	NormalizeOperand(&source.value);
+	myfpr first = *destination;
+	NormalizeOperand(&first);
 
-static void DoCodeFPU_GenOp(uint16_t word2, myfpr *source)
-{
-	myfpr result;
-	myfpr t0;
-	myfpr *DestReg = &fpu_dat.fp[(word2 >> 7) & 0x7];
-
-	switch (word2 & 0x7F)
+	if (operation == 0x38 || operation == 0x3A)
 	{
-
-		case 0x00: /* FMOVE */
-			SaveResultAndFPSR(DestReg, source);
-			break;
-
-		case 0x01: /* FINT */
-			myfp_Int(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x02: /* FSINH */
-			myfp_Sinh(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x03: /* FINTRZ */
-			myfp_IntRZ(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x04: /* FSQRT */
-			myfp_Sqrt(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x06: /* FLOGNP1 */
-			myfp_LogNP1(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x08: /* FETOXM1 */
-			myfp_EToXM1(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x09: /* FTANH */
-			myfp_Tanh(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x0A: /* FATAN */
-			myfp_ATan(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x0C: /* FASIN */
-			myfp_ASin(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x0D: /* FATANH */
-			myfp_ATanh(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x0E: /* FSIN */
-			myfp_Sin(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x0F: /* FTAN */
-			myfp_Tan(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x10: /* FETOX */
-			myfp_EToX(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x11: /* FTWOTOX */
-			myfp_TwoToX(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x12: /* FTENTOX */
-			myfp_TenToX(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x14: /* FLOGN */
-			myfp_LogN(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x15: /* FLOG10 */
-			myfp_Log10(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x16: /* FLOG2 */
-			myfp_Log2(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x18: /* FABS */
-			myfp_Abs(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x19: /* FCOSH */
-			myfp_Cosh(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x1A: /* FNEG */
-			myfp_Neg(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x1C: /* FACOS */
-			myfp_ACos(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x1D: /* FCOS */
-			myfp_Cos(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x1E: /* FGETEXP */
-			myfp_GetExp(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x1F: /* FGETMAN */
-			myfp_GetMan(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x20: /* FDIV */
-			myfp_Div(&result, DestReg, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x21: /* FMOD */ /* 0x2D in some docs, 0x21 in others ? */
-			myfp_Mod(&result, DestReg, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x22: /* FADD */
-			myfp_Add(&result, DestReg, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x23: /* FMUL */
-			myfp_Mul(&result, DestReg, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x24: /* FSGLDIV */
-			myfp_Div(&t0, DestReg, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x25: /* FREM */
-			myfp_Rem(&result, DestReg, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x26: /* FSCALE */
-			myfp_Scale(&result, DestReg, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x27: /* FSGLMUL */
-			myfp_Mul(&t0, DestReg, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x28: /* FSUB */
-			myfp_Sub(&result, DestReg, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x30:
-		case 0x31:
-		case 0x32:
-		case 0x33:
-		case 0x34:
-		case 0x35:
-		case 0x36:
-		case 0x37:
-			/* FSINCOS */
-			myfp_SinCos(&result, &fpu_dat.fp[word2 & 0x7], source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x38: /* FCMP */
-			myfp_Sub(&result, DestReg, source);
-			/* don't save result */
-			myfp_SetConditionCodeByteFromResult(&result);
-			break;
-
-		case 0x3A: /* FTST */
-			myfp_SetConditionCodeByteFromResult(source);
-			break;
-
-			/*
-				everything after here is not in 68881/68882,
-				appears first in 68040
-			*/
-
-		case 0x40: /* FSMOVE */
-			myfp_RoundToSingle(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x41: /* FSSQRT */
-			myfp_Sqrt(&t0, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x44: /* FDMOVE */
-			myfp_RoundToDouble(&result, source);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x45: /* FDSQRT */
-			myfp_Sqrt(&t0, source);
-			myfp_RoundToDouble(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x58: /* FSABS */
-			myfp_Abs(&t0, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x5A: /* FSNEG */
-			myfp_Neg(&t0, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x5C: /* FDABS */
-			myfp_Abs(&t0, source);
-			myfp_RoundToDouble(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x5E: /* FDNEG */
-			myfp_Neg(&t0, source);
-			myfp_RoundToDouble(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x60: /* FSDIV */
-			myfp_Div(&t0, DestReg, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x62: /* FSADD */
-			myfp_Add(&t0, DestReg, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x63: /* FSMUL */
-			myfp_Mul(&t0, DestReg, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x64: /* FDDIV */
-			myfp_Div(&t0, DestReg, source);
-			myfp_RoundToDouble(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x66: /* FDADD */
-			myfp_Add(&t0, DestReg, source);
-			myfp_RoundToDouble(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x67: /* FDMUL */
-			myfp_Mul(&t0, DestReg, source);
-			myfp_RoundToDouble(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x68: /* FSSUB */
-			myfp_Sub(&t0, DestReg, source);
-			myfp_RoundToSingle(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		case 0x6C: /* FDSUB */
-			myfp_Sub(&t0, DestReg, source);
-			myfp_RoundToDouble(&result, &t0);
-			SaveResultAndFPSR(DestReg, &result);
-			break;
-
-		default:
-			DoCodeF_InvalidPlusWord();
-			dbglog_writeln("Invalid DoCodeFPU_GenOp");
-			break;
+		NoteInstructionAddress(instruction);
+		DoCodeFPU_Compare(operation == 0x3A, first, source);
+		return;
 	}
+
+	const bool isNaN = FpuIsNaN(source.value) || (FpuHasTwoOperands(operation) && FpuIsNaN(first));
+	myfpr cosine{};
+	std::optional<FpuResult> result =
+		FpuCalculate(operation, first, isNaN ? myfpr{} : source.value, cosine);
+	if (!result)
+	{
+		DoCodeF_InvalidPlusWord();
+		dbglog_writeln("Invalid DoCodeFPU_GenOp");
+		return;
+	}
+	if (isNaN)
+	{
+		result = FpuNaNResult(operation, first, source.value);
+		cosine = result->value;
+	}
+
+	NoteInstructionAddress(instruction);
+	if (FpuIsSinCos(operation))
+	{
+		/* The cosine first: the sine wins if both go to the same register */
+		FpuResult onlyCosine = *result;
+		onlyCosine.value = cosine;
+		FinishFpuOperation(onlyCosine, source.exceptions, &fpu_dat.fp[word2 & 0x7]);
+	}
+	FinishFpuOperation(*result, source.exceptions, destination);
 }
 
-static void DoCodeFPU_GenOpReg(uint16_t word2)
+static void DoCodeFPU_GenOpReg(uint16_t word2, uint32_t instruction)
 {
-	uint16_t regselect = (word2 >> 10) & 0x7;
-
-	DoCodeFPU_GenOp(word2, &fpu_dat.fp[regselect]);
+	DoCodeFPU_GenOp(word2, instruction, {fpu_dat.fp[(word2 >> 10) & 0x7]});
 }
 
-static void DoCodeFPU_GenOpEA(uint16_t word2)
+static void DoCodeFPU_GenOpEA(uint16_t word2, uint32_t instruction)
 {
-	myfpr source;
+	/* The size of the operand, and whether it can be in a data register, for each format */
+	static constexpr uint32_t kSizes[7] = {4, 4, 12, 12, 2, 8, 1};
+	const uint16_t format = (word2 >> 10) & 0x7;
+	if (format == 7)
+	{
+		DoCodeFPU_MoveCR(word2, instruction);
+		return;
+	}
 
-	switch ((word2 >> 10) & 0x7)
+	const uint32_t size = kSizes[format];
+	if (!(size > 4 ? DecodeAddrModeRegister(size) : DecodeModeRegister(size)))
+	{
+		DoCodeF_InvalidPlusWord();
+		dbglog_writeln("DecodeModeRegister fails in DoCodeFPU_GenOpEA");
+		return;
+	}
+
+	FpuOperand source;
+	switch (format)
 	{
 		case 0: /* long-word integer */
-			if (!DecodeModeRegister(4))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeModeRegister fails GetFPSource L");
-			}
-			else
-			{
-				myfp_FromLong(&source, GetArgValueL());
-				DoCodeFPU_GenOp(word2, &source);
-			}
+			source = FpuIntegerOperand(GetArgValueL());
 			break;
 		case 1: /* Single-Precision real */
-			if (!DecodeModeRegister(4))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeModeRegister fails GetFPSource S");
-			}
-			else
-			{
-				myfp_FromSingleFormat(&source, GetArgValueL());
-				DoCodeFPU_GenOp(word2, &source);
-			}
+			source = FpuSingleOperand(GetArgValueL());
 			break;
 		case 2: /* extended precision real */
-			if (!DecodeAddrModeRegister(12))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeAddrModeRegister fails GetFPSource X");
-			}
-			else
-			{
-				read_long_double(V_regs.ArgAddr.mem, &source);
-				NormalizeOperand(&source);
-				DoCodeFPU_GenOp(word2, &source);
-			}
+			source = ReadExtended(V_regs.ArgAddr.mem);
 			break;
 		case 3: /* packed-decimal real */
-			if (!DecodeAddrModeRegister(12))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeAddrModeRegister fails GetFPSource P");
-			}
-			else
-			{
-				ReadPackedDecimal(V_regs.ArgAddr.mem, &source);
-				DoCodeFPU_GenOp(word2, &source);
-			}
+			source = ReadPackedDecimal(V_regs.ArgAddr.mem);
 			break;
 		case 4: /* Word integer */
-			if (!DecodeModeRegister(2))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeModeRegister fails GetFPSource W");
-			}
-			else
-			{
-				myfp_FromLong(&source, GetArgValueW());
-				DoCodeFPU_GenOp(word2, &source);
-			}
+			source = FpuIntegerOperand(GetArgValueW());
 			break;
 		case 5: /* Double-precision real */
-			if (!DecodeAddrModeRegister(8))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeAddrModeRegister fails GetFPSource D");
-			}
-			else
-			{
-				read_double(V_regs.ArgAddr.mem, &source);
-				DoCodeFPU_GenOp(word2, &source);
-			}
+			source = ReadDouble(V_regs.ArgAddr.mem);
 			break;
-		case 6: /* Byte Integer */
-			if (!DecodeModeRegister(1))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeModeRegister fails GetFPSource B");
-			}
-			else
-			{
-				myfp_FromLong(&source, GetArgValueB());
-				DoCodeFPU_GenOp(word2, &source);
-			}
-			break;
-		case 7: /* Not a valid source specifier */
-			DoCodeFPU_MoveCR(word2);
-			break;
-		default:
-			/* should not be able to get here */
+		default: /* Byte Integer */
+			source = FpuIntegerOperand(GetArgValueB());
 			break;
 	}
+	DoCodeFPU_GenOp(word2, instruction, source);
 }
 
-static void DoCodeFPU_Move_FP_EA(uint16_t word2)
+/* The number is in memory, and the 68881 reports at once what went wrong */
+static void FinishFpuStore(uint32_t exceptions, const myfpr &operand, uint32_t instruction,
+						   uint16_t opcode, bool isInMemory)
+{
+	SetFpuExceptions(exceptions, operand);
+	const int vector = EnabledFpuException();
+	if (vector == 0) return;
+
+	s_coprocessorFault = {instruction, opcode, isInMemory ? V_regs.ArgAddr.mem : 0};
+	Exception(vector);
+	s_coprocessorFault.reset();
+}
+
+static void DoCodeFPU_Move_FP_EA(uint16_t word2, uint32_t instruction)
 {
 	/* FMOVE FP?, <EA> */
 
-	uint16_t SourceReg = (word2 >> 7) & 0x7;
-	myfpr *source = &fpu_dat.fp[SourceReg];
+	static constexpr uint32_t kSizes[8] = {4, 4, 12, 12, 2, 8, 1, 12};
+	const uint16_t opcode =
+		((uint16_t)(V_regs.CurDecOpY.v[0].AMd) << 8) | V_regs.CurDecOpY.v[0].ArgDat;
+	const bool isInMemory = ((opcode >> 3) & 7) != 0;
+	const uint16_t format = (word2 >> 10) & 0x7;
+	const uint32_t size = kSizes[format];
+	if (!(size > 4 ? DecodeAddrModeRegister(size) : DecodeModeRegister(size)))
+	{
+		DoCodeF_InvalidPlusWord();
+		dbglog_writeln("DecodeModeRegister fails in DoCodeFPU_Move_FP_EA");
+		return;
+	}
 
-	switch ((word2 >> 10) & 0x7)
+	myfpr source = fpu_dat.fp[(word2 >> 7) & 0x7];
+	NormalizeOperand(&source);
+	uint32_t exceptions = 0;
+	myfpr exceptionalOperand = source;
+	NoteInstructionAddress(instruction);
+	switch (format)
 	{
 		case 0: /* long-word integer */
-			if (!DecodeModeRegister(4))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeModeRegister fails FMOVE L");
-			}
+		case 4: /* Word integer */
+		case 6: /* Byte Integer */
+		{
+			const FpuIntegerResult result = FpuToInteger(source, static_cast<int>(size * 8));
+			if (size == 4)
+				SetArgValueL(result.value);
+			else if (size == 2)
+				SetArgValueW(result.value);
 			else
-			{
-				SetArgValueL(myfp_ToLong(source));
-			}
+				SetArgValueB(result.value);
+			exceptions = result.exceptions;
 			break;
-		case 1: /* Single-Precision real */
-			if (!DecodeModeRegister(4))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeModeRegister fails FMOVE S");
-			}
-			else
-			{
-				SetArgValueL(myfp_ToSingleFormat(source));
-			}
-			break;
-		case 2: /* extended precision real */
-			if (!DecodeAddrModeRegister(12))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeAddrModeRegister fails FMOVE X");
-			}
-			else
-			{
-				write_long_double(V_regs.ArgAddr.mem, source);
-			}
-			break;
+		}
 		case 3: /* packed-decimal real */
 		case 7:
-			if (!DecodeAddrModeRegister(12))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeAddrModeRegister fails FMOVE P");
-			}
-			else
-			{
-				/* The k-factor is in the instruction, or in a data register */
-				const bool isInRegister = ((word2 >> 10) & 7) == 7;
-				WritePackedDecimal(V_regs.ArgAddr.mem, source,
-								   isInRegister ? m68k_dreg((word2 >> 4) & 7) : word2);
-			}
-			break;
-		case 4: /* Word integer */
-			if (!DecodeModeRegister(2))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeModeRegister fails FMOVE W");
-			}
-			else
-			{
-				SetArgValueW(myfp_ToLong(source));
-			}
-			break;
-		case 5: /* Double-precision real */
-			if (!DecodeAddrModeRegister(8))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeAddrModeRegister fails FMOVE D");
-			}
-			else
-			{
-				write_double(V_regs.ArgAddr.mem, source);
-			}
-			break;
-		case 6: /* Byte Integer */
-			if (!DecodeModeRegister(1))
-			{
-				DoCodeF_InvalidPlusWord();
-				dbglog_writeln("DecodeModeRegister fails FMOVE B");
-			}
-			else
-			{
-				SetArgValueB(myfp_ToLong(source));
-			}
+			/* The k-factor is in the instruction, or in a data register */
+			exceptions = WritePackedDecimal(V_regs.ArgAddr.mem, source,
+											format == 7 ? m68k_dreg((word2 >> 4) & 7) : word2);
 			break;
 		default:
-			DoCodeF_InvalidPlusWord();
-			dbglog_writelnNum("Bad Source Specifier in FMOVE", (word2 >> 10) & 0x7);
+		{
+			const FpuFormat &precision =
+				format == 1 ? kFpuSingle : (format == 5 ? kFpuDouble : kFpuExtended);
+			FpuResult result = FpuForMemory(source, precision);
+			if (format == 1)
+				SetArgValueL(myfp_ToSingleFormat(&result.value));
+			else if (format == 5)
+				WriteDouble(V_regs.ArgAddr.mem, result.value);
+			else
+				write_long_double(V_regs.ArgAddr.mem, &result.value);
+			exceptions = result.exceptions;
+			exceptionalOperand = result.exceptionalOperand;
 			break;
+		}
 	}
+	FinishFpuStore(exceptions, exceptions != 0 ? exceptionalOperand : myfpr{}, instruction, opcode,
+				   isInMemory);
 }
 
 static void DoCodeFPU_md60()
 {
-	fpu_dat.isReset = false;
+	const uint32_t instruction = m68k_getpc() - 2;
 	uint16_t word2 = (int)nextiword();
+	if (StartFpuInstruction(instruction)) return;
 
 	switch ((word2 >> 13) & 0x7)
 	{
 		case 0:
-			DoCodeFPU_GenOpReg(word2);
+			DoCodeFPU_GenOpReg(word2, instruction);
 			break;
 		case 2:
-			DoCodeFPU_GenOpEA(word2);
+			DoCodeFPU_GenOpEA(word2, instruction);
 			break;
 		case 3:
-			DoCodeFPU_Move_FP_EA(word2);
+			DoCodeFPU_Move_FP_EA(word2, instruction);
 			break;
 		case 4:
 			DoCodeFPU_Move_EA_CSIA(word2);

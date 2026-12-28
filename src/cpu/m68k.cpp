@@ -25,6 +25,7 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 
 #include "cpu/m68k_tables.h"
 
@@ -4584,6 +4585,27 @@ static void PushLongFaultFrame(uint32_t addr, int nr)
 	word(static_cast<uint16_t>(0xB000 + nr * 4));
 }
 
+/* What a coprocessor adds to the frame of an exception in the middle of its instruction */
+struct CoprocessorFault
+{
+	uint32_t instruction;
+	uint16_t opcode;
+	uint32_t address; /* of the operand */
+};
+static std::optional<CoprocessorFault> s_coprocessorFault;
+
+/*
+	The mid-instruction frame (format $9), down to its format word
+*/
+static void PushCoprocessorFrame(const CoprocessorFault &fault, int nr)
+{
+	put_long(m68k_areg(7) -= 4, fault.address);
+	put_word(m68k_areg(7) -= 2, fault.opcode);
+	put_word(m68k_areg(7) -= 2, 0); /* internal register */
+	put_long(m68k_areg(7) -= 4, fault.instruction);
+	put_word(m68k_areg(7) -= 2, static_cast<uint16_t>(0x9000 + nr * 4));
+}
+
 static void ExceptionTo(uint32_t newpc, int nr)
 {
 	uint16_t saveSR = m68k_getSR();
@@ -4613,6 +4635,11 @@ static void ExceptionTo(uint32_t newpc, int nr)
 				PushLongFaultFrame(s_faultAddr, nr);
 				break;
 			default:
+				if (s_coprocessorFault)
+				{
+					PushCoprocessorFrame(*s_coprocessorFault, nr);
+					break;
+				}
 				m68k_areg(7) -= 2;
 				put_word(m68k_areg(7), nr * 4);
 				break;
@@ -6732,9 +6759,7 @@ static void DoCodeRte()
 									   "rte stack frame format 2");
 					stackp += 4;
 					break;
-				case 9:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_9,
-									   "rte stack frame format 9");
+				case 9: /* the FPU, in the middle of a store */
 					stackp += 12;
 					break;
 				case 10:
@@ -8359,6 +8384,7 @@ static void DoCodeMMU()
 
 
 #include "cpu/fpu_math.h"
+#include "cpu/fpu_arith.h"
 #include "cpu/fpu_emdev.h"
 
 

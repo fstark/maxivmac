@@ -161,7 +161,7 @@ PackedResult ToPackedDecimal(ExtendedReal number, int k, DecimalRounding roundin
 	if (number.mantissa == 0) return {{sign, 0, 0}, false, false};
 
 	Fraction left{BigInt(number.mantissa), BigInt(1)};
-	left.scaleByPowerOf2(std::max(binaryExponent, 1) - 0x3FFF - 63);
+	left.scaleByPowerOf2(binaryExponent - 0x3FFF - 63);
 
 	/* With k <= 0, the last digit is that of 10^k, even if the number is smaller */
 	int exponent = DecimalExponent(left);

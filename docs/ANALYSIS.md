@@ -218,7 +218,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | CPU-7 | 68020 `MOVEM` with predecrement stores the wrong value for its own address register (`:4574`, `:6376`). | Wrong value in memory | C | S |
 | CPU-8 | `MOVEC` with an unknown register, and format-2 frames, stack a wrong address (`:7602`, `:4494`). | CPU detection code can fail | C | S |
 | CPU-9 | **No bus errors.** Unmapped reads return 0. Address errors are **done** (#48): odd accesses crash on the 68000, odd jumps on every model | Buggy guest software appears to work. The address errors found two such bugs in our own code, in the disk driver and the INIT | C | M |
-| CPU-10 | **FPU gaps** (`fpu_emdev.h`): FPSR exception bits are never set (#99), 68040 opcodes are accepted. ~~`FSAVE`/`FRESTORE` accept two addressing modes each~~ done. ~~Packed decimal reads an uninitialised value and writes nothing~~ done. | Wrong results or F-line exceptions | C | M |
+| ~~CPU-10~~ | ~~**FPU gaps** (`fpu_emdev.h`): no exceptions, no packed decimal, `FSAVE`/`FRESTORE` accept two addressing modes each, 68040 opcodes are accepted.~~ Done; the few differences left are in `macdocs/hardware/mc68881/README.md`. | Wrong results or F-line exceptions | C | M |
 | CPU-11 | Cycle errors: `LEA`/`PEA` costs truncate to 8 bits (`m68k_tables.cpp:459`), `MULU` overcounts for large sources, and the Mac II uses 68000 timings. Fixing them means recording new goldens. | Timing | C | S |
 
 ### 4.3 Devices and machine
@@ -257,7 +257,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | ADB | Fair | Keyboard LEDs, extended keyboard |
 | ASC | Partial | Scaling, reset, stereo |
 | RTC and PRAM | Partial | Persistence, real time |
-| FPU | Partial | See CPU-10 |
+| FPU | Good | No busy frame, see `macdocs/hardware/mc68881/README.md` |
 | PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
 | SCSI | Partial | CD audio, network card, scanner: see [SCSI.md](features/SCSI.md) |
 | IWM | Stub | Real floppy I/O, copy-protected disks |
@@ -563,7 +563,8 @@ week without a text editor or a terminal.
 ### Phase 4: Clean foundations
 
 - [ ] CPU test vectors (TST-3), then device tests (TST-4)
-- [ ] FPU gaps and cycle counts (CPU-10, CPU-11)
+- [x] FPU gaps (CPU-10)
+- [ ] FPU cycle counts (CPU-11)
 - [ ] Device state into objects, one device at a time
 - [ ] `Rig` finished, `findDevice` gone, `scc.cpp` cleaned
 - [ ] Host interface extracted; `m68k.cpp` and `machine.cpp` split

@@ -19,6 +19,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 
 /* ── What the core expects from the rest of the emulator ── */
 
@@ -111,6 +112,14 @@ public:
 		word_(addr + 2, static_cast<uint16_t>(l));
 	}
 	void byte_(uint32_t addr, uint8_t b) { ram_[addr] = b; }
+	uint16_t wordAt(uint32_t addr) const
+	{
+		return static_cast<uint16_t>((ram_[addr] << 8) | ram_[addr + 1]);
+	}
+	uint32_t longAt(uint32_t addr) const
+	{
+		return (uint32_t{wordAt(addr)} << 16) | wordAt(addr + 2);
+	}
 
 	/* Start a new program */
 	BareMachine &begin()
@@ -771,7 +780,9 @@ TEST_CASE("fpu: an operand whose mantissa has leading zeros is a normal number")
 		{{0x40100000, 0xC81FC000, 0}, {0x40100000, 0xC81FC000, 0}},
 		{{0x7FFF0000, 0, 0}, {0x7FFF0000, 0, 0}},
 		/* Too small to be normal */
-		{{0x00020000, 0x10000000, 0}, {0x00000000, 0x20000000, 0}},
+		{{0x00020000, 0x10000000, 0}, {0x00000000, 0x40000000, 0}},
+		/* The smallest that is: its exponent is 0, unlike on an Intel chip */
+		{{0x00020000, 0x20000000, 0}, {0x00000000, 0x80000000, 0}},
 	};
 	for (const auto &[in, out] : cases)
 	{
@@ -982,4 +993,356 @@ TEST_CASE("fpu: an infinity in packed decimal")
 	REQUIRE(r.exception == 0);
 	CHECK((r.d[1] >> 24) == 0x0A); /* N and I */
 	CHECK(r.d[2] == 0xFFFF0000);
+}
+
+/* ── FPU exceptions ───────────────────────────────────── */
+
+namespace
+{
+
+struct Extended
+{
+	uint16_t signAndExponent;
+	uint64_t mantissa;
+	bool operator==(const Extended &) const = default;
+};
+
+constexpr uint64_t kTopBit = uint64_t{1} << 63;
+constexpr Extended kOne{0x3FFF, kTopBit}, kThree{0x4000, 0xC000000000000000}, kZero{0, 0},
+	kInfinity{0x7FFF, 0}, kHuge{0x7FFE, kTopBit}, kTiny{0x0001, kTopBit},
+	kQuietNaN{0x7FFF, 0xC000000000000005}, kSignalingNaN{0x7FFF, 0x8000000000000005};
+
+void store(BareMachine &m, uint32_t addr, const Extended &x)
+{
+	m.word_(addr, x.signAndExponent);
+	m.word_(addr + 2, 0);
+	m.long_(addr + 4, static_cast<uint32_t>(x.mantissa >> 32));
+	m.long_(addr + 8, static_cast<uint32_t>(x.mantissa));
+}
+
+Extended load(const BareMachine &m, uint32_t addr)
+{
+	return {m.wordAt(addr), (uint64_t{m.longAt(addr + 4)} << 32) | m.longAt(addr + 8)};
+}
+
+constexpr uint32_t kResultAt = kData + 24;
+
+/* FPx.X FP1,FP0 */
+BareMachine &calculate(BareMachine &m, uint32_t fpcr, uint16_t operation, const Extended &first,
+					   const Extended &second)
+{
+	store(m, kData, first);
+	store(m, kData + 12, second);
+	/* FMOVE.L D7,FPCR ; FMOVEM.X (A0),FP0-FP1 ; the operation */
+	return m.begin().setA(0, kData).setD(7, fpcr).op(
+		{0xF207, 0x9000, 0xF210, 0xD0C0, 0xF200, static_cast<uint16_t>(0x0400 | operation)});
+}
+
+/* The FPSR goes in D1, FP0 in memory */
+Result readBack(BareMachine &m)
+{
+	/* FMOVE.L FPSR,D1 ; FMOVEM.X FP0,24(A0) */
+	return m.op({0xF201, 0xA800, 0xF228, 0xF080, 24}).run();
+}
+
+/* The same, by the handler of an exception */
+void readBackInHandler(BareMachine &m, int vector)
+{
+	uint32_t at = 0x3000;
+	m.long_(static_cast<uint32_t>(vector) * 4, at);
+	/* ... ; JMP to the usual handler */
+	for (uint16_t w :
+		 {0xF201, 0xA800, 0xF228, 0xF080, 24, 0x4EF8, static_cast<int>(kHandlers) + vector * 2})
+	{
+		m.word_(at, w);
+		at += 2;
+	}
+}
+
+constexpr uint16_t kFDiv = 0x20, kFMod = 0x21, kFAdd = 0x22, kFMul = 0x23, kFRem = 0x25,
+				   kFCmp = 0x38;
+
+} // namespace
+
+TEST_CASE("fpu: each exception has its bits, its vector and its result")
+{
+	constexpr Extended kDefaultNaN{0x7FFF, 0xFFFFFFFFFFFFFFFF};
+	const struct
+	{
+		uint16_t operation;
+		Extended first, second;
+		uint32_t exceptions, accrued;
+		int vector;
+		Extended result;
+		bool isStoredWithTrap;
+	} cases[] = {
+		{kFAdd, kOne, kSignalingNaN, 0x4000, 0x80, 54, {0x7FFF, 0xC000000000000005}, false},
+		{kFDiv, kZero, kZero, 0x2000, 0x80, 52, kDefaultNaN, false},
+		{kFMul, kHuge, kHuge, 0x1000, 0x48, 53, kInfinity, true},
+		{kFMul, kTiny, kTiny, 0x0A00, 0x28, 51, kZero, true},
+		{kFDiv, kOne, kZero, 0x0400, 0x10, 50, kInfinity, false},
+		{kFDiv, kOne, kThree, 0x0200, 0x08, 49, {0x3FFD, 0xAAAAAAAAAAAAAAAB}, true},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(c.vector);
+		BareMachine m(true, true);
+		Result r = readBack(calculate(m, 0, c.operation, c.first, c.second));
+		CHECK(r.exception == 0);
+		CHECK((r.d[1] & 0xFF00) == c.exceptions);
+		CHECK((r.d[1] & 0xFF) == c.accrued);
+		CHECK(load(m, kResultAt) == c.result);
+
+		/* FNOP waits for the 68881 */
+		readBackInHandler(m, c.vector);
+		r = calculate(m, c.exceptions, c.operation, c.first, c.second).op({0xF280, 0x0000}).run();
+		CHECK(r.exception == c.vector);
+		CHECK((r.d[1] & 0xFF00) == c.exceptions);
+		CHECK(load(m, kResultAt) == (c.isStoredWithTrap ? c.result : c.first));
+		/* The frame has 4 words, and FNOP will start again */
+		CHECK(m.wordAt(r.a[7] + 6) == c.vector * 4);
+		CHECK(m.longAt(m.longAt(r.a[7] + 2)) == 0xF2800000);
+	}
+}
+
+TEST_CASE("fpu: a decimal number that isn't exact has an exception of its own")
+{
+	BareMachine m(true, true);
+	/* FMOVE.L D7,FPCR ; FMOVE.P #1E-1,FP0 ; FMOVE.L FPSR,D1, which waits too */
+	for (const auto &[fpcr, vector] : {std::pair{0x0000, 0}, {0x0200, 0}, {0x0100, 49}})
+	{
+		CAPTURE(fpcr);
+		Result r =
+			m.begin()
+				.setD(7, static_cast<uint32_t>(fpcr))
+				.op({0xF207, 0x9000, 0xF23C, 0x4C00, 0x4001, 0x0001, 0, 0, 0, 0, 0xF201, 0xA800})
+				.run();
+		CHECK(r.exception == vector);
+		if (vector == 0) CHECK((r.d[1] & 0xFFFF) == 0x0108);
+	}
+}
+
+TEST_CASE("fpu: the exceptions are those of the last instruction, the accrued ones stay")
+{
+	BareMachine m(true, true);
+	/* 1/0, then FMOVE.L #3,FP0 ; FMOVE.L FPSR,D2 */
+	Result r = calculate(m, 0, kFDiv, kOne, kZero)
+				   .op({0xF23C, 0x4000, 0x0000, 0x0003, 0xF202, 0xA800})
+				   .run();
+	CHECK(r.exception == 0);
+	CHECK(r.d[2] == 0x10);
+}
+
+TEST_CASE("fpu: a handler returns, and the interrupted instruction runs")
+{
+	constexpr uint32_t kHandler = 0x3000;
+	BareMachine m(true, true);
+	m.long_(50 * 4, kHandler);
+
+	SUBCASE("a plain RTE is enough on a 68881")
+	{
+		m.word_(kHandler, 0x4E73);
+		/* 1/0 ; FMOVE.L #3,FP2 ; FMOVE.L FP2,D3 */
+		Result r = calculate(m, 0x0400, kFDiv, kOne, kZero)
+					   .op({0xF23C, 0x4100, 0x0000, 0x0003, 0xF203, 0x6100})
+					   .run();
+		CHECK(r.exception == 0);
+		CHECK(r.d[3] == 3);
+	}
+	SUBCASE("it can cause the exception again")
+	{
+		/* FSAVE -(A7) ; BCLR #3,24(A7) ; FRESTORE (A7)+ ; MOVE.L #$0864,$C8: the usual
+		   handler, which stops the test ; RTE */
+		uint32_t at = kHandler;
+		for (uint16_t w :
+			 {0xF327, 0x08AF, 0x0003, 0x0018, 0xF35F, 0x21FC, 0x0000, 0x0864, 0x00C8, 0x4E73})
+		{
+			m.word_(at, static_cast<uint16_t>(w));
+			at += 2;
+		}
+		Result r = calculate(m, 0x0400, kFDiv, kOne, kZero).op({0xF280, 0x0000}).run();
+		CHECK(r.exception == 50);
+	}
+}
+
+TEST_CASE("fpu: FSAVE takes a pending exception along")
+{
+	BareMachine m(true, true);
+	/* 1/0 ; FSAVE 64(A0) ; FNOP: nothing left to report */
+	Result r = calculate(m, 0x0400, kFDiv, kOne, kZero).op({0xF328, 64, 0xF280, 0x0000}).run();
+	CHECK(r.exception == 0);
+	CHECK(m.longAt(kData + 64 + 24) == 0x7400FFFF);
+	/* The exceptional operand: the zero */
+	CHECK(load(m, kData + 64 + 8) == kZero);
+
+	/* ... until FRESTORE brings it back */
+	r = calculate(m, 0x0400, kFDiv, kOne, kZero)
+			.op({0xF328, 64, 0xF280, 0x0000, 0xF368, 64, 0xF280, 0x0000})
+			.run();
+	CHECK(r.exception == 50);
+}
+
+TEST_CASE("fpu: an overflow gives its handler the number with another exponent")
+{
+	BareMachine m(true, true);
+	Result r = calculate(m, 0x1000, kFMul, kHuge, kHuge).op({0xF328, 64}).run();
+	CHECK(r.exception == 0);
+	/* 2^32766, of which the exponent doesn't fit: $BFFD - $6000 */
+	CHECK(load(m, kData + 64 + 8) == Extended{0x5FFD, kTopBit});
+}
+
+TEST_CASE("fpu: a store reports its exception at once, in a longer frame")
+{
+	BareMachine m(true, true);
+	/* FMOVE.L D7,FPCR ; FMOVE.L D0,FP0 ; FMOVE.B FP0,(A3) ; MOVEQ #1,D6 */
+	for (const auto &[value, stored] :
+		 {std::pair{300u, 0x7F}, {static_cast<uint32_t>(-300), 0x80}, {100u, 100}})
+	{
+		CAPTURE(value);
+		m.begin().setA(3, kData).setD(0, value).setD(7, 0x2000).setD(6, 0).op(
+			{0xF207, 0x9000, 0xF200, 0x4000, 0xF213, 0x7800, 0x7C01});
+		m.byte_(kData, 0);
+		Result r = m.run();
+		CHECK((m.wordAt(kData) >> 8) == stored);
+		if (value == 100)
+		{
+			CHECK(r.exception == 0);
+			continue;
+		}
+		CHECK(r.exception == 52);
+		CHECK(r.d[6] == 0);
+		CHECK(r.a[7] == 0x2000 - 20);
+		CHECK(m.wordAt(r.a[7] + 6) == 0x9000 + 52 * 4);
+		CHECK(m.wordAt(m.longAt(r.a[7] + 2)) == 0x7C01);	 /* after the store */
+		CHECK(m.longAt(m.longAt(r.a[7] + 8)) == 0xF2137800); /* the store */
+		CHECK(m.wordAt(r.a[7] + 14) == 0xF213);
+		CHECK(m.longAt(r.a[7] + 16) == kData);
+	}
+}
+
+TEST_CASE("fpu: RTE from the middle of a store")
+{
+	constexpr uint32_t kHandler = 0x3000;
+	BareMachine m(true, true);
+	m.long_(52 * 4, kHandler);
+	m.word_(kHandler, 0x4E73);
+	Result r = m.begin()
+				   .setA(3, kData)
+				   .setD(0, 300)
+				   .setD(7, 0x2000)
+				   .setD(6, 0)
+				   .op({0xF207, 0x9000, 0xF200, 0x4000, 0xF213, 0x7800, 0x7C01})
+				   .run();
+	CHECK(r.exception == 0);
+	CHECK(r.d[6] == 1);
+	CHECK(r.a[7] == 0x2000);
+}
+
+TEST_CASE("fpu: conditions that don't expect a NaN")
+{
+	constexpr uint16_t kFBgt = 0xF292, kFBogt = 0xF282;
+	BareMachine m(true, true);
+	/* The compare, then the branch over MOVEQ #1,D6 ; FMOVE.L FPSR,D2 */
+	auto branch = [&](uint32_t fpcr, uint16_t opcode)
+	{
+		return calculate(m, fpcr, kFCmp, kOne, kQuietNaN)
+			.setD(6, 0)
+			.op({opcode, 0x0004, 0x7C01, 0xF202, 0xA800})
+			.run();
+	};
+	Result r = branch(0, kFBgt);
+	CHECK(r.exception == 0);
+	CHECK(r.d[6] == 1);
+	CHECK((r.d[2] & 0xFFFF) == 0x8080);
+
+	r = branch(0x8000, kFBogt);
+	CHECK(r.exception == 0);
+	CHECK((r.d[2] & 0xFFFF) == 0);
+
+	r = branch(0x8000, kFBgt);
+	CHECK(r.exception == 48);
+	CHECK(m.wordAt(m.longAt(r.a[7] + 2)) == kFBgt);
+}
+
+TEST_CASE("fpu: FPIAR has the address of the last instruction, if an exception is enabled")
+{
+	BareMachine m(true, true);
+	/* FMOVE.L FPIAR,D3 */
+	Result r = calculate(m, 0x0400, kFAdd, kOne, kOne).op({0xF203, 0xA400}).run();
+	CHECK(m.longAt(r.d[3]) == (0xF2000400 | kFAdd));
+	r = calculate(m, 0, kFAdd, kOne, kOne).op({0xF203, 0xA400}).run();
+	CHECK(r.d[3] == 0);
+}
+
+TEST_CASE("fpu: rounding to single precision limits the exponent too")
+{
+	BareMachine m(true, true);
+	const Extended big{0x3FFF + 100, kTopBit};
+	/* 2^200 fits in an extended or a double number, not in a single one */
+	Result r = readBack(calculate(m, 0x0040, kFMul, big, big));
+	CHECK((r.d[1] & 0x1000) != 0);
+	CHECK(load(m, kResultAt) == kInfinity);
+	r = readBack(calculate(m, 0x0080, kFMul, big, big));
+	CHECK((r.d[1] & 0xFF00) == 0);
+	CHECK(load(m, kResultAt) == Extended{0x3FFF + 200, kTopBit});
+}
+
+TEST_CASE("fpu: FCMP with infinities")
+{
+	constexpr Extended kMinusInfinity{0xFFFF, 0};
+	const struct
+	{
+		Extended first, second;
+		uint32_t flags; /* N, Z, I, NAN */
+	} cases[] = {
+		{kInfinity, kInfinity, 4},		{kMinusInfinity, kMinusInfinity, 12},
+		{kInfinity, kMinusInfinity, 0}, {kMinusInfinity, kInfinity, 8},
+		{kOne, kInfinity, 8},			{kInfinity, kOne, 0},
+		{kOne, kQuietNaN, 1},
+	};
+	BareMachine m(true, true);
+	for (const auto &c : cases)
+	{
+		Result r = readBack(calculate(m, 0, kFCmp, c.first, c.second));
+		CHECK(r.exception == 0);
+		CHECK((r.d[1] >> 24) == c.flags);
+		CHECK((r.d[1] & 0xFFFF) == 0);
+	}
+}
+
+TEST_CASE("fpu: FMOD and FREM keep 7 bits of the quotient")
+{
+	constexpr Extended kMinusEleven{0xC002, 0xB000000000000000};
+	BareMachine m(true, true);
+	/* -11 / 3: -3 rest -2, or -4 rest 1 */
+	Result r = readBack(calculate(m, 0, kFMod, kMinusEleven, kThree));
+	CHECK(((r.d[1] >> 16) & 0xFF) == 0x83);
+	CHECK(load(m, kResultAt) == Extended{0xC000, kTopBit});
+	r = readBack(calculate(m, 0, kFRem, kMinusEleven, kThree));
+	CHECK(((r.d[1] >> 16) & 0xFF) == 0x84);
+	CHECK(load(m, kResultAt) == kOne);
+}
+
+TEST_CASE("fpu: the sine and cosine of a very large angle")
+{
+	/* 2^70 times pi/2: a whole number of turns.  From 2^63 on, the library gives up */
+	constexpr Extended kManyTurns{0x3FFF + 70, 0xC90FDAA22168C235};
+	BareMachine m(true, true);
+	Result r = readBack(calculate(m, 0, 0x0E, kOne, kManyTurns));
+	CHECK((r.d[1] & 0xFFFF) == 0x0208);
+	CHECK(load(m, kResultAt) == kZero);
+	r = readBack(calculate(m, 0, 0x1D, kOne, kManyTurns));
+	CHECK((r.d[1] & 0xFFFF) == 0x0208);
+	CHECK(load(m, kResultAt) == kOne);
+}
+
+TEST_CASE("fpu: the instructions of the 68040 don't exist on a 68881")
+{
+	BareMachine m(true, true);
+	/* FSMOVE, FDMOVE, FSADD, FDSUB */
+	for (uint16_t operation : {0x40, 0x44, 0x62, 0x6C})
+	{
+		CAPTURE(operation);
+		CHECK(readBack(calculate(m, 0, operation, kOne, kOne)).exception == 11);
+	}
 }

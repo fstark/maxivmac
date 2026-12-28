@@ -49,7 +49,6 @@ inline constexpr uint16_t kCPU_t0_flag_set_in_m68k_setSR = 0x0105;
 inline constexpr uint16_t kCPU_m_flag_set_in_m68k_setSR = 0x0106;
 inline constexpr uint16_t kCPU_rte_stack_frame_format_1 = 0x0107;
 inline constexpr uint16_t kCPU_rte_stack_frame_format_2 = 0x0108;
-inline constexpr uint16_t kCPU_rte_stack_frame_format_9 = 0x0109;
 inline constexpr uint16_t kCPU_rte_stack_frame_format_10 = 0x010A;
 inline constexpr uint16_t kCPU_rte_stack_frame_format_11 = 0x010B;
 inline constexpr uint16_t kCPU_unknown_rte_stack_frame_format = 0x010C;
@@ -75,9 +74,6 @@ inline constexpr uint16_t kCPU_PACK = 0x011F;
 inline constexpr uint16_t kCPU_UNPK = 0x0120;
 inline constexpr uint16_t kCPU_MMU_op = 0x0121;
 inline constexpr uint16_t kCPU_Recalc_PC_Block_fails = 0x0122;
-inline constexpr uint16_t kCPU_Bad_rounding_precision_in_myfp_SetFPCR = 0x0201;
-inline constexpr uint16_t kCPU_Reserved_bits_not_zero_in_myfp_SetFPCR = 0x0202;
-inline constexpr uint16_t kCPU_Bad_rounding_precision_in_myfp_GetFPCR = 0x0203;
 
 /* FPU */
 inline constexpr uint16_t kFPU_unimplemented_Floating_Point_Instruction = 0x0301;
