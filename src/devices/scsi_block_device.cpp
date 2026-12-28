@@ -52,6 +52,10 @@ const char *CommandName(uint8_t opcode)
 			return "VERIFY(10)";
 		case scsi::kReadToc:
 			return "READ TOC";
+		case scsi::kAppleEject:
+			return "EJECT, of Apple";
+		case scsi::kAppleReadToc:
+			return "READ TOC, of Apple";
 		default:
 			return "not emulated";
 	}
@@ -198,17 +202,17 @@ Step ScsiBlockDevice::sendIdentity(const Identity &identity, uint8_t lun,
 								   std::span<const uint8_t> cdb)
 {
 	if ((cdb[1] & 1) != 0 || cdb[2] != 0) return fail({5, 0x24, "no such page"});
-	static constexpr uint32_t kSize = 36;
+	const auto size = static_cast<uint32_t>(8 + identity.names.size());
 
 	auto &b = state_.buffer;
-	std::fill_n(b.begin(), kSize, uint8_t{0});
+	std::fill_n(b.begin(), size, uint8_t{0});
 	b[0] = lun == 0 ? identity.type : 0x7F; // or no such unit
 	b[1] = identity.isRemovable ? 0x80 : 0;
-	b[2] = 2; // SCSI-2
-	b[3] = 2; // the layout of this answer
-	b[4] = kSize - 5;
+	b[2] = identity.scsiVersion;
+	b[3] = identity.scsiVersion; // the layout of this answer
+	b[4] = static_cast<uint8_t>(size - 5);
 	std::ranges::copy(identity.names, b.begin() + 8);
-	return answer(kSize, cdb[4]);
+	return answer(size, cdb[4]);
 }
 
 Step ScsiBlockDevice::sendCapacity()

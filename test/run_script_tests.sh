@@ -1617,7 +1617,7 @@ t_scsi_cd() {
 	expect_out '^ID 3: a.iso$'
 	expect_out '^ID 5: a.iso$'
 	expect_out '^ID 6: no disc$'
-	expect_out '^\[SCSI\] ID 3:   error 2/3A, there is no disc$'
+	expect_out '^\[SCSI\] ID 3:   error 2/B0, there is no disc$'
 	expect_out '^\[SCSI\] ID 3:   error 6/28, there is a new disc$'
 	expect_out 'The Mac uses the disc in the drive: eject it in the Mac first'
 	end
