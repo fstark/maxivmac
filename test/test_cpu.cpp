@@ -819,6 +819,12 @@ TEST_CASE("fpu: FSAVE and FRESTORE with any register")
 	CHECK(r.d[2] == kData + 64);
 	CHECK(r.d[3] == kIdle);
 
+	/* The last long says what is pending: nothing.  FMOVE.L D0,FP0 ; FSAVE (A3) ;
+	   MOVE.L 24(A3),D1 */
+	r = m.begin().setA(3, kData).op({0xF200, 0x4000, 0xF313, 0x222B, 0x0018}).run();
+	CHECK(r.exception == 0);
+	CHECK(r.d[1] == 0x7C00FFFF);
+
 	/* FSAVE (A3) ; FRESTORE (A3) ; FSAVE 4(A3) ; FRESTORE 4(A3) */
 	r = m.begin()
 			.setA(3, kData)

@@ -250,11 +250,16 @@ static void DoCodeFPU_dflt()
 /* The frames of a 68881, from the M68000 Family Programmer's Reference Manual, 6-11 to
    6-16.  The high byte of the format word is the version of the FPU, 0 in an empty frame;
    the low byte is the size of the rest.  We never save a BUSY frame, because each instruction
-   ends before the next one starts. */
+   ends before the next one starts.
+
+   The rest is in the MC68881/MC68882 User's Manual, 6-28 to 6-34.  In an idle frame of ours,
+   no instruction, exception or transfer is pending: a flag of 0 would mean that one is. */
 static constexpr uint16_t kFpuNullFormat = 0x0018;
 static constexpr uint16_t kFpuIdleFormat = 0x1F18;
 static constexpr uint32_t kFpuNullFrameSize = 4;
 static constexpr uint32_t kFpuIdleFrameSize = 28;
+static constexpr uint32_t kFpuNoCommand = 0x0000FFFF;
+static constexpr uint32_t kFpuNothingPending = 0x7C00FFFF;
 
 static void DoCodeFPU_Save()
 {
@@ -281,9 +286,10 @@ static void DoCodeFPU_Save()
 	else
 	{
 		put_long(V_regs.ArgAddr.mem, kFpuIdleFormat << 16);
-		for (uint32_t at = 4; at < kFpuIdleFrameSize - 4; at += 4)
+		put_long(V_regs.ArgAddr.mem + 4, kFpuNoCommand);
+		for (uint32_t at = 8; at < kFpuIdleFrameSize - 4; at += 4)
 			put_long(V_regs.ArgAddr.mem + at, 0);
-		put_long(V_regs.ArgAddr.mem + kFpuIdleFrameSize - 4, 0x70000000);
+		put_long(V_regs.ArgAddr.mem + kFpuIdleFrameSize - 4, kFpuNothingPending);
 	}
 }
 
