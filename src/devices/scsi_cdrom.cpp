@@ -16,6 +16,44 @@ using namespace std::string_view_literals;
 static constexpr uint32_t kSectorSize = 2048;
 static constexpr uint32_t kSmallBlockSize = 512;
 
+/* ── The models ───────────────────────────────────────── */
+
+namespace
+{
+constexpr uint8_t kCdRom = 5; // the type of device
+constexpr uint8_t kEject = 2; // in START STOP UNIT
+
+/* The values are those in the ROM of each drive (docs/features/SCSI.md).  In both, page $30 is
+   what Apple's driver wants: it refuses other drives. */
+constexpr std::array<ScsiCdrom::ModePage, 5> kAppleCdScPages = {{
+	{0x00, "\x10\0"sv},
+	{0x01, "\0\0\0\0\0\0"sv},			// errors: how many times to read again
+	{0x02, "\x08\0\0\0\0\0\0\0\0\0"sv}, // when to leave the bus
+	{0x20, "\0\x05"sv},
+	{0x30, "APPLE COMPUTER, INC   "sv},
+}};
+constexpr std::array<ScsiCdrom::ModePage, 6> kAppleCd300Pages = {{
+	{0x01, "\0\0\0\0\0\0"sv},							// errors
+	{0x02, "\x04\0\0\0\0\0\0\0\0\0\0\0\0\0"sv},			// when to leave the bus
+	{0x0D, "\0\x0D\0\x3C\0\x4B"sv},						// 60 seconds, of 75 sectors
+	{0x0E, "\x04\0\0\0\0\0\x01\xFF\x02\xFF\0\0\0\0"sv}, // sound
+	{0x30, "APPLE COMPUTER, INC   "sv},
+	{0x31, "\xFF\0"sv}, // speed
+}};
+} // namespace
+
+constinit const ScsiCdrom::Model ScsiCdrom::kAppleCdSc = {
+	{kCdRom, true,
+	 "SONY    CD-ROM CDU-8001 3.2i"
+	 "\0\0\0\xD0\x90\x27\x3E\x01\x04\x91\0\x18\x06\xF0\xFC\0\0\xFF"sv,
+	 1},
+	kAppleCdScPages,
+	true,
+	0xB0,
+	0x80};
+constinit const ScsiCdrom::Model ScsiCdrom::kAppleCd300 = {
+	{kCdRom, true, "SONY    CD-ROM CDU-8003A1.9a"}, kAppleCd300Pages, false, 0x3A, 0x53};
+
 /* ── The disc ─────────────────────────────────────────── */
 
 void ScsiCdrom::insert(ScsiDisc disc)
@@ -42,6 +80,11 @@ uint32_t ScsiCdrom::blockCount() const
 	return static_cast<uint32_t>((disc_.size + blockSize() - 1) / blockSize());
 }
 
+uint32_t ScsiCdrom::sectorCount() const
+{
+	return static_cast<uint32_t>((disc_.size + kSectorSize - 1) / kSectorSize);
+}
+
 bool ScsiCdrom::readBlock(uint32_t block, std::span<uint8_t> data)
 {
 	/* The user may have taken the disc out, or put another in, since the start of the command */
@@ -54,9 +97,17 @@ bool ScsiCdrom::readBlock(uint32_t block, std::span<uint8_t> data)
 
 /* ── Commands ─────────────────────────────────────────── */
 
+size_t ScsiCdrom::cdbLength(uint8_t opcode) const
+{
+	return model_.hasAppleCommands && opcode >> 4 == 0xC ? 10 : 0;
+}
+
 Step ScsiCdrom::execute(uint8_t opcode, std::span<const uint8_t> cdb)
 {
 	if (std::exchange(state_.isDiscNew, false)) return fail({6, 0x28, "there is a new disc"});
+	const bool isApple = opcode == scsi::kAppleEject || opcode == scsi::kAppleReadToc;
+	if (model_.hasAppleCommands ? opcode == scsi::kReadToc : isApple)
+		return fail({5, 0x20, "this drive doesn't have this command"});
 	switch (opcode)
 	{
 		case scsi::kModeSense6:
@@ -65,6 +116,8 @@ Step ScsiCdrom::execute(uint8_t opcode, std::span<const uint8_t> cdb)
 			return modeSelect(cdb[4]);
 		case scsi::kStartStopUnit:
 			return startStop(cdb[4] & 3);
+		case scsi::kAppleEject:
+			return startStop(kEject);
 		case scsi::kPreventAllowRemoval:
 			state_.isRemovalPrevented = (cdb[4] & 1) != 0;
 			return {};
@@ -73,7 +126,9 @@ Step ScsiCdrom::execute(uint8_t opcode, std::span<const uint8_t> cdb)
 		case scsi::kRead10:
 		case scsi::kReadCapacity:
 		case scsi::kReadToc:
-			return hasDisc() ? executeOnDisc(opcode, cdb) : fail({2, 0x3A, "there is no disc"});
+		case scsi::kAppleReadToc:
+			return hasDisc() ? executeOnDisc(opcode, cdb)
+							 : fail({2, model_.noDiscCode, "there is no disc"});
 		default:
 			return fail({5, 0x20, "this command is not emulated"});
 	}
@@ -90,6 +145,8 @@ Step ScsiCdrom::executeOnDisc(uint8_t opcode, std::span<const uint8_t> cdb)
 			return sendCapacity();
 		case scsi::kReadToc:
 			return readToc(cdb);
+		case scsi::kAppleReadToc:
+			return readAppleToc(cdb);
 		default: // TEST UNIT READY
 			return {};
 	}
@@ -98,34 +155,23 @@ Step ScsiCdrom::executeOnDisc(uint8_t opcode, std::span<const uint8_t> cdb)
 /* Starting and stopping the motor does nothing */
 Step ScsiCdrom::startStop(uint8_t action)
 {
-	static constexpr uint8_t kEject = 2;
 	if (action != kEject) return {};
-	if (state_.isRemovalPrevented) return fail({5, 0x53, "the Mac has locked the disc"});
+	if (state_.isRemovalPrevented)
+		return fail({5, model_.lockedCode, "the Mac has locked the disc"});
 	eject();
 	return {};
 }
 
 /* ── About the drive ──────────────────────────────────── */
 
-/* An AppleCD 300.  Apple's driver accepts any name, but talks to the older drives, CDU-8001
-   and CDU-8002, with commands of their own. */
 Step ScsiCdrom::inquiry(uint8_t lun, std::span<const uint8_t> cdb)
 {
-	return sendIdentity({5, true, "SONY    CD-ROM CDU-8003A1.9a"}, lun, cdb);
+	return sendIdentity(model_.identity, lun, cdb);
 }
 
 Step ScsiCdrom::modeSense(std::span<const uint8_t> cdb)
 {
-	/* Those of the AppleCD 300, with the values in its firmware (docs/features/SCSI.md) */
-	static constexpr std::array<ModePage, 6> kPages = {{
-		{0x01, "\0\0\0\0\0\0"sv},							// errors: how many times to read again
-		{0x02, "\x04\0\0\0\0\0\0\0\0\0\0\0\0\0"sv},			// when to leave the bus
-		{0x0D, "\0\x0D\0\x3C\0\x4B"sv},						// 60 seconds, of 75 sectors
-		{0x0E, "\x04\0\0\0\0\0\x01\xFF\x02\xFF\0\0\0\0"sv}, // sound: channels and volumes
-		{0x30, "APPLE COMPUTER, INC   "sv},					// Apple's driver refuses other drives
-		{0x31, "\xFF\0"sv},									// speed
-	}};
-	return sendModes(cdb, 0, kPages);
+	return sendModes(cdb, 0, model_.pages);
 }
 
 Step ScsiCdrom::modeSelect(uint32_t size)
@@ -164,6 +210,8 @@ struct DiscTime
 	}
 };
 
+constexpr uint8_t kDataTrack = 0x14;
+
 uint8_t Bcd(uint8_t value)
 {
 	return static_cast<uint8_t>(value / 10 << 4 | value % 10);
@@ -180,7 +228,6 @@ Step ScsiCdrom::readToc(std::span<const uint8_t> cdb)
 		kAsOnDisc
 	};
 	static constexpr uint8_t kEndOfDisc = 0xAA; // as if it were a track
-	static constexpr uint8_t kDataTrack = 0x14;
 	const bool hasTimes = (cdb[1] & 2) != 0;
 	const uint8_t start = cdb[6];
 	const uint8_t format = cdb[9] >> 6;
@@ -215,7 +262,7 @@ Step ScsiCdrom::readToc(std::span<const uint8_t> cdb)
 		b[size + 10] = frame;
 		size += 11;
 	};
-	const auto sectors = static_cast<uint32_t>((disc_.size + kSectorSize - 1) / kSectorSize);
+	const uint32_t sectors = sectorCount();
 
 	if (format > kAsOnDisc || (start > 1 && (format != kTracks || start != kEndOfDisc)))
 		return fail({5, 0x24, "no such track or format"});
@@ -236,4 +283,33 @@ Step ScsiCdrom::readToc(std::span<const uint8_t> cdb)
 	}
 	b[1] = static_cast<uint8_t>(size - 2);
 	return answer(size, asked);
+}
+
+/* The same disc, for the drives of before the standard.  Only the numbers of tracks and the times,
+   in BCD. */
+Step ScsiCdrom::readAppleToc(std::span<const uint8_t> cdb)
+{
+	enum Format : uint8_t
+	{
+		kNumbers, // the first and last track
+		kEnd,
+		kStarts // of a track and the next ones
+	};
+	const uint8_t format = cdb[9] >> 6;
+	const uint8_t track = cdb[5];
+	if (format > kStarts || track != (format == kStarts ? 1 : 0))
+		return fail({5, 0x24, "no such track or format"});
+
+	const DiscTime time(format == kEnd ? sectorCount() : 0);
+	const uint8_t minute = Bcd(time.minute), second = Bcd(time.second), frame = Bcd(time.frame);
+	static constexpr uint32_t kSize = 4;
+	std::array<uint8_t, kSize> toc{};
+	if (format == kNumbers)
+		toc = {1, 1};
+	else if (format == kEnd)
+		toc = {minute, second, frame};
+	else
+		toc = {kDataTrack, minute, second, frame};
+	std::ranges::copy(toc, state_.buffer.begin());
+	return answer(kSize, static_cast<uint32_t>(cdb[7] << 8 | cdb[8]));
 }

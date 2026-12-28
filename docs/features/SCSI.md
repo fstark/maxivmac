@@ -81,12 +81,20 @@ work when copied to 6.0.8 or 7.1.
 
 **System 6** refuses an HFS disc without a *Desktop* file: it wants to make one, and can't write.
 
-**Starting from a CD** depends on the driver on the disc. The ROM loads it, as from a hard disk:
+**Starting from a CD** depends on the driver on the disc. The ROM loads it, as from a hard disk.
+Without another disk, these start a Plus, an SE, a Classic and a Mac II:
 
 | Disc | |
 |---|---|
-| System 7.5.3, the one sold in shops | Starts a Plus, an SE, a Classic and a Mac II, without another disk |
-| "InstallMeFirst CD", with a 7.1 for other models | An SE, a Classic and a Mac II say that this System isn't for them. A Plus crashes, and we don't know why. With our own 6.0.8 or 7.1 on a copy of that disc, all four crash or hang: its driver or our emulation, we don't know either |
+| System 7.5.3 (1996), the one sold in shops | |
+| MacTest Pro for 68K Macs (February 1996) | System 7.5, and Apple's hardware tests |
+| Restoration CD SSW 9/94 | System 7.1 with At Ease. Only with [an old drive](#why-an-old-drive), like ours |
+
+These don't:
+
+| Disc | |
+|---|---|
+| "InstallMeFirst CD", with a 7.1 for other models | An SE, a Classic and a Mac II say that this System isn't for them. A Plus crashes. Its driver is good: with another System on a copy of that disc, all four start |
 | One whose driver map counts in blocks of 512 bytes, like that of a hard disk | An SE and a Mac II ignore it. A Plus runs what it finds at the wrong place: **a sad Mac** (`0F000A`), even with another startup disk |
 
 The ROM prefers the highest ID, for a CD too. If a disc gets in the way, give the hard disk a
@@ -230,42 +238,91 @@ disc is in a CD-ROM drive.
 
 ### The CD-ROM drive
 
-An AppleCD 300 (`SONY CD-ROM CDU-8003A`). What Apple's driver 5.1.7, from System 7.5.3, checks:
+An **AppleCD SC** (`SONY CD-ROM CDU-8001`, 1988), Apple's first. The code also has the AppleCD 300
+(`CDU-8003A`, 1993), as another `ScsiCdrom::Model`, but nothing chooses it yet.
+
+What Apple's drivers check, seen in the one on the Restoration CD of 9/94 and in 5.1.7, from System
+7.5.3:
 
 | | |
 |---|---|
 | MODE SENSE, page $30 | It must say `APPLE COMPUTER, INC`. Without it, the driver ignores the drive, whatever its name |
-| The name, in INQUIRY | Any. Unknown ones are used like recent drives. It knows `CDU-8001` to `8005`, `CR-8004`, `CR-8005` and `CDR-8004` |
-
-The name chooses the commands: a `CDU-8001` or `CDU-8002` gets some of its own (`$C1`, `$CE`), and
-all the others the standard ones below.
+| The name, in INQUIRY | Any. It knows `CDU-8001` to `8005`, `CR-8004`, `CR-8005` and `CDR-8004`, and doesn't use them all in the same way |
 
 | Commands | When |
 |---|---|
 | READ(6) | The ROM looks for a driver. Then for everything, one block or more at a time |
 | INQUIRY, MODE SENSE(6), MODE SELECT(6) | When the driver starts |
 | TEST UNIT READY | Again and again, until there is a disc |
-| READ TOC, READ CAPACITY | For each new disc |
+| The table of contents, READ CAPACITY | For each new disc |
 | PREVENT ALLOW MEDIUM REMOVAL | To lock the disc, and before ejecting it |
-| START STOP UNIT | To eject |
+| `$C0` on an AppleCD SC, START STOP UNIT on the others | To eject |
 | READ(10), REQUEST SENSE | Not specific to CDs |
 
-- **Blocks** are of 2048 bytes, or 512 after a MODE SELECT. This driver never asks for 512, but
-  the one on the 7.1 disc above does, to load the rest of itself.
+#### Why an old drive
+
+On a newer drive, the discs that we have from before 1995 don't start any Mac that we emulate.
+Apple's driver on them:
+
+- **With a CDU-8001,** asks for blocks of 512 bytes. All the transfers are simple.
+- **With the later ones,** keeps blocks of 2048, and throws away what the Mac didn't ask for. For
+  that, it gives the ROM a list of steps (a TIB): a loop for the whole blocks, *then* the last one.
+
+**The ROMs of the Plus, SE, SE FDHD, Classic and Mac II have a bug:** at the end of a loop
+(`scLoop`), they end the list, without an error. The last block stays in the drive, the driver sees
+an error, and the Mac ejects the disc. A Plus crashes.
+
+The ROM of the PowerBook 100 goes on after a loop. The drivers from 1995 bring their own copy of
+that code, so they work with any drive.
+
+A real SE does the same, with a ZuluSCSI and the Restoration CD of 9/94. As a `CR-8004`, it sends
+the same 41 commands as ours with an AppleCD 300, and ejects the disc. As a `CDU-8001`, it starts.
+
+#### What changes between the models
+
+The values are in the ROM of each drive: the
+[AppleCD SC](../../macdocs/hardware/applecd-sc/README.md), version 3.2i, which we have with notes on
+its code, and the
+[AppleCD 300](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/sony/cdrom/CDU561-25/), the
+same in versions 1.7w, 1.8f and 1.9a.
+
+| | AppleCD SC | AppleCD 300 |
+|---|---|---|
+| INQUIRY | SCSI-1, 54 bytes | SCSI-2, 36 bytes |
+| Table of contents | `$C1`, below. No READ TOC | READ TOC |
+| Ejecting | `$C0`, or START STOP UNIT | START STOP UNIT |
+| No disc | Error 2/B0 | 2/3A |
+| Ejecting a locked disc | Error 5/80 | 5/53 |
+| MODE SENSE, pages | $00, $01, $02, $20, $30 | $01, $02, $0D, $0E, $30, $31 |
+
+**`$C1`** has 10 bytes. The top two bits of byte 9 say what to send. Everything is in BCD:
+
+| | Answer |
+|---|---|
+| 0 | The first and last track, and two zeros |
+| 1 | The end of the disc: minute, second, frame, and a zero |
+| 2 | From the track in byte 5, for each one: what it is, minute, second, frame. We send `$14` for data, as MAME does |
+
+Apple's driver only asks for 1 while starting. If the drive refuses, our Plus hangs, and the others
+go on. The other commands of the AppleCD SC (`$C2`, `$C3`, `$C8` to `$CD`) are about sound, or not
+used.
+
+#### Both models
+
+- **Blocks** are of 2048 bytes, or 512 after a MODE SELECT.
 - **A new disc:** the next command fails with "unit attention", once. The driver reads the disc
   again when it sees that.
-- **READ TOC** always describes one track of data.
-- **MODE SENSE** knows the pages of the real drive, with its values. They are in its
-  [firmware](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/sony/cdrom/CDU561-25/),
-  the same in versions 1.7w, 1.8f and 1.9a. MODE SELECT accepts them, but only changes the size of
-  the blocks.
+- **The table of contents** always describes one track of data.
+- **MODE SENSE** knows the pages of the real drive, with its values. MODE SELECT accepts them, but
+  only changes the size of the blocks.
 
   | Page | |
   |---|---|
-  | $01 | Errors: how many times to read again. The driver on the 7.1 disc above asks for it, probably just to change the size of the blocks, and gives up without it |
+  | $01 | Errors: how many times to read again. Apple's drivers ask for it, probably just to change the size of the blocks, and give up without it |
   | $02 | When to leave the bus to others |
   | $0D | Seconds in a minute, and sectors in a second |
   | $0E | Sound: channels and volumes. There is no sound yet |
+  | $00, $20 | Unknown |
   | $30 | `APPLE COMPUTER, INC` |
   | $31 | Speed: 0, 1 or $FF, which is the value at the start and the one that Apple's driver sets. The firmware's command $DA sets it too; we don't have that one |
 

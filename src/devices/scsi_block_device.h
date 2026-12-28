@@ -86,7 +86,8 @@ protected:
 	{
 		uint8_t type;
 		bool isRemovable;
-		std::string_view names; // vendor 8, product 16, version 4
+		std::string_view names; // vendor 8, product 16, version 4, then what the device likes
+		uint8_t scsiVersion = 2;
 	};
 	scsi::Step sendIdentity(const Identity &identity, uint8_t lun, std::span<const uint8_t> cdb);
 	scsi::Step sendCapacity();
@@ -133,5 +134,7 @@ enum Opcode : uint8_t
 	kWriteAndVerify10 = 0x2E,
 	kVerify10 = 0x2F,
 	kReadToc = 0x43,
+	kAppleEject = 0xC0, // these two: only the first Apple CD-ROM drives
+	kAppleReadToc = 0xC1,
 };
 } // namespace scsi
