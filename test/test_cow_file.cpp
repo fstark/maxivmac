@@ -39,6 +39,13 @@ using IfOtherFile = storage::CowFile::IfOtherFile;
 
 namespace
 {
+/* The next file has another creation time than those before it.  It can have the number of one
+   that was deleted, so nothing else may tell them apart, and some systems count the time in steps
+   of a few milliseconds. */
+void WaitForNewTime()
+{
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+}
 
 constexpr size_t kPiece = 4096;
 constexpr size_t kDiskSize = 10 * kPiece + 1000; // the last piece is short
@@ -547,6 +554,7 @@ TEST_CASE("COW: the image was replaced")
 		Disk disk;
 		disk.crash();
 		fs::remove(disk.image);
+		WaitForNewTime();
 		WriteWhole(disk.image, Pattern(size, 9));
 		disk.checkRefuses(Kind::OtherFile);
 	}
@@ -608,6 +616,7 @@ TEST_CASE("COW: the image was deleted")
 	CHECK(disk.cowCount() == 1); // it may be the only copy of someone's work
 
 	/* From a backup: we can't tell it from a disk that was reset */
+	WaitForNewTime();
 	WriteWhole(disk.image, Pattern(kDiskSize, 1));
 	disk.checkRefuses(Kind::OtherFile);
 }
@@ -658,8 +667,7 @@ namespace
 /* A copy, with the date of the original as cp -p and our own copies keep it */
 void CopyWithDate(const fs::path &from, const fs::path &to)
 {
-	/* Some file systems count creation times in steps of a few milliseconds */
-	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	WaitForNewTime();
 	const auto date = fs::last_write_time(from);
 	fs::copy_file(from, to);
 	fs::last_write_time(to, date);
