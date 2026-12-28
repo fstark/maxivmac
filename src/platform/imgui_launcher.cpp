@@ -7,7 +7,7 @@
 #include "platform/imgui_launcher.h"
 #include "platform/platform_config.h"
 #include "platform/imgui_machine_picture.h"
-#include "launcher/learned_systems.h"
+#include "launcher/state_file.h"
 #include "launcher/snapshots.h"
 #include "core/model_defs.h"
 #include <algorithm>
@@ -38,7 +38,7 @@ constexpr float kIconSize = 96.0f;
 // A snapshot is used only if it matches the screen the .mac file sets up.
 bool usableSnapshot(const MacFileEntry &e)
 {
-	const std::string path = SnapshotPathFor(e.filePath);
+	const std::string path = IconPathFor(e.filePath);
 	int w = 0, h = 0, channels = 0;
 	if (path.empty() || !stbi_info(path.c_str(), &w, &h, &channels)) return false;
 	const ModelDef *def = ModelDefFor(e.model);
@@ -98,7 +98,7 @@ float snapshotWidth(const MachinePicture &pic)
 	return 0;
 }
 
-MachinePicture pictureFor(const MacFileEntry &e, const LearnedSystems &systems)
+MachinePicture pictureFor(const MacFileEntry &e)
 {
 	PictureInput in;
 	in.model = e.model;
@@ -107,7 +107,7 @@ MachinePicture pictureFor(const MacFileEntry &e, const LearnedSystems &systems)
 	in.screenH = e.screenH;
 	in.screenDepthLog2 = e.screenDepth;
 	in.bootDiskMissing = !e.allDisksAvailable;
-	in.systemVersion = LearnedSystemVersion(systems, e.filePath);
+	in.systemVersion = KnownSystemVersion(e.filePath);
 	in.hasSnapshot = usableSnapshot(e);
 	return ComposeMachinePicture(in);
 }
@@ -141,9 +141,8 @@ void Launcher::init(std::vector<MacFileEntry> entries)
 {
 	entries_ = std::move(entries);
 	pictures_.clear();
-	const LearnedSystems systems = LoadLearnedSystems(LearnedSystemsPath());
 	for (const auto &e : entries_)
-		pictures_.push_back(pictureFor(e, systems));
+		pictures_.push_back(pictureFor(e));
 	rebuildVisiblePages();
 }
 
@@ -156,7 +155,7 @@ void Launcher::loadTextures()
 	{
 		const float w = snapshotWidth(pictures_[i]);
 		if (w > 0) // drawn at 2x for Retina displays
-			snapshotTex_[i] = loadSnapshotTexture(SnapshotPathFor(entries_[i].filePath), w * kIconSize * 2);
+			snapshotTex_[i] = loadSnapshotTexture(IconPathFor(entries_[i].filePath), w * kIconSize * 2);
 	}
 }
 

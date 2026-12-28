@@ -82,7 +82,7 @@ debugger ([SCRIPTING.md](SCRIPTING.md#guest-disk)).
   one. The overlay asks before, as changes made earlier will be lost too.
 - **Discard to flush:** needs the exclusive lock, an image we can write to, and that it is still
   the one that was mounted. Then the header changes. It is refused, with the reason, if another
-  emulator uses the image, if it can't be written, or if it is a shipped disk used directly.
+  emulator uses the image, if it can't be written, or if it is a shipped disk.
 - **A disk that is locked for the Mac**, because its image can't be written, can't change to
   discard: the Mac learns that when the disk is inserted. Start with `--discard-disks` instead.
 - **After a `checkpoint`**, the mode can't change any more: other processes have the same file.
@@ -97,11 +97,11 @@ A SCSI disk is refused in flush mode, because [its driver doesn't ask](SCSI.md#1
 whether it is locked. The disc of a [CD-ROM drive](SCSI.md#a-cd-rom) isn't concerned: it is only
 read, without a COW file.
 
-### Shipped disks (`@disks/…`)
+### Shipped disks
 
-- **Flush:** as today, the user gets their own copy in the data folder the first time.
-- **Discard:** no copy. The shipped image is used directly, even if the user has a copy from
-  an earlier run. Its changes can't be kept: turning that on is refused.
+A disk that comes with maxivmac, in a [template](MODEL.md#machine-folders) or anywhere in an installed `data/`,
+is always in discard mode, so several Macs can use it at once. Its changes can't be kept there: turning that
+on is refused.
 
 ---
 
@@ -224,7 +224,7 @@ discards its own:
 
 A flush file is found by the path of its image, or by which file it is on the host, so an
 image that was renamed or moved on the same volume is still recognised. Changes are never
-applied to a copy, even an identical one: every user's disk starts as a copy of a shipped one.
+applied to a copy, even an identical one: the disk of a user's Mac often starts as a copy of a shipped one.
 
 If the original is gone and an image looks like it (same size, and same date or checksum),
 we can't know if it was moved from another volume or is just a copy. The changes are not

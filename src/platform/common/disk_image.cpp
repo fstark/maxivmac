@@ -288,8 +288,8 @@ std::string DiskImage::setKeepsChanges(bool keep)
 	if (s_checkpoint > 0) return "This can't be changed any more after a checkpoint.";
 	if (keep && IsShippedDisk(path_))
 		return "The changes to " + name +
-			   " can't be kept: this disk comes with maxivmac, and is used directly. Without "
-			   "--discard-disks, you get your own copy of it.";
+			   " can't be kept: this disk comes with maxivmac, which never changes it. Use a "
+			   "copy of it instead.";
 	const auto changed = onImage().setMode(keep ? CowMode::Flush : CowMode::Discard);
 	if (changed) return {};
 	return "The changes to " + name + " can't be " + (keep ? "kept" : "discarded") + ". " +
@@ -402,6 +402,19 @@ static std::string Explain(const std::string &path, const CowError &error)
 	return QuotedName(path) + " can't be opened. " + error.message + ".";
 }
 
+std::expected<storage::HostFile, std::string> SettleDisk(const std::string &path)
+{
+	using storage::HostFile;
+	const auto recovery = CowFile::recover(path, CowFolder(), CowFile::IfOtherFile::Refuse,
+										   storage::UpdateDiskCopyChecksums);
+	if (!recovery) return std::unexpected(Explain(path, recovery.error()));
+	auto image = HostFile::open(path, HostFile::Access::ReadOnly, HostFile::Lock::Shared);
+	if (image) return std::move(*image);
+	if (storage::IsInUse(image.error()))
+		return std::unexpected(Explain(path, {CowError::Kind::InUse, {}, {}}));
+	return std::unexpected(QuotedName(path) + " can't be read: " + image.error().message() + ".");
+}
+
 /* What the user is asked about changes that can't be added to the disk */
 static std::string DiscardQuestion(const CowError &error)
 {
@@ -461,9 +474,10 @@ std::shared_ptr<DiskImage> DiskImage::open(const std::string &path)
 	}
 	/* In discard mode several emulators can use it, and it can't change */
 	const bool isLocked = IsToolDisk(path);
+	const bool isDiscarding = isLocked || IsShippedDisk(path);
 	for (;;)
 	{
-		auto file = Open(path, isLocked ? CowMode::Discard : s_mode);
+		auto file = Open(path, isDiscarding ? CowMode::Discard : s_mode);
 		if (file)
 		{
 			std::shared_ptr<DiskImage> image(new DiskImage(path, std::move(*file), isLocked));

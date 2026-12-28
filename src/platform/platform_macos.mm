@@ -9,6 +9,8 @@
 	with text, a PNG image, or both.  platformPasteboardWriteTo does the
 	same for any pasteboard, so that tests can leave the user's alone.
 
+	MoveToTrash — from host_shell.h.
+
 	platformRemoveMenuKeyEquivalents — strips the Cmd+Q and Cmd+W key
 	equivalents from the SDL-generated macOS menu bar so those combos
 	flow through SDL as normal keyboard events and are forwarded to the
@@ -16,6 +18,8 @@
 */
 
 #import <AppKit/AppKit.h>
+
+#include "platform/host_shell.h"
 
 extern "C" long platformPasteboardChangeCount()
 {
@@ -53,5 +57,16 @@ extern "C" void platformRemoveMenuKeyEquivalents()
 			if ([key isEqualToString:@"q"] || [key isEqualToString:@"w"])
 				item.keyEquivalent = @"";
 		}
+	}
+}
+
+std::string MoveToTrash(const std::string &path)
+{
+	@autoreleasepool {
+		NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+		NSError *error = nil;
+		if ([[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:nil error:&error])
+			return {};
+		return error.localizedDescription.UTF8String;
 	}
 }

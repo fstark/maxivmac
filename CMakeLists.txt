@@ -65,9 +65,11 @@ set(MINIVMAC_SOURCES
     src/core/config_loader.cpp
     src/core/speed.cpp
     src/config/mac_file.cpp
+    src/config/machine_folder.cpp
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp
     src/launcher/snapshots.cpp
+    src/launcher/state_file.cpp
     src/core/wire_bus.cpp
     src/core/ict_scheduler.cpp
     src/core/rig.cpp
@@ -216,6 +218,7 @@ set(MINIVMAC_SOURCES
     src/platform/host_pasteboard.cpp
     src/platform/system_clipboard.cpp
     src/platform/stb_impl.cpp
+    src/platform/host_shell.cpp
 
     # Platform — Headless backend
     src/platform/headless_backend.cpp
@@ -225,6 +228,21 @@ set(MINIVMAC_SOURCES
 )
 
 add_executable(maxivmac ${MINIVMAC_SOURCES})
+
+# The templates of the launcher, and the disk inside each, from extras/disks (also listed
+# in .gitattributes).  A development build finds them beside the executable.
+set(MAXIVMAC_TEMPLATE_DISKS "System 6|6.0.8.hfs" "System 7|7.1.hfs")
+file(GLOB MAXIVMAC_TEMPLATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/dist/templates/*/*")
+add_custom_command(
+    OUTPUT "${CMAKE_BINARY_DIR}/templates.stamp"
+    COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}" "-DDEST=${CMAKE_BINARY_DIR}/templates"
+        "-DDISKS=${MAXIVMAC_TEMPLATE_DISKS}" -P "${CMAKE_SOURCE_DIR}/cmake/MakeTemplates.cmake"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/templates.stamp"
+    DEPENDS ${MAXIVMAC_TEMPLATE_FILES} "${CMAKE_SOURCE_DIR}/cmake/MakeTemplates.cmake"
+    COMMENT "Templates"
+    VERBATIM
+)
+add_custom_target(templates ALL DEPENDS "${CMAKE_BINARY_DIR}/templates.stamp")
 
 # macOS pasteboard change counter (Objective-C++)
 if(APPLE)
@@ -498,6 +516,9 @@ add_executable(tests
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp
     src/launcher/snapshots.cpp
+    src/launcher/state_file.cpp
+    src/config/machine_folder.cpp
+    test/test_machine_folder.cpp
     test/test_learned_systems.cpp
     test/test_snapshots.cpp
     src/core/model_defs.cpp
@@ -609,7 +630,7 @@ endif()
 # ---------------------------------------------------------------------------
 # The app carries its data/ (found next to the executable at run time, see
 # ResolveDataDir): debugger definitions, default icons, ROMs, the Tool Disk,
-# and the machines and System disks from dist/.  The development machines in
+# and the templates of dist/ with their disks.  The development machines in
 # data/macs (which use disks outside git) are not installed.
 include(GNUInstallDirs)
 if(APPLE)
@@ -625,9 +646,13 @@ else()
 endif()
 install(DIRECTORY data/debug data/defaults data/roms data/system
     DESTINATION "${MAXIVMAC_DATA_DEST}")
-install(DIRECTORY dist/macs DESTINATION "${MAXIVMAC_DATA_DEST}")
-# The disks used by dist/macs (also listed in .gitattributes)
-install(FILES extras/disks/6.0.8.hfs extras/disks/7.1.hfs
-    DESTINATION "${MAXIVMAC_DATA_DEST}/disks")
-# Marks an installed data/: its disks are used from per-user copies
+install(DIRECTORY dist/templates DESTINATION "${MAXIVMAC_DATA_DEST}")
+foreach(PAIR IN LISTS MAXIVMAC_TEMPLATE_DISKS)
+    string(REPLACE "|" ";" PAIR "${PAIR}")
+    list(GET PAIR 0 TEMPLATE)
+    list(GET PAIR 1 DISK)
+    install(FILES "extras/disks/${DISK}"
+        DESTINATION "${MAXIVMAC_DATA_DEST}/templates/${TEMPLATE}.mac/disks")
+endforeach()
+# Marks an installed data/: its disks are never written
 install(FILES dist/installed.txt DESTINATION "${MAXIVMAC_DATA_DEST}" RENAME .installed)

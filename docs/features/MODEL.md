@@ -39,10 +39,11 @@ A bootable configuration that references a Model and adds everything
 needed to boot: disk image(s), optional RAM/screen overrides, shared
 drive(s), serial port configuration.
 
-Macintosh definitions live as `.mac` files in the `data/macs/`
-directory, in JSON.
+A Macintosh is a folder whose name ends with `.mac`, with a
+`machine.json` and what belongs to it. A plain `.mac` file with the
+same JSON works too.
 
-The Launcher scans `data/macs/`, parses each `.mac` file, validates
+The Launcher scans the places below, parses each `.mac`, validates
 that the referenced ROM and disk(s) exist, and presents every
 Macintosh as a card.  Valid Macintoshes are clickable.  Invalid ones
 (missing ROM, missing disk) are greyed out with a reason shown so
@@ -50,9 +51,32 @@ the user understands why they can't boot.
 
 ---
 
+## Machine Folders
+
+```
+My Mac II.mac/
+├── machine.json     what the machine is
+├── icon.png         its picture in the Launcher, if you chose one
+├── state.json       what maxivmac noted: the System version it saw last
+└── disks/           the disks that belong to it
+```
+
+The name of the folder is the name of the machine.
+
+| Where | What |
+|---|---|
+| `macs/` in the user's data folder (`~/Library/Application Support/maxivmac` on macOS) | The user's machines |
+| `data/templates/`, from `dist/templates/` | Templates, which come with maxivmac. **They never change:** what the Mac writes is lost when it is closed. In a development build, they are in `bld/<preset>/templates` |
+| `data/macs/` | Plain files for development, not installed |
+
+The same goes for every other disk of an installed app: it is never written. The code is in
+`src/config/machine_folder.cpp`, and the plan in [MACHINES.md](../specs/MACHINES.md).
+
+---
+
 ## `.mac` File Format
 
-A `.mac` file is JSON. Only `model` is required:
+A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 
 ```json
 {
@@ -74,7 +98,7 @@ A `.mac` file is JSON. Only `model` is required:
 | Field | Description |
 |---|---|
 | `format` | Version of the format, `1`. A file with another number is refused |
-| `name` | Label of the Launcher card. Default: the name of the file, without `.mac` |
+| `name` | Name of the machine, for a plain file only. Default: the name of the file, without `.mac` |
 | `description` | Longer text, for the user |
 | `notes` | Never used by maxivmac. JSON has no comments, so they go here |
 | `active` | `false` hides the Macintosh from the Launcher. Default: `true` |
@@ -89,8 +113,8 @@ A `.mac` file is JSON. Only `model` is required:
 | `overlayKey` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option` or `right-command`. See [UI.md](UI.md#overlay-key) |
 | `case` | Look of the machine in the Launcher only. See [machine_icons](../machine_icons/README.md) |
 
-**Paths** that start with `@` are in the `data/` folder. Others are used as they are, so a relative one starts from
-the current directory. On Windows, write them with `/`, or double each `\`.
+**Paths** that start with `@` are in the `data/` folder. A relative one starts from the machine's folder, or from the
+current directory for a plain file. On Windows, write them with `/`, or double each `\`.
 
 **Unknown fields** are ignored, with a warning. A wrong value is an error that names the field, such as
 `screen.colors`. `keepChanges` in a drive is reserved: `false` is refused until it works, as ignoring it
@@ -167,12 +191,12 @@ IIx needs 68030 emulation.
 
 ### Bundled Macintoshes
 
-Two `.mac` files ship with the binary:
+Two templates ship with the binary:
 
-| File | Name | Model | Disk | Notes |
-|------|------|-------|------|-------|
-| `plus-608.mac` | Mac Plus · System 6 | Plus | `@disks/6.0.8.hfs` | Classic compact Mac |
-| `macii-71.mac` | Mac II · System 7 | II | `@disks/7.1.hfs` | Color |
+| Template | Model | Disk | Notes |
+|------|-------|------|-------|
+| `System 6.mac` | Plus | `6.0.8.hfs` | Classic compact Mac |
+| `System 7.mac` | II | `7.1.hfs` | Color |
 
 ### Bundled Assets
 

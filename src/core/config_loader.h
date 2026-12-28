@@ -129,7 +129,5 @@ std::string ResolveRomPath(const std::string &romPath, MacModel model,
 // Forward declaration
 struct MacFileEntry;
 
-// Convert a parsed .mac file entry into a LaunchConfig.  With discardDisks, the shipped
-// disks are used directly: nothing will be written to them.
-LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir,
-									  bool discardDisks = false);
+// Convert a parsed .mac file entry into a LaunchConfig.
+LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir);

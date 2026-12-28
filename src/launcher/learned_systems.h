@@ -3,7 +3,8 @@
 
 	Remembers the System version each .mac file last booted, as reported
 	by the guest INIT, so the launcher can draw the right desktop in the
-	machine's icon before any snapshot exists.
+	machine's icon before any snapshot exists.  The user's machines that are
+	folders have it in their state.json instead: see state_file.h.
 
 	Stored in <UserDataDir>/learned-systems.txt, one line per .mac file:
 	"<BCD version, 4 hex digits> <absolute .mac path>", e.g.

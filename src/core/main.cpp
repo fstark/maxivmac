@@ -42,7 +42,7 @@
 #include "core/state_recorder.hpp"
 #include "core/md5.h"
 #include "core/extn_system.h"
-#include "launcher/learned_systems.h"
+#include "launcher/state_file.h"
 #include "cpu/cpu.h"
 #include "cpu/m68k.h"
 #include "cpu/trap_tracer.h"
@@ -528,8 +528,8 @@ static void rememberGuestSystem()
 	SetInitIdentListener(
 		[](const InitInfo &info)
 		{
-			RememberSystemVersion(LearnedSystemsPath(), s_launchConfig.macFilePath,
-								  static_cast<uint16_t>(info.systemVersion()));
+			NoteSystemVersion(s_launchConfig.macFilePath,
+							  static_cast<uint16_t>(info.systemVersion()));
 		});
 }
 

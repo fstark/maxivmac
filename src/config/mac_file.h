@@ -22,7 +22,8 @@ struct MacFileEntry
 	std::string description;
 	bool active = true;
 	std::string page;
-	std::string filePath; // absolute path to the .mac file
+	std::string filePath; // the .mac folder, or a plain .mac file
+	std::string folder;	  // the same for a folder, empty for a plain file
 
 	// Model
 	MacModel model = MacModel::II;
@@ -59,15 +60,18 @@ struct MacFileEntry
 	std::string validationError;
 };
 
-// Parse a single .mac file. Returns true on parse success.
-// On parse failure, sets errorOut.
+// Parse a machine: a .mac folder with a machine.json, or a plain .mac file with the
+// same JSON.  Returns true on parse success.  On parse failure, sets errorOut.
 bool ParseMacFile(std::string_view path, MacFileEntry &out, std::string &errorOut);
 
 // Parse from a string buffer (for testing). path is informational only.
 bool ParseMacFileFromString(std::string_view content, std::string_view path, MacFileEntry &out,
 							std::string &errorOut);
 
-// Scan a directory for .mac files, parse each, return all entries.
+// The JSON of a machine: in its folder, or the plain file itself.
+std::string MachineJsonPath(std::string_view macPath);
+
+// Scan a directory for .mac folders and files, parse each, return all entries by name.
 std::vector<MacFileEntry> ScanMacDirectory(std::string_view dirPath);
 
 // Validate ROM and disk availability, and the screen, for a single entry.
@@ -76,8 +80,10 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir);
 // Resolve a path from a .mac file value.
 //   @path  → dataDir/path   (@ = data directory root)
 //   /abs   → /abs           (absolute, used as-is)
-//   rel    → rel            (CWD-relative, used as-is)
-std::string ResolveMacPath(std::string_view dataDir, std::string_view raw);
+//   rel    → folder/rel     (from the machine's folder; a plain file has none, so its
+//                            relative paths start from the current directory)
+std::string ResolveMacPath(std::string_view dataDir, std::string_view raw,
+						   std::string_view folder = {});
 
 // Resolve the data/ directory (recognized by data/debug/traps.def).
 // Searches, in order:
@@ -102,12 +108,10 @@ const std::string &DataDir();
 // DataDir() + "/" + rel, e.g. DataPath("debug/traps.def").
 std::string DataPath(std::string_view rel);
 
-/* ── User disks (installed app) ──────────────────────────────────────────
-   An installed maxivmac (data/ holds an ".installed" marker, written by
-   `cmake --install`) never writes to the disks it ships: a machine's
-   @-disks are used from the user data directory, copied there on that
-   machine's first boot (an instant clone on APFS).  Disks given by path
-   are used in place, and so is everything when running from a checkout. */
+/* ── Where machines are ────────────────────────────────────────────────────
+   See docs/specs/MACHINES.md.  The user's own are in the user data directory.
+   Templates come with maxivmac, with their disks inside, and never change:
+   neither do any other disks of an installed app. */
 
 // True if dataDir belongs to an installed app (has the ".installed" marker).
 bool DataDirIsInstalled(std::string_view dataDir);
@@ -117,13 +121,13 @@ bool DataDirIsInstalled(std::string_view dataDir);
 std::string UserDataDir();
 void SetUserDataDirOverride(std::string dir); // tests
 
-// Path of the disk to use for the .mac value `raw` (e.g. "@disks/6.0.8.hfs").
-// For an @-disk of an installed app: the user's copy, created from the
-// app's disk if missing.  Otherwise ResolveMacPath(dataDir, raw).
-// On a failed copy, prints a warning and returns the app's disk.
-std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw);
+// The user's machines, or empty if there is no user data directory.  May not exist yet.
+std::string MachinesDir();
+// In the data directory, or beside the executable of a development build.
+std::string TemplatesDir();
+bool IsTemplate(std::string_view macPath);
 
-// True for a disk inside the data directory of an installed app: never to be written.
+// True for a disk that comes with maxivmac: never to be written.
 bool IsShippedDisk(const std::string &path);
 
 // The disk with the INIT and the tools, for every Mac.  See docs/features/TOOL_DISK.md.

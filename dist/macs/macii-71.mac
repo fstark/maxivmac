@@ -1,9 +1,0 @@
-{
-  "format": 1,
-  "name": "Mac II · System 7",
-  "description": "Color Macintosh, System 7.1.",
-  "model": "II",
-  "drives": [
-    { "image": "@disks/7.1.hfs" }
-  ]
-}

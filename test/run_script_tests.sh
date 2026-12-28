@@ -1484,7 +1484,7 @@ t_discard_change() {
 }
 run discard_change t_discard_change
 
-# An installed maxivmac: the disk that comes with it is used directly
+# An installed maxivmac: the disk that comes with it is never written
 t_discard_shipped() {
 	begin discard_shipped short no-disk
 	mkdir -p "$T/data/disks"
@@ -1494,7 +1494,7 @@ t_discard_shipped() {
 	printf '{"model": "Plus", "drives": [{"image": "@disks/disk.hfs"}]}\n' >"$T/x.mac"
 	echo 'wait text "Trash" 120s
 guest disk keep 0 on' >"$T/keep.dbg"
-	(cd "$T/cwd" && "$EMU" --headless --silent --discard-disks --datadir="$T/data" \
+	(cd "$T/cwd" && "$EMU" --headless --silent --datadir="$T/data" \
 		--dbg-script="$T/keep.dbg" "$T/x.mac" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 1
@@ -1504,6 +1504,26 @@ guest disk keep 0 on' >"$T/keep.dbg"
 	end
 }
 run discard_shipped t_discard_shipped
+
+# A template is a folder with its disk inside.  What the Mac writes is kept while it runs.
+t_template() {
+	begin template short no-disk
+	mkdir -p "$T/data/templates/Try me.mac/disks"
+	cp -R "$DIR/data/debug" "$DIR/data/roms" "$T/data/"
+	cp "$DISK" "$T/data/templates/Try me.mac/disks/disk.hfs"
+	printf '{"model": "Plus", "drives": [{"image": "disks/disk.hfs"}]}\n' \
+		>"$T/data/templates/Try me.mac/machine.json"
+	echo 'wait text "Trash" 120s
+guest disk list' >"$T/try.dbg"
+	(cd "$T/cwd" && "$EMU" --headless --silent --datadir="$T/data" \
+		--dbg-script="$T/try.dbg" "$T/data/templates/Try me.mac/" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	expect_out '^drive 0: disk.hfs, changes discarded'
+	expect_untouched "$T/data/templates/Try me.mac/disks/disk.hfs"
+	end
+}
+run template t_template
 
 # ── SCSI hard disks (#55) ──────────────────────────────────────────────
 

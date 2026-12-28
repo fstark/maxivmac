@@ -13,6 +13,7 @@
 #include "platform/platform_config.h"
 #include "core/extn_system.h"
 #include "core/speed.h"
+#include "launcher/state_file.h"
 #include <imgui.h>
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -300,19 +301,6 @@ void ControlOverlay::drawAdvancedControls(ImGuiBackend * /*backend*/)
 
 /* ── About ───────────────────────────────────────────── */
 
-static std::string formatSystemVersion(int bcd)
-{
-	int major = (bcd >> 8) & 0xFF;
-	int minor = (bcd >> 4) & 0x0F;
-	int patch = bcd & 0x0F;
-	char buf[16];
-	if (patch)
-		snprintf(buf, sizeof(buf), "%d.%d.%d", major, minor, patch);
-	else
-		snprintf(buf, sizeof(buf), "%d.%d", major, minor);
-	return buf;
-}
-
 static std::string machineTypeName(int type)
 {
 	switch (type)
@@ -364,13 +352,13 @@ void ControlOverlay::drawAbout(ImGuiBackend *backend)
 		{
 			ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.0f, 1.0f), "%s · System %s · INIT %s (outdated)",
 							   machineTypeName(info.machineType()).c_str(),
-							   formatSystemVersion(info.systemVersion()).c_str(),
+							   SystemVersionText(static_cast<uint16_t>(info.systemVersion())).c_str(),
 							   std::string(info.version()).c_str());
 		}
 		else
 		{
 			ImGui::Text("%s · System %s · INIT %s (up to date)", machineTypeName(info.machineType()).c_str(),
-						formatSystemVersion(info.systemVersion()).c_str(),
+						SystemVersionText(static_cast<uint16_t>(info.systemVersion())).c_str(),
 						std::string(info.version()).c_str());
 		}
 

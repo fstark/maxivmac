@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <memory>
 #include <span>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "storage/cow_file.h"
+#include "storage/host_file.h"
 
 class DiskImage
 {
@@ -90,6 +92,10 @@ std::string WhyNotADiskFile(const std::string &path);
 // file and that is fine.
 bool IsDiskFile(const std::string &path, bool silentIfMissing);
 bool IsDiskMounted(const std::string &path);
+
+// Before the file of a disk is copied or moved: adds what a crash left for it.  Nobody
+// can write to it while the result is open.  The error is a sentence for the user.
+std::expected<storage::HostFile, std::string> SettleDisk(const std::string &path);
 
 // Every way out calls it.  The disks can't be used after it.
 void FlushAllDisks();

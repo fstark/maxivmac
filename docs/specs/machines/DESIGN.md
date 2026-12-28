@@ -18,7 +18,7 @@ build put them inside.
 
 **A disk that comes with maxivmac is never written.** `DiskImage::open()` uses discard mode for every disk inside the
 templates folder, or inside an installed `data/`, whatever started the Mac. This replaces the copy made at the first
-start (`ResolveMacDisk`), which is removed.
+start (`ResolveMacDisk`), which is removed. The copies that the first alpha made become machines of the user.
 
 ## 2. Code
 
@@ -43,28 +43,38 @@ Everything but the last three can be tested without a window.
 - `ResolveMacPath()` gets the folder: relative paths start there.
 - `icon.png` and the System version that the Mac reported (`state.json`) are in the folder. For a template or a plain file,
   they stay in the user's data folder, keyed by path, as today.
-- **Copying a machine** first adds the changes that a crash left for its own disks (`CowFile::recover`), then copies to a
-  name that isn't scanned, then renames. The same is done before renaming or deleting. All three are refused while the Mac is on.
+- **Copying a machine** first adds the changes that a crash left for its own disks (`CowFile::recover`), and keeps them locked.
+  Then it copies to a name that isn't scanned, and renames. The changes are also added before renaming or deleting. All three
+  are refused while the Mac is on, or if another one uses a disk of the folder.
 - **A plain file** is duplicated as a folder, with its relative paths made absolute.
 
 ### Several Macs
 
 - **The lock** is a file in `running/`, named after a hash of the machine's full path, with an exclusive lock (`HostFile`).
   It contains the process ID. It is released if the process dies, so nothing has to be cleaned up.
-- **No lock** for a template, with `--discard-disks`, or with `--headless`: several can run at once.
-- **Starting:** `SDL_CreateProcess` on our own executable, with the machine's path and `--from-launcher=FILE`. With that option, the
-  child leaves the launcher's session, and writes to FILE why it can't start, instead of opening a box.
-- **Asking:** the launcher makes a file, `<hash>.show` or `<hash>.edit`. The Mac looks for it a few times a second, deletes it,
+- **No lock** for a template, or with `--discard-disks`: several can run at once.
+- **Starting:** `SDL_CreateProcess` on our own executable, in the background, with the machine's path and
+  `--report-to=FILE`. The child writes to FILE that it runs, with its process ID, or why it can't. Questions about disks still open a
+  box.
+- **Asking:** the launcher makes a file, `<process ID>.show` or `.edit`. The Mac looks for it a few times a second, deletes it,
   and raises its window or opens its panel. On macOS and Windows, the launcher first gives up the foreground to it.
-- **Double-click:** macOS sends the path to maxivmac as a dropped file. If it comes at the start, that process becomes the
-  Mac, without a launcher. If it comes later, a new process starts.
+- **Its own app on macOS:** in the installed app, the Macs run from `maxivmac.app/Contents/Helpers/Macintosh.app`, a copy of the
+  executable with another identifier. Otherwise, macOS would take a running Mac for maxivmac: opening maxivmac or
+  double-clicking a machine would only bring that Mac to the front.
+- **Double-click:** `cmake/Info.plist.in` declares `.mac` folders as packages. macOS sends the path to the launcher as a dropped file, and
+  the launcher starts it. A `.mac` folder is never mounted as a shared folder.
 - **The Dock icon** is the machine's picture, from `SDL_SetWindowIcon`. It needs a small rasterizer for `MachinePicture`.
 
 ### Keep this Mac
 
-The overlay of a template has the button. When the program ends, before the disks are closed: the template is copied, and each of its
-disks is written to the copy as the Mac sees it (`DiskImage::read` over the whole disk). It is an `atexit` function registered after
-that of the disks, so every normal end runs it.
+The overlay of a template has the button. It works at the click, so nothing is lost if maxivmac crashes later:
+
+1. The template is copied, as with Make it mine.
+2. The COW file of each open disk moves to the disk of the copy: its header gets the new image, with an exclusive lock, and
+   flush mode last, as when "Keep changes" is turned on.
+3. The process takes the lock of the new machine, and goes on as an ordinary one.
+
+It is refused after a checkpoint, like "Keep changes".
 
 ### Format
 
@@ -83,7 +93,8 @@ that of the disks, so every normal end runs it.
   script click by name.
 - **`--ui-script=FILE`** drives the launcher without showing it: `click NAME`, `type TEXT`, `key NAME`, `shot PNG`, `wait MS`. It is for tests and
   for the pictures in the docs.
-- **The panel of a running Mac** is a second window of its process, with its own ImGui context.
+- **The panel of a running Mac** is a second window of its process, with its own ImGui context. Events go to one window or the
+  other, by their window ID, and closing the Mac's window ends the Mac even if the panel is open.
 
 ## 3. Order of work
 

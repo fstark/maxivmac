@@ -2,8 +2,8 @@
 
 How users see, start, create and change their Macs.
 
-**Status:** draft. Of all this, only the JSON format of `.mac` files is done, without the fields of
-[section 6](#6-what-the-mac-file-needs). Points marked *(proposed)* were not discussed. The
+**Status:** being built, in the order of [DESIGN.md](machines/DESIGN.md). Done: the JSON format, and machines and
+templates as folders. Points marked *(proposed)* were not discussed. The
 drawings show the intended look and placement, not the final details.
 
 Today's launcher is described in [LAUNCHER.md](LAUNCHER.md).

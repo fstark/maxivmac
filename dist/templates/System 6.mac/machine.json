@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The classic compact Macintosh, with System 6.0.8.",
+  "model": "Plus",
+  "drives": [
+    { "image": "disks/6.0.8.hfs" }
+  ]
+}

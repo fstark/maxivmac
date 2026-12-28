@@ -186,7 +186,7 @@ TEST_CASE("ScanMacDirectory: scans data/macs")
 	}
 	auto entries = ScanMacDirectory("data/macs");
 	CHECK(entries.size() >= 2);
-	for (const auto &shipped : ScanMacDirectory("dist/macs"))
+	for (const auto &shipped : ScanMacDirectory("dist/templates"))
 		entries.push_back(shipped);
 	for (const auto &e : entries)
 	{
@@ -442,99 +442,114 @@ TEST_CASE("LaunchConfigFromMacEntry: relative path used as-is")
 	CHECK(lc.sharedDirs[0] == "localdir/");
 }
 
-// --- User disks (installed app) ---
+// --- Machines as folders ---
 
 namespace
 {
-struct UserDiskFixture
+struct MachineFixture
 {
-	fs::path root = fs::temp_directory_path() / "maxivmac_userdisk_test";
+	fs::path root = fs::temp_directory_path() / "maxivmac_machine_test";
 	fs::path data = root / "data";
 	fs::path user = root / "user";
 
-	UserDiskFixture()
+	MachineFixture()
 	{
 		fs::remove_all(root);
-		fs::create_directories(data / "disks");
-		std::ofstream(data / "disks" / "sys.hfs") << "pristine";
+		fs::create_directories(data / "debug");
+		std::ofstream(data / "debug" / "traps.def") << "x";
+		SetDataDirOverride(data.string());
 		SetUserDataDirOverride(user.string());
 	}
-	~UserDiskFixture()
+	~MachineFixture()
 	{
+		SetDataDirOverride("");
 		SetUserDataDirOverride("");
 		std::error_code ec; // throwing here would end all the tests
 		fs::remove_all(root, ec);
 	}
-	void markInstalled() { std::ofstream(data / ".installed") << "x"; }
-	static std::string read(const fs::path &p)
+	static fs::path make(const fs::path &folder, const char *json = R"({"model": "Plus"})")
 	{
-		std::ifstream f(p);
-		std::string s;
-		std::getline(f, s);
-		return s;
+		fs::create_directories(folder / "disks");
+		std::ofstream(folder / "machine.json") << json;
+		std::ofstream(folder / "disks" / "sys.hfs") << "disk";
+		return folder;
 	}
 };
 } // namespace
 
-TEST_CASE("ResolveMacDisk: checkout data dir uses disks in place")
+TEST_CASE("ParseMacFile: a machine is a folder, that gives its name")
 {
-	UserDiskFixture fx;
-	CHECK_FALSE(DataDirIsInstalled(fx.data.string()));
-	CHECK(ResolveMacDisk(fx.data.string(), "@disks/sys.hfs") == fx.data.string() + "/disks/sys.hfs");
-	CHECK_FALSE(fs::exists(fx.user));
-}
-
-TEST_CASE("ResolveMacDisk: installed app copies its disk once, then keeps the user's copy")
-{
-	UserDiskFixture fx;
-	fx.markInstalled();
-	CHECK(DataDirIsInstalled(fx.data.string()));
-
-	std::string mine = ResolveMacDisk(fx.data.string(), "@disks/sys.hfs");
-	CHECK(fs::path(mine) == fx.user / "disks" / "sys.hfs");
-	CHECK(UserDiskFixture::read(mine) == "pristine");
-	CHECK_FALSE(fs::exists(mine + ".partial"));
-
-	// The user's changes survive: no second copy over them
-	std::ofstream(mine) << "changed by the guest";
-	CHECK(ResolveMacDisk(fx.data.string(), "@disks/sys.hfs") == mine);
-	CHECK(UserDiskFixture::read(mine) == "changed by the guest");
-	CHECK(UserDiskFixture::read(fx.data / "disks" / "sys.hfs") == "pristine");
-}
-
-TEST_CASE("LaunchConfigFromMacEntry: with --discard-disks, a shipped disk is used directly")
-{
-	UserDiskFixture fx;
-	fx.markInstalled();
-	const std::string shipped = fx.data.string() + "/disks/sys.hfs";
+	MachineFixture fx;
+	const std::string path =
+		MachineFixture::make(fx.root / "My 7.5 Mac.mac", R"({
+			"name": "Other", "model": "Plus",
+			"drives": [{"image": "disks/sys.hfs"}, {"image": "@disks/a.hfs"}],
+			"sharedFolders": ["files"]})")
+			.string();
 	MacFileEntry e;
-	e.disks = {"@disks/sys.hfs"};
-	CHECK(LaunchConfigFromMacEntry(e, fx.data.string(), true).diskPaths[0] == shipped);
-	CHECK_FALSE(fs::exists(fx.user));
-	/* Even if the user has a copy */
-	const std::string mine = LaunchConfigFromMacEntry(e, fx.data.string()).diskPaths[0];
-	CHECK(mine != shipped);
-	CHECK(LaunchConfigFromMacEntry(e, fx.data.string(), true).diskPaths[0] == shipped);
+	std::string err;
+	REQUIRE(ParseMacFile(path + "/", e, err)); // as a shell completes it
+	CHECK(e.name == "My 7.5 Mac");
+	CHECK(e.unknownFields == std::vector<std::string>{"name"});
+	CHECK(e.filePath == path);
+	CHECK(e.folder == path);
 
-	fs::create_directories(fx.data / "debug");
-	std::ofstream(fx.data / "debug" / "traps.def") << "x";
-	SetDataDirOverride(fx.data.string());
-	CHECK(IsShippedDisk(shipped));
-	CHECK_FALSE(IsShippedDisk(mine));
-	CHECK_FALSE(IsShippedDisk(fx.data.string() + "2/disks/sys.hfs"));
-	fs::remove(fx.data / ".installed"); // a checkout: its disks are the user's
-	CHECK_FALSE(IsShippedDisk(shipped));
-	SetDataDirOverride("");
+	const LaunchConfig lc = LaunchConfigFromMacEntry(e, "/data");
+	CHECK(lc.macFilePath == path);
+	CHECK(fs::path(lc.diskPaths[0]) == fs::path(path) / "disks/sys.hfs");
+	CHECK(lc.diskPaths[1] == "/data/disks/a.hfs");
+	CHECK(fs::path(lc.sharedDirs[0]) == fs::path(path) / "files");
 }
 
-TEST_CASE("ResolveMacDisk: plain paths and missing disks are not copied")
+TEST_CASE("ParseMacFile: a folder without a machine.json keeps its name")
 {
-	UserDiskFixture fx;
-	fx.markInstalled();
-	CHECK(ResolveMacDisk(fx.data.string(), "/somewhere/else.hfs") == "/somewhere/else.hfs");
-	CHECK(ResolveMacDisk(fx.data.string(), "@disks/missing.hfs") ==
-		  fx.data.string() + "/disks/missing.hfs");
-	CHECK_FALSE(fs::exists(fx.user / "disks" / "missing.hfs"));
+	MachineFixture fx;
+	fs::create_directories(fx.root / "Empty.mac");
+	MacFileEntry e;
+	std::string err;
+	CHECK_FALSE(ParseMacFile((fx.root / "Empty.mac").string(), e, err));
+	CHECK(e.name == "Empty");
+	CHECK(err.contains("machine.json: cannot open file"));
+}
+
+TEST_CASE("ScanMacDirectory: folders and plain files, but not what macOS adds")
+{
+	MachineFixture fx;
+	MachineFixture::make(fx.root / "macs" / "B.mac");
+	std::ofstream(fx.root / "macs" / "A.mac") << R"({"model": "II"})";
+	std::ofstream(fx.root / "macs" / "._A.mac") << "x";
+	MachineFixture::make(fx.root / "macs" / "C.mac.partial");
+	const auto entries = ScanMacDirectory((fx.root / "macs").string());
+	REQUIRE(entries.size() == 2);
+	CHECK(entries[0].name == "A");
+	CHECK(entries[0].folder.empty());
+	CHECK(entries[1].name == "B");
+}
+
+TEST_CASE("Templates and installed disks are never written")
+{
+	MachineFixture fx;
+	const fs::path mine = MachineFixture::make(fx.user / "macs" / "Mine.mac");
+	const fs::path other = MachineFixture::make(fx.data / "templates" / "System 6.mac");
+	CHECK(IsTemplate(other.string()));
+	CHECK(IsTemplate(other.string() + "/"));
+	CHECK_FALSE(IsTemplate(mine.string()));
+	CHECK(IsShippedDisk((other / "disks" / "sys.hfs").string()));
+	CHECK_FALSE(IsShippedDisk((mine / "disks" / "sys.hfs").string()));
+
+	fs::create_directories(fx.data / "disks");
+	std::ofstream(fx.data / "disks" / "a.hfs") << "x";
+	const std::string ours = (fx.data / "disks" / "a.hfs").string();
+	CHECK_FALSE(IsShippedDisk(ours)); // a checkout: its disks are the user's
+	std::ofstream(fx.data / ".installed") << "x";
+	CHECK(IsShippedDisk(ours));
+	CHECK_FALSE(IsShippedDisk(fx.data.string() + "2/disks/a.hfs"));
+#ifndef _WIN32
+	/* As in a development build */
+	const fs::path link = other / "disks" / "link.hfs";
+	fs::create_symlink(mine / "disks" / "sys.hfs", link);
+	CHECK(IsShippedDisk(link.string()));
+#endif
 }
 
 TEST_CASE("ValidateMacEntry: a name the system can't look up is missing")

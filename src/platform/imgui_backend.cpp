@@ -551,8 +551,7 @@ void ImGuiBackend::drawLauncher()
 
 void ImGuiBackend::bootFromLauncher(const MacFileEntry &entry)
 {
-	LaunchConfig lc =
-		LaunchConfigFromMacEntry(entry, launcherDataDir_, GetLaunchConfig().discardDisks);
+	LaunchConfig lc = LaunchConfigFromMacEntry(entry, launcherDataDir_);
 	pendingBoot_ = true;
 	pendingBootConfig_ = lc;
 }

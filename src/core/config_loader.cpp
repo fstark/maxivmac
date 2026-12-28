@@ -673,12 +673,14 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			exit(kExitBadOption);
 		}
 
-		// Positional .mac file → direct launch
+		// Positional .mac file or folder → direct launch.  A shell may add a slash.
 		{
-			size_t len = std::strlen(arg);
-			if (len >= 4 && std::strcmp(arg + len - 4, ".mac") == 0)
+			std::string_view path = arg;
+			while (path.ends_with('/'))
+				path.remove_suffix(1);
+			if (path.ends_with(".mac"))
 			{
-				lc.macFilePath = arg;
+				lc.macFilePath = path;
 				continue;
 			}
 		}
@@ -889,8 +891,7 @@ std::string ResolveRomPath(const std::string &romPath, MacModel model, const std
 	return {};
 }
 
-LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir,
-									  bool discardDisks)
+LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir)
 {
 	LaunchConfig lc;
 	lc.model = entry.model;
@@ -906,13 +907,11 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.speed = entry.speed;
 	lc.overlayKey = entry.overlayKey;
 
-	// Shipped disks of an installed app are used from the user's copies
 	for (const auto &d : entry.disks)
-		lc.diskPaths.push_back(discardDisks ? ResolveMacPath(dataDir, d)
-											: ResolveMacDisk(dataDir, d));
+		lc.diskPaths.push_back(ResolveMacPath(dataDir, d, entry.folder));
 
 	for (const auto &s : entry.sharedDirs)
-		lc.sharedDirs.push_back(ResolveMacPath(dataDir, s));
+		lc.sharedDirs.push_back(ResolveMacPath(dataDir, s, entry.folder));
 
 	return lc;
 }

@@ -71,22 +71,22 @@ string as the build number.
 
 `cmake --install <build-dir> --prefix <dir>` produces `maxivmac.app` on
 macOS (with `data/` in `Contents/Resources`), or `bin/maxivmac` and
-`share/maxivmac/data` elsewhere.  It installs the machines in `dist/macs`
-and their System disks, not the development machines of `data/macs`.
+`share/maxivmac/data` elsewhere.  It installs the templates
+in `dist/templates`, each with its System disk, not the development
+machines of `data/macs`.
 
-An installed maxivmac never writes to the disks it ships.  The first
-time a machine boots, its disks are copied to
-`~/Library/Application Support/maxivmac/disks/` (macOS; an instant clone
-on APFS), `$XDG_DATA_HOME/maxivmac` or `~/.local/share/maxivmac`
-(Linux), and used from there from then on.  Delete a copy to reset that
-machine.  Disks given by path, and everything when running from a
-checkout, are used in place.
+An installed maxivmac never writes to the disks it ships.  What the Mac
+writes to a template is forgotten when it is closed.  To keep it, make
+the template yours: that copies it, with its disk, to
+`~/Library/Application Support/maxivmac/macs/` (macOS),
+`$XDG_DATA_HOME/maxivmac/macs` or `~/.local/share/maxivmac/macs`
+(Linux).  Disks elsewhere are used in place.
 
 What the Mac writes is kept in a file of its own, in the `cow` folder of
 the user data folder, and goes to the disk image when the disk is ejected
 or the emulator ends.  After a crash, the image is brought up to date the
 next time it is mounted.  With `--discard-disks`, the images are never
-written, and shipped disks are used without a copy.  See
+written.  See
 [COW.md](features/COW.md).
 
 Mounted disk images are locked while the emulator runs, so another

@@ -492,6 +492,7 @@ TEST_CASE("Disk I/O: why the changes to a disk can't be kept")
 	}
 	SUBCASE("it is a shipped disk")
 	{
+		SetDiscardDisks(false); // it is never written, even without
 		const fs::path data = drives.folder.path / "data";
 		fs::create_directories(data / "disks");
 		fs::create_directories(data / "debug");

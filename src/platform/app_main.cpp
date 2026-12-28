@@ -9,6 +9,7 @@
 #include "platform/headless_backend.h"
 #include "platform/emulator_shell.h"
 #include "config/mac_file.h"
+#include "config/machine_folder.h"
 #include "core/config_loader.h"
 #include "core/main.h"
 #include "debugger/cmd_script.h"
@@ -32,7 +33,7 @@ static bool UseMacFile(const LaunchConfig &lc)
 		fprintf(stderr, "%s: %s\n", lc.macFilePath.c_str(), entry.validationError.c_str());
 		return false;
 	}
-	SetLaunchConfig(LaunchConfigFromMacEntry(entry, dataDir, GetLaunchConfig().discardDisks));
+	SetLaunchConfig(LaunchConfigFromMacEntry(entry, dataDir));
 	return true;
 }
 
@@ -120,7 +121,15 @@ int main(int argc, char **argv)
 			return kExitCannotStart;
 		}
 
-		auto entries = ScanMacDirectory(dataDir + "/macs");
+		if (DataDirIsInstalled(dataDir)) (void)AdoptOldDisks();
+		auto entries = ScanMacDirectory(MachinesDir());
+		for (auto &e : ScanMacDirectory(dataDir + "/macs")) // of a checkout
+			entries.push_back(std::move(e));
+		for (auto &e : ScanMacDirectory(TemplatesDir()))
+		{
+			e.page = "templates";
+			entries.push_back(std::move(e));
+		}
 		for (auto &e : entries)
 			ValidateMacEntry(e, dataDir);
 
