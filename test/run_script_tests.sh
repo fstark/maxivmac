@@ -154,6 +154,25 @@ emu_real() {
 	RC=$?
 }
 
+# emu_open SCRIPT [args...]: emu_real on a Plus, with an input that stays open, and
+# empty, until the emulator ends
+emu_open() {
+	script="$1"
+	shift
+	{
+		sleep 60 &
+		echo $! >"$T/sleep.pid"
+		wait
+	} 2>/dev/null | (
+		cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
+			--dbg-script="$T/$script.dbg" "$@" disk.hfs >"$T/out.txt" 2>&1
+		rc=$?
+		kill "$(cat "$T/sleep.pid")"
+		exit $rc
+	)
+	RC=$?
+}
+
 # emu_bg MODEL SCRIPT LOG [args...]: emu_real in the background; PID in $BG
 emu_bg() {
 	model="$1"
@@ -865,10 +884,7 @@ t_time_limit() {
 	expect_file "$T/time-limit.png"
 
 	printf 'wait for 1s\ndebugger\n' >"$T/prompt.dbg"
-	# An input that stays open for longer than the emulator may run, and is empty
-	sleep 8 | (cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --time-limit=2 \
-		--dbg-script="$T/prompt.dbg" disk.hfs >"$T/out.txt" 2>&1)
-	RC=$?
+	emu_open prompt --time-limit=2
 	expect_rc 124
 	expect_out 'TIME LIMIT (2 s)'
 
@@ -1096,9 +1112,7 @@ run disk_verify t_disk_verify
 t_disk_blocked() {
 	begin disk_blocked disk_write
 	echo debugger >>"$T/disk_write.dbg"
-	sleep 10 | (cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --time-limit=6 \
-		--dbg-script="$T/disk_write.dbg" --disk-cost=off disk.hfs >"$T/out.txt" 2>&1)
-	RC=$?
+	emu_open disk_write --disk-cost=off --time-limit=6
 	expect_rc 124
 	expect_flushed
 	end
@@ -1368,8 +1382,9 @@ run discard_restart t_discard_restart
 t_discard_exit() {
 	begin "$3" disk_write
 	printf "$2" >>"$T/disk_write.dbg"
-	emu MacPlus disk_write --disk-cost=off --discard-disks --time-limit=20
+	emu MacPlus disk_write --disk-cost=off --discard-disks --time-limit=6
 	expect_rc "$1"
+	[ "$1" != 124 ] || expect_out '^Waiting .*(~100000' # the Mac was writing
 	expect_untouched
 	end
 }
