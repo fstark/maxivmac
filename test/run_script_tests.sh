@@ -1001,15 +1001,15 @@ run disk_lock t_disk_lock
 # ── Copy-on-write disks (#53) ──────────────────────────────────────────
 
 # written: how many sectors disk_write.dbg wrote to the image.  Fails if one is
-# missing before the last.
+# missing before the last.  od leaves out the lines that repeat, as in empty space: all of
+# them would be half a million, which takes 7 s on Windows ARM.
 written() {
-	od -An -v -tx1 -j $((START + 1048576)) -N 8388608 "$IMAGE" | awk '
-		NR % 512 != 1 { next }
-		$5 $6 $7 $8 == "57524954" {
-			if ($1 $2 $3 $4 != sprintf("%08x", ++n) || ended) bad = 1
-			next
+	od -Ad -tx1 -j $((START + 1048576)) -N 8388608 "$IMAGE" |
+		awk -v start=$((START + 1048576)) '
+		$6 $7 $8 $9 == "57524954" && ($1 - start) % 8192 == 0 {
+			if ($1 - start != n * 8192 || $2 $3 $4 $5 != sprintf("%08x", n + 1)) bad = 1
+			n++
 		}
-		{ ended = 1 }
 		END { print bad ? "wrong" : n + 0 }'
 }
 
