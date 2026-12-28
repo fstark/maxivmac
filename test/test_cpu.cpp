@@ -43,8 +43,11 @@ void Debugger::addressErrorHook(uint32_t, const std::string &) {}
 void Debugger::haltHook(const std::string &) {}
 
 void CustomReset() {}
-uint32_t MMDV_Access(ATTEntryPtr, uint32_t, bool, bool, uint32_t)
+/* What a device sees: one letter per access */
+static std::string s_deviceLog;
+uint32_t MMDV_Access(ATTEntryPtr, uint32_t, bool writeMem, bool, uint32_t)
 {
+	s_deviceLog += writeMem ? 'W' : 'R';
 	return 0;
 }
 bool MemAccessNtfy(ATTEntryPtr)
@@ -66,6 +69,7 @@ constexpr uint32_t kCode = 0x1000;
 constexpr uint32_t kData = 0x4000;
 constexpr uint32_t kHandlers = 0x0800; /* one BRA * per exception vector */
 constexpr uint32_t kLongHandlers = 0x8000;
+constexpr uint32_t kDevice = 0x100000;
 
 constexpr int kFlagC = 1, kFlagV = 2, kFlagZ = 4, kFlagN = 8, kFlagX = 16;
 
@@ -165,6 +169,18 @@ public:
 		return *this;
 	}
 
+	/* A device at kDevice, which fills s_deviceLog */
+	BareMachine &device()
+	{
+		att_.cmpmask = deviceAtt_.cmpmask = kDevice;
+		deviceAtt_.cmpvalu = kDevice;
+		deviceAtt_.Access = kATTA_mmdvmask;
+		deviceAtt_.Next = &att_;
+		SetHeadATTel(&deviceAtt_);
+		s_deviceLog.clear();
+		return *this;
+	}
+
 	/* Run from the start until the end of the program or an exception */
 	Result run()
 	{
@@ -205,6 +221,7 @@ private:
 
 	MachineConfig config_{};
 	ATTer att_{};
+	ATTer deviceAtt_{};
 	uint8_t ipl_ = 0;
 	/* More than 64 KB, or a displacement that lost its sign would still work */
 	uint8_t ram_[0x20000] = {};
@@ -1231,6 +1248,35 @@ TEST_CASE("cpu: CALLM and RTM refuse what they don't know, or what no Mac can gr
 	}
 }
 
+/* ── Reads before writes ──────────────────────────────── */
+
+TEST_CASE("cpu: a 68000 reads what CLR, Scc and MOVE from SR overwrite, a 68020 doesn't")
+{
+	const struct
+	{
+		const char *name;
+		uint16_t opcode;
+		const char *on68000, *on68020;
+	} cases[] = {
+		{"CLR.B (A0)", 0x4210, "RW", "W"},	  {"CLR.W (A0)", 0x4250, "RW", "W"},
+		{"CLR.L (A0)", 0x4290, "RRWW", "WW"}, {"ST (A0)", 0x50D0, "RW", "W"},
+		{"SF (A0)", 0x51D0, "RW", "W"},		  {"MOVE SR,(A0)", 0x40D0, "RW", "W"},
+		{"MOVE.B D0,(A0)", 0x1080, "W", "W"}, {"NOT.B (A0)", 0x4610, "RW", "RW"},
+	};
+	for (bool is68020 : {false, true})
+	{
+		for (const auto &c : cases)
+		{
+			CAPTURE(c.name);
+			CAPTURE(is68020);
+			BareMachine m(is68020);
+			const Result r = m.device().begin().setA(0, kDevice).op({c.opcode}).run();
+			CHECK(r.exception == 0);
+			CHECK(s_deviceLog == (is68020 ? c.on68020 : c.on68000));
+		}
+	}
+}
+
 /* ── Address errors (CPU-9) ───────────────────────────── */
 
 namespace
@@ -1274,6 +1320,8 @@ TEST_CASE("cpu: a 68000 refuses words and longs at odd addresses, a 68020 doesn'
 		{"MOVEM.L (A0),D0-D1", {0x4CD0, 0x0003}, false},
 		{"TST.L (A0)", {0x4A90}, false},
 		{"ADDQ.W #1,(A0)", {0x5250}, false},
+		{"CLR.W (A0)", {0x4250}, false},
+		{"MOVE.W SR,(A0)", {0x40D0}, false},
 		{"MOVE.W D1,(A0)", {0x3081}, true},
 		{"MOVE.L D1,(A0)", {0x2081}, true},
 		{"MOVEM.L D0-D1,(A0)", {0x48D0, 0x0003}, true},

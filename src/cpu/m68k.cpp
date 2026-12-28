@@ -2061,6 +2061,23 @@ static inline void DecodeSetDstValue(uint32_t v)
 	DecodeSetSrcDst(v, &V_regs.CurDecOpY.v[1]);
 }
 
+/*
+	CLR, Scc and MOVE from SR only write. The 68000 still reads the operand first, which a
+	device can notice. The 68020 doesn't.
+*/
+static inline void DecodeReadThenSetDstValue(uint32_t v)
+{
+	if (s_cpuConfig->use68020)
+	{
+		DecodeSetDstValue(v);
+	}
+	else
+	{
+		(void)DecodeGetSetDstValue();
+		ArgSetDstValue(v);
+	}
+}
+
 static inline uint32_t DecodeGetSrcValue()
 {
 	return DecodeGetSrcDst(&V_regs.CurDecOpY.v[0]);
@@ -4413,12 +4430,12 @@ static void DoCodeClr()
 {
 	/* Clr 01000010ssmmmrrr */
 
+	DecodeReadThenSetDstValue(0);
+
 	V_regs.LazyFlagKind = kLazyFlagsTstL;
 	V_regs.LazyFlagArgDst = 0;
 
 	HaveSetUpFlags();
-
-	DecodeSetDstValue(0);
 }
 
 static void DoCodeAddA()
@@ -6063,12 +6080,12 @@ static void DoCodeScc_t()
 	{
 		V_MaxCyclesToGo -= (2 * kCycleScale);
 	}
-	DecodeSetDstValue(0xff);
+	DecodeReadThenSetDstValue(0xff);
 }
 
 static void DoCodeScc_f()
 {
-	DecodeSetDstValue(0);
+	DecodeReadThenSetDstValue(0);
 }
 
 static void DoCodeScc()
@@ -6412,7 +6429,7 @@ static void DoCodeMoveSREa()
 	}
 	else
 	{
-		DecodeSetDstValue(m68k_getSR());
+		DecodeReadThenSetDstValue(m68k_getSR());
 	}
 }
 
