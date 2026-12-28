@@ -22,7 +22,8 @@ the data directory (and `--datadir`), restarting from the Finder and with
 the Mac writes, every way out of the emulator, and images that changed after a crash.  Each test runs in its own temporary directory, from a
 different current directory, so script-relative paths are checked too.
 Each has its own user data folder.  The tests run in parallel, one per CPU; `JOBS=1`
-runs them one at a time.
+runs them one at a time.  The report shows the time of each test, which depends on what
+else is running, and the slowest ones.
 `KEEP=1` keeps the work directory (screenshots, logs) for inspection.
 
 # Non-Regression Tests
