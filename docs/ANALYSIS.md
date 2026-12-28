@@ -218,7 +218,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | CPU-7 | 68020 `MOVEM` with predecrement stores the wrong value for its own address register (`:4574`, `:6376`). | Wrong value in memory | C | S |
 | CPU-8 | `MOVEC` with an unknown register, and format-2 frames, stack a wrong address (`:7602`, `:4494`). | CPU detection code can fail | C | S |
 | CPU-9 | **No bus errors.** Unmapped reads return 0. Address errors are **done** (#48): odd accesses crash on the 68000, odd jumps on every model | Buggy guest software appears to work. The address errors found two such bugs in our own code, in the disk driver and the INIT | C | M |
-| CPU-10 | **FPU gaps** (`fpu_emdev.h`): packed decimal uses an uninitialised value, `FSAVE`/`FRESTORE` accept two addressing modes each, FPSR exception bits are never set, 68040 opcodes are accepted. | Wrong results or F-line exceptions | C | M |
+| CPU-10 | **FPU gaps** (`fpu_emdev.h`): packed decimal reads an uninitialised value and writes nothing, FPSR exception bits are never set (#99), 68040 opcodes are accepted. ~~`FSAVE`/`FRESTORE` accept two addressing modes each~~ done. | Wrong results or F-line exceptions | C | M |
 | CPU-11 | Cycle errors: `LEA`/`PEA` costs truncate to 8 bits (`m68k_tables.cpp:459`), `MULU` overcounts for large sources, and the Mac II uses 68000 timings. Fixing them means recording new goldens. | Timing | C | S |
 
 ### 4.3 Devices and machine

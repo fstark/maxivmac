@@ -9072,6 +9072,7 @@ void m68k_reset()
 		V_regs.m = 0;
 		V_regs.t0 = 0;
 	}
+	if (s_cpuConfig->emFPU) ResetFPU();
 	V_regs.t1 = 0;
 	ZFLG = CFLG = NFLG = VFLG = 0;
 

@@ -14,6 +14,7 @@ static struct fpustruct
 {
 	myfpr fp[8];
 	uint32_t FPIAR; /* Floating point instruction address register */
+	bool isReset;	/* and no instruction since: FSAVE then saves an empty frame */
 } fpu_dat;
 
 static void myfp_SetFPIAR(uint32_t v)
@@ -24,6 +25,16 @@ static void myfp_SetFPIAR(uint32_t v)
 static uint32_t myfp_GetFPIAR()
 {
 	return fpu_dat.FPIAR;
+}
+
+static void ResetFPU()
+{
+	for (myfpr &r : fpu_dat.fp)
+		myfp_FromExtendedFormat(&r, 0x7FFF, 0xFFFFFFFF, 0xFFFFFFFF);
+	myfp_SetFPCR(0);
+	myfp_SetFPSR(0);
+	myfp_SetFPIAR(0);
+	fpu_dat.isReset = true;
 }
 
 static bool DecodeAddrModeRegister(uint32_t sz)
@@ -236,80 +247,68 @@ static void DoCodeFPU_dflt()
 	DoCodeFdefault();
 }
 
+/* The first long of the frames of a 68881 */
+static constexpr uint32_t kFpuNullFrame = 0x00180000;
+static constexpr uint32_t kFpuIdleFrame = 0x1F180000;
+static constexpr uint32_t kFpuIdleFrameSize = 28;
+
 static void DoCodeFPU_Save()
 {
-	uint16_t opcode = ((uint16_t)(V_regs.CurDecOpY.v[0].AMd) << 8) | V_regs.CurDecOpY.v[0].ArgDat;
-	if ((opcode == 0xF327) || (opcode == 0xF32D))
-	{
-		/* 28 byte 68881 IDLE frame */
+	const uint16_t themode = (V_regs.CurDecOpY.v[0].ArgDat >> 3) & 7;
+	const uint16_t thereg = V_regs.CurDecOpY.v[0].ArgDat & 7;
+	const uint32_t size = fpu_dat.isReset ? 4 : kFpuIdleFrameSize;
 
-		if (!DecodeAddrModeRegister(28))
-		{
-			DoCodeFPU_dflt();
-			dbglog_writeln("DecodeAddrModeRegister fails in DoCodeFPU_Save");
-		}
-		else
-		{
-			put_long(V_regs.ArgAddr.mem, 0x1f180000);
-			put_long(V_regs.ArgAddr.mem + 4, 0);
-			put_long(V_regs.ArgAddr.mem + 8, 0);
-			put_long(V_regs.ArgAddr.mem + 12, 0);
-			put_long(V_regs.ArgAddr.mem + 16, 0);
-			put_long(V_regs.ArgAddr.mem + 20, 0);
-			put_long(V_regs.ArgAddr.mem + 24, 0x70000000);
-		}
+	if (3 == themode || (7 == themode && thereg > 1) || !DecodeAddrModeRegister(size))
+	{
+		DoCodeFPU_dflt();
+		dbglog_writeln("bad address mode in FSAVE");
+	}
+	else if (fpu_dat.isReset)
+	{
+		put_long(V_regs.ArgAddr.mem, kFpuNullFrame);
 	}
 	else
 	{
-		DoCodeFPU_dflt();
-		dbglog_writeln("unimplemented FPU Save");
+		put_long(V_regs.ArgAddr.mem, kFpuIdleFrame);
+		for (uint32_t at = 4; at < kFpuIdleFrameSize - 4; at += 4)
+			put_long(V_regs.ArgAddr.mem + at, 0);
+		put_long(V_regs.ArgAddr.mem + kFpuIdleFrameSize - 4, 0x70000000);
 	}
 }
 
 static void DoCodeFPU_Restore()
 {
-	uint16_t opcode = ((uint16_t)(V_regs.CurDecOpY.v[0].AMd) << 8) | V_regs.CurDecOpY.v[0].ArgDat;
-	uint16_t themode = (opcode >> 3) & 7;
-	uint16_t thereg = opcode & 7;
-	if ((opcode == 0xF35F) || (opcode == 0xF36D))
-	{
-		uint32_t dstvalue;
+	const uint16_t themode = (V_regs.CurDecOpY.v[0].ArgDat >> 3) & 7;
+	const uint16_t thereg = V_regs.CurDecOpY.v[0].ArgDat & 7;
 
-		if (!DecodeAddrModeRegister(4))
-		{
-			DoCodeFPU_dflt();
-			dbglog_writeln("DecodeAddrModeRegister fails in DoCodeFPU_Restore");
-		}
-		else
-		{
-			dstvalue = get_long(V_regs.ArgAddr.mem);
-			if (dstvalue != 0)
-			{
-				if (0x1f180000 == dstvalue)
-				{
-					if (3 == themode)
-					{
-						m68k_areg(thereg) = V_regs.ArgAddr.mem + 28;
-					}
-				}
-				else
-				{
-					DoCodeFPU_dflt();
-					dbglog_writeln("unknown restore");
-					/* not a null state we saved */
-				}
-			}
-		}
+	if (4 == themode || (7 == themode && thereg > 3) || !DecodeAddrModeRegister(4))
+	{
+		DoCodeFPU_dflt();
+		dbglog_writeln("bad address mode in FRESTORE");
+		return;
+	}
+
+	const uint32_t frame = get_long(V_regs.ArgAddr.mem);
+	if (0 == (frame >> 24))
+	{
+		ResetFPU();
+	}
+	else if (kFpuIdleFrame == frame)
+	{
+		fpu_dat.isReset = false;
+		if (3 == themode) m68k_areg(thereg) = V_regs.ArgAddr.mem + kFpuIdleFrameSize;
 	}
 	else
 	{
 		DoCodeFPU_dflt();
-		dbglog_writeln("unimplemented FPU Restore");
+		dbglog_writeln("unknown restore");
+		/* not a state we saved */
 	}
 }
 
 static void DoCodeFPU_FBccW()
 {
+	fpu_dat.isReset = false;
 	/*
 		Also get here for a NOP instruction (opcode 0xF280),
 		which is simply a FBF.w with offset 0
@@ -330,6 +329,7 @@ static void DoCodeFPU_FBccW()
 
 static void DoCodeFPU_FBccL()
 {
+	fpu_dat.isReset = false;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
 
 	if (CheckFPCondition(Dat & 0x3F))
@@ -344,6 +344,7 @@ static void DoCodeFPU_FBccL()
 
 static void DoCodeFPU_DBcc()
 {
+	fpu_dat.isReset = false;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
 	uint16_t thereg = Dat & 7;
 	uint16_t word2 = (int)nextiword();
@@ -374,6 +375,7 @@ static void DoCodeFPU_DBcc()
 
 static void DoCodeFPU_Trapcc()
 {
+	fpu_dat.isReset = false;
 	uint16_t Dat = V_regs.CurDecOpY.v[0].ArgDat;
 	uint16_t thereg = Dat & 7;
 
@@ -408,6 +410,7 @@ static void DoCodeFPU_Trapcc()
 
 static void DoCodeFPU_Scc()
 {
+	fpu_dat.isReset = false;
 	uint16_t word2 = (int)nextiword();
 
 	if (!DecodeModeRegister(1))
@@ -1230,6 +1233,7 @@ static void DoCodeFPU_Move_FP_EA(uint16_t word2)
 
 static void DoCodeFPU_md60()
 {
+	fpu_dat.isReset = false;
 	uint16_t word2 = (int)nextiword();
 
 	switch ((word2 >> 13) & 0x7)
