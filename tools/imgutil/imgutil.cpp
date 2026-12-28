@@ -17,10 +17,22 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include <fcntl.h>
 #include <unistd.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winioctl.h>
+#include <io.h>
+#endif
 
 #include "driver43_data.h"
 
@@ -663,6 +675,28 @@ static uint64_t parse_size(std::string_view text)
 }
 
 /*
+	Give an empty file its size, without writing the zeros.  Not with
+	fs::resize_file(), which writes them all in the C library of Windows x64.
+*/
+static std::error_code set_size(int fd, uint64_t size)
+{
+#ifdef _WIN32
+    const HANDLE file = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+    // The file takes no room until something is written.  Not all file systems can: then
+    // it takes its room at once
+    DWORD unused = 0;
+    DeviceIoControl(file, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &unused, nullptr);
+    LARGE_INTEGER end;
+    end.QuadPart = static_cast<LONGLONG>(size);
+    if (!SetFilePointerEx(file, end, nullptr, FILE_BEGIN) || !SetEndOfFile(file))
+        return {static_cast<int>(GetLastError()), std::system_category()};
+#else
+    if (ftruncate(fd, static_cast<off_t>(size)) != 0) return {errno, std::generic_category()};
+#endif
+    return {};
+}
+
+/*
 	Create a file of zeros, which --scsi0 takes as a new disk.  On most
 	hosts it takes no room until the Mac writes to it.
 */
@@ -690,9 +724,8 @@ static int cmd_mkblank(int argc, char *argv[])
         println(stderr, "imgutil: cannot create {}: {}", argv[3], std::strerror(errno));
         return 1;
     }
+    std::error_code error = set_size(fd, size);
     close(fd);
-    std::error_code error;
-    fs::resize_file(argv[3], size, error);
     if (error)
     {
         println(stderr, "imgutil: cannot create {}: {}", argv[3], error.message());
