@@ -65,6 +65,7 @@ namespace
 constexpr uint32_t kCode = 0x1000;
 constexpr uint32_t kData = 0x4000;
 constexpr uint32_t kHandlers = 0x0800; /* one BRA * per exception vector */
+constexpr uint32_t kLongHandlers = 0x8000;
 
 constexpr int kFlagC = 1, kFlagV = 2, kFlagZ = 4, kFlagN = 8, kFlagX = 16;
 
@@ -150,6 +151,19 @@ public:
 	}
 	/* MOVE #v,CCR */
 	BareMachine &setCCR(int v) { return op({0x44FC, static_cast<uint16_t>(v)}); }
+
+	/* What an exception handler runs, before it stops */
+	BareMachine &handler(int vector, std::initializer_list<uint16_t> words)
+	{
+		uint32_t addr = kLongHandlers + vector * 32;
+		long_(vector * 4, addr);
+		for (uint16_t w : words)
+		{
+			word_(addr, w);
+			addr += 2;
+		}
+		return *this;
+	}
 
 	/* Run from the start until the end of the program or an exception */
 	Result run()
@@ -800,7 +814,7 @@ TEST_CASE("cpu: a 68020 saves the address of the instruction that caused an exce
 	};
 	for (const auto &c : cases)
 	{
-		CAPTURE(c.name);
+		CAPTURE(std::string(c.name));
 		BareMachine m(true);
 		m.begin().setA(0, kData).setD(0, 5).setD(1, 0).setCCR(kFlagV);
 		const uint32_t instruction = kCode + 3 * 6 + 4;
@@ -857,6 +871,157 @@ TEST_CASE("cpu: RTE with an unknown frame format leaves it there, and reports it
 	CHECK(frame.format == 0);
 	CHECK(frame.pc == kCode + 6);
 	CHECK(m.longAt(kFrame + 2) == 0x00001234);
+}
+
+/* ── The master stack of the 68020 ────────────────────── */
+
+namespace
+{
+
+constexpr uint32_t kInterruptStack = 0x2000;
+constexpr uint32_t kMasterStack = 0x3000;
+constexpr uint16_t kMasterBit = 0x1000;
+
+/* MOVEC D0,MSP, then a MOVE to SR */
+BareMachine &setMaster(BareMachine &m, uint16_t sr)
+{
+	return m.setD(0, kMasterStack).op({0x4E7B, 0x0803, 0x46FC, sr});
+}
+
+} // namespace
+
+TEST_CASE("cpu: a TRAP stays on the master stack")
+{
+	BareMachine m(true);
+	/* TRAP #0 */
+	const Result r = setMaster(m.begin(), 0x3700).op({0x4E40}).run();
+	CHECK(r.exception == 32);
+	CHECK(r.a[7] == kMasterStack - 8);
+	CHECK((m68k_getSR_public() & kMasterBit) != 0);
+	CHECK(Frame68020(r.a[7]).sr == 0x3700);
+}
+
+TEST_CASE("cpu: an interrupt goes from the master stack to the interrupt stack, and RTE back")
+{
+	for (uint16_t sr : {0x3000, 0x1000}) /* supervisor, user */
+	{
+		CAPTURE(sr);
+		BareMachine m(true);
+		m.handler(25, {0x60FE});
+		setMaster(m.begin(), sr).op({0x4E71}).run();
+		const uint32_t end = m68k_getPC_public();
+		m.interrupt(1);
+		uint32_t d[8], a[8];
+		m68k_getRegs(d, a);
+		const uint32_t sp = a[7];
+		CHECK(sp == kInterruptStack - 8);
+		CHECK((m68k_getSR_public() & 0x3700) == 0x2100);
+
+		const Frame68020 copy(sp), master(kMasterStack - 8);
+		CHECK(master.format == 0);
+		CHECK((master.sr & 0xFF00) == sr);
+		CHECK(master.pc == end);
+		CHECK(copy.format == 1);
+		CHECK((copy.sr & 0xFF00) == (sr | 0x2000)); /* always the supervisor */
+		CHECK(copy.pc == end);
+		CHECK(copy.vectorOffset == 25 * 4);
+
+		/* RTE */
+		m.word_(kLongHandlers + 25 * 32, 0x4E73);
+		const Result r = m.interrupt(0);
+		CHECK(r.exception == 0);
+		CHECK((m68k_getSR_public() & 0xFF00) == sr);
+		if ((sr & 0x2000) != 0) CHECK(r.a[7] == kMasterStack);
+	}
+}
+
+/* ── Traces ───────────────────────────────────────────── */
+
+TEST_CASE("cpu: T0 traces only what changes the flow")
+{
+	constexpr int kTrace = 9;
+	const struct
+	{
+		const char *name;
+		std::initializer_list<uint16_t> code;
+		bool isTraced;
+	} cases[] = {
+		{"NOP", {0x4E71}, false},
+		{"MOVE.L #0,D3", {0x263C, 0, 0}, false},
+		{"BRA.S", {0x6002, 0x4E71}, true},
+		{"BRA.W", {0x6000, 0x0004, 0x4E71}, true},
+		{"BNE.S, taken", {0x6602, 0x4E71}, true},
+		{"BEQ.S, not taken", {0x6702, 0x4E71}, false},
+		{"DBF D0, not taken", {0x51C8, 0x0004, 0x4E71}, false},
+		{"DBF D1, taken", {0x51C9, 0x0004, 0x4E71}, true},
+		{"JMP (2,PC)", {0x4EFA, 0x0002}, true},
+		{"BSR.S", {0x6102, 0x4E71}, true},
+		{"ANDI #$FFFF,SR", {0x027C, 0xFFFF}, true},
+		{"ANDI #$FF,CCR", {0x023C, 0x00FF}, false},
+	};
+	for (const auto &c : cases)
+	{
+		CAPTURE(std::string(c.name));
+		BareMachine m(true);
+		/* MOVE #$6700,SR ; the instruction ; NOP ; STOP #$6700 */
+		const Result r = m.begin()
+							 .setD(0, 0)
+							 .setD(1, 1)
+							 .op({0x46FC, 0x6700})
+							 .op(c.code)
+							 .op({0x4E71, 0x4E72, 0x6700})
+							 .run();
+		CHECK(r.exception == (c.isTraced ? kTrace : 0));
+		if (c.isTraced) CHECK(Frame68020(r.a[7]).instruction == kCode + 16);
+	}
+}
+
+TEST_CASE("cpu: STOP with only T0 set does stop")
+{
+	BareMachine m(true);
+	/* MOVE #$6700,SR ; STOP #$6700 ; NOP */
+	CHECK(m.begin().op({0x46FC, 0x6700, 0x4E72, 0x6700, 0x4E71}).run().exception == -1);
+}
+
+TEST_CASE("cpu: a traced TRAP takes its exception, then the trace")
+{
+	for (bool is68020 : {false, true})
+	{
+		for (uint16_t sr : {0xA700, 0x6700})
+		{
+			if (!is68020 && sr == 0x6700) continue;
+			CAPTURE(is68020);
+			CAPTURE(sr);
+			BareMachine m(is68020);
+			/* MOVE #sr,SR ; TRAP #0 */
+			m.handler(32, {0x60FE});
+			const Result r = m.begin().op({0x46FC, sr, 0x4E40}).run();
+			CHECK(r.exception == 9);
+			/* The trace returns to the start of the handler, which returns after the TRAP */
+			const uint32_t traceFrame = is68020 ? 12 : 6, trapFrame = is68020 ? 8 : 6;
+			CHECK(r.a[7] == 0x2000 - traceFrame - trapFrame);
+			CHECK(get_vm_long(r.a[7] + 2) == kLongHandlers + 32 * 32);
+			CHECK(get_vm_long(r.a[7] + traceFrame + 2) == kCode + 6);
+			if (is68020) CHECK(Frame68020(r.a[7]).instruction == kCode + 4);
+		}
+	}
+}
+
+TEST_CASE("cpu: a traced instruction that isn't executed has no trace")
+{
+	for (bool is68020 : {false, true})
+	{
+		CAPTURE(is68020);
+		BareMachine m(is68020);
+		/* MOVE #$A700,SR ; ILLEGAL, or an A-line trap */
+		m.handler(4, {0x60FE}).handler(10, {0x60FE});
+		for (uint16_t opcode : {0x4AFC, 0xA000})
+		{
+			CAPTURE(opcode);
+			CHECK(m.begin().op({0x46FC, 0xA700, opcode}).run().exception == -1);
+			CHECK(m68k_getPC_public() == kLongHandlers + (opcode == 0x4AFC ? 4 : 10) * 32);
+		}
+	}
 }
 
 /* ── Address errors (CPU-9) ───────────────────────────── */

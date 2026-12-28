@@ -344,6 +344,10 @@ static bool s_cpuAccess = false;
 
 static uint32_t s_instructionPC = 0;
 
+/* The PC changed other than by going to the next instruction, or the status register
+   changed. For the trace of a 68020, T0. */
+static bool s_flowChanged = false;
+
 /* While one lives, memory is accessed for the host: any address will do */
 class HostAccess
 {
@@ -4036,6 +4040,7 @@ static inline void BranchBy(int32_t offset)
 
 	uint8_t *s = V_pc_p + offset;
 
+	s_flowChanged = true;
 	V_pc_p = s;
 
 	if (s >= V_pc_pHi || s < V_regs.pc_pLo) [[unlikely]]
@@ -4351,6 +4356,7 @@ static void m68k_setpc(uint32_t newpc)
 
 	CheckJump(newpc);
 
+	s_flowChanged = true;
 	V_pc_p = V_regs.pc_pLo + (newpc - V_regs.pc);
 	if (V_pc_p >= V_pc_pHi || V_pc_p < V_regs.pc_pLo) [[unlikely]]
 	{
@@ -4540,14 +4546,11 @@ static void m68k_setSR(uint16_t newsr)
 		SetExternalInterruptPending();
 	}
 
-	if (V_regs.t1 != 0)
+	if (V_regs.t1 != 0 || V_regs.t0 != 0)
 	{
 		NeedToGetOut();
 	}
-	else
-	{
-		/* V_regs.TracePending = false; */
-	}
+	s_flowChanged = true;
 
 	m68k_setCR(newsr);
 }
@@ -4606,6 +4609,34 @@ static void PushCoprocessorFrame(const CoprocessorFault &fault, int nr)
 	put_word(m68k_areg(7) -= 2, static_cast<uint16_t>(0x9000 + nr * 4));
 }
 
+static bool IsInterrupt(int nr)
+{
+	return nr >= 25 && nr <= 31;
+}
+
+/* The instruction was executed, and caused the exception: a trace comes after it. After the
+   others, such as an illegal instruction, there is none. */
+static bool IsInstructionTrap(int nr)
+{
+	return (nr >= 5 && nr <= 7) || (nr >= 32 && nr <= 47);
+}
+
+/*
+	After the frame of an interrupt on the master stack, a 68020 goes to the interrupt
+	stack, and puts a copy of the frame there. RTE uses it to come back.
+*/
+static void SwitchToInterruptStack(int nr, uint16_t savedSR)
+{
+	static constexpr uint16_t kSupervisor = 0x2000; /* always set in the copy */
+
+	V_regs.msp = m68k_areg(7);
+	V_regs.m = 0;
+	m68k_areg(7) = V_regs.isp;
+	put_word(m68k_areg(7) -= 2, 0x1000 + nr * 4);
+	put_long(m68k_areg(7) -= 4, m68k_getpc());
+	put_word(m68k_areg(7) -= 2, savedSR | kSupervisor);
+}
+
 static void ExceptionTo(uint32_t newpc, int nr)
 {
 	uint16_t saveSR = m68k_getSR();
@@ -4644,7 +4675,6 @@ static void ExceptionTo(uint32_t newpc, int nr)
 				put_word(m68k_areg(7), nr * 4);
 				break;
 		}
-		/* if V_regs.m should make throw away stack frame */
 	}
 	m68k_areg(7) -= 4;
 	put_long(m68k_areg(7), m68k_getpc());
@@ -4654,9 +4684,9 @@ static void ExceptionTo(uint32_t newpc, int nr)
 	if (s_cpuConfig->use68020)
 	{
 		V_regs.t0 = 0;
-		V_regs.m = 0;
+		if (V_regs.m != 0 && IsInterrupt(nr)) SwitchToInterruptStack(nr, saveSR);
 	}
-	V_regs.TracePending = false;
+	if (!IsInstructionTrap(nr)) V_regs.TracePending = false;
 	if ((newpc & 1) != 0 && s_cpuAccess) [[unlikely]]
 		throw AddressError{newpc, AddressError::Jump, false};
 	m68k_setpc(newpc);
@@ -6705,55 +6735,64 @@ static void DoCodeRte()
 	else
 	{
 		uint32_t NewPC;
-		uint32_t stackp = m68k_areg(7);
-		uint32_t NewSR = get_word(stackp);
-		stackp += 2;
-		NewPC = get_long(stackp);
-		stackp += 4;
-
-		if (s_cpuConfig->use68020)
+		uint32_t NewSR;
+		uint32_t stackp;
+		bool isCopy;
+		do
 		{
-			uint16_t format = get_word(stackp);
+			isCopy = false;
+			stackp = m68k_areg(7);
+			NewSR = get_word(stackp);
 			stackp += 2;
+			NewPC = get_long(stackp);
+			stackp += 4;
 
-			switch ((format >> 12) & 0x0F)
+			if (s_cpuConfig->use68020)
 			{
-				case 0:
-					/* ReportAbnormal("rte stack frame format 0"); */
-					break;
-				case 1:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_1,
-									   "rte stack frame format 1");
-					NewPC = m68k_getpc() - 2;
-					/* rerun instruction */
-					break;
-				case 2:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_2,
-									   "rte stack frame format 2");
-					stackp += 4;
-					break;
-				case 9: /* the FPU, in the middle of a store */
-					stackp += 12;
-					break;
-				case 10:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_10,
-									   "rte stack frame format 10");
-					stackp += 24;
-					break;
-				case 11:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_11,
-									   "rte stack frame format 11");
-					stackp += 84;
-					break;
-				default:
-					REPORT_ABNORMAL_ID(AbnormalID::kCPU_unknown_rte_stack_frame_format,
-									   "unknown rte stack frame format");
-					/* The frame stays there, for the handler */
-					m68k_setpc(s_instructionPC);
-					Exception(14);
-					return;
+				uint16_t format = get_word(stackp);
+				stackp += 2;
+
+				switch ((format >> 12) & 0x0F)
+				{
+					case 0:
+						/* ReportAbnormal("rte stack frame format 0"); */
+						break;
+					case 1:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_1,
+										   "rte stack frame format 1");
+						/* A copy: the real frame is on the stack that its SR selects */
+						m68k_areg(7) = stackp;
+						m68k_setSR(NewSR);
+						isCopy = true;
+						break;
+					case 2:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_2,
+										   "rte stack frame format 2");
+						stackp += 4;
+						break;
+					case 9: /* the FPU, in the middle of a store */
+						stackp += 12;
+						break;
+					case 10:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_10,
+										   "rte stack frame format 10");
+						stackp += 24;
+						break;
+					case 11:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_11,
+										   "rte stack frame format 11");
+						stackp += 84;
+						break;
+					default:
+						REPORT_ABNORMAL_ID(AbnormalID::kCPU_unknown_rte_stack_frame_format,
+										   "unknown rte stack frame format");
+						/* The frame stays there, for the handler */
+						m68k_setpc(s_instructionPC);
+						Exception(14);
+						return;
+				}
 			}
-		}
+		} while (isCopy);
 		m68k_areg(7) = stackp;
 		m68k_setSR(NewSR);
 		m68k_setpc(NewPC);
@@ -6996,6 +7035,7 @@ static void DoCodeStop()
 	else
 	{
 		m68k_setSR(nextiword_nm());
+		s_flowChanged = false; /* only T1 traces it, and then it doesn't stop */
 		m68k_setstopped();
 	}
 }
@@ -8770,11 +8810,14 @@ static bool RunSome()
 		DoCheckExternalInterruptPending();
 	}
 	if (V_regs.Stopped) return false;
-	if (V_regs.t1 != 0)
+	const bool isFlowTraced = V_regs.t1 == 0 && V_regs.t0 != 0;
+	if (V_regs.t1 != 0 || isFlowTraced)
 	{
-		do_trace();
+		s_flowChanged = false;
+		do_trace(); /* after one instruction */
 	}
 	m68k_go_MaxCycles();
+	if (isFlowTraced && !s_flowChanged) V_regs.TracePending = false;
 	return true;
 }
 
@@ -9022,11 +9065,8 @@ void m68k_reset()
 	m68k_areg(7) = get_long(0x00000000);
 
 	V_regs.s = 1;
-	if (s_cpuConfig->use68020)
-	{
-		V_regs.m = 0;
-		V_regs.t0 = 0;
-	}
+	V_regs.m = 0;
+	V_regs.t0 = 0;
 	if (s_cpuConfig->emFPU) ResetFPU();
 	V_regs.t1 = 0;
 	ZFLG = CFLG = NFLG = VFLG = 0;
