@@ -24,13 +24,18 @@ public:
 		None,
 		Cancelled,
 		Saved,
-		SavedToStart // the user wants to use it now
+		SavedToStart, // and the panel stays, to change it again after a try
+		ShowMac		  // that is on
 	};
 
 	// "isOn": it is the panel of a running Mac, which can't be renamed
 	explicit MachinePanel(MachineEdit edit, bool isOn = false) : edit_(std::move(edit)), isOn_(isOn) {}
 
 	Result draw(desk::Ui &ui, MachineTextures &textures, float scale, SDL_Window *window);
+	// In the launcher: what its Mac does now
+	void setMacState(bool isRunning, bool isStarting) { isRunning_ = isRunning, isStarting_ = isStarting; }
+	// Something that the user must know
+	void tell(desk::Ui &ui, const std::string &text) { say(ui, text); }
 	// A file or a folder dropped at this place of the window
 	void drop(desk::Ui &ui, const std::string &path, float x, float y);
 
@@ -94,6 +99,7 @@ private:
 
 	MachineEdit edit_;
 	bool isOn_;
+	bool isRunning_ = false, isStarting_ = false; // for the launcher
 	std::string savedPath_;
 	FileDialog dialog_;
 	Wanted wanted_ = Wanted::Nothing;

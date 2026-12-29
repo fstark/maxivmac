@@ -250,9 +250,9 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 	row("Screen", ScreenText(ScreenOf(entry)), "");
 	gap();
 	for (const MacDrive &drive : entry.drives)
-		row(&drive == &entry.drives.front() ? "Disks" : "", ImageName(drive.image), CapacityOf(entry, drive.image),
+		row(&drive == &entry.drives.front() ? "Floppies" : "", ImageName(drive.image), CapacityOf(entry, drive.image),
 			!drive.keepChanges && !machine.isTemplate); // a template says it once, below
-	if (entry.drives.empty()) row("Disks", "None", "");
+	if (entry.drives.empty()) row("Floppies", "None", "");
 	gap();
 	bool isFirst = true;
 	for (int id = 6; id >= 0; id--)

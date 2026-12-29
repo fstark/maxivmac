@@ -146,8 +146,8 @@ TEST_CASE("machine edit: an image goes where the Mac can use it")
 	CHECK_FALSE(edit.entry().scsi[2]);
 
 	MachineEdit old(Parsed(R"({ "model": "512Ke" })"));
-	CHECK(old.addImage(place.hardDisk.string()).empty());
-	CHECK(old.entry().drives.size() == 1);
+	CHECK(old.addImage(place.hardDisk.string()).contains("This Mac has no SCSI"));
+	CHECK(old.entry().drives.empty());
 }
 
 TEST_CASE("machine edit: the same disk twice")
@@ -202,6 +202,13 @@ TEST_CASE("machine edit: the startup disk")
 	edit.startFrom(1);
 	CHECK(edit.startup().drive == 0);
 	CHECK(edit.driveWarning(1).empty());
+
+	/* Each in its place */
+	MachineEdit other(Parsed(R"({ "model": "SE" })"));
+	CHECK(other.addDrive(place.startupDisk.string()).contains("Add it to a SCSI ID"));
+	CHECK(other.addScsi(1, Type::Disk, place.system.string()).contains("floppy drive"));
+	CHECK(other.entry().drives.empty());
+	CHECK_FALSE(other.hasDevices());
 }
 
 TEST_CASE("machine edit: warnings")
@@ -236,7 +243,7 @@ TEST_CASE("machine edit: drives and IDs")
 	CHECK(edit.freeId(0) == 6);
 	while (edit.entry().drives.size() < MachineEdit::kMostDrives)
 		CHECK(edit.addNewFloppy(819200).empty());
-	CHECK(edit.addImage(place.floppy.string()).starts_with("The six drives"));
+	CHECK(edit.addImage(place.floppy.string()).starts_with("The six floppy drives"));
 }
 
 TEST_CASE("machine edit: network")

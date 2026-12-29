@@ -2064,7 +2064,7 @@ t_panel() {
 		type Letters
 		wait 100
 		key Enter
-		click Add a disk
+		click Add a floppy
 		wait 100
 		click New empty floppy
 		wait 100
@@ -2238,7 +2238,7 @@ t_panel_running() {
 		wait 1000
 		action panel
 		wait 300
-		click Add a disk
+		click Add a floppy
 		wait 100
 		click New empty floppy
 		wait 100
@@ -2260,7 +2260,7 @@ t_panel_running() {
 }
 run panel_running t_panel_running
 
-# A disk that is there twice, a size of one's own, and "Save and start"
+# A disk that is there twice, a size of one's own, and "Save and start", twice from the same panel
 t_panel_start() {
 	begin panel_start short no-disk
 	mac="$T/user/macs/A.mac"
@@ -2300,9 +2300,22 @@ t_panel_start() {
 		wait 100
 		expect SCSI 6
 		click Save and start
-		wait 1000
-		expect Show
-		wait 4000
+		wait 1500
+		expect Show the Mac
+		absent Save and start
+		wait 3500
+		click Speed
+		wait 100
+		click 32×
+		key Escape
+		wait 100
+		click Save and start
+		wait 1500
+		expect Show the Mac
+		wait 3500
+		click Close
+		wait 200
+		expect Duplicate
 	EOF
 	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
 	RC=$?
@@ -2310,6 +2323,7 @@ t_panel_start() {
 	[ "$(grep -c '"keepChanges": false' "$mac/machine.json")" = 2 ] || fail "the disk isn't there twice, forgetting"
 	[ "$(wc -c <"$mac/disks/Hard disk.img")" -eq $((33 * 1024 * 1024)) ] || fail "the disk doesn't have 33 MB"
 	expect_file "$T/mac.png"
+	expect_out '"speed": "32x"' "$mac/machine.json"
 	cmp -s "$mac/system.hfs" "$DISK" || fail "the disk was changed"
 	end
 }

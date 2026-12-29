@@ -12,9 +12,9 @@ outlines what can be clicked.
 |---|---|
 | The monitor, or the text about the screen | The monitor and its colors. On a compact Mac, the size of its screen |
 | The Mac, or the text about it | The model and the memory |
-| A disk | Whether what the Mac writes is kept, and which disk it starts from |
-| **Saves** or **Forgets** on a disk | The same, in one click |
-| **Add a disk** | An image, or a new empty floppy that the Mac formats |
+| A floppy | Whether what the Mac writes is kept, and which one it starts from |
+| **Saves** or **Forgets** on a floppy or a hard disk | The same, in one click |
+| **Add a floppy** | An image, or a new empty floppy that the Mac formats |
 | A SCSI device | Its ID, its disc, and whether what the Mac writes is kept |
 | An empty SCSI ID | A hard disk, a new empty one, a CD-ROM drive, or a network card. An empty hard disk has from 5 to 2000 MB |
 | **Network** | One adapter, and the forwarded ports. It says what the Mac needs |
@@ -26,15 +26,19 @@ outlines what can be clicked.
   On an empty SCSI ID, it goes there. A folder becomes a shared folder.
 - **When one choice forces another,** a yellow note says so.
 - **An orange light** on a SCSI device means that something can go wrong. Click it to read what.
-- **A happy Mac** on a disk: the Mac starts from it. It is the first one in a drive with a System, or else the SCSI disk
-  with the highest ID that has a System and a driver. The disks in drives before it are ejected.
+- **Floppies and hard disks aren't the same.** A floppy is a volume without partitions, and goes in a floppy drive. A hard
+  disk has partitions, and goes on SCSI. The panel refuses one in the place of the other. An image such as `7.1.hfs` is a
+  **fat floppy**: a volume that is too large for a real floppy. Its icon has sides that bulge.
+- **A happy Mac**: the Mac starts from it. It is the first floppy with a System, or else the SCSI disk with the highest ID
+  that has a System and a driver. The floppies before it are ejected.
 - **"Saves"** on a disk: what the Mac writes to it is there the next time. **"Forgets"**: it is lost when you close the Mac.
   The launcher's card shows the disks that forget.
 - **The same image can be there twice** only if both forget. Otherwise the Mac would see one disk change under the other.
 - **Removing** a disk never deletes its file.
 - **An edit made in a text editor meanwhile stays,** except for what you changed in the panel too. A file with a mistake is
   never replaced: the panel says what to correct.
-- **Save and start** also starts the Mac. If it can't start, its card in the launcher says why.
+- **Save and start** also starts the Mac, and the panel stays: close the Mac, change something, and start it again. If it
+  can't start, the panel says why. While the Mac is on, the button shows it.
 - **Nothing is written before Save**, or before **Create** for a new Mac, not even its empty disks.
 - **Values written by hand** that the panel doesn't offer, such as 8 MB in a Plus, are shown and stay until you change them.
 
@@ -44,7 +48,7 @@ outlines what can be clicked.
 
 | At once | When you start it again |
 |---|---|
-| New disks, keeping changes on the disks in the drives, the speed | Everything else |
+| New floppies, keeping changes on those in the drives, the speed | Everything else |
 
 The panel shows the Mac as it is now. Saving therefore also saves the speed and the disk settings that you changed in the
 overlay.

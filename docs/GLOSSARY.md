@@ -255,6 +255,17 @@ Terms defined by Apple — hardware chips, Mac OS concepts, and system
 software vocabulary.  Litmus test: "you could find this in Inside
 Macintosh."
 
+### Floppy, Hard Disk
+
+A **floppy** is a volume without partitions, and goes in a floppy drive.  A
+**hard disk** has partitions and a driver, and goes on SCSI.  One can't take the
+place of the other.
+
+A **fat floppy** is a volume that is too large for a real floppy, such as
+`7.1.hfs`.  The emulator's floppy drives take it, SCSI doesn't.
+
+Avoid: disk, for either of them in the UI
+
 ### ADB (Apple Desktop Bus)
 
 Serial bus connecting keyboards, mice, and other input devices on

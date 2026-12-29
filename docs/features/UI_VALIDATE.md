@@ -36,9 +36,9 @@ Launch without arguments unless stated otherwise.
 | A17 | **Edit** a Mac that is on. | Its window comes to the front, with the panel beside it. The Mac keeps running. |
 | A18 | In that panel, add a disk and save. | The disk appears in the Mac. |
 | A19 | Click **Saves** on a disk. | It becomes an orange **Forgets**. No popup opens. |
-| A20 | Click **Save and start**. | The panel closes, and the Mac starts. |
+| A20 | Click **Save and start**. | The Mac starts, and the panel stays, with **Show the Mac**. Close the Mac: **Save and start** is back. |
 | A21 | Click a shared folder on the launcher's card. | It opens in the Finder. |
-| A22 | In the panel, click another disk with a System, then **Start from this disk**. | It becomes the first one, with the happy Mac. The Mac starts from it. |
+| A22 | In the panel, click another floppy with a System, then **Start from this floppy**. | It becomes the first one, with the happy Mac. The Mac starts from it. |
 
 ---
 

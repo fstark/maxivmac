@@ -18,7 +18,7 @@
 using namespace desk;
 
 static constexpr float kBarHeight = 74;
-static constexpr float kLeft = 28, kMacWidth = 430, kMacFloor = 392;
+static constexpr float kLeft = 28, kMacWidth = 430, kMacFloor = 382; // of the Mac on the desk
 static constexpr float kScsiX = 512, kScsiY = 122, kScsiWidth = 360;
 static constexpr float kDeviceHeight = 56, kEmptyHeight = 30, kScsiGap = 9;
 
@@ -85,15 +85,20 @@ void MachinePanel::drawTop(Ui &ui, SDL_Window *window, Result &result)
 		return isClicked;
 	};
 	const bool isNew = edit_.isNew();
-	const bool isToStart = !isOn_ && button(isNew ? "Create and start" : "Save and start", 134, true, problem.empty());
+	bool isToStart = false;
+	if (isRunning_ && button("Show the Mac", 134, true, true))
+		result = Result::ShowMac;
+	else if (!isRunning_ && !isOn_)
+		isToStart = button(isNew ? "Create and start" : "Save and start", 134, true, problem.empty() && !isStarting_);
 	const bool isToSave = button(isNew ? "Create" : "Save", 74, isOn_, problem.empty());
-	if (button("Cancel", 74, false, true)) result = Result::Cancelled;
+	const bool hasNothingToLose = !isNew && !edit_.isChanged();
+	if (button(hasNothingToLose ? "Close" : "Cancel", 74, false, true)) result = Result::Cancelled;
 	if (button("Show the file", 110, false, !isNew) && !UiScript::get().isActive())
 		OpenInTextEditor(MachineJsonPath(edit_.entry().filePath));
 
 	const float textWidth = x - kLeft;
-	const bool canRename = !isOn_ && !edit_.isPlainFile();
-	const bool hasLine = isOn_ || !problem.empty();
+	const bool canRename = !isOn_ && !isRunning_ && !isStarting_ && !edit_.isPlainFile();
+	const bool hasLine = isOn_ || isRunning_ || isStarting_ || !problem.empty();
 	const float nameY = hasLine ? 10 : 18;
 	if (canRename)
 		ui.textField("Name", {kLeft, nameY, textWidth, 38}, edit_.name, Font::Heading, false);
@@ -102,7 +107,12 @@ void MachinePanel::drawTop(Ui &ui, SDL_Window *window, Result &result)
 	if (!problem.empty())
 		ui.text(kLeft, 48, problem, Font::Small, kProblem, textWidth);
 	else if (isOn_)
-		ui.text(kLeft, 48, "It is on. New disks and the speed count at once, the rest when you start it again.", Font::Small, kQuiet, textWidth);
+		ui.text(kLeft, 48, "It is on. New floppies and the speed count at once, the rest when you start it again.", Font::Small, kQuiet, textWidth);
+
+	else if (isRunning_)
+		ui.text(kLeft, 48, "It is on. What you save counts when you start it again.", Font::Small, kQuiet, textWidth);
+	else if (isStarting_)
+		ui.text(kLeft, 48, "It is starting…", Font::Small, kQuiet, textWidth);
 
 	if (!isToSave && !isToStart) return;
 	const auto saved = edit_.save();
@@ -163,14 +173,14 @@ void MachinePanel::drawTexts(Ui &ui)
 	const ScreenSize size = ScreenOf(entry);
 	const bool hasColors = HasMonitor(entry.model) || size.depth > 0;
 	const std::string screen = hasColors ? ScreenText(size) : std::to_string(size.width) + " × " + std::to_string(size.height);
-	static constexpr float kGap = 26;
+	static constexpr float kGap = 26, kTextY = kMacFloor + 16;
 	const float macWidth = ui.widthOf(mac, Font::LabelBold), screenWidth = ui.widthOf(screen, Font::Label);
 	const float height = ui.lineHeight(Font::Label);
 	float x = kLeft + (kMacWidth - macWidth - kGap - screenWidth) / 2;
 	const auto link = [&](const std::string &text, Font font, float width, const char *name, const char *popup)
 	{
-		const Mouse mouse = ui.area(name, Rect{x, 412, width, height}.grown(4));
-		ui.text(x, 412, text, font, mouse.isOver ? kRing : kInk);
+		const Mouse mouse = ui.area(name, Rect{x, kTextY, width, height}.grown(4));
+		ui.text(x, kTextY, text, font, mouse.isOver ? kRing : kInk);
 		if (mouse.isClicked) open(ui, popup);
 		x += width + kGap;
 	};
@@ -206,26 +216,26 @@ Rect MachinePanel::driveRect(size_t index)
 void MachinePanel::drawDrives(Ui &ui)
 {
 	const size_t count = edit_.entry().drives.size();
+	ui.text(kLeft, 428, "Floppy drives", Font::BodyBold, kInk);
 	/* A file can have more than six: the emulator says so when it starts */
 	for (size_t i = 0; i < std::min(count, MachineEdit::kMostDrives); i++)
 		drawDrive(ui, i, driveRect(i));
 	if (count >= MachineEdit::kMostDrives) return;
 	const Rect add = driveRect(count);
 	ui.dashes(add, 6, kDashes);
-	ui.text(add.x, add.y + (add.h - ui.lineHeight(Font::Body)) / 2, "Add a disk", Font::Body, kInk, add.w, Align::Center);
-	thing(ui, "Add a disk", add, 6, "add disk");
+	ui.text(add.x, add.y + (add.h - ui.lineHeight(Font::Body)) / 2, "Add a floppy", Font::Body, kInk, add.w, Align::Center);
+	thing(ui, "Add a floppy", add, 6, "add floppy");
 }
 
 void MachinePanel::drawDrive(Ui &ui, size_t index, const Rect &rect)
 {
-	static constexpr uint64_t kMostOfFloppy = 2'000'000;
+	static constexpr float kFat = 3; // on each side
 	static constexpr float kIcon = 28, kTextX = 46;
 	const MacDrive drive = edit_.entry().drives[index];
 	const std::string file = ImageName(drive.image);
 	const uint64_t size = edit_.look(drive.image).size;
 	Box(ui.draw(), rect, kCase, kInk, 6);
-	const auto icon = size > 0 && size < kMostOfFloppy ? DrawFloppyIcon : DrawHardDiskIcon;
-	icon(ui.draw(), rect.x + 9, rect.y + (rect.h - kIcon) / 2);
+	DrawFloppyIcon(ui.draw(), rect.x + 6 + kFat, rect.y + (rect.h - kIcon) / 2, IsFatFloppy(size));
 	const float badgeX = rect.right() - kBadgeWidth - 8;
 	const bool isStartup = edit_.startup().drive == index;
 	if (isStartup) DrawHappyMacIcon(ui.draw(), rect.right() - 8 - kHappyMacWidth, rect.y + 3);
@@ -233,7 +243,7 @@ void MachinePanel::drawDrive(Ui &ui, size_t index, const Rect &rect)
 	ui.text(rect.x + kTextX, rect.y + 21, diskDetail(drive.image), Font::Small, size ? kQuiet : kProblem, badgeX - rect.x - kTextX - 4);
 	const bool isOverBadge = drawKeepBadge(ui, file, badgeX, rect.y + 20.5f, drive.keepChanges,
 										   [&](bool keeps) { return edit_.setDriveKeepsChanges(index, keeps); });
-	if (!isOverBadge) thing(ui, file.c_str(), rect, 6, "disk", static_cast<int>(index));
+	if (!isOverBadge) thing(ui, file.c_str(), rect, 6, "floppy", static_cast<int>(index));
 }
 
 /* ── SCSI ─────────────────────────────────────────────── */
@@ -336,7 +346,7 @@ void MachinePanel::drawCable(Ui &ui)
 		if (from)
 			ui.draw()->AddBezierCubic({x, *from}, {x - kLoop, *from}, {x - kLoop, y}, {x, y}, color, 5, 24);
 		else
-			ui.draw()->AddBezierCubic({mac - kUnder, 356}, {470, 356}, {440, y}, {x, y}, color, 5, 40);
+			ui.draw()->AddBezierCubic({mac - kUnder, kMacFloor - 36}, {470, kMacFloor - 36}, {440, y}, {x, y}, color, 5, 40);
 		from = scsiRect(id).y + kOut;
 	}
 }

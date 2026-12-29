@@ -66,20 +66,42 @@ void DrawSpeedIcon(ImDrawList *draw, float x, float y, float part)
 	draw->AddCircleFilled(center, 2.8f, kInk);
 }
 
-/* 28 × 28 */
-void DrawFloppyIcon(ImDrawList *draw, float x, float y)
+/* 28 × 28.  A fat one, with far more in it than a real floppy, has sides that bulge: 36 × 28. */
+void DrawFloppyIcon(ImDrawList *draw, float x, float y, bool isFat)
 {
-	const ImVec2 outline[] = {{x + 1, y + 1}, {x + 23, y + 1}, {x + 27, y + 5}, {x + 27, y + 27}, {x + 1, y + 27}};
-	constexpr int kPoints = sizeof(outline) / sizeof(outline[0]);
-	draw->AddConvexPolyFilled(outline, kPoints, Rgb(0x6f8fb8));
-	draw->AddRectFilled({x + 7, y + 1}, {x + 20, y + 10}, kCaseLow);
-	draw->AddRect({x + 7, y + 1}, {x + 20, y + 10}, kInk, 0, 0, 1.2f);
+	const float bulge = isFat ? 5.5f : 0, left = x + 1, right = x + 27, top = y + 1, bottom = y + 27;
+	const auto outline = [&]
+	{
+		draw->PathLineTo({left, top});
+		draw->PathLineTo({right - 4, top});
+		draw->PathLineTo({right, top + 4});
+		draw->PathBezierCubicCurveTo({right + bulge, top + 9}, {right + bulge, bottom - 5}, {right, bottom}, 16);
+		draw->PathLineTo({left, bottom});
+		draw->PathBezierCubicCurveTo({left - bulge, bottom - 5}, {left - bulge, top + 5}, {left, top}, 16);
+	};
+	/* The label bulges with it */
+	const auto label = [&]
+	{
+		const float swell = bulge * 0.7f;
+		draw->PathLineTo({x + 5, y + 14});
+		draw->PathLineTo({x + 23, y + 14});
+		draw->PathBezierCubicCurveTo({x + 23 + swell, y + 18}, {x + 23 + swell, y + 23}, {x + 23, bottom}, 12);
+		draw->PathLineTo({x + 5, bottom});
+		draw->PathBezierCubicCurveTo({x + 5 - swell, y + 23}, {x + 5 - swell, y + 18}, {x + 5, y + 14}, 12);
+	};
+	outline();
+	draw->PathFillConvex(Rgb(0x6f8fb8));
+	draw->AddRectFilled({x + 7, top}, {x + 20, y + 10}, kCaseLow);
+	draw->AddRect({x + 7, top}, {x + 20, y + 10}, kInk, 0, 0, 1.2f);
 	draw->AddRectFilled({x + 15, y + 3}, {x + 18, y + 8}, kInk);
-	draw->AddRectFilled({x + 5, y + 14}, {x + 23, y + 27}, kWhite);
-	draw->AddRect({x + 5, y + 14}, {x + 23, y + 27}, kInk, 0, 0, 1.2f);
+	label();
+	draw->PathFillConvex(kWhite);
+	label();
+	draw->PathStroke(kInk, ImDrawFlags_Closed, 1.2f);
 	draw->AddLine({x + 8, y + 18.5f}, {x + 20, y + 18.5f}, kCaseLine);
 	draw->AddLine({x + 8, y + 22.5f}, {x + 20, y + 22.5f}, kCaseLine);
-	draw->AddPolyline(outline, kPoints, kInk, ImDrawFlags_Closed, kStroke);
+	outline();
+	draw->PathStroke(kInk, ImDrawFlags_Closed, kStroke);
 }
 
 /* 28 × 28: open, with its platter, and the arm with the head */

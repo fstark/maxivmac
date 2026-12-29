@@ -305,7 +305,7 @@ std::string MachineEdit::setScsiKeepsChanges(int id, bool keeps)
 std::string MachineEdit::whyNotInADrive(const std::string &path) const
 {
 	if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
-	if (entry_.drives.size() >= kMostDrives) return "The six drives of this Mac have a disk.";
+	if (entry_.drives.size() >= kMostDrives) return "The six floppy drives of this Mac are full.";
 	if (look(path).size == 0) return Quoted(path) + " is empty, or can't be read.";
 	return {};
 }
@@ -323,6 +323,9 @@ std::string MachineEdit::whyNotADisc(const std::string &path) const
 std::string MachineEdit::addDrive(const std::string &path)
 {
 	if (std::string problem = whyNotInADrive(path); !problem.empty()) return problem;
+	if (look(path).kind == ImageKind::HardDisk)
+		return Quoted(path) + " is a hard disk, with partitions, so a floppy drive can't read it. " +
+			   (hasScsi() ? "Add it to a SCSI ID." : "This Mac has no SCSI.");
 	const bool isTwice = usesOf(path) > 0;
 	entry_.drives.push_back({portable(path), !isTwice});
 	if (look(path).kind == ImageKind::Unknown)
@@ -372,7 +375,7 @@ std::string MachineEdit::nameNewImage(const std::string &base) const
 
 std::string MachineEdit::addNewFloppy(uint64_t size)
 {
-	if (entry_.drives.size() >= kMostDrives) return "The six drives of this Mac have a disk.";
+	if (entry_.drives.size() >= kMostDrives) return "The six floppy drives of this Mac are full.";
 	const std::string image = nameNewImage("Floppy");
 	newImages_[image] = size;
 	entry_.drives.push_back({image, true});
@@ -431,7 +434,7 @@ std::string MachineEdit::addScsi(int id, MacScsiDevice::Type type, const std::st
 	{
 		const ImageKind kind = look(path).kind;
 		if (kind == ImageKind::Volume || kind == ImageKind::BlankFloppy)
-			return Quoted(path) + " has no partitions and no driver, so it can't be a SCSI disk. It goes in a drive.";
+			return Quoted(path) + " has no partitions and no driver, so it can't be a hard disk. It goes in a floppy drive.";
 		if (kind != ImageKind::HardDisk && kind != ImageKind::BlankDisk)
 			return Quoted(path) + " doesn't look like the hard disk of a Mac.";
 	}
@@ -509,8 +512,8 @@ std::string MachineEdit::driveWarning(size_t index) const
 {
 	const Startup from = startup();
 	if (!from.scsi && (!from.drive || index >= *from.drive)) return {};
-	return "This Mac can't start from this disk, so it ejects it when it starts. Insert it again once the Mac is on" +
-		   std::string(from.drive ? ", or put it after the startup disk." : ".");
+	return "This Mac can't start from this floppy, so it ejects it when it starts. Insert it again once the Mac is on" +
+		   std::string(from.drive ? ", or put it after the one it starts from." : ".");
 }
 
 /* ── Network and folders ──────────────────────────────── */

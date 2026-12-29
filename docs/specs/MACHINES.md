@@ -89,15 +89,15 @@ raw file.
 
 It is in the same window as the launcher, at the same size. **Edit** moves the Mac from its shelf to the desk, and
 what is plugged into it appears around it. **Save** and **Cancel** put it back, and **Save and start**
-starts it.
+starts it, but stays, to change it again after a try.
 
 | You click | You can change |
 |---|---|
 | **The name** | The name |
 | **The monitor**, or the text about the screen | The monitor, from a list of real ones, and the number of colors. "Another size…" takes any |
 | **The Mac**, or the text about it | The model and the memory |
-| **A disk** | Keep what the Mac writes, start from this disk, show it in the Finder, remove it |
-| **Add a disk** | An image, or a new empty one |
+| **A floppy** | Keep what the Mac writes, start from this floppy, show it in the Finder, remove it |
+| **Add a floppy** | An image, or a new empty one |
 | **A SCSI device** | Its ID, and its own settings. The IDs already taken are grayed out |
 | **An empty SCSI ID** | What to add there: a hard disk, a new empty one, a CD-ROM drive, a network card |
 | **Network** | One adapter, or none, and the forwarded ports |

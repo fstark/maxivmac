@@ -52,6 +52,12 @@ enum class NetworkChoice
 
 /* ── The machine that is edited ───────────────────────── */
 
+// A volume that is too large for a real floppy, although only the floppy drives take it
+constexpr bool IsFatFloppy(uint64_t size)
+{
+	return size > 1'500'000;
+}
+
 class MachineEdit
 {
 public:
