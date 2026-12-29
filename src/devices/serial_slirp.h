@@ -22,7 +22,7 @@ public:
 	void txByte(uint8_t byte) override;
 	bool rxReady() override;
 	uint8_t rxByte() override;
-	void poll() override { network_.poll(); }
+	void poll() override; /* once a tick */
 	const char *name() const override { return "slip"; }
 
 	EthernetAddress address() const override { return address_; }
@@ -39,5 +39,9 @@ private:
 	EthernetAddress address_;
 	InternetAddress ip_{};			/* the one the Mac uses, once it has sent something */
 	slip::Decoder decoder_;			/* guest TX: decode SLIP -> IP */
-	std::queue<uint8_t> txToGuest_; /* guest RX: SLIP-encoded queue */
+	/* Guest RX, SLIP-encoded.  A packet is ready 1 to 2 ticks after it came: MacTCP misses the
+	   answers that come before the end of the call that sent the question, and a real line is
+	   slower than that. */
+	std::vector<uint8_t> justCame_, arriving_;
+	std::queue<uint8_t> txToGuest_;
 };

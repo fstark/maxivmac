@@ -72,11 +72,12 @@ window follows.
 
 ---
 
-### SLIP networking
+### Networking
 
-Connect the emulated Mac to the host's internet over a virtual serial port
-using MacTCP 2.0.6 and built-in SLIP.  Runs Netscape 2.0, FTP, Telnet, and
-anything else that speaks MacTCP — on System 6.0.8 and a Mac Plus.
+Connect the emulated Mac to the host's internet with MacTCP: over a virtual
+serial port with InterSLIP, or through [Ethernet](docs/features/ETHERNET.md).
+MacTCP works from a Mac Plus with System 6.0.8 up.  Netscape 2.01 needs a
+Mac II: it doesn't run on a 68000.
 
 ```sh
 maxivmac --serial-a=slip --net-redir=tcp:8080:10.0.2.15:80 disk.img

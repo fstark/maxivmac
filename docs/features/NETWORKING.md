@@ -37,9 +37,9 @@ They can be used together, on one network. That, and where this is going: [ETHER
 
 | Era | Stack | Minimum System | Link Layers | Notes |
 |-----|-------|----------------|-------------|-------|
-| 1988–1994 | **MacTCP 1.x–2.0.6** | System 6.0.4, 68000+ (1 MB RAM) | SLIP, Ethernet | Apple's first TCP/IP. SLIP over serial built-in. |
+| 1988–1994 | **MacTCP 1.x–2.0.6** | System 6.0.4, 68000+ (1 MB RAM) | LocalTalk, Ethernet | Apple's first TCP/IP. SLIP needs an extension, such as InterSLIP. |
 | 1991–1994 | **MacPPP 2.0.1** / **InterSLIP 1.0** | System 6.0.4+ | PPP/SLIP over serial | Third-party serial link drivers that work with MacTCP. |
-| 1994 | **MacTCP 2.0.6** | System 6.0.4+ | SLIP, Ethernet | Final MacTCP. Free with System 7.5. |
+| 1994 | **MacTCP 2.0.6** | System 6.0.4+ | LocalTalk, Ethernet | Final MacTCP. Free with System 7.5. |
 | 1995+ | **Open Transport 1.0+** | System 7.5.2, 68030+ (5 MB) | Ethernet, PPP, SLIP | Replaced MacTCP. Much heavier. Needs 68030 minimum. |
 | 1997+ | **FreePPP 2.6** | System 7.1+ | PPP over serial | Popular free PPP, but post–System 7. |
 
@@ -48,11 +48,10 @@ They can be used together, on one network. That, and where this is going: [ETHER
 **MacTCP 2.0.6 + SLIP over the modem port, running on System 6.0.8.**
 
 This is the lightest stack that works. It runs on a Mac Plus (68000, 1 MB RAM).
-MacTCP handles IP, TCP, UDP, and DNS. SLIP is built into MacTCP's control panel
-— no extra INIT or extension required. The user selects "Serial Line (SLIP)"
-as the connection method and points it at the modem or printer port.
+MacTCP handles IP, TCP, UDP, and DNS. It has no SLIP of its own: that comes from
+**InterSLIP**, a free extension that adds its icon to MacTCP's control panel.
 
-PPP is heavier (requires MacPPP INIT) and adds complexity for no benefit
+PPP is heavier and adds complexity for no benefit
 inside an emulator where the serial link is lossless.
 
 ### Why Not AppleTalk / EtherTalk?
@@ -82,7 +81,7 @@ supports (Plus through II) and requires zero new hardware emulation.
 |---|------|-----|
 | **Spec** | RFC 1055, 6 paragraphs | RFC 1661 + RFC 1662 + LCP + IPCP + PAP/CHAP |
 | **Code** | ~30 lines (frame/deframe) | ~2,000+ lines (state machine, negotiation) |
-| **Guest software** | Built into MacTCP control panel | Requires separate MacPPP/FreePPP INIT |
+| **Guest software** | InterSLIP | MacPPP or FreePPP |
 | **Error detection** | None (not needed on a virtual link) | CRC-16 (unnecessary overhead here) |
 | **IP config** | Static (fine — we control both ends) | IPCP negotiation |
 
@@ -95,24 +94,33 @@ link inside an emulator, SLIP is the correct choice.
 
 ### Software to Install in the Emulated Mac
 
-1. **System 6.0.8** (or System 7.x — any version works)
-2. **MacTCP 2.0.6** control panel
-   - Freely distributable with System 7.5; also available standalone.
-   - Place in the `System Folder` (System 6) or `Control Panels` (System 7).
-3. No other networking software required.
+MacTCP 2.0.6 and InterSLIP 1.0.2d2, both on `tools/network.dsk` of
+[maxivmac-disks](https://github.com/fstark/maxivmac-disks):
 
-### MacTCP Configuration
+| File | System 6 | System 7 |
+|---|---|---|
+| MacTCP | System Folder | Control Panels |
+| InterSLIP | System Folder | Extensions |
+| InterSLIP Setup | Anywhere | Anywhere |
 
-1. Open the **MacTCP** control panel.
-2. Click the **serial port icon** (modem port or printer port).
-3. Click **More...** to open the detailed configuration dialog:
-   - **Obtain Address:** Manually
-   - **IP Address:** `10.0.2.15` (matches libslirp default)
-   - **Subnet Mask:** `255.255.255.0` (Class C)
-   - **Gateway Address:** `10.0.2.2` (libslirp gateway)
-   - **Domain Name Server:** `10.0.2.3` (libslirp DNS forwarder)
-4. Select **SLIP** as the connection method (not "EtherTalk" or "LocalTalk").
-5. Close and restart.
+### Configuration
+
+1. On a Plus, SE or Classic with System 6, make AppleTalk *Active* in the Chooser first. See
+   "What goes wrong" below.
+2. Open the **MacTCP** control panel, choose **InterSLIP**, close it and restart. The addresses
+   come from InterSLIP.
+3. Open **InterSLIP Setup**, choose *New* in the File menu, and name the connection. Double-click
+   it, and enter the IP address `10.0.2.15` and the name server `10.0.2.3`. The rest is right.
+4. Click *Connect*.
+
+### What goes wrong
+
+| When | What happens | Why |
+|---|---|---|
+| Plus, 6.0.8, AppleTalk inactive | "Address error" when MacTCP's panel closes after a change | A bug of MacTCP: it reads through a global of AppleTalk (`$2D8`), which is -1 when AppleTalk is off, so at an odd address. A real Plus should do the same |
+| 6.0.8 | "InterSLIP is not running" | The System's memory is full, at 256 KB, and System 6 doesn't extend it. The size is in the boot blocks of the disk, a long at `$86`: 384 KB (`$60000`) is enough. System 7 is fine |
+
+The test `test/net/ping.py` does all this by itself: see [test/README.md](../../test/README.md).
 
 ### Guest Applications for Testing
 

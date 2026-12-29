@@ -169,10 +169,16 @@ void SlirpBackend::onFrame(std::span<const uint8_t> frame)
 	size_t ipLen = len - ETH_HLEN;
 
 	SLP_LOG("rx packet: %zu eth -> %zu IP bytes -> SLIP encode", len, ipLen);
-	std::vector<uint8_t> framed;
-	slip::encode(ip, ipLen, framed);
-	for (uint8_t b : framed)
-		txToGuest_.push(b);
+	slip::encode(ip, ipLen, justCame_);
+}
+
+void SlirpBackend::poll()
+{
+	for (const uint8_t byte : arriving_)
+		txToGuest_.push(byte);
+	arriving_.clear();
+	arriving_.swap(justCame_);
+	network_.poll();
 }
 
 bool SlirpBackend::rxReady()

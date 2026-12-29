@@ -82,6 +82,9 @@ bytes are right too.
 | Plus or SE, 6.0.8, EtherTalk chosen | "Address error" at each restart | A bug of Dayna's driver: it reads through a global that isn't set yet while the Mac starts. [A real SE](https://tinkerdifferent.com/threads/bluescsi-v2-daynaport-wifi.2857/page-8) with the same software crashes at each start too. 7.0.1 is fine |
 | Plus or SE, 6.0.8, MacTCP already loaded | "Could not switch to EtherTalk" | There isn't enough memory for both. 7.0.1 is fine |
 
+A new System 6 on a Plus has one more trap, in MacTCP itself: see
+[NETWORKING.md](NETWORKING.md#what-goes-wrong).
+
 ### Two adapters in one Mac
 
 MacTCP uses one at a time, the one chosen in its control panel:
@@ -105,6 +108,18 @@ thousands of pings of MacTCP Ping:
 | SE | 10.2 ms | 10.5 ms |
 
 It is `DaynaPort::kDelay`, 12 ms of the Mac's CPU time. The speeds are the same with 10 or 15 ms.
+
+The other two adapters need a delay for the same reason. Answers lost in 1000 pings:
+
+| Mac | Our driver, 1 to 2 ms | 2 to 3 ms | 3 to 4 ms | 5 to 6 ms (now) | SLIP, up to 1 tick | 1 to 2 ticks (now) |
+|---|---|---|---|---|---|---|
+| Mac II | 1 | 0 | 0 | 0 | 44 | 0 |
+| Plus | 110 | 2 | 0 | 0 | 124 | 0 |
+| SE | 105 | 0 | 0 | 0 | | |
+
+The longer delays don't slow transfers down. A page in Netscape 2.01, on a Mac II with 7.1: 20 KB/s
+with our driver (19 before) and 1.4 KB/s with SLIP (the same before). With our driver, Netscape is
+the limit: it gets 16 KB/s through the DaynaPORT, and 3 KB/s when it has text to lay out.
 
 ---
 

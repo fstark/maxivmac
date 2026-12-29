@@ -9,6 +9,7 @@
 #include "devices/network.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -47,9 +48,14 @@ constexpr size_t kMaxWaiting = 32;
 
 using Frame = std::vector<uint8_t>;
 
-std::deque<Frame> s_sent;	  // arrived since the last EthernetPoll()
-std::deque<Frame> s_arriving; // for the next one
-std::deque<Frame> s_waiting;  // for the guest
+/* A frame takes 5 to 6 ms to arrive: 6 calls of EthernetPoll().  libslirp may answer while the
+   guest sends.  No network is that fast, and MacTCP misses the answers that come before the end
+   of its call.  In 1000 pings, a Plus missed 110 with a delay of 2 calls, 2 with 3, and none
+   with 4. */
+constexpr size_t kDelay = 6;
+
+std::array<std::deque<Frame>, kDelay> s_arriving; // the first ones at the next EthernetPoll()
+std::deque<Frame> s_waiting;					  // for the guest
 Frame s_current;
 size_t s_pos = 0;
 bool s_interrupts = false;
@@ -68,10 +74,7 @@ public:
 		if (frame.size() < kHeader || frame.size() > kMaxFrame) return;
 		Frame f(frame.begin(), frame.end());
 		f.resize(std::max(f.size(), kMinFrame));
-		/* libslirp may answer while the guest sends.  No network is that fast, and
-		   MacTCP misses answers that come before the end of its call.  They take
-		   1 to 2 ms: two calls of EthernetPoll(). */
-		s_sent.push_back(std::move(f));
+		s_arriving.back().push_back(std::move(f));
 	}
 
 private:
@@ -158,8 +161,7 @@ bool EthernetStart()
 
 void EthernetReset()
 {
-	s_sent.clear();
-	s_arriving.clear();
+	for (auto &frames : s_arriving) frames.clear();
 	s_waiting.clear();
 	s_current.clear();
 	s_pos = 0;
@@ -169,18 +171,19 @@ void EthernetReset()
 void EthernetPoll()
 {
 	if (!s_adapter) return;
-	for (; !s_arriving.empty(); s_arriving.pop_front())
+	for (Frame &frame : s_arriving.front())
 	{
-		const size_t len = s_arriving.front().size();
+		const size_t len = frame.size();
 		if (s_waiting.size() >= kMaxWaiting)
 		{
 			NET_LOG("ethernet: %zu bytes dropped, the guest is late", len);
 			continue;
 		}
 		NET_LOG("ethernet: %zu bytes for the guest", len);
-		s_waiting.push_back(std::move(s_arriving.front()));
+		s_waiting.push_back(std::move(frame));
 	}
-	s_arriving.swap(s_sent);
+	s_arriving.front().clear();
+	std::ranges::rotate(s_arriving, s_arriving.begin() + 1);
 	TheNetwork().poll();
 	VIAorSCCinterruptChngNtfy();
 }

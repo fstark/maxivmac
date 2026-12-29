@@ -146,7 +146,8 @@ Both sides added Ethernet over libslirp, without knowing about each other.
 
 **Same discovery on both sides:** MacTCP misses an answer that arrives before the call that
 sent the question ends. They hold frames for 10 ms (`--eth-latency`) and measured that
-4 ms was not enough. We hold them 1 to 2 ms, which works with our interrupt.
+4 ms was not enough. We held them 1 to 2 ms, which lost one
+answer in ten on a Plus: it is 5 to 6 ms now.
 
 **Our driver stays the simple choice.** Theirs matters in two cases: EtherTalk, and
 preparing a disk for a real Mac, which is the need of Beatrix in
