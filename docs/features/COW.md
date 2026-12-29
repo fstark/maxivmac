@@ -66,6 +66,11 @@ later and those made by the Mac included. It wins over the `.mac` file.
 | The emulator quits, Mac still running | Flush, as if the plug was pulled | Discard |
 | The emulator crashes or is killed | Flush at the next mount | Delete at the next start |
 
+**Pulling the plug can break a disk,** as on a real Mac. The first time that the Control Panel of 6.0.8 opens, it adds to
+the System file, and the Mac keeps its new length in memory until it shuts down. Quit before that, and the disk shows a
+"?" on every model. After one proper Shut Down, it doesn't happen again. Seen with `extras/disks/6.0.8.hfs` on a Plus: all
+the blocks that the Mac wrote were in the image.
+
 **Restart:** a Mac ejects all its disks to restart, and `PutBackEjectedDisks()`
 puts the hard disks back. An eject alone therefore can't mean "discard".
 A discard disk keeps its changes until that Mac is closed, even if the user ejects it and
