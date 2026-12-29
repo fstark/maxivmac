@@ -16,6 +16,9 @@ INIT="maxivmac INIT"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-launch.XXXXXX")"
 if [ "${KEEP:-0}" = 1 ]; then echo "Work directory: $WORK"; else trap 'rm -rf "$WORK"' EXIT; fi
 
+# hfsutils keeps its state in $HOME: only its own processes get another one
+hfs() { HOME="$WORK" "$@"; }
+
 # Test disks with the INIT.
 cp "$INIT_DIR/$INIT" "$INIT_DIR/._$INIT" "$WORK/"
 cp "$TESTS/608.hfs" "$TESTS/701.hfs" "$WORK/"
@@ -23,10 +26,10 @@ cp "$TESTS/608.hfs" "$TESTS/701.hfs" "$WORK/"
 	cd "$WORK"
 	"$ROOT/bld/macos/ad2bin" "$INIT" >/dev/null
 	for disk in 608 701; do
-		hmount $disk.hfs >/dev/null
-		hcopy -m "$INIT.bin" ":System Folder:$INIT"
-		hcopy -m ":TeachText" $disk.bin
-		humount
+		hfs hmount $disk.hfs >/dev/null
+		hfs hcopy -m "$INIT.bin" ":System Folder:$INIT"
+		hfs hcopy -m ":TeachText" $disk.bin
+		hfs humount
 	done
 )
 

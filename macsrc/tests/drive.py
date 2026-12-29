@@ -11,7 +11,7 @@ Each Mac boots once, then goes back to a checkpoint before each test.  Tests che
 the files on the host, or the text on the Mac's screen.  A System whose
 disk is missing is skipped: 7.1 is extras/disks/7.1.hfs, 7.5.3 data/disks/ii-753.hfs.
 """
-import argparse, re, shutil, subprocess, sys, tempfile, threading, time
+import argparse, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -49,9 +49,10 @@ def make_disk(system, init_dir, work):
     subprocess.run(['cp', '-c', disk, out], check=True)
     for name in (INIT, '._' + INIT):
         shutil.copy(init_dir / name, files)
+    env = dict(os.environ, HOME=str(files))  # for these processes only: hfsutils keeps its state there
 
     def run(*args, check=True):
-        subprocess.run(args, cwd=files, check=check, stdout=subprocess.DEVNULL,
+        subprocess.run(args, cwd=files, env=env, check=check, stdout=subprocess.DEVNULL,
                        stderr=None if check else subprocess.DEVNULL)
     run(ROOT / 'bld/macos/ad2bin', INIT)
     run('hmount', out)

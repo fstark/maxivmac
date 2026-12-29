@@ -15,15 +15,18 @@ INIT="maxivmac INIT"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-clipboard.XXXXXX")"
 if [ "${KEEP:-0}" = 1 ]; then echo "Work directory: $WORK"; else trap 'rm -rf "$WORK"' EXIT; fi
 
+# hfsutils keeps its state in $HOME: only its own processes get another one
+hfs() { HOME="$WORK" "$@"; }
+
 # A test disk with the INIT.
 cp "$INIT_DIR/$INIT" "$INIT_DIR/._$INIT" "$WORK/"
 cp "$TESTS/608.hfs" "$WORK/608.hfs"
 (
 	cd "$WORK"
 	"$ROOT/bld/macos/ad2bin" "$INIT" >/dev/null
-	hmount 608.hfs >/dev/null
-	hcopy -m "$INIT.bin" ":System Folder:$INIT"
-	humount
+	hfs hmount 608.hfs >/dev/null
+	hfs hcopy -m "$INIT.bin" ":System Folder:$INIT"
+	hfs humount
 )
 
 # start NAME MODEL SCRIPT SED: run a script in the background, in $WORK/NAME
