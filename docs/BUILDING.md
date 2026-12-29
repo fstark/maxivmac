@@ -72,8 +72,7 @@ string as the build number.
 `cmake --install <build-dir> --prefix <dir>` produces `maxivmac.app` on
 macOS (with `data/` in `Contents/Resources`), or `bin/maxivmac` and
 `share/maxivmac/data` elsewhere.  It installs the templates
-in `dist/templates`, each with its System disk, not the development
-machines of `data/macs`.
+in `dist/templates`, each with its System disk.
 
 An installed maxivmac never writes to the disks it ships.  What the Mac
 writes to a template is forgotten when it is closed.  To keep it, make

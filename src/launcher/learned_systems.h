@@ -8,7 +8,7 @@
 
 	Stored in <UserDataDir>/learned-systems.txt, one line per .mac file:
 	"<BCD version, 4 hex digits> <absolute .mac path>", e.g.
-	"0608 /Users/me/maxivmac/data/macs/plus-608.mac".
+	"0608 /Users/me/Macs/Plus.mac".
 */
 
 #pragma once

@@ -234,18 +234,15 @@ TEST_CASE("NeedsFixedClock: only for runs that must be repeatable, or don't foll
 	CHECK(NeedsFixedClock(lc));
 }
 
-TEST_CASE("ScanMacDirectory: scans data/macs")
+TEST_CASE("ScanMacDirectory: scans dist/templates")
 {
-	// Uses the real data/macs/ directory from the repo
-	if (!fs::is_directory("data/macs"))
+	if (!fs::is_directory("dist/templates"))
 	{
-		MESSAGE("Skipping: data/macs not found (run from repo root)");
+		MESSAGE("Skipping: dist/templates not found (run from repo root)");
 		return;
 	}
-	auto entries = ScanMacDirectory("data/macs");
-	CHECK(entries.size() >= 2);
-	for (const auto &shipped : ScanMacDirectory("dist/templates"))
-		entries.push_back(shipped);
+	const auto entries = ScanMacDirectory("dist/templates");
+	CHECK(entries.size() == 2);
 	for (const auto &e : entries)
 	{
 		CAPTURE(e.filePath);
@@ -328,7 +325,7 @@ TEST_CASE("ValidateMacEntry: a screen the Mac can't have")
 
 TEST_CASE("The screens of the shipped machines are possible")
 {
-	for (const MacFileEntry &e : ScanMacDirectory("data/macs"))
+	for (const MacFileEntry &e : ScanMacDirectory("dist/templates"))
 	{
 		CAPTURE(e.filePath);
 		CHECK(ScreenWidthProblem(e.model, e.screenW).empty());

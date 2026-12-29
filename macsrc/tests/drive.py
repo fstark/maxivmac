@@ -6,16 +6,17 @@ Usage: macsrc/tests/drive.py [--init DIR] [--mac TEXT] [--only NAME[,NAME...]] [
   --mac   only the Macs whose name contains TEXT, such as MacII or 701
   --only  only these tests
 
-Takes about 3 minutes.  Needs hfsutils, bld/macos/maxivmac and bld/macos/ad2bin.
+Takes about 4 minutes.  Needs hfsutils, bld/macos/maxivmac and bld/macos/ad2bin.
 Each Mac boots once, then goes back to a checkpoint before each test.  Tests check
 the files on the host, or the text on the Mac's screen.  A System whose
-disk is missing is skipped: 7.1 is extras/disks/7.1.hfs, 7.5.3 data/disks/ii-753.hfs.
+disk is missing is skipped: 7.5.3 is in the maxivmac-disks repo.
 """
 import argparse, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent.parent
+DISKS = Path.home() / 'Development/maxivmac-disks'
 EMU = ROOT / 'bld/macos/maxivmac'
 INIT = 'maxivmac INIT'
 BINARY = bytes(range(256)) * 20
@@ -27,7 +28,7 @@ SYSTEMS = {
     '608': (TESTS / '608.hfs', 'Macintosh', ':System Folder:', 'TeachText'),
     '701': (TESTS / '701.hfs', 'Macintosh', ':System Folder:', 'TeachText'),
     '710': (ROOT / 'extras/disks/7.1.hfs', 'Macintosh', ':System Folder:Extensions:', 'TeachText'),
-    '753': (ROOT / 'data/disks/ii-753.hfs', 'System 7.5.3 mini', ':System Folder:Extensions:', 'SimpleText'),
+    '753': (DISKS / '7.5.3.hfs', 'Macintosh', ':System Folder:Extensions:', 'SimpleText'),
 }
 
 
@@ -116,7 +117,9 @@ class Mac:
         """Commands to wait until the Mac shows its desktop"""
         if self.name == 'MacPlus-753':  # its extensions complain about a 68000
             return ('wait text "Continue"\nwait for 60s\nguest key Return\n'
-                    'wait text "QuickTime"\nwait for 100s\nguest key Return\nwait for 150s\n')
+                    'wait text "QuickTime"\nwait for 100s\nguest key Return\nwait text "shared"\nwait for 90s\n')
+        if self.system == '753':  # a new disk: the Finder first makes its desktop file, for minutes
+            return 'wait text "shared"\nwait for 90s\n'
         return 'wait text "Special"\nwait for 90s\n'
 
     def do(self, commands):
