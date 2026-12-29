@@ -38,6 +38,7 @@ Launch without arguments unless stated otherwise.
 | A19 | Click **Saves** on a disk. | It becomes an orange **Forgets**. No popup opens. |
 | A20 | Click **Save and start**. | The panel closes, and the Mac starts. |
 | A21 | Click a shared folder on the launcher's card. | It opens in the Finder. |
+| A22 | In the panel, click another disk with a System, then **Start from this disk**. | It becomes the first one, with the happy Mac. The Mac starts from it. |
 
 ---
 

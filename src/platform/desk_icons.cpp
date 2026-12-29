@@ -123,6 +123,18 @@ void DrawDiscIcon(ImDrawList *draw, float x, float y)
 	draw->AddCircleFilled(center, 2.2f, kInk);
 }
 
+/* As when a Mac finds its System */
+void DrawHappyMacIcon(ImDrawList *draw, float x, float y)
+{
+	draw->AddRectFilled({x + 1, y + 13}, {x + 13, y + 16}, kInk);
+	draw->AddRectFilled({x, y}, {x + 14, y + 14}, kWhite, 2);
+	draw->AddRect({x, y}, {x + 14, y + 14}, kInk, 2, 0, 1.4f);
+	draw->AddLine({x + 4.5f, y + 3.5f}, {x + 4.5f, y + 5.8f}, kInk, 1.4f);
+	draw->AddLine({x + 9.5f, y + 3.5f}, {x + 9.5f, y + 5.8f}, kInk, 1.4f);
+	draw->PathArcTo({x + 7, y + 6.6f}, 3.6f, 0.45f, 2.69f, 12);
+	draw->PathStroke(kInk, 0, 1.4f);
+}
+
 void DrawKeepBadge(Ui &ui, float x, float y, bool keepsChanges, bool isOver)
 {
 	ImDrawList *draw = ui.draw();

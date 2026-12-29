@@ -29,7 +29,7 @@ MacFileEntry Parsed(const std::string &json)
 struct Place
 {
 	TempFolder folder{"machine_edit"};
-	fs::path floppy, system, hardDisk, blankDisk, cd, letter;
+	fs::path floppy, system, hardDisk, startupDisk, blankDisk, cd, letter;
 
 	Place()
 	{
@@ -37,6 +37,10 @@ struct Place
 		floppy = make("floppy.dsk", 819200, {});
 		system = make("system.hfs", 1 << 20, {{0, {'L', 'K'}}, {1024, {'B', 'D'}}});
 		hardDisk = make("disk.img", 1 << 20, {{0, {'E', 'R'}}});
+		/* One driver, and a partition at block 4 */
+		startupDisk = make("startup.img", 1 << 20,
+						   {{0, {'E', 'R', 2, 0}}, {16, {0, 1}}, {512, {'P', 'M'}}, {520, {0, 0, 0, 4}},
+							{560, {'A', 'p', 'p', 'l', 'e', '_', 'H', 'F', 'S'}}, {2048, {'L', 'K'}}});
 		blankDisk = make("blank.img", 1 << 20, {});
 		cd = make("disc.iso", 1 << 20, {{0, {'E', 'R'}}});
 		letter = make("letter.txt", 3, {{0, {'a', 'b', 'c'}}});
@@ -171,20 +175,49 @@ TEST_CASE("machine edit: the same disk twice")
 	CHECK(edit.addScsi(2, Type::Cdrom, place.cd.string()).empty());
 }
 
+TEST_CASE("machine edit: the startup disk")
+{
+	const Place place;
+	CHECK(LookAtImage(place.startupDisk).canStart);
+	CHECK(LookAtImage(place.startupDisk).hasDriver);
+	CHECK_FALSE(LookAtImage(place.hardDisk).hasDriver);
+	CHECK_FALSE(LookAtImage(place.system).hasDriver);
+
+	MachineEdit edit(Parsed(R"({ "model": "SE" })"));
+	const auto isNone = [&] { return !edit.startup().drive && !edit.startup().scsi; };
+	CHECK(isNone());
+	(void)edit.addDrive(place.floppy.string());
+	(void)edit.addScsi(6, Type::Disk, place.hardDisk.string());
+	CHECK(isNone());
+	(void)edit.addScsi(2, Type::Disk, place.startupDisk.string());
+	CHECK(edit.startup().scsi == 2);
+	CHECK(edit.driveWarning(0).contains("eject"));
+
+	/* The drives come first, but not those without a System */
+	(void)edit.addDrive(place.system.string());
+	CHECK(edit.startup().drive == 1);
+	CHECK_FALSE(edit.startup().scsi);
+	CHECK(edit.driveWarning(0).contains("eject"));
+	CHECK(edit.driveWarning(1).empty());
+	edit.startFrom(1);
+	CHECK(edit.startup().drive == 0);
+	CHECK(edit.driveWarning(1).empty());
+}
+
 TEST_CASE("machine edit: warnings")
 {
 	const Place place;
 	MachineEdit edit(Parsed(R"({ "model": "Plus" })"));
 	(void)edit.addImage(place.floppy.string());
-	CHECK(edit.drivesWarning().empty());
-	(void)edit.addImage(place.hardDisk.string());
-	CHECK(edit.drivesWarning().contains("eject"));
+	CHECK(edit.driveWarning(0).empty());
+	(void)edit.addImage(place.startupDisk.string());
+	CHECK(edit.driveWarning(0).contains("eject"));
 	CHECK(edit.scsiWarning().empty());
 	(void)edit.addImage(place.cd.string());
 	CHECK(edit.scsiWarning().contains("highest ID"));
 	(void)edit.addImage(place.system.string());
 	edit.startFrom(1);
-	CHECK(edit.drivesWarning().empty());
+	CHECK(edit.driveWarning(0).empty());
 }
 
 TEST_CASE("machine edit: drives and IDs")

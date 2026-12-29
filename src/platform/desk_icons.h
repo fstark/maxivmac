@@ -21,6 +21,10 @@ void DrawFloppyIcon(ImDrawList *draw, float x, float y);
 void DrawHardDiskIcon(ImDrawList *draw, float x, float y);
 void DrawDiscIcon(ImDrawList *draw, float x, float y);
 
+// The disk that the Mac starts from
+inline constexpr float kHappyMacWidth = 14, kHappyMacHeight = 16;
+void DrawHappyMacIcon(ImDrawList *draw, float x, float y);
+
 /* If what the Mac writes to a disk is still there the next time */
 inline constexpr float kBadgeWidth = 66, kBadgeHeight = 17;
 void DrawKeepBadge(Ui &ui, float x, float y, bool keepsChanges, bool isOver = false);

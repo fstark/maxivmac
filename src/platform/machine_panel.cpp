@@ -227,7 +227,9 @@ void MachinePanel::drawDrive(Ui &ui, size_t index, const Rect &rect)
 	const auto icon = size > 0 && size < kMostOfFloppy ? DrawFloppyIcon : DrawHardDiskIcon;
 	icon(ui.draw(), rect.x + 9, rect.y + (rect.h - kIcon) / 2);
 	const float badgeX = rect.right() - kBadgeWidth - 8;
-	ui.text(rect.x + kTextX, rect.y + 3, file, Font::BodyBold, kInk, rect.w - kTextX - 8);
+	const bool isStartup = edit_.startup().drive == index;
+	if (isStartup) DrawHappyMacIcon(ui.draw(), rect.right() - 8 - kHappyMacWidth, rect.y + 3);
+	ui.text(rect.x + kTextX, rect.y + 3, file, Font::BodyBold, kInk, rect.w - kTextX - (isStartup ? kHappyMacWidth + 14 : 8));
 	ui.text(rect.x + kTextX, rect.y + 21, diskDetail(drive.image), Font::Small, size ? kQuiet : kProblem, badgeX - rect.x - kTextX - 4);
 	const bool isOverBadge = drawKeepBadge(ui, file, badgeX, rect.y + 20.5f, drive.keepChanges,
 										   [&](bool keeps) { return edit_.setDriveKeepsChanges(index, keeps); });
@@ -306,7 +308,13 @@ void MachinePanel::drawDevice(Ui &ui, int id, const Rect &rect)
 	ui.text(rect.x + 13, rect.y + 18, std::to_string(id), Font::LabelBold, kInk);
 	const bool isDisk = device.type == Type::Disk;
 	const float textX = rect.x + 82, badgeX = rect.right() - 32 - kBadgeWidth;
-	const float textWidth = (isDisk ? badgeX : rect.right() - 24) - textX - 8;
+	float textEnd = isDisk ? badgeX : rect.right() - 32;
+	if (edit_.startup().scsi == id)
+	{
+		textEnd -= kHappyMacWidth + 8;
+		DrawHappyMacIcon(draw, textEnd, middle - kHappyMacHeight / 2);
+	}
+	const float textWidth = textEnd - textX - 8;
 	ui.text(textX, rect.y + 9, DeviceTitle(device.type), Font::BodyBold, kInk, textWidth);
 	ui.text(textX, rect.y + 28, detail, Font::Small, kQuiet, textWidth);
 	const bool isOverBadge = isDisk && drawKeepBadge(ui, ImageName(device.image), badgeX, middle - kBadgeHeight / 2, device.keepChanges,
@@ -314,15 +322,23 @@ void MachinePanel::drawDevice(Ui &ui, int id, const Rect &rect)
 	if (!isOverBadge) thing(ui, ("SCSI " + std::to_string(id)).c_str(), rect, 6, "device", id);
 }
 
+/* From the Mac to the first device, then from each one to the next, as SCSI is */
 void MachinePanel::drawCable(Ui &ui)
 {
-	if (!edit_.hasDevices()) return;
-	int first = 6;
-	while (!edit_.entry().scsi[first])
-		first--;
-	const float x = pictureOf(edit_.entry()).mac.right();
-	const float y = scsiRect(first).y + 30;
-	ui.draw()->AddBezierCubic({x - 4, 356}, {470, 356}, {440, y}, {kScsiX + 4, y}, Rgb(0x4a4640), 7, 40);
+	static constexpr float kIn = 18, kOut = 37, kUnder = 4, kLoop = 30;
+	const ImU32 color = Rgb(0x4a4640);
+	const float mac = pictureOf(edit_.entry()).mac.right();
+	std::optional<float> from; // where the cable leaves the last device
+	for (int id = 6; id >= 0; id--)
+	{
+		if (!edit_.entry().scsi[id]) continue;
+		const float y = scsiRect(id).y + kIn, x = kScsiX + kUnder;
+		if (from)
+			ui.draw()->AddBezierCubic({x, *from}, {x - kLoop, *from}, {x - kLoop, y}, {x, y}, color, 5, 24);
+		else
+			ui.draw()->AddBezierCubic({mac - kUnder, 356}, {470, 356}, {440, y}, {x, y}, color, 5, 40);
+		from = scsiRect(id).y + kOut;
+	}
 }
 
 /* ── Bottom ───────────────────────────────────────────── */

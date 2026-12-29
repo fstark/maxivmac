@@ -222,6 +222,7 @@ float MachinePanel::macPopup(Ui &ui, float x, float y, float width)
 
 /* ── Drives ───────────────────────────────────────────── */
 
+static constexpr const char *kStartsHere = "The Mac starts from this disk.";
 static constexpr const char *kKeep = "Keep what the Mac writes";
 
 float MachinePanel::drivePopup(Ui &ui, float x, float y, float width)
@@ -237,12 +238,14 @@ float MachinePanel::drivePopup(Ui &ui, float x, float y, float width)
 	y += drawNote(ui, x, y, width, note_);
 	const std::string place = isInside ? "In this machine" : ShortPath(folder, UserFolder());
 	y += ui.paragraph(x, y, width, place + ", " + diskDetail(drive.image), Font::Body, kInk) + kGap;
-	if (index == 0) y += drawNote(ui, x, y, width, edit_.drivesWarning());
+	const bool isStartup = edit_.startup().drive == index;
+	if (isStartup) y += ui.paragraph(x, y, width, kStartsHere, Font::Body, kInk) + kGap;
+	y += drawNote(ui, x, y, width, edit_.driveWarning(index));
 	if (ui.checkbox(kKeep, x, y, drive.keepChanges)) note_ = edit_.setDriveKeepsChanges(index, !drive.keepChanges);
 	y += ui.lineHeight(Font::Body) + kGap;
 
 	Links links{ui, x, x, y, x + width};
-	if (index > 0 && links.link("Start from this disk"))
+	if (!isStartup && edit_.look(drive.image).canStart && links.link("Start from this disk"))
 	{
 		edit_.startFrom(index);
 		at_ = 0;
@@ -301,6 +304,7 @@ float MachinePanel::devicePopup(Ui &ui, SDL_Window *window, float x, float y, fl
 							   : device.image.empty() ? "No disc"
 													  : ShortPath(edit_.fullPath(device.image), UserFolder()) + ", " + diskDetail(device.image);
 	y += ui.paragraph(x, y, width, detail, Font::Body, kInk) + kGap;
+	if (edit_.startup().scsi == at_) y += ui.paragraph(x, y, width, kStartsHere, Font::Body, kInk) + kGap;
 	if (!device.image.empty()) y += drawNote(ui, x, y, width, edit_.scsiWarning());
 	y += Label(ui, x, y, "SCSI ID");
 	y += Grid(x, y, width, 7, 7,

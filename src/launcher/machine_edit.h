@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <expected>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -116,7 +117,15 @@ public:
 	std::string addCard(int id);
 	// What may surprise with these disks, or nothing
 	std::string scsiWarning() const;
-	std::string drivesWarning() const;
+	std::string driveWarning(size_t index) const;
+
+	/* The disk that the Mac starts from: a drive, or a SCSI device.  Neither: it asks for a disk. */
+	struct Startup
+	{
+		std::optional<size_t> drive;
+		std::optional<int> scsi;
+	};
+	Startup startup() const;
 
 	// Creates, renames and writes.  Returns the path of the machine, or the problem.
 	std::expected<std::string, std::string> save();

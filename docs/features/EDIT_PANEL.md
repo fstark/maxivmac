@@ -26,6 +26,8 @@ outlines what can be clicked.
   On an empty SCSI ID, it goes there. A folder becomes a shared folder.
 - **When one choice forces another,** a yellow note says so.
 - **An orange light** on a SCSI device means that something can go wrong. Click it to read what.
+- **A happy Mac** on a disk: the Mac starts from it. It is the first one in a drive with a System, or else the SCSI disk
+  with the highest ID that has a System and a driver. The disks in drives before it are ejected.
 - **"Saves"** on a disk: what the Mac writes to it is there the next time. **"Forgets"**: it is lost when you close the Mac.
   The launcher's card shows the disks that forget.
 - **The same image can be there twice** only if both forget. Otherwise the Mac would see one disk change under the other.

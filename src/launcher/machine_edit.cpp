@@ -486,13 +486,31 @@ std::string MachineEdit::scsiWarning() const
 	return {};
 }
 
-std::string MachineEdit::drivesWarning() const
+/* The ROM tries the drives in order, then SCSI from the highest ID */
+MachineEdit::Startup MachineEdit::startup() const
 {
-	const bool hasHardDisk = std::ranges::any_of(
-		entry_.scsi, [](const auto &device) { return device && device->type == MacScsiDevice::Type::Disk; });
-	if (!hasHardDisk || entry_.drives.empty() || look(entry_.drives.front().image).canStart) return {};
-	return "This Mac can't start from its first disk, so it will eject it, and start from SCSI. Insert it again "
-		   "once the Mac is on.";
+	for (size_t i = 0; i < entry_.drives.size(); i++)
+	{
+		const storage::ImageInfo info = look(entry_.drives[i].image);
+		if (info.canStart && info.kind == ImageKind::Volume) return {.drive = i, .scsi = {}};
+	}
+	for (int id = static_cast<int>(entry_.scsi.size()) - 1; id >= 0; id--)
+	{
+		const auto &device = entry_.scsi.at(id);
+		if (!device || device->image.empty()) continue;
+		const storage::ImageInfo info = look(device->image);
+		if (info.canStart && info.hasDriver) return {.drive = {}, .scsi = id};
+	}
+	return {};
+}
+
+/* It ejects those it tries before */
+std::string MachineEdit::driveWarning(size_t index) const
+{
+	const Startup from = startup();
+	if (!from.scsi && (!from.drive || index >= *from.drive)) return {};
+	return "This Mac can't start from this disk, so it ejects it when it starts. Insert it again once the Mac is on" +
+		   std::string(from.drive ? ", or put it after the startup disk." : ".");
 }
 
 /* ── Network and folders ──────────────────────────────── */
