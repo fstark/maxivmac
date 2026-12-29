@@ -89,6 +89,7 @@ static void DoMacReset()
 	if (auto *d = g_rig->findDevice<SonyDevice>()) d->unmountAllDisks();
 	/* Let go of the VIA output lines first.  Among other things they select the
 	   Mac II's memory layout, and its ROM fails its RAM test on the old one. */
+	if (auto *d = g_rig->findDevice<RTCDevice>()) d->reset();
 	if (auto *d = g_rig->findDevice<VIA1Device>()) d->reset();
 	if (auto *d = g_rig->findDevice<VIA2Device>()) d->reset();
 	if (auto *d = g_rig->findDevice<KeyboardDevice>()) d->reset();

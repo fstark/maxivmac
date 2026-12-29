@@ -1,0 +1,25 @@
+# A Mac II in millions of colors restarts, and comes back to them.
+set default-timeout 200s
+wait text "Trash"
+wait for 30s
+guest drag 20 10 50 124
+wait text "Monitors"
+wait for 20s
+guest click icon "Monitors" double
+wait text "Characteristics"
+wait for 40s
+# Down to the end of the list, then Millions
+guest click 242 129
+wait for 5s
+guest click 242 129
+wait for 5s
+guest click 242 129
+wait for 5s
+guest click 184 131
+wait for 20s
+guest click 114 51
+wait for 10s
+guest menu "Special" "Restart"
+wait text "Trash"
+wait for 5s
+exit 0

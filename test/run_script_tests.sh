@@ -1616,6 +1616,17 @@ run scsi-MacII-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart MacII 'Screen 0'
 run scsi-MacII-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacII 'Picture 1' ''
 run scsi-MacIIFDHD-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacIIFDHD 'Picture 1' ''
 
+# The ROM can't draw in millions of colors: it starts in 256 (mode 83), then the System goes back (85)
+t_restart_millions() {
+	begin restart_millions restart_millions
+	emu MacII restart_millions --diag=vid
+	expect_rc 0
+	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
+	[ "$modes" = "83 85 83 85 " ] || fail "the modes of the screen are $modes"
+	end
+}
+run restart_millions with_scsi "$WORK/7.1.img" t_restart_millions
+
 # The same tests as for the .Sony disks: every sector is there, or none
 run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed
 run scsi_exit-exit with_scsi "$WORK/6.0.8.img" t_disk_exit 7 'exit 7\n' ''

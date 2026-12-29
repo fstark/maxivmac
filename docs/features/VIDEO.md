@@ -462,6 +462,28 @@ matching `GL_BGRA + UNSIGNED_INT_8_8_8_8_REV`.
 
 ## 9. Limitations
 
+### Who chooses the colours and the size
+
+Measured on a Mac II with 7.1 and 7.5.3, on 2026-12-29:
+
+| When | The colours | The size |
+|---|---|---|
+| The ROM starts | PRAM byte `$48` (VendorUse1 of slot 9), which Monitors sets. Ours starts at the depth of the machine, 256 at most | The machine |
+| 7.1 has loaded | The disk: the `'scrn'` resource of the System file, if the size is still the same | The machine |
+| 7.5.3 has loaded | The disk | The disk: its Display Manager switches back to the last size, whatever the machine says |
+
+So the depth of the machine only counts until the System finds its own setting on the disk.
+
+**The ROM of a Mac II can't draw in thousands or millions:** 32-Bit QuickDraw comes with the System.
+Monitors saves that mode in the PRAM all the same, and the next start stopped at a gray screen. On a
+reset, `RTCDevice::reset()` brings the mode back to 256 colours. In 7.1 and 7.5.3, the disk then restores
+the others.
+
+A real card does this in its declaration ROM (*Designing Cards and Drivers for the Macintosh
+Family*, 3rd edition, pages 177 to 180): PrimaryInit starts in an indexed mode, and SecondaryInit adds
+the direct ones once the System is loaded, if it finds 32-Bit QuickDraw (trap `$AB03`). Ours has neither,
+so System 6 offers Thousands, and stops when you choose it (DEV-17 in [ANALYSIS.md](../ANALYSIS.md)).
+
 ### L1 — Direct-colour boot requires System 7
 
 Direct-colour modes (16/32 bpp) require 32-Bit QuickDraw, available

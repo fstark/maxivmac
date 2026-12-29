@@ -133,6 +133,22 @@ void DumpRTC()
    Initialize PRAM with model-specific defaults and
    set the clock from the host system date.
 */
+/* Where the Mac keeps the mode of the card in slot 9, for its next start */
+static constexpr int kVideoModeInPRAM = 0x48;
+static constexpr uint8_t kDeepestIndexedMode = 0x83; // 256 colors
+
+/*
+	The Mac is about to start.  Until the System has loaded 32-Bit QuickDraw, a Mac II can't draw in
+	thousands or millions of colors: it stops at a gray screen.  A real card sees to it in its
+	PrimaryInit ("Designing Cards and Drivers", 3rd edition, page 179).  Ours has none, so ask for
+	256 colors here.  The System then goes back to the mode that is saved on the disk.
+*/
+void RTCDevice::reset()
+{
+	uint8_t &mode = s_rtc.PARAMRAM[kVideoModeInPRAM];
+	if (g_rig->config().isIIFamily() && mode > kDeepestIndexedMode) mode = kDeepestIndexedMode;
+}
+
 bool RTCDevice::init()
 {
 	int Counter;
