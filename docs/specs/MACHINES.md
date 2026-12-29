@@ -100,7 +100,7 @@ what is plugged into it appears around it. **Save** and **Cancel** put it back.
 | **A SCSI device** | Its ID, and its own settings. The IDs already taken are grayed out |
 | **An empty SCSI ID** | What to add there: a hard disk, a new empty one, a CD-ROM drive, a network card |
 | **Network** | One adapter, or none, and the forwarded ports |
-| **Shared folders**, **Speed** | The folders, and the speed |
+| **Shared folders**, **Speed** | The folders, and the speed. The folders need more room than a popup, as there will be more to set for each one: this has to change |
 
 ![A monitor, a SCSI device, a change of model, and a disk](machines/panel-states.png)
 

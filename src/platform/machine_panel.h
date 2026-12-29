@@ -10,6 +10,7 @@
 #include "launcher/machine_edit.h"
 #include "platform/desk_ui.h"
 #include "platform/file_dialog.h"
+#include "platform/machine_textures.h"
 
 #include <SDL3/SDL.h>
 #include <string>
@@ -27,7 +28,7 @@ public:
 	// "isOn": it is the panel of a running Mac, which can't be renamed
 	explicit MachinePanel(MachineEdit edit, bool isOn = false) : edit_(std::move(edit)), isOn_(isOn) {}
 
-	Result draw(desk::Ui &ui, SDL_Window *window);
+	Result draw(desk::Ui &ui, MachineTextures &textures, float scale, SDL_Window *window);
 	// A file or a folder dropped at this place of the window
 	void drop(desk::Ui &ui, const std::string &path, float x, float y);
 
@@ -44,11 +45,16 @@ private:
 		Folder
 	};
 
+	struct Picture
+	{
+		desk::Rect all, mac, screen;
+		bool hasMonitor; // beside or on the Mac
+	};
+	static Picture pictureOf(const MacFileEntry &entry);
+
 	/* What is on the desk */
 	void drawTop(desk::Ui &ui, SDL_Window *window, Result &result);
-	void drawMac(desk::Ui &ui);
-	void drawModular(desk::Ui &ui);
-	void drawCompact(desk::Ui &ui);
+	void drawMac(desk::Ui &ui, MachineTextures &textures, float scale);
 	void drawTexts(desk::Ui &ui);
 	void drawDrives(desk::Ui &ui);
 	void drawDrive(desk::Ui &ui, size_t index, const desk::Rect &rect);

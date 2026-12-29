@@ -12,6 +12,7 @@
 #include <array>
 #include <cctype>
 #include <format>
+#include <span>
 
 namespace
 {
@@ -390,6 +391,20 @@ Placed measureMonitor(MonitorId id, Screen s)
 	return addMonitor(scratch, id, s, 0, 0);
 }
 
+Area boundsOf(std::span<const Prim> prims)
+{
+	float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+	for (const Prim &p : prims)
+	{
+		const bool c = p.shape == Shape::Circle;
+		minX = std::min(minX, c ? p.x - p.r : p.x);
+		minY = std::min(minY, c ? p.y - p.r : p.y);
+		maxX = std::max(maxX, c ? p.x + p.r : p.x + p.w);
+		maxY = std::max(maxY, c ? p.y + p.r : p.y + p.h);
+	}
+	return {minX, minY, maxX - minX, maxY - minY};
+}
+
 void composeDesk(Builder &b, MachinePicture &pic, Screen s, ScreenContent c)
 {
 	pic.monitor = MonitorForScreen(s.w, s.h, s.depthLog2);
@@ -397,6 +412,8 @@ void composeDesk(Builder &b, MachinePicture &pic, Screen s, ScreenContent c)
 	const float total = std::max(kMacIIW, m.w);
 	const Placed placed = addMonitor(b, pic.monitor, s, (total - m.w) / 2, 0);
 	addMacIIBox(b, (total - kMacIIW) / 2, placed.h);
+	pic.screen = {(total - m.w) / 2, 0, m.w, m.h};
+	pic.machine = {(total - kMacIIW) / 2, placed.h, kMacIIW, kMacIIH};
 	addContent(b, placed.picture, c);
 }
 
@@ -409,6 +426,8 @@ void composeWithExternal(Builder &b, MachinePicture &pic, Screen s, ScreenConten
 	const float machineH = pic.caseId == CaseId::PB100 ? 260 : compactHeight(pic.caseId);
 	const float bottom = std::max(m.h, machineH);
 	const Placed placed = addMonitor(b, MonitorId::Generic, s, 0, bottom - m.h);
+	pic.screen = {0, bottom - m.h, m.w, m.h};
+	const size_t first = b.prims.size();
 	if (pic.caseId == CaseId::PB100)
 	{
 		Builder pb;
@@ -422,12 +441,15 @@ void composeWithExternal(Builder &b, MachinePicture &pic, Screen s, ScreenConten
 	}
 	else
 		addCompact(b, pic.caseId, m.w + 40, bottom - machineH);
+	pic.machine = boundsOf(std::span(b.prims).subspan(first));
 	addContent(b, placed.picture, c);
 }
 
 void composeBuiltIn(Builder &b, MachinePicture &pic, ScreenContent c)
 {
 	const Box picture = pic.caseId == CaseId::PB100 ? addPB100(b) : addCompact(b, pic.caseId, 0, 0);
+	pic.machine = boundsOf(b.prims);
+	pic.screen = {picture.x - 10, picture.y - 10, picture.w + 20, picture.h + 20}; // with its glass
 	addContent(b, picture, c);
 }
 
@@ -438,21 +460,14 @@ bool isNativeScreen(CaseId id, Screen s)
 }
 
 // Scale the millimetre drawing into the unit square, standing on y = 0.94.
-void fitToUnitSquare(std::vector<Prim> &prims)
+void fitToUnitSquare(MachinePicture &pic)
 {
-	float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
-	for (const Prim &p : prims)
-	{
-		const bool c = p.shape == Shape::Circle;
-		minX = std::min(minX, c ? p.x - p.r : p.x);
-		minY = std::min(minY, c ? p.y - p.r : p.y);
-		maxX = std::max(maxX, c ? p.x + p.r : p.x + p.w);
-		maxY = std::max(maxY, c ? p.y + p.r : p.y + p.h);
-	}
-	const float bw = maxX - minX, bh = maxY - minY;
-	const float s = std::min(0.88f / bw, 0.84f / bh);
-	const float ox = 0.5f - (minX + bw / 2) * s, oy = 0.94f - maxY * s;
-	for (Prim &p : prims)
+	const Area all = boundsOf(pic.prims);
+	const float s = std::min(0.88f / all.w, 0.84f / all.h);
+	const float ox = 0.5f - (all.x + all.w / 2) * s, oy = 0.94f - (all.y + all.h) * s;
+	for (Area *area : {&pic.machine, &pic.screen})
+		*area = {ox + area->x * s, oy + area->y * s, area->w * s, area->h * s};
+	for (Prim &p : pic.prims)
 	{
 		p.x = ox + p.x * s;
 		p.y = oy + p.y * s;
@@ -460,10 +475,9 @@ void fitToUnitSquare(std::vector<Prim> &prims)
 		p.h *= s;
 		p.r *= s;
 	}
-	const float left = ox + minX * s;
-	prims.insert(prims.begin(),
-				 {Shape::Rect, Role::Shadow, Finish::Platinum, left - 0.02f, 0.93f, bw * s + 0.04f,
-				  0.022f, 0.011f, false, 0});
+	const float left = ox + all.x * s;
+	pic.prims.insert(pic.prims.begin(), {Shape::Rect, Role::Shadow, Finish::Platinum, left - 0.02f, 0.93f,
+										 all.w * s + 0.04f, 0.022f, 0.011f, false, 0});
 }
 
 struct CaseNameEntry
@@ -553,7 +567,7 @@ MachinePicture ComposeMachinePicture(const PictureInput &in)
 	else
 		composeWithExternal(b, pic, s, c);
 	pic.prims = std::move(b.prims);
-	fitToUnitSquare(pic.prims);
+	fitToUnitSquare(pic);
 	return pic;
 }
 

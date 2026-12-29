@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 
 using namespace desk;
@@ -123,18 +124,17 @@ void LauncherView::drawMachine(Frame &frame, const ShelfMachine &machine, float 
 	const Mouse mouse = place.right() <= kShelvesWidth ? ui.area(entry.name, place) : Mouse{};
 	const bool isSelected = entry.filePath == selected_;
 	const float top = floor + 15;
+	/* In the cream of the card, which is about this Mac */
 	if (isSelected || mouse.isOver)
-		ui.draw()->AddRectFilled({x, top}, {x + kItemWidth, top + 42}, isSelected ? kInk : Rgb(0x7a5c36, 60), 6);
+		ui.draw()->AddRectFilled({x, place.y - 6}, {x + kItemWidth, top + 44}, Rgb(0xf3ead8, isSelected ? 190 : 70), 8);
 
 	frame.picture(entry, x + (kItemWidth - pictureSize) / 2, floor, pictureSize);
-	const ImU32 color = isSelected ? kWhite : kInk;
-	const ImU32 quiet = isSelected ? kDiskQuiet : kInk;
-	ui.text(x + 5, top + 3, entry.name, Font::BodyBold, color, kItemWidth - 10, Align::Center);
+	ui.text(x + 5, top + 3, entry.name, Font::BodyBold, kInk, kItemWidth - 10, Align::Center);
 	const char *const status = machine.isOn ? "On" : machine.isStarting ? "Starting…" : nullptr;
 	const std::string_view line = status ? status : machine.isReadable() ? ModelTitle(entry.model) : "Can't be read";
-	const float width = ui.text(x + 5, top + 21, line, Font::Small, quiet, kItemWidth - 10, Align::Center);
+	const float width = ui.text(x + 5, top + 21, line, Font::Small, kInk, kItemWidth - 10, Align::Center);
 	if (machine.isOn)
-		ui.draw()->AddCircleFilled({x + (kItemWidth - width) / 2 - 8, top + 30}, 4, isSelected ? Rgb(0x6fd17a) : kLed);
+		ui.draw()->AddCircleFilled({x + (kItemWidth - width) / 2 - 8, top + 30}, 4, kLed);
 
 	if (mouse.isClicked) selected_ = entry.filePath;
 	if (mouse.isDoubleClicked) frame.ask(Kind::Start, entry.filePath);
@@ -263,7 +263,19 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 	if (!isFirst) gap();
 	if (entry.ethernet || entry.serialA == "slip") row("Network", entry.ethernet ? "Ethernet" : "SLIP", "");
 	for (const std::string &folder : entry.sharedDirs)
-		row(&folder == &entry.sharedDirs.front() ? "Shared" : "", ImageName(folder.ends_with('/') ? folder.substr(0, folder.size() - 1) : folder), "");
+	{
+		const float rowY = y;
+		row(&folder == &entry.sharedDirs.front() ? "Shared" : "", "", "");
+		if (isCut) break;
+		const std::string name = ImageName(folder.ends_with('/') ? folder.substr(0, folder.size() - 1) : folder);
+		const std::string path = ResolveMacPath(DataDir(), folder, entry.folder);
+		std::error_code ec;
+		if (!std::filesystem::is_directory(path, ec))
+			ui.text(x + kValue, rowY, name + ", missing", Font::Body, kProblem, right - x - kValue);
+		else if (ui.link(name, x + kValue, rowY, right - x - kValue))
+			frame.ask(Kind::OpenFolder, path);
+		y += 3; // room for the line under it
+	}
 	if (entry.folder.empty()) row("File", ImageName(entry.filePath), "");
 	return y;
 }

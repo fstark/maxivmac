@@ -82,6 +82,22 @@ TEST_CASE("Compact Mac with a non-native screen gets an external monitor")
 	CHECK(countRole(pic, Role::Dither) == 1);
 }
 
+TEST_CASE("Where the Mac and its screen are")
+{
+	const auto isIn = [](const Area &in, const Area &out)
+	{ return in.x > out.x && in.y > out.y && in.x + in.w < out.x + out.w && in.y + in.h < out.y + out.h; };
+	const MachinePicture builtIn = ComposeMachinePicture(input(MacModel::Plus));
+	CHECK(isIn(builtIn.screen, builtIn.machine));
+
+	const MachinePicture beside = ComposeMachinePicture(input(MacModel::Plus, 736, 474, 0));
+	CHECK(beside.screen.x + beside.screen.w < beside.machine.x);
+	CHECK(beside.machine.y + beside.machine.h == doctest::Approx(0.94f));
+
+	const MachinePicture onTop = ComposeMachinePicture(input(MacModel::II));
+	CHECK(onTop.screen.y + onTop.screen.h == doctest::Approx(onTop.machine.y));
+	CHECK(onTop.machine.x + onTop.machine.w == doctest::Approx(0.94f));
+}
+
 TEST_CASE("Case override and missing boot disk")
 {
 	PictureInput in = input(MacModel::Plus);

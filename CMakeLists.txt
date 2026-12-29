@@ -222,6 +222,7 @@ set(MINIVMAC_SOURCES
     src/platform/crt_effect.cpp
     src/platform/gl_texture.cpp
     src/platform/launcher_view.cpp
+    src/platform/desk_icons.cpp
     src/platform/machine_panel.cpp
     src/platform/running_panel.cpp
     src/platform/machine_panel_popups.cpp

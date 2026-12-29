@@ -180,7 +180,7 @@ bool Ui::button(std::string_view label, const Rect &r, bool isMain, bool isEnabl
 	const ImVec2 from{r.x, r.y}, to{r.right(), r.bottom()};
 	const uint8_t alpha = isEnabled ? 255 : 110;
 	if (isMain)
-		draw_->AddRectFilled(from, to, mouse.isOver ? Rgb(0x4a3a28) : Rgb(0x2a2016, alpha), rounding);
+		draw_->AddRectFilled(from, to, mouse.isOver ? kActionOver : Rgb(0x35618f, alpha), rounding);
 	else
 	{
 		if (mouse.isOver) draw_->AddRectFilled(from, to, Rgb(0x7a5c36, 40), rounding);
@@ -192,12 +192,12 @@ bool Ui::button(std::string_view label, const Rect &r, bool isMain, bool isEnabl
 	return mouse.isClicked;
 }
 
-bool Ui::link(std::string_view label, float x, float y)
+bool Ui::link(std::string_view label, float x, float y, float most)
 {
-	const float width = widthOf(label, Font::Body), height = lineHeight(Font::Body);
+	const float all = widthOf(label, Font::Body), width = most > 0 ? std::min(all, most) : all, height = lineHeight(Font::Body);
 	const Mouse mouse = area(label, Rect{x, y, width, height}.grown(4));
 	const ImU32 color = mouse.isOver ? kRing : kInk;
-	text(x, y, label, Font::Body, color);
+	text(x, y, label, Font::Body, color, most);
 	draw_->AddLine({x, y + height}, {x + width, y + height}, color);
 	return mouse.isClicked;
 }
@@ -210,7 +210,7 @@ bool Ui::checkbox(std::string_view label, float x, float y, bool isOn)
 		area(label, Rect{x, y, kBox + 8 + widthOf(label, Font::Body), height}.grown(4));
 	const float top = y + (height - kBox) / 2;
 	const ImVec2 from{x, top}, to{x + kBox, top + kBox};
-	draw_->AddRectFilled(from, to, isOn ? kInk : kWhite, 3);
+	draw_->AddRectFilled(from, to, isOn ? kAction : kWhite, 3);
 	draw_->AddRect(from, to, mouse.isOver ? kRing : kInk, 3);
 	if (isOn)
 	{
@@ -226,14 +226,15 @@ bool Ui::choice(std::string_view label, std::string_view note, const Rect &r, bo
 {
 	const Mouse mouse = isEnabled ? area(label, r) : Mouse{};
 	const ImVec2 from{r.x, r.y}, to{r.right(), r.bottom()};
-	draw_->AddRectFilled(from, to, isOn ? kInk : mouse.isOver ? Rgb(0xe6d6b8) : kCream, 6);
-	const ImU32 color = isOn ? kWhite : isEnabled ? kInk : Rgb(0xa08c6c);
+	draw_->AddRectFilled(from, to, isOn ? kChosen : mouse.isOver ? Rgb(0xe6d6b8) : kCream, 6);
+	if (isOn) draw_->AddRect(from, to, kAction, 6, 0, 1.5f);
+	const ImU32 color = isOn || isEnabled ? kInk : Rgb(0xa08c6c);
 	const float y = r.y + (r.h - lineHeight(Font::Body)) / 2;
 	const float noteWidth = note.empty() ? 0 : widthOf(note, Font::Body) + 10;
 	const float padding = align == Align::Center ? 2 : 10;
 	text(r.x + padding, y, label, Font::Body, color, r.w - 2 * padding - noteWidth, align);
 	if (!note.empty())
-		text(r.x + 10, y, note, Font::Body, isOn ? kWhite : kQuiet, r.w - 20, Align::Right);
+		text(r.x + 10, y, note, Font::Body, kQuiet, r.w - 20, Align::Right);
 	return mouse.isClicked;
 }
 

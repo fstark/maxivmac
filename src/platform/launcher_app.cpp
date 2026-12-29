@@ -145,6 +145,9 @@ void LauncherApp::handle(const LauncherRequest &request)
 		case Reveal:
 			if (!UiScript::get().isActive()) RevealFile(request.path);
 			return;
+		case LauncherRequest::Kind::OpenFolder:
+			if (!UiScript::get().isActive()) ::OpenFolder(request.path);
+			return;
 		case Delete: return remove(request.path);
 		case NewFrom:
 			if (const ShelfMachine *machine = find(request.path)) openPanel(MachineEdit::fromTemplate(machine->entry));
@@ -220,7 +223,7 @@ void LauncherApp::closePanel()
 
 void LauncherApp::drawPanel()
 {
-	switch (panel_->draw(ui_, window_.sdl()))
+	switch (panel_->draw(ui_, textures_, window_.scale(), window_.sdl()))
 	{
 		case MachinePanel::Result::None: return;
 		case MachinePanel::Result::Cancelled: return closePanel();

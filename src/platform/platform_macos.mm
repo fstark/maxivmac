@@ -9,7 +9,7 @@
 	with text, a PNG image, or both.  platformPasteboardWriteTo does the
 	same for any pasteboard, so that tests can leave the user's alone.
 
-	MoveToTrash, LetComeToFront, RevealFile, OpenInTextEditor — from host_shell.h.
+	MoveToTrash, LetComeToFront, RevealFile, OpenFolder, OpenInTextEditor — from host_shell.h.
 
 	platformRemoveMenuKeyEquivalents — strips the Cmd+Q and Cmd+W key
 	equivalents from the SDL-generated macOS menu bar so those combos
@@ -88,6 +88,13 @@ void RevealFile(const std::string &path)
 	@autoreleasepool {
 		NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
 		[[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]];
+	}
+}
+
+void OpenFolder(const std::string &path)
+{
+	@autoreleasepool {
+		[[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:@(path.c_str()) isDirectory:YES]];
 	}
 }
 

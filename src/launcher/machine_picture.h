@@ -120,10 +120,18 @@ struct PictureInput
 	bool hasSnapshot = false;	// a snapshot of this machine's screen will be drawn
 };
 
+// Part of the unit square
+struct Area
+{
+	float x = 0, y = 0, w = 0, h = 0;
+};
+
 struct MachinePicture
 {
 	CaseId caseId = CaseId::MacII;
 	MonitorId monitor = MonitorId::None;
+	Area machine; // the Mac itself
+	Area screen;  // its monitor, or the screen in its case
 	std::vector<Prim> prims; // back to front
 };
 

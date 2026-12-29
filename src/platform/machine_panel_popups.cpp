@@ -103,7 +103,7 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 	popup("new disk", 178, deviceY, 320, [&](float x, float y, float w) { return newDiskPopup(ui, x, y, w); });
 	above("network", 20, kBottom, 360, [&](float x, float y, float w) { return networkPopup(ui, x, y, w); });
 	above("port", 20, kBottom, 360, [&](float x, float y, float w) { return portPopup(ui, x, y, w); });
-	above("folders", 311, kBottom, 360, [&](float x, float y, float w) { return foldersPopup(ui, window, x, y, w); });
+	above("folders", 311, kBottom, 480, [&](float x, float y, float w) { return foldersPopup(ui, window, x, y, w); });
 	above("speed", 560, kBottom, 330, [&](float x, float y, float w) { return speedPopup(ui, x, y, w); });
 	popup("message", 270, 250, 360,
 		  [&](float x, float y, float w)
@@ -470,6 +470,15 @@ float MachinePanel::portPopup(Ui &ui, float x, float y, float width)
 
 /* ── Folders and speed ────────────────────────────────── */
 
+/* The end of a path says more than its beginning */
+static std::string EndOfPath(const Ui &ui, const std::string &path, float width)
+{
+	if (ui.widthOf(path, Font::Body) <= width) return path;
+	for (size_t slash = path.find('/', 1); slash != std::string::npos; slash = path.find('/', slash + 1))
+		if (const std::string end = "…" + path.substr(slash); ui.widthOf(end, Font::Body) <= width) return end;
+	return "…" + path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/'));
+}
+
 float MachinePanel::foldersPopup(Ui &ui, SDL_Window *window, float x, float y, float width)
 {
 	const float top = y;
@@ -480,8 +489,16 @@ float MachinePanel::foldersPopup(Ui &ui, SDL_Window *window, float x, float y, f
 	y += ui.paragraph(x, y, width, help, Font::Body, kInk) + kGap;
 	for (size_t i = 0; i < folders.size(); i++)
 	{
-		ui.text(x, y, ShortPath(edit_.fullPath(folders[i]), UserFolder()), Font::Body, kInk, width - 60);
-		if (ui.link("Remove", x + width - ui.widthOf("Remove", Font::Body), y))
+		const std::string path = edit_.fullPath(folders[i]);
+		const float removeX = x + width - ui.widthOf("Remove", Font::Body);
+		const float openX = removeX - 18 - ui.widthOf(kOpenFolderLabel, Font::Body);
+		ui.text(x, y, EndOfPath(ui, ShortPath(path, UserFolder()), openX - 14 - x), Font::Body, kInk);
+		std::error_code ec;
+		if (!std::filesystem::is_directory(path, ec))
+			ui.text(openX, y, "Missing", Font::Body, kProblem);
+		else if (ui.link(kOpenFolderLabel, openX, y) && !UiScript::get().isActive())
+			OpenFolder(path);
+		if (ui.link("Remove", removeX, y))
 		{
 			edit_.removeFolder(i);
 			break;

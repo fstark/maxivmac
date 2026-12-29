@@ -39,6 +39,8 @@ inline constexpr ImU32 kDesk = Rgb(0xc89f68), kCream = Rgb(0xf3ead8), kInk = Rgb
 					   kLine = Rgb(0x7a5c36), kDashes = Rgb(0x6b4e2a), kRing = Rgb(0x1f5fd0),
 					   kPopup = Rgb(0xfffdf8), kNote = Rgb(0xf3dfb4), kLed = Rgb(0x4d9a52),
 					   kWhite = Rgb(0xffffff), kProblem = Rgb(0xa3281c);
+/* What one does is solid, and what is chosen is light: they must not look the same */
+inline constexpr ImU32 kAction = Rgb(0x35618f), kActionOver = Rgb(0x44739f), kChosen = Rgb(0xdbe6f1);
 
 enum class Font
 {
@@ -86,9 +88,9 @@ public:
 	/* ── What can be clicked ── */
 	Mouse area(std::string_view name, const Rect &rect);
 	bool button(std::string_view label, const Rect &rect, bool isMain = false, bool isEnabled = true);
-	bool link(std::string_view label, float x, float y); // underlined
+	bool link(std::string_view label, float x, float y, float width = 0); // underlined
 	bool checkbox(std::string_view label, float x, float y, bool isOn);
-	// One of a list: dark if it is the current one
+	// One of a list: with an outline if it is the current one
 	bool choice(std::string_view label, std::string_view note, const Rect &rect, bool isOn,
 				bool isEnabled = true, Align align = Align::Left);
 	// Returns true while it changes.  "text" is what it contains.

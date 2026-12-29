@@ -6,7 +6,9 @@
 
 #include "platform/machine_panel.h"
 #include "core/speed.h"
+#include "launcher/entry_picture.h"
 #include "launcher/machine_text.h"
+#include "platform/desk_icons.h"
 #include "platform/host_shell.h"
 #include "platform/ui_script.h"
 
@@ -22,12 +24,12 @@ static constexpr float kDeviceHeight = 56, kEmptyHeight = 30, kScsiGap = 9;
 
 /* ── The page ─────────────────────────────────────────── */
 
-MachinePanel::Result MachinePanel::draw(Ui &ui, SDL_Window *window)
+MachinePanel::Result MachinePanel::draw(Ui &ui, MachineTextures &textures, float scale, SDL_Window *window)
 {
 	Result result = Result::None;
 	useAnswer(ui);
 	drawCable(ui);
-	drawMac(ui);
+	drawMac(ui, textures, scale);
 	drawTexts(ui);
 	drawDrives(ui);
 	drawScsi(ui);
@@ -107,61 +109,36 @@ static void Fill(ImDrawList *draw, const Rect &r, ImU32 color, float rounding = 
 	draw->AddRectFilled({r.x, r.y}, {r.right(), r.bottom()}, color, rounding);
 }
 
-/* A menu bar over a desktop, in a dark frame */
-static void Screen(ImDrawList *draw, const Rect &r, float frame, ImU32 desktop, float rounding)
+/* The same picture as on the shelf, as large as it can be */
+MachinePanel::Picture MachinePanel::pictureOf(const MacFileEntry &entry)
 {
-	Fill(draw, r, kDark, rounding);
-	const Rect inner = r.grown(-frame);
-	Fill(draw, inner, desktop);
-	Fill(draw, {inner.x, inner.y, inner.w, 8}, kWhite);
+	static constexpr float kMostHeight = 292;
+	const MachinePicture shapes = ComposeMachinePicture(ShapesOf(entry));
+	const Area &mac = shapes.machine, &screen = shapes.screen;
+	const float left = std::min(mac.x, screen.x), right = std::max(mac.x + mac.w, screen.x + screen.w);
+	const float top = std::min(mac.y, screen.y), bottom = mac.y + mac.h;
+	const float size = std::floor(std::min(kMacWidth / (right - left), kMostHeight / (bottom - top)));
+	const Rect all{std::round(kLeft + kMacWidth / 2 - size / 2), std::round(kMacFloor - bottom * size), size, size};
+	const auto place = [&](const Area &area)
+	{ return Rect{all.x + area.x * size, all.y + area.y * size, area.w * size, area.h * size}; };
+	return {all, place(mac), place(screen), shapes.monitor != MonitorId::None};
 }
 
-void MachinePanel::drawMac(Ui &ui)
+void MachinePanel::drawMac(Ui &ui, MachineTextures &textures, float scale)
 {
-	HasMonitor(edit_.entry().model) ? drawModular(ui) : drawCompact(ui);
-}
+	MacFileEntry entry = edit_.entry();
+	const auto isThere = [this](const std::string &image) { return image.empty() || edit_.look(image).size > 0; };
+	entry.allDisksAvailable = std::ranges::all_of(entry.drives, isThere, &MacDrive::image) &&
+							  std::ranges::all_of(entry.scsi, [&](const auto &d) { return !d || isThere(d->image); });
+	const Picture picture = pictureOf(entry);
+	const Rect &all = picture.all;
+	ui.draw()->AddImage(textures.get(entry, static_cast<int>(all.w), scale).id, {all.x, all.y}, {all.right(), all.bottom()});
 
-void MachinePanel::drawModular(Ui &ui)
-{
-	static constexpr float kBoxWidth = 292, kBoxHeight = 66, kFoot = 11;
-	ImDrawList *draw = ui.draw();
-	const float middle = kLeft + kMacWidth / 2;
-	const Rect box{middle - kBoxWidth / 2, kMacFloor - kBoxHeight, kBoxWidth, kBoxHeight};
-	const ScreenSize screen = ScreenOf(edit_.entry());
-	const float w = screen.width, h = screen.height;
-	const float scale = std::min({0.28f, 176 / h, 300 / w});
-	const float height = std::round(h * scale) + 36, width = std::round(w * scale) + 28;
-	const Rect monitor{std::round(middle - width / 2), box.y - kFoot - height, width, height};
-
-	static constexpr ImU32 kDesktops[] = {Rgb(0xd9d9d9), Rgb(0xa9a9a9), Rgb(0x93a3b3), Rgb(0x8fa6c4)};
-	Box(draw, monitor, kCase, kCaseLine, 10);
-	Screen(draw, {monitor.x + 14, monitor.y + 14, width - 28, height - 36}, 5,
-		   kDesktops[std::min<size_t>(screen.depth, 3)], 5);
-	Fill(draw, {middle - 43, monitor.bottom(), 86, kFoot}, kCaseLow);
-
-	Box(draw, box, kCase, kCaseLine, 6);
-	Fill(draw, {box.x + 1, box.bottom() - 16, box.w - 2, 15}, kCaseLow, 5);
-	Fill(draw, {box.right() - 108, box.y + 18, 86, 6}, kSlot);
-	Fill(draw, {box.right() - 108, box.y + 34, 86, 6}, Rgb(0xb9b4a5));
-	Fill(draw, {box.x + 16, box.y + 14, 13, 13}, kCaseLine, 2);
-	thing(ui, "Monitor", monitor, 10, "monitor");
-	thing(ui, "Mac", box, 6, "mac");
-}
-
-void MachinePanel::drawCompact(Ui &ui)
-{
-	ImDrawList *draw = ui.draw();
-	const Rect box{kLeft + (kMacWidth - 206) / 2, kMacFloor - 262, 206, 262};
-	const Rect screen{box.x + 26, box.y + 26, 154, 116};
-	Box(draw, box, kCase, kCaseLine, 10);
-	Fill(draw, {box.x + 1, box.bottom() - 32, box.w - 2, 31}, kCaseLow, 6);
-	Fill(draw, {box.right() - 106, box.y + 178, 82, 6}, kSlot);
-	Fill(draw, {box.x + 22, box.y + 176, 12, 12}, kCaseLine, 2);
-	Screen(draw, screen, 9, Rgb(0xa3a3a3), 10);
-	/* The screen is on the Mac: what is over it is only over the screen */
-	const bool isOverScreen = !ui.isPopupOpen() && !UiScript::get().hasMouse() && screen.contains(ImGui::GetMousePos());
-	if (!isOverScreen) thing(ui, "Mac", box, 10, "mac");
-	thing(ui, "Monitor", screen, 10, "monitor");
+	/* A built-in screen is on the Mac: what is over it is only over the screen */
+	const bool isOverScreen = !picture.hasMonitor && !ui.isPopupOpen() && !UiScript::get().hasMouse() &&
+							  picture.screen.contains(ImGui::GetMousePos());
+	if (!isOverScreen) thing(ui, "Mac", picture.mac, 6, "mac");
+	thing(ui, "Monitor", picture.screen, 8, "monitor");
 }
 
 void MachinePanel::drawTexts(Ui &ui)
@@ -306,7 +283,7 @@ void MachinePanel::drawCable(Ui &ui)
 	int first = 6;
 	while (!edit_.entry().scsi[first])
 		first--;
-	const float x = kLeft + kMacWidth / 2 + (HasMonitor(edit_.entry().model) ? 146 : 103);
+	const float x = pictureOf(edit_.entry()).mac.right();
 	const float y = scsiRect(first).y + 30;
 	ui.draw()->AddBezierCubic({x - 4, 356}, {470, 356}, {440, y}, {kScsiX + 4, y}, Rgb(0x4a4640), 7, 40);
 }
@@ -351,13 +328,19 @@ void MachinePanel::drawBottom(Ui &ui)
 	const auto part = [&](const char *title, const std::string &text, const char *popup)
 	{
 		const Rect rect{x, top + 14, 262, 46};
-		ui.text(rect.x, rect.y + 4, title, Font::BodyBold, kInk);
-		ui.text(rect.x, rect.y + 23, text, Font::Body, kInk, rect.w);
+		const float textX = rect.x + kIconSize + 12;
+		ui.text(textX, rect.y + 4, title, Font::BodyBold, kInk);
+		ui.text(textX, rect.y + 23, text, Font::Body, kInk, rect.right() - 16 - textX);
 		thing(ui, title, {rect.x - 8, rect.y, rect.w, rect.h}, 6, popup);
 		x += rect.w + 29;
 	};
+	const float iconY = top + 19;
+	DrawNetworkIcon(ui.draw(), x, iconY, edit_.network() != NetworkChoice::Off);
 	part("Network", NetworkText(edit_), "network");
+	DrawFolderIcon(ui.draw(), x, iconY, !folders.empty());
 	part("Shared folders", shared, "folders");
+	/* Each step doubles the speed, up to 32×, then the fastest */
+	DrawSpeedIcon(ui.draw(), x, iconY, speed == kMaxSpeed ? 1 : std::log2(static_cast<float>(speed)) / 6);
 	part("Speed", speedText, "speed");
 }
 

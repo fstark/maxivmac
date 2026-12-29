@@ -7,6 +7,17 @@
 #include "launcher/snapshots.h"
 #include "launcher/state_file.h"
 
+PictureInput ShapesOf(const MacFileEntry &entry)
+{
+	PictureInput in;
+	in.model = entry.model;
+	in.caseId = entry.caseId;
+	in.screenW = entry.screenW;
+	in.screenH = entry.screenH;
+	in.screenDepthLog2 = entry.screenDepth;
+	return in;
+}
+
 Pixels PictureOf(const MacFileEntry &entry, int size, float scale)
 {
 	const ModelDef *def = ModelDefFor(entry.model);
@@ -17,12 +28,7 @@ Pixels PictureOf(const MacFileEntry &entry, int size, float scale)
 		snapshot.height != (isCustom ? entry.screenH : def->screen.height))
 		snapshot = {};
 
-	PictureInput in;
-	in.model = entry.model;
-	in.caseId = entry.caseId;
-	in.screenW = entry.screenW;
-	in.screenH = entry.screenH;
-	in.screenDepthLog2 = entry.screenDepth;
+	PictureInput in = ShapesOf(entry);
 	in.bootDiskMissing = !entry.allDisksAvailable;
 	in.systemVersion = KnownSystemVersion(entry.filePath);
 	in.hasSnapshot = !snapshot.isEmpty();

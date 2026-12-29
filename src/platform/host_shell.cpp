@@ -111,6 +111,11 @@ void RevealFile(const std::string &path)
 	Open(fs::path(path).parent_path());
 }
 
+void OpenFolder(const std::string &path)
+{
+	Open(path);
+}
+
 void OpenInTextEditor(const std::string &path)
 {
 	Open(path);
