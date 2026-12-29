@@ -26,7 +26,7 @@ pictures of the real windows.
 My Mac II.mac/
 ├── machine.json     what the machine is
 ├── icon.png         its picture in the launcher
-├── pram.bin         its saved PRAM, later
+├── pram-II.bin      what its battery keeps, for this model
 └── disks/           the disks that belong to it
 ```
 
@@ -119,13 +119,16 @@ starts it, but stays, to change it again after a try.
 - **Removing a disk** never deletes its file.
 - **"…" ends the name of a button that opens something,** a panel, a popup or a box, before anything is done, as on the
   original Mac. A button that acts at once has none.
+- **The battery keeps the settings of the Mac,** its PRAM, without asking, as in a real one. The panel shows those we know,
+  and doesn't change them: the Mac's control panels do. **Reset** gives back those of a new Mac. It works on a Mac that
+  can't start, because a bad setting would now come back each time. A template starts as new each time.
 - **Edit the file** opens `machine.json` in a text editor.
 
 ### Disks and SCSI
 
 - **There are 6 floppy drives.** The Mac tries them in order.
 - **The panel doesn't say which disk the Mac starts from.** That depends on what is in each partition, on the drivers, and
-  on the PRAM once we save it. A wrong guess is worse than none.
+  on the PRAM. A wrong guess is worse than none.
 - **Open: ejected floppies.** A Mac ejects those it can't start from, and all of them when it restarts. What the user
   should see, and get back, needs its own design.
 - **The SCSI list is always there,** even without any device: all the IDs, from 6 to 0, as in the Mac's own SCSI tools.
@@ -233,7 +236,7 @@ Each step is useful by itself:
 4. **The missing fields of the format:** `keepChanges`, `scsi`, `network`.
 5. **The edit panel,** first from the launcher, then in a Mac that is on.
 
-Later: saved PRAM and its reset button, the padlock, realistic speed for each disk.
+Later: changing what the battery keeps, or removing it, the padlock, realistic speed for each disk.
 
 Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISKS.md). Nothing here depends on it.
 

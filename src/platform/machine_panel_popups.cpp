@@ -3,6 +3,7 @@
 */
 
 #include "core/speed.h"
+#include "launcher/battery.h"
 #include "launcher/machine_text.h"
 #include "launcher/tips.h"
 #include "platform/host_shell.h"
@@ -103,8 +104,9 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 	popup("new disk", 178, deviceY, 320, [&](float x, float y, float w) { return newDiskPopup(ui, x, y, w); });
 	above("network", 20, kBottom, 360, [&](float x, float y, float w) { return networkPopup(ui, x, y, w); });
 	above("port", 20, kBottom, 360, [&](float x, float y, float w) { return portPopup(ui, x, y, w); });
-	above("folders", 311, kBottom, 480, [&](float x, float y, float w) { return foldersPopup(ui, window, x, y, w); });
-	above("speed", 560, kBottom, 330, [&](float x, float y, float w) { return speedPopup(ui, x, y, w); });
+	above("folders", 231, kBottom, 480, [&](float x, float y, float w) { return foldersPopup(ui, window, x, y, w); });
+	above("speed", 442, kBottom, 330, [&](float x, float y, float w) { return speedPopup(ui, x, y, w); });
+	above("battery", 500, kBottom, 380, [&](float x, float y, float w) { return batteryPopup(ui, x, y, w); });
 	popup("tips", 432, 122, 440, [&](float x, float y, float w) { return tipsPopup(ui, x, y, w); });
 	popup("message", 270, 250, 360,
 		  [&](float x, float y, float w)
@@ -551,4 +553,45 @@ float MachinePanel::speedPopup(Ui &ui, float x, float y, float width)
 				  if (ui.choice(name, "", rect, edit_.speed() == speed, true, Align::Center)) edit_.setSpeed(speed);
 			  });
 	return y - top;
+}
+
+float MachinePanel::batteryPopup(Ui &ui, float x, float y, float width)
+{
+	const float top = y;
+	const auto say = [&](const char *text) { y += ui.paragraph(x, y, width, text, Font::Body, kInk) + kGap; };
+	y += Title(ui, x, y, width, "Settings kept by the battery");
+	y += drawNote(ui, x, y, width, note_);
+	if (edit_.isPlainFile())
+	{
+		say("A plain .mac file has no place for them: this Mac starts as a new one each time.");
+		return y - kGap - top;
+	}
+	const std::optional<Pram> pram = edit_.pram();
+	if (edit_.isBatteryReset())
+	{
+		say("Once you save, this Mac will have the settings of a new one.");
+		if (ui.link("Keep its settings", x, y)) edit_.resetBattery(false);
+		return y + ui.lineHeight(Font::Body) + 2 - top;
+	}
+	if (!pram)
+	{
+		say("They are those of a new Mac. What you change in its control panels, such as the startup disk, is kept "
+			"here, even when the Mac is off. Apple calls it the PRAM.");
+		return y - kGap - top;
+	}
+	say("The Mac keeps them when it is off, in its PRAM. You change them in its control panels. These are some of them:");
+	for (const BatterySetting &setting : BatterySettings(edit_.entry().model, *pram))
+	{
+		ui.text(x, y, setting.name, Font::Body, kQuiet);
+		ui.text(x + 190, y, setting.value, Font::BodyBold, kInk, width - 190);
+		y += 23;
+	}
+	y += 8;
+	if (isOn_ || isRunning_ || isStarting_)
+	{
+		say("To reset them, shut the Mac down first.");
+		return y - kGap - top;
+	}
+	if (ui.link("Reset to a new Mac's settings", x, y)) edit_.resetBattery(true);
+	return y + ui.lineHeight(Font::Body) + 2 - top;
 }

@@ -12,5 +12,5 @@ To avoid the wait, keep a hard disk at ID 0.
 The Mac only waits once, and remembers it. It forgets when you choose a disk in the Startup Disk
 control panel of System 7.5, when you reset its PRAM, or when its battery is dead.
 
-In maxivmac, a Mac starts as if it had already waited. You only see the gray screen if you restart
-after using Startup Disk.
+In maxivmac, a new Mac starts as if it had already waited. You only see the gray screen after using
+Startup Disk, the next time the Mac starts.

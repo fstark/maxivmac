@@ -87,6 +87,7 @@ private:
 	float portPopup(desk::Ui &ui, float x, float y, float width);
 	float foldersPopup(desk::Ui &ui, SDL_Window *window, float x, float y, float width);
 	float speedPopup(desk::Ui &ui, float x, float y, float width);
+	float batteryPopup(desk::Ui &ui, float x, float y, float width);
 	float tipsPopup(desk::Ui &ui, float x, float y, float width);
 	float drawNote(desk::Ui &ui, float x, float y, float width, const std::string &note) const;
 

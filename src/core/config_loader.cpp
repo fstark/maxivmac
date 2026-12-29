@@ -254,6 +254,7 @@ void PrintUsage(const char *progname)
 			"                   executable, in the app bundle, or ./data)\n"
 			"  --userdir=DIR    Where your Macs are, and what maxivmac notes about them (default:\n"
 			"                   its folder in your account)\n"
+			"  --pram=FILE      Keep the PRAM in this file.  A machine of yours has its own\n"
 			"  --ram=SIZE       RAM size, such as 1M, 2.5M or 4M (default: model-specific)\n"
 			"  --screen=WxHxD   Screen size: 512x342x1, 640x480x8, etc.\n"
 			"  --speed=Nx       CPU speed, compared with a real Mac: 1x to 32x, or max\n"
@@ -526,6 +527,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--romdir=", 9) == 0)
 		{
 			lc.romDir = arg + 9;
+			continue;
+		}
+		if (strncmp(arg, "--pram=", 7) == 0)
+		{
+			lc.pramPath = arg + 7;
 			continue;
 		}
 		if (strncmp(arg, "--userdir=", 10) == 0)

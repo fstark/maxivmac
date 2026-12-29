@@ -1561,6 +1561,49 @@ t_machine_twice() {
 }
 run machine_twice t_machine_twice
 
+# The PRAM: a machine of the user keeps it, a template and a plain .mac file don't
+t_battery() {
+	begin battery battery no-disk
+	machine() {
+		mkdir -p "$1"
+		cp "$DIR/extras/disks/7.1.hfs" "$1/system.hfs"
+		printf '{"model": "II", "speed": "max", "drives": [{"image": "system.hfs"}]}\n' >"$1/machine.json"
+	}
+	# play MACHINE SCRIPT OUTPUT
+	play() {
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --datadir="$T/data" \
+			--dbg-script="$T/$2.dbg" "$1" </dev/null >"$T/$3.txt" 2>&1)
+	}
+	mkdir -p "$T/data/templates"
+	cp -R "$DIR/data/debug" "$DIR/data/roms" "$T/data/"
+	machine "$T/Mine.mac"
+	machine "$T/data/templates/Try me.mac"
+	machine "$T/plain"
+	sed "s|system.hfs|$T/plain/system.hfs|" "$T/plain/machine.json" >"$T/plain/plain.mac"
+	# The ROM copies the volume of the PRAM there
+	printf 'wait text "Trash" 300s\nx/1bx $260\nexit 0\n' >"$T/volume.dbg"
+
+	play "$T/Mine.mac" volume before
+	expect_out '^\$00000260: 07' "$T/before.txt"
+	expect_no_file "$T/Mine.mac/pram-II.bin" # nothing changed yet
+	play "$T/plain/plain.mac" battery plain &
+	play "$T/Mine.mac" battery out &
+	play "$T/data/templates/Try me.mac" battery try &
+	wait
+	for output in out try plain; do expect_out '^Exiting with code 0' "$T/$output.txt"; done
+	expect_file "$T/Mine.mac/pram-II.bin"
+	play "$T/Mine.mac" volume after &
+	play "$T/data/templates/Try me.mac" volume again &
+	play "$T/plain/plain.mac" volume plain &
+	wait
+	expect_out '^\$00000260: 02' "$T/after.txt"
+	expect_out '^\$00000260: 07' "$T/again.txt"
+	expect_out '^\$00000260: 07' "$T/plain.txt"
+	[ "$(find "$T" -name '*pram*')" = "$T/Mine.mac/pram-II.bin" ] || fail "another PRAM was kept"
+	end
+}
+run battery t_battery
+
 # ── SCSI hard disks (#55) ──────────────────────────────────────────────
 
 # The images of the tests: the volumes of extras/disks, with partitions and a driver
@@ -2330,6 +2373,8 @@ t_panel_start() {
 	mkdir -p "$mac"
 	cp "$DISK" "$mac/system.hfs"
 	echo '{"model": "Plus", "drives": [{"image": "system.hfs"}]}' >"$mac/machine.json"
+	# A volume of 3, that the panel resets
+	{ head -c 8 /dev/zero; printf '\003'; head -c 247 /dev/zero; } >"$mac/pram-Plus.bin"
 	echo quit >"$T/quit.txt"
 	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
 		echo "SKIP (no display)"
@@ -2362,6 +2407,13 @@ t_panel_start() {
 		key Escape
 		wait 100
 		expect SCSI 6
+		click Battery
+		wait 100
+		click Reset to a new Mac's settings
+		wait 100
+		expect Keep its settings
+		key Escape
+		wait 100
 		click Save and start
 		wait 1500
 		expect Show the Mac
@@ -2386,6 +2438,8 @@ t_panel_start() {
 	[ "$(grep -c '"keepChanges": false' "$mac/machine.json")" = 2 ] || fail "the disk isn't there twice, forgetting"
 	[ "$(wc -c <"$mac/disks/Hard disk.img")" -eq $((33 * 1024 * 1024)) ] || fail "the disk doesn't have 33 MB"
 	expect_file "$T/mac.png"
+	[ ! -f "$mac/pram-Plus.bin" ] || [ "$(od -An -tu1 -j 8 -N 1 "$mac/pram-Plus.bin" | tr -d " ")" = 7 ] ||
+		fail "the battery was not reset"
 	expect_out '"speed": "32x"' "$mac/machine.json"
 	cmp -s "$mac/system.hfs" "$DISK" || fail "the disk was changed"
 	end

@@ -149,7 +149,8 @@ starts from another one.
 With a hard disk at ID 0, an SE and a Mac II don't wait.
 
 **In maxivmac,** the bit is set in the PRAM that we start with, which comes from Mini vMac: as in a Mac that has already
-waited. We don't save the PRAM, so this is so each time a Mac is started.
+waited. So a new Mac doesn't wait. After a choice in Startup Disk it does, once, even if
+it was closed meanwhile: see [PRAM.md](PRAM.md).
 
 `_InternalWait` (`$A07F`) reads and changes that byte. Apple only documents its first two selectors, in
 [Inside Macintosh](https://developer.apple.com/legacy/library/documentation/mac/pdf/Operating_System_Utilities/Start_Mgr.pdf),

@@ -11,12 +11,14 @@
 #pragma once
 
 #include "config/mac_file.h"
+#include "core/pram.h"
 #include "launcher/machine_text.h"
 #include "storage/image_kind.h"
 
 #include <cstdint>
 #include <expected>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -114,6 +116,13 @@ public:
 	std::string addFolder(const std::string &path);
 	void removeFolder(size_t index);
 
+	/* ── Battery ── */
+	// What it keeps, if a setting was ever changed in this Mac
+	std::optional<Pram> pram() const;
+	// The Mac will start as a new one, once it is saved
+	void resetBattery(bool isReset) { isBatteryReset_ = isReset; }
+	bool isBatteryReset() const { return isBatteryReset_; }
+
 	/* ── Images ── */
 	storage::ImageInfo look(const std::string &image) const; // also of one to create
 	bool isToCreate(const std::string &image) const { return newImages_.contains(image); }
@@ -142,10 +151,12 @@ private:
 	std::string whyNotInADrive(const std::string &path) const;
 	std::string whyNotADisc(const std::string &path) const;
 	std::string whyNotAtId(int id) const;
+	std::string removePram() const;
 
 	Origin origin_ = Origin::Existing;
 	MacFileEntry original_, entry_;
 	std::string originalName_;
+	bool isBatteryReset_ = false;
 	std::map<std::string, uint64_t> newImages_; // their sizes
 	mutable std::map<std::string, storage::ImageInfo> looked_;
 };

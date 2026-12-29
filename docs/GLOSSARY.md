@@ -305,7 +305,8 @@ Code: `src/util/macroman.h`
 ### RTC (Real-Time Clock)
 
 Battery-backed clock chip providing date, time, and a small amount
-of parameter RAM (PRAM).
+of parameter RAM (PRAM).  Each machine of the user keeps its own, and
+the edit panel calls it the Battery.
 
 ### SCC (Serial Communications Controller)
 

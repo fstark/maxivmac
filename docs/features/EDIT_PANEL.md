@@ -19,6 +19,7 @@ outlines what can be clicked.
 | An empty SCSI ID | A hard disk, a new empty one, a CD-ROM drive, or a network card. An empty hard disk has from 5 to 2000 MB |
 | **Network** | One adapter, and the forwarded ports. It says what the Mac needs |
 | **Shared folders**, **Speed** | The folders, and the speed |
+| **Battery** | Nothing, but you see what the Mac keeps in its [PRAM](PRAM.md), and can reset it to the settings of a new Mac |
 
 ![A change of model](machines/panel-model.png)
 

@@ -35,6 +35,7 @@
 #include "util/exit_status.h"
 #include "util/stop_signal.h"
 #include "util/time_limit.h"
+#include "core/saved_pram.h"
 #include "core/rig.h"
 #include "core/speed.h"
 #include "core/machine_config.h"
@@ -207,7 +208,11 @@ static void SixtiethSecondNotify()
 	if (auto *d = g_rig->findDevice<SonyDevice>()) d->update();
 
 	if (auto *d = g_rig->findDevice<SCCDevice>()) d->serialTick();
-	if (auto *d = g_rig->findDevice<RTCDevice>()) d->interrupt();
+	if (auto *d = g_rig->findDevice<RTCDevice>())
+	{
+		d->interrupt();
+		SavePramAfterChange();
+	}
 	if (g_rig->config().emVidCard)
 		if (auto *d = g_rig->findDevice<VideoDevice>()) d->update();
 
@@ -377,6 +382,7 @@ bool InitEmulation()
 	{
 		auto *rtc = g_rig->findDevice<RTCDevice>();
 		ok = rtc ? rtc->init() : false;
+		if (ok) LoadPram();
 	}
 	if (ok)
 	{

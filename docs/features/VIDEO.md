@@ -349,11 +349,8 @@ the active resolution:
    preference → `SwitchMode` → resolution changes.
 2. **PRAM preference (partially implemented):** `vidReset()` checks
    `s_preferredDisplayModeID` and can switch resolution before the
-   desktop appears.  However, because maxivmac does not persist PRAM
-   across sessions, this value always starts at -1 (= boot
-   resolution).  If PRAM persistence were implemented, the Mac II
-   would boot directly into the saved resolution without needing the
-   DM2 disk-preference path.
+   desktop appears.  It isn't in the PRAM, and always starts at -1
+   (= boot resolution).
 3. **User action:** The user switches resolution via Monitors CP →
    Options during the current session.
 
@@ -477,7 +474,7 @@ Measured on a Mac II with 7.1 and 7.5.3, on 2026-12-29:
 
 | When | The colours | The size |
 |---|---|---|
-| The ROM starts | PRAM byte `$48` (VendorUse1 of slot 9), which Monitors sets. Ours starts at the depth of the machine, 256 at most | The machine |
+| The ROM starts | PRAM byte `$48` (VendorUse1 of slot 9), which Monitors sets. A new Mac starts at the depth of the machine, 256 at most | The machine |
 | 7.1 has loaded | The disk: the `'scrn'` resource of the System file, if the size is still the same | The machine |
 | 7.5.3 has loaded | The disk | The disk: its Display Manager switches back to the last size, whatever the machine says |
 
@@ -510,13 +507,12 @@ The emulator boots at 8 bpp, and the System goes back to the mode saved on its d
 
 GetGamma returns statusErr, SetGamma is a no-op stub.
 
-### L3 — PRAM not persisted
+### L3 — The resolution isn't in the PRAM
 
-PRAM is not saved across emulator sessions.  The guest's Monitors
-preference for resolution and depth survives via the System file on
-the disk image (read by Display Manager 2.0 at boot), not via PRAM.
-If PRAM persistence were implemented, the video card would boot
-directly into the saved resolution without waiting for DM2.
+The PRAM of a machine is saved, with the depth that the ROM starts in:
+see [PRAM.md](PRAM.md).  The resolution survives via the System file on
+the disk image (read by Display Manager 2.0 at boot), so the Mac
+starts in the one of the machine, then switches.
 
 ### L4 — Compact Macs are always 1 bpp
 

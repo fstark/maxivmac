@@ -46,6 +46,7 @@ struct LaunchConfig
 	std::string romDir;		  // --romdir: directory to search for ROM files
 	std::string dbglogPath;	  // --dbglog: emulator debug log file (default: none)
 	std::string userDir; // --userdir: instead of UserDataDir()
+	std::string pramPath; // --pram: where to keep the PRAM
 	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
 
 	std::vector<std::string> disksToDiscard; // "keepChanges": false in the .mac file

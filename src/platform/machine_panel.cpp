@@ -402,15 +402,16 @@ void MachinePanel::drawBottom(Ui &ui)
 	const std::string speedText = speed == kMaxSpeed ? "As fast as possible"
 								  : speed == 1		 ? "As a real Mac"
 													 : std::to_string(speed) + "× a real Mac";
+	static constexpr float kPartWidth = (kWidth - 2 * kLeft) / 4;
 	float x = kLeft;
 	const auto part = [&](const char *title, const std::string &text, const char *popup)
 	{
-		const Rect rect{x, top + 14, 262, 46};
+		const Rect rect{x, top + 14, kPartWidth - 14, 46};
 		const float textX = rect.x + kIconSize + 12;
 		ui.text(textX, rect.y + 4, title, Font::BodyBold, kInk);
-		ui.text(textX, rect.y + 23, text, Font::Body, kInk, rect.right() - 16 - textX);
+		ui.text(textX, rect.y + 23, text, Font::Body, kInk, rect.right() - 12 - textX);
 		thing(ui, title, {rect.x - 8, rect.y, rect.w, rect.h}, 6, popup);
-		x += rect.w + 29;
+		x += kPartWidth;
 	};
 	const float iconY = top + 19;
 	DrawNetworkIcon(ui.draw(), x, iconY, edit_.network() != NetworkChoice::Off);
@@ -420,6 +421,9 @@ void MachinePanel::drawBottom(Ui &ui)
 	/* Each step doubles the speed, up to 32×, then the fastest */
 	DrawSpeedIcon(ui.draw(), x, iconY, speed == kMaxSpeed ? 1 : std::log2(static_cast<float>(speed)) / 6);
 	part("Speed", speedText, "speed");
+	const bool hasSettings = edit_.pram() && !edit_.isBatteryReset();
+	DrawBatteryIcon(ui.draw(), x, iconY, hasSettings);
+	part("Battery", edit_.isPlainFile() ? "None" : hasSettings ? "Its own settings" : "As in a new Mac", "battery");
 }
 
 /* ── Files ────────────────────────────────────────────── */

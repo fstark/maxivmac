@@ -3,8 +3,10 @@
 */
 
 #include "launcher/machine_edit.h"
+#include "launcher/machine_lock.h"
 #include "config/mac_file_write.h"
 #include "config/machine_folder.h"
+#include "config/pram_file.h"
 #include "core/config_loader.h"
 #include "core/emulator_config.h"
 #include "core/model_defs.h"
@@ -107,7 +109,7 @@ MachineEdit MachineEdit::empty()
 
 bool MachineEdit::isChanged() const
 {
-	return name != originalName_ ||
+	return name != originalName_ || isBatteryReset_ ||
 		   MacFileText(original_.rawContent, entry_) != MacFileText(original_.rawContent, original_);
 }
 
@@ -167,6 +169,8 @@ std::string MachineEdit::setModel(MacModel model)
 		entry_.scsi = {};
 		note = WithSpace(note) + "It has no SCSI, so its SCSI devices are gone.";
 	}
+	if (origin_ == Origin::Existing && ReadPram(PramPathFor(entry_.filePath, before)) && !pram())
+		note = WithSpace(note) + "Its battery starts with the settings of a new Mac.";
 	return note;
 }
 
@@ -589,6 +593,25 @@ void MachineEdit::removeFolder(size_t index)
 
 /* ── Save ─────────────────────────────────────────────── */
 
+/* ── Battery ──────────────────────────────────────────── */
+
+std::optional<Pram> MachineEdit::pram() const
+{
+	if (origin_ != Origin::Existing) return std::nullopt;
+	return ReadPram(PramPathFor(entry_.filePath, entry_.model));
+}
+
+/* While it is on, the Mac would write it again */
+std::string MachineEdit::removePram() const
+{
+	const fs::path path = PramPathFor(entry_.filePath, entry_.model);
+	if (path.empty()) return {};
+	if (RunningMac(entry_.filePath)) return "The battery can't be reset while the Mac is on.";
+	std::error_code ec;
+	fs::remove(path, ec);
+	return ec ? "The battery can't be reset: " + ec.message() + "." : std::string{};
+}
+
 std::expected<std::string, std::string> MachineEdit::save()
 {
 	std::expected<std::string, std::string> path = entry_.filePath;
@@ -610,8 +633,10 @@ std::expected<std::string, std::string> MachineEdit::save()
 	if (fs::is_directory(*path, ec)) entry_.folder = *path;
 	entry_.name = originalName_ = name;
 	std::string problem = entry_.folder.empty() ? "" : createImages(entry_.folder);
+	if (problem.empty() && isBatteryReset_) problem = removePram();
 	if (problem.empty()) problem = WriteMacFile(original_, entry_);
 	if (!problem.empty()) return std::unexpected(problem);
 	newImages_.clear();
+	isBatteryReset_ = false;
 	return path;
 }

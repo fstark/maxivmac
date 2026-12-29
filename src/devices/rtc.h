@@ -3,8 +3,13 @@
 */
 #pragma once
 
+#include "core/pram.h"
 #include "devices/device.h"
 #include <cstdint>
+
+Pram CurrentPram();
+void SetPram(const Pram &pram); // before the Mac starts
+uint32_t PramChanges();			// goes up each time that a byte gets another value
 
 class RTCDevice : public Device
 {

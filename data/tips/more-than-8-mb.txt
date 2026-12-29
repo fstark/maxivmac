@@ -13,5 +13,5 @@ The ROM of a Mac II was written for short addresses, of 24 bits, that can't reac
 MODE32 replaces the parts of it that can't use longer ones. A few old programs can't either: if one
 crashes, turn 32-Bit Addressing off.
 
-In maxivmac, the Mac forgets 32-Bit Addressing when you close it. For now, you have to turn it on and
-restart each time.
+The Mac keeps 32-Bit Addressing with its battery. If it can't start any more after you turned it on,
+click Battery and reset it.

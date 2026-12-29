@@ -57,6 +57,7 @@ My Mac II.mac/
 ├── machine.json     what the machine is
 ├── icon.png         its picture in the Launcher, if you chose one
 ├── state.json       what maxivmac noted: the System version it saw last
+├── pram-II.bin      the settings that its battery keeps, once one has changed: see PRAM.md
 └── disks/           the disks that belong to it
 ```
 

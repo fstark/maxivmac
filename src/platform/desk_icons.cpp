@@ -66,6 +66,20 @@ void DrawSpeedIcon(ImDrawList *draw, float x, float y, float part)
 	draw->AddCircleFilled(center, 2.8f, kInk);
 }
 
+void DrawBatteryIcon(ImDrawList *draw, float x, float y, bool isUsed)
+{
+	const ImVec2 from{x + 1, y + 9}, to{x + 31, y + 28};
+	draw->AddRectFilled({to.x, y + 14.5f}, {x + 35, y + 22.5f}, kInk, 1.5f, ImDrawFlags_RoundCornersRight);
+	draw->AddRectFilled(from, to, isUsed ? Rgb(0x8fb3da) : kUnused, 3);
+	draw->AddRectFilled({x + 22, from.y}, to, kWhite, 3, ImDrawFlags_RoundCornersRight);
+	draw->AddLine({x + 22, from.y}, {x + 22, to.y}, kInk, 1.2f);
+	draw->AddRect(from, to, kInk, 3, 0, kStroke);
+	const float middle = (from.y + to.y) / 2;
+	draw->AddLine({x + 6, middle}, {x + 12, middle}, kInk, kStroke);
+	draw->AddLine({x + 24, middle}, {x + 29, middle}, kInk, kStroke);
+	draw->AddLine({x + 26.5f, middle - 2.5f}, {x + 26.5f, middle + 2.5f}, kInk, kStroke);
+}
+
 /* 28 × 28.  A fat one, with far more in it than a real floppy, has sides that bulge: 36 × 28. */
 void DrawFloppyIcon(ImDrawList *draw, float x, float y, bool isFat)
 {

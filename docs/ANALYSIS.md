@@ -51,13 +51,13 @@ The weak points are elsewhere:
 | 6 | Wrong CPU results: X flag after shifts, `BFFFO`, `CMP2`/`CHK2`, `STOP` | R | S-M | [CPU-1](#42-cpu-and-fpu) to CPU-4 (done) |
 | 7 | The guest Control key is unreachable, and a right-click types "a" | C | S | UI-2 |
 | 8 | Restart resets only some devices | C | M | [DEV-1](#43-devices-and-machine) |
-| 9 | The clock always starts on 14 March 1990, and PRAM is never saved | C | S-M | DEV-2, DEV-3 |
+| 9 | ~~The clock always starts on 14 March 1990, and PRAM is never saved~~ done | C | S-M | DEV-2, DEV-3 |
 | 10 | Mac II sound uses 8-bit constants in a 16-bit stream | C | S | DEV-4 |
 | 11 | The debugger shows a PC 2 bytes too high at every stop | R | S | [DBG-1](#45-debugger-and-scripting) |
 | 12 | Startup and disk errors go only to stderr, so a Finder launch just exits | C | M | UI-3 |
 
 Most of these are small. Phases 0 and 1 of the [roadmap](#9-roadmap) cover
-eleven of the twelve; saving PRAM (part of 9) is in phase 3.
+the twelve.
 
 ---
 
@@ -226,7 +226,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 |----|---------|-----|:---:|:----:|
 | DEV-1 | **Restart is partial.** Only IWM, SCC, SCSI, the VIAs and Sony are reset (`src/core/main.cpp:58`). ASC, ADB, video, RTC and mouse keep old state. `Rig::reset()` exists but nothing calls it. | Reboot never worked on the Mac II, because the memory layout lines kept their old value; that and the keyboard are fixed. Route both reset paths through `Rig` | C | M |
 | DEV-2 | **The clock always starts on 14 March 1990** (`tick_timer.cpp:176`) and gains about 3.5 minutes a day, counting 60 ticks per second instead of 60.147. | **Done.** Host time by default, in the host's time zone; the fixed date is kept for record, verify, traces and scripts. After a pause the guest catches up at 60 times normal speed | C | S |
-| DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | One PRAM file per machine | C | S-M |
+| DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | **Done.** One PRAM file per machine: see [PRAM.md](features/PRAM.md) | C | S-M |
 | DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). Mini vMac's setup defaults to 8-bit samples, for which these constants are right; this project uses 16-bit (`-sss 4`), so sound can have worked in stock Mini vMac. | **Done**, and listened to. The wavetable needed `v << 8`: each voice is stored at a quarter of the range. The ROM fades the startup sound with a CPU loop, so it now plays at 1x whatever the speed. Left: the Mac turns the chip off up to 10 ms before the end of some alerts; the emulator fades out instead of clicking | C | S |
 | DEV-5 | **Restart ejects every disk**, so a reboot from the UI comes back with none (`main.cpp:77`). | **Done.** The disks stay in. The Finder's own Restart also ejects them, through the driver, so the hard disks go back in when the machine resets (floppies only if there is nothing else, as on a real Mac) | C | S |
 | DEV-6 | **DiskCopy 4.2 checksums go stale on quit:** shutdown skips the update (`disk_io.cpp:168`). A stale offset can also overwrite 8 bytes in the boot blocks of a raw image that was inserted but never mounted (`sony.cpp:589`). | **Done.** The checksums are corrected at every [flush](features/COW.md), also after a crash, and the driver doesn't write them any more | C | S |
@@ -255,7 +255,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SCC | Fair | Baud rate, modem lines, status interrupts, LocalTalk |
 | ADB | Fair | Keyboard LEDs, extended keyboard |
 | ASC | Partial | Scaling, reset, stereo |
-| RTC and PRAM | Partial | Persistence, real time |
+| RTC and PRAM | Good | |
 | FPU | Good | No busy frame, see `macdocs/hardware/mc68881/README.md` |
 | PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
 | SCSI | Partial | CD audio, network card, scanner: see [SCSI.md](features/SCSI.md) |
@@ -348,7 +348,7 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | Feature | Why it matters | Depends on | Size |
 |---------|----------------|------------|:----:|
 | In-app error messages (toasts) | Users can't see why something failed | | M |
-| Host clock and saved PRAM | Correct dates; settings that survive | | S-M |
+| ~~Host clock and saved PRAM~~ done | Correct dates; settings that survive | | S-M |
 | Working Mac II sound, volume and mute | Listed as missing in `ROADMAP.md` | DEV-4 | S-M |
 | Create, edit and reset machines from the launcher ([#20](https://github.com/fstark/maxivmac/issues/20), [#22](https://github.com/fstark/maxivmac/issues/22), [#23](https://github.com/fstark/maxivmac/issues/23)) | The app can't be configured without a text editor | User machine folder ([#27](https://github.com/fstark/maxivmac/issues/27)) | M-L |
 | Return to the launcher | Switching machines means restarting the app | Full reset and teardown | M |
@@ -550,7 +550,7 @@ platform.
 
 ### Phase 3: A complete everyday Mac
 
-- [ ] Saved PRAM and settings (DEV-3, UI-13)
+- [ ] Saved settings (UI-13). ~~PRAM (DEV-3)~~ done
 - [x] ~~User machines, then the launcher's create, edit and reset (#27, #20, #22, #23)~~ done
 - [x] ~~Return to the launcher~~ done: it stays open, and each Mac is its own process
 - [ ] Shared drive: new catalog and fork buffers, several drives, restart,

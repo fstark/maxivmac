@@ -17,6 +17,8 @@ void DrawNetworkIcon(ImDrawList *draw, float x, float y, bool isOn);
 void DrawFolderIcon(ImDrawList *draw, float x, float y, bool isUsed);
 // "part" is where the needle is, from 0 to 1
 void DrawSpeedIcon(ImDrawList *draw, float x, float y, float part);
+// Lying down, with its two ends
+void DrawBatteryIcon(ImDrawList *draw, float x, float y, bool isUsed);
 void DrawFloppyIcon(ImDrawList *draw, float x, float y, bool isFat);
 void DrawHardDiskIcon(ImDrawList *draw, float x, float y);
 void DrawDiscIcon(ImDrawList *draw, float x, float y);

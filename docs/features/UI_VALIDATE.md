@@ -41,6 +41,8 @@ Launch without arguments unless stated otherwise.
 | A21 | Click a shared folder on the launcher's card. | It opens in the Finder. |
 | A22 | In the panel, click **Show in Finder**, then **Edit the file**. | The Finder shows the machine. Its file opens in a text editor. |
 | A23 | In a Mac II with a SCSI hard disk, but none at ID 0, click **Need to know…**. Then give ID 0 to the disk. | It explains a gray screen. With the disk at ID 0, the button is gone. |
+| A24 | In one of your Macs, change the volume in its Sound control panel, and close it. Then click **Battery** in its panel. | It shows that volume. Start the Mac again: it is still there. |
+| A25 | Click **Reset to a new Mac's settings**, save, and start it. | The volume is 7 again. |
 
 ---
 
