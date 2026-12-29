@@ -38,9 +38,9 @@ TEST_CASE("Case names round-trip and ignore case")
 
 TEST_CASE("Default case per model")
 {
-	CHECK(DefaultCaseFor(MacModel::Twiggy) == CaseId::Mac128K);
+	CHECK(DefaultCaseFor(MacModel::Mac128K) == CaseId::Mac128K);
 	CHECK(DefaultCaseFor(MacModel::Mac512Ke) == CaseId::Mac512K);
-	CHECK(DefaultCaseFor(MacModel::Kanji) == CaseId::Plus);
+	CHECK(DefaultCaseFor(MacModel::Plus) == CaseId::Plus);
 	CHECK(DefaultCaseFor(MacModel::SEFDHD) == CaseId::SEFDHD);
 	CHECK(DefaultCaseFor(MacModel::PB100) == CaseId::PB100);
 	CHECK(DefaultCaseFor(MacModel::II) == CaseId::MacII);

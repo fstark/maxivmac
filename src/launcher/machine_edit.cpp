@@ -41,7 +41,6 @@ std::vector<uint32_t> MemoryChoices(MacModel model)
 	switch (model)
 	{
 		case MacModel::Mac512Ke: return {512, 1 * kMB, 2 * kMB, 4 * kMB};
-		case MacModel::Kanji:
 		case MacModel::Plus:
 		case MacModel::SE:
 		case MacModel::SEFDHD:
@@ -481,8 +480,7 @@ void MachineEdit::removeScsi(int id)
 /* The two in docs/features/SCSI.md */
 std::string MachineEdit::scsiWarning() const
 {
-	const bool isPlus = entry_.model == MacModel::Plus || entry_.model == MacModel::Kanji;
-	if (isPlus && HasSeveralScsiDisks(entry_))
+	if (entry_.model == MacModel::Plus && HasSeveralScsiDisks(entry_))
 		return "Give the highest ID to a disk with Apple's driver. With another one there, a Plus can crash when "
 			   "it starts.";
 	return {};

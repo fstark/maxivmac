@@ -184,12 +184,15 @@ A `.mac` file with zero disks is valid — the Mac boots to the
 
 ### Models
 
-All 12 `MacModel` values have Model definitions:
-Twig43, Twiggy, Mac128K, Mac512Ke, Kanji, Plus, SE, SEFDHD,
+All 9 `MacModel` values have Model definitions:
+Mac128K, Mac512Ke, Plus, SE, SEFDHD,
 Classic, PB100, II, IIFDHD.
 
 The II FDHD is the II after Apple's SuperDrive upgrade. Only its ROM differs
 here: `MacIIFDHD.ROM` (`97221136`), where the II has `MacII.ROM` (`9779D2C4`).
+
+The Twiggy prototypes and the Japanese Plus were removed. They weren't tested, and a Japanese Mac needs more than its
+ROM, starting with its keyboard.
 
 The IIx was removed: its ROM file was a copy of `MacII.ROM` (now `MacIIFDHD.ROM`) and it
 ran on the 68020 core, so it was a Mac II under another name. A real

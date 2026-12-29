@@ -125,8 +125,3 @@ file, the host records the version the INIT reports in
 Support/maxivmac` on macOS), one line per `.mac` file. Until a machine has
 booted once with the INIT, its version is unknown and only the screen depth
 decides.
-
-## Open questions
-
-- **Twiggy prototypes:** drawn as a 128K for now. Do they deserve their
-  own case?

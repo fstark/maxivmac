@@ -22,7 +22,7 @@ The emulator is a single-binary multi-model build.
 |--------|--------|
 | Device ownership | `Rig` object owns all devices |
 | Inter-device signals | `WireBus` + `findDevice<T>()` cross-refs |
-| Model selection | Runtime (`--model=` flag), 12 models in one binary |
+| Model selection | Runtime (`--model=` flag), 9 models in one binary |
 | Configuration | `MachineConfig` struct with runtime fields |
 | Scheduling | `ICTScheduler` class with cycle-based task dispatch |
 | Device access | `g_rig->findDevice<T>()` (global `Rig*` for back-compat) |
@@ -86,11 +86,8 @@ Key flags: `--model`, `--rom`, `--romdir`, `--ram`, `--screen`, `--speed`, `--sc
 
 | Model | CPU | ROM Size | Screen | Sound | Keyboard |
 |-------|-----|---------|--------|-------|----------|
-| Twig43 | 68000 | 64 KB | 512×342×1 | Classic | Classic serial |
-| Twiggy | 68000 | 64 KB | 512×342×1 | Classic | Classic serial |
 | 128K | 68000 | 64 KB | 512×342×1 | Classic | Classic serial |
 | 512Ke | 68000 | 128 KB | 512×342×1 | Classic | Classic serial |
-| Kanji | 68000 | 256 KB | 512×342×1 | Classic | Classic serial |
 | Plus | 68000 | 128 KB | 512×342×1 | Classic | Classic serial |
 | SE | 68000 | 256 KB | 512×342×1 | Classic | ADB |
 | SEFDHD | 68000 | 256 KB | 512×342×1 | Classic | ADB |

@@ -75,35 +75,7 @@ struct ModelDef
 };
 
 // clang-format off
-inline constexpr std::array<ModelDef, 12> kModelDefs = {{
-	// --- Twig43 ---
-	{
-		MacModel::Twig43, "Twig43", "Twig43",
-		false, false, false,                         // CPU
-		0x00020000, 0,                               // RAM: 128K
-		{"Twig43.ROM", 0x00010000, 0x00400000,
-		 "e4faf3ecb169b875a1e66abbd5306b52"},         // ROM: 64KB
-		{512, 342, 0},                               // Screen: 1bpp
-		true, false, false, true, true, false,        // VIA1, no VIA2, no ADB, classic kbd, RTC, no PMU
-		false, true,                                  // no ASC, classic sound
-		false, false, 0, 0,                           // no vid card
-		0x00F0C000, 7,                               // extn
-		1, 16384, 60, 16                             // timing
-	},
-	// --- Twiggy ---
-	{
-		MacModel::Twiggy, "Twiggy", "Twiggy",
-		false, false, false,
-		0x00020000, 0,
-		{"Twiggy.ROM", 0x00010000, 0x00400000,
-		 "4f28b54a2c6d699b596a1e6072a57f58"},
-		{512, 342, 0},
-		true, false, false, true, true, false,
-		false, true,
-		false, false, 0, 0,
-		0x00F0C000, 7,
-		1, 16384, 60, 16
-	},
+inline constexpr std::array<ModelDef, 9> kModelDefs = {{
 	// --- Mac128K ---
 	{
 		MacModel::Mac128K, "Mac128K", "128K",
@@ -125,20 +97,6 @@ inline constexpr std::array<ModelDef, 12> kModelDefs = {{
 		0x00080000, 0,                               // RAM: 512K
 		{"Mac512Ke.ROM", 0x00020000, 0x00400000,
 		 "8a41e0754ffd1bb00d8183875c55164c"},         // ROM: 128KB
-		{512, 342, 0},
-		true, false, false, true, true, false,
-		false, true,
-		false, false, 0, 0,
-		0x00F0C000, 7,
-		1, 16384, 60, 16
-	},
-	// --- Kanji ---
-	{
-		MacModel::Kanji, "MacPlusKanji", "Kanji",
-		false, false, false,
-		0x00400000, 0,                               // RAM: 4MB
-		{"MacPlusKanji.ROM", 0x00040000, 0x00400000,
-		 "56737a4960e70635e310db0a7fb5332c"},         // ROM: 256KB
 		{512, 342, 0},
 		true, false, false, true, true, false,
 		false, true,
@@ -263,75 +221,58 @@ const ModelDef *ModelDefForSlug(std::string_view slug);
 // --- Static assertions for critical fields ---
 
 // Table has the right size
-static_assert(kModelDefs.size() == 12, "kModelDefs must have 12 entries");
+static_assert(kModelDefs.size() == 9, "kModelDefs must have 9 entries");
 
 // Verify every model has correct id, rom size/base, CPU, and screen
-static_assert(kModelDefs[0].id == MacModel::Twig43);
+static_assert(kModelDefs[0].id == MacModel::Mac128K);
 static_assert(kModelDefs[0].rom.size == 0x00010000);
 static_assert(kModelDefs[0].rom.base == 0x00400000);
 static_assert(kModelDefs[0].use68020 == false);
-static_assert(kModelDefs[0].screen.width == 512);
-static_assert(kModelDefs[0].screen.height == 342);
 
-static_assert(kModelDefs[1].id == MacModel::Twiggy);
-static_assert(kModelDefs[1].rom.size == 0x00010000);
-static_assert(kModelDefs[1].rom.base == 0x00400000);
-static_assert(kModelDefs[1].use68020 == false);
-static_assert(kModelDefs[1].screen.width == 512);
+static_assert(kModelDefs[1].id == MacModel::Mac512Ke);
+static_assert(kModelDefs[1].rom.size == 0x00020000);
+static_assert(kModelDefs[1].ramASize == 0x00080000);
 
-static_assert(kModelDefs[2].id == MacModel::Mac128K);
-static_assert(kModelDefs[2].rom.size == 0x00010000);
+static_assert(kModelDefs[2].id == MacModel::Plus);
+static_assert(kModelDefs[2].rom.size == 0x00020000);
 static_assert(kModelDefs[2].rom.base == 0x00400000);
-static_assert(kModelDefs[2].use68020 == false);
+static_assert(kModelDefs[2].extnBlockBase == 0x00F40000);
 
-static_assert(kModelDefs[3].id == MacModel::Mac512Ke);
-static_assert(kModelDefs[3].rom.size == 0x00020000);
-static_assert(kModelDefs[3].ramASize == 0x00080000);
+static_assert(kModelDefs[3].id == MacModel::SE);
+static_assert(kModelDefs[3].rom.size == 0x00040000);
+static_assert(kModelDefs[3].emADB == true);
+static_assert(kModelDefs[3].emClassicKbrd == false);
 
-static_assert(kModelDefs[4].id == MacModel::Kanji);
+static_assert(kModelDefs[4].id == MacModel::SEFDHD);
 static_assert(kModelDefs[4].rom.size == 0x00040000);
-static_assert(kModelDefs[4].ramASize == 0x00400000);
+static_assert(kModelDefs[4].emADB == true);
 
-static_assert(kModelDefs[5].id == MacModel::Plus);
-static_assert(kModelDefs[5].rom.size == 0x00020000);
-static_assert(kModelDefs[5].rom.base == 0x00400000);
-static_assert(kModelDefs[5].extnBlockBase == 0x00F40000);
+static_assert(kModelDefs[5].id == MacModel::Classic);
+static_assert(kModelDefs[5].rom.size == 0x00080000);
+static_assert(kModelDefs[5].emADB == true);
 
-static_assert(kModelDefs[6].id == MacModel::SE);
-static_assert(kModelDefs[6].rom.size == 0x00040000);
-static_assert(kModelDefs[6].emADB == true);
-static_assert(kModelDefs[6].emClassicKbrd == false);
+static_assert(kModelDefs[6].id == MacModel::PB100);
+static_assert(kModelDefs[6].rom.base == 0x00900000);
+static_assert(kModelDefs[6].emPMU == true);
+static_assert(kModelDefs[6].emRTC == false);
+static_assert(kModelDefs[6].screen.width == 640);
+static_assert(kModelDefs[6].screen.height == 400);
 
-static_assert(kModelDefs[7].id == MacModel::SEFDHD);
-static_assert(kModelDefs[7].rom.size == 0x00040000);
-static_assert(kModelDefs[7].emADB == true);
+static_assert(kModelDefs[7].id == MacModel::II);
+static_assert(kModelDefs[7].use68020 == true);
+static_assert(kModelDefs[7].emFPU == true);
+static_assert(kModelDefs[7].emVIA2 == true);
+static_assert(kModelDefs[7].rom.base == 0x00800000);
+static_assert(kModelDefs[7].screen.width == 640);
+static_assert(kModelDefs[7].screen.height == 480);
+static_assert(kModelDefs[7].screen.depth == 3);
+static_assert(kModelDefs[7].clockMult == 2);
+static_assert(kModelDefs[7].maxATTListN == 20);
 
-static_assert(kModelDefs[8].id == MacModel::Classic);
-static_assert(kModelDefs[8].rom.size == 0x00080000);
-static_assert(kModelDefs[8].emADB == true);
-
-static_assert(kModelDefs[9].id == MacModel::PB100);
-static_assert(kModelDefs[9].rom.base == 0x00900000);
-static_assert(kModelDefs[9].emPMU == true);
-static_assert(kModelDefs[9].emRTC == false);
-static_assert(kModelDefs[9].screen.width == 640);
-static_assert(kModelDefs[9].screen.height == 400);
-
-static_assert(kModelDefs[10].id == MacModel::II);
-static_assert(kModelDefs[10].use68020 == true);
-static_assert(kModelDefs[10].emFPU == true);
-static_assert(kModelDefs[10].emVIA2 == true);
-static_assert(kModelDefs[10].rom.base == 0x00800000);
-static_assert(kModelDefs[10].screen.width == 640);
-static_assert(kModelDefs[10].screen.height == 480);
-static_assert(kModelDefs[10].screen.depth == 3);
-static_assert(kModelDefs[10].clockMult == 2);
-static_assert(kModelDefs[10].maxATTListN == 20);
-
-static_assert(kModelDefs[11].id == MacModel::IIFDHD);
-static_assert(kModelDefs[11].use68020 == true);
-static_assert(kModelDefs[11].emVIA2 == true);
-static_assert(kModelDefs[11].rom.base == 0x00800000);
+static_assert(kModelDefs[8].id == MacModel::IIFDHD);
+static_assert(kModelDefs[8].use68020 == true);
+static_assert(kModelDefs[8].emVIA2 == true);
+static_assert(kModelDefs[8].rom.base == 0x00800000);
 
 // Verify ModelDefFor works at compile time for key models
 static_assert(ModelDefFor(MacModel::Plus)->rom.size == 0x00020000);

@@ -18,11 +18,8 @@ std::string_view ModelTitle(MacModel model)
 {
 	switch (model)
 	{
-		case MacModel::Twig43: return "Twiggy prototype, ROM 4.3";
-		case MacModel::Twiggy: return "Twiggy prototype";
 		case MacModel::Mac128K: return "Macintosh 128K";
 		case MacModel::Mac512Ke: return "Macintosh 512Ke";
-		case MacModel::Kanji: return "Macintosh Plus, Kanji";
 		case MacModel::Plus: return "Macintosh Plus";
 		case MacModel::SE: return "Macintosh SE";
 		case MacModel::SEFDHD: return "Macintosh SE FDHD";

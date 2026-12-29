@@ -452,8 +452,7 @@ and `HFS_TRAPS.md`.
 
 Reverse-engineered, commented source that rebuilds seven ROMs bit for bit. Five of
 our files match by MD5: `Mac128K` (its 512K version), `Mac512Ke`, `MacPlus`, `MacSE`
-and `SEFDHD`. The first half of `MacPlusKanji` is its Plus v2. It does not cover
-the Twiggies, Classic, PowerBook 100 or Mac II.
+and `SEFDHD`. It does not cover the Classic, PowerBook 100 or Mac II.
 
 - **ROM symbols for the debugger:** `maps/*.lst.txt` lists every label and offset.
 - **What the ROM expects** from the VIA, SCC, IWM, SCSI, RTC and ADB, as a basis for

@@ -58,7 +58,6 @@ bool HasScsi(MacModel model)
 {
 	switch (model)
 	{
-		case MacModel::Kanji:
 		case MacModel::Plus:
 		case MacModel::SE:
 		case MacModel::SEFDHD:

@@ -34,14 +34,11 @@ struct VIAConfig
 	int interruptWire = -1; // WireID for interrupt request output
 };
 
-// Model IDs — same values as the existing #defines in machine.h
+// Model IDs — same values as the existing #defines in machine.h.  0, 1 and 4 were removed models.
 enum class MacModel : int
 {
-	Twig43 = 0,
-	Twiggy = 1,
 	Mac128K = 2,
 	Mac512Ke = 3,
-	Kanji = 4,
 	Plus = 5,
 	SE = 6,
 	SEFDHD = 7,

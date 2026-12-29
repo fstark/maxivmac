@@ -12,7 +12,7 @@ host display, across all supported models.
 
 ## 2. Framebuffer sources
 
-### 2.1 Compact Macs (128K, 512K, 512Ke, Plus, Kanji)
+### 2.1 Compact Macs (128K, 512K, 512Ke, Plus)
 
 * **Location:** top of main RAM, at `ramSize - 0x5900`
 * **Format:** 1 bpp monochrome, 512×342, MSB-first

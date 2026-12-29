@@ -1,6 +1,6 @@
 title: Several SCSI disks can crash a Plus
-roms: MacPlus MacPlusKanji
-roms-ok: Twig43 Twiggy Mac128K Mac512Ke MacSE SEFDHD Classic MacII MacIIFDHD
+roms: MacPlus
+roms-ok: Mac128K Mac512Ke MacSE SEFDHD Classic MacII MacIIFDHD
 when: several-scsi-disks
 
 A Macintosh Plus can crash when it starts, with a black screen, if it has several hard disks, or a

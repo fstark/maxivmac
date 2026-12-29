@@ -526,11 +526,8 @@ CaseId DefaultCaseFor(MacModel model)
 {
 	switch (model)
 	{
-		case MacModel::Twig43:
-		case MacModel::Twiggy:
 		case MacModel::Mac128K: return CaseId::Mac128K;
 		case MacModel::Mac512Ke: return CaseId::Mac512K;
-		case MacModel::Kanji:
 		case MacModel::Plus: return CaseId::Plus;
 		case MacModel::SE: return CaseId::SE;
 		case MacModel::SEFDHD: return CaseId::SEFDHD;

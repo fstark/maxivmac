@@ -5,8 +5,6 @@
 	the g_rom image.
 
 	This code descended from "ROM.c" in vMac by Philip Cummins.
-
-	Support for "Twiggy" Mac by Mathew Hybler.
 */
 
 #include "core/common.h"
@@ -328,8 +326,6 @@ static const uint8_t my_disk_icon[] = {
 static uint32_t getSonyDriverBase()
 {
 	auto m = g_rig->config().model;
-	if (m == MacModel::Twig43) return 0x1836;
-	if (m == MacModel::Twiggy) return 0x16E4;
 	if (m == MacModel::Mac128K) return 0x1690;
 	if (m <= MacModel::Plus) return 0x17D30;
 	if (m <= MacModel::Classic) return 0x34680;
@@ -394,16 +390,6 @@ static void Sony_Install()
 	uint8_t *pto = Sony_DriverBase + g_rom;
 
 	MoveBytes(const_cast<uint8_t *>(sony_driver), pto, sizeof(sony_driver));
-	{
-		auto m = g_rig->config().model;
-		if (m <= MacModel::Twiggy)
-		{
-			do_put_mem_long(pto + 0x14, 0x4469736B);
-			/* 'Disk' instead of 'Sony' */
-			do_put_mem_word(pto + 0xEA, (m == MacModel::Twig43) ? 0x0C8A : 0x0B74);
-		}
-	}
-
 	pto += sizeof(sony_driver);
 
 	do_put_mem_word(pto, kcom_callcheck);
@@ -438,15 +424,7 @@ bool ROMDevice::init()
 	/* skip the rom checksum */
 	{
 		auto m = g_rig->config().model;
-		if (m == MacModel::Twig43)
-		{
-			/* no checksum code */
-		}
-		else if (m == MacModel::Twiggy)
-		{
-			do_put_mem_word(0x136 + g_rom, 0x6004);
-		}
-		else if (m == MacModel::Mac128K)
+		if (m == MacModel::Mac128K)
 		{
 			do_put_mem_word(0xE2 + g_rom, 0x6004);
 		}

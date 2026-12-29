@@ -56,7 +56,7 @@ static VIAConfig MakeVIA2Config_MacII()
 	return v;
 }
 
-// Helper for Plus/128K/512K/Twiggy VIA1 config (no VIA2)
+// Helper for Plus/128K/512K VIA1 config (no VIA2)
 static VIAConfig MakeVIA1Config_Plus()
 {
 	VIAConfig v;
@@ -142,11 +142,8 @@ static VIAConfig MakeVIA1ConfigFor(MacModel model)
 {
 	switch (model)
 	{
-		case MacModel::Twig43:
-		case MacModel::Twiggy:
 		case MacModel::Mac128K:
 		case MacModel::Mac512Ke:
-		case MacModel::Kanji:
 		case MacModel::Plus:
 			return MakeVIA1Config_Plus();
 

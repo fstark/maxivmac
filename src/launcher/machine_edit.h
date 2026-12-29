@@ -23,8 +23,7 @@
 
 /* ── What can be chosen ───────────────────────────────── */
 
-// Without the PowerBook 100, which never starts, nor the Twiggy prototypes and the Kanji Plus,
-// which only a file or --model can ask for
+// Without the PowerBook 100, which never starts
 std::span<const MacModel> OfferedModels();
 bool HasRom(MacModel model);
 

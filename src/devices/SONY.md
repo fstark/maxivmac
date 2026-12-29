@@ -45,15 +45,12 @@ The base address in ROM is model-specific:
 
 | Model | ROM Offset |
 |-------|-----------|
-| Twig43 | `0x1836` |
-| Twiggy | `0x16E4` |
 | 128 K | `0x1690` |
 | Plus/512 Ke | `0x17D30` |
 | SE/Classic | `0x34680` |
 | II/IIx | `0x2D72C` |
 
-The driver name is `.Sony` for all models except Twiggy/Twig43, where it
-is patched to `Disk`.
+The driver name is `.Sony`.
 
 ---
 
