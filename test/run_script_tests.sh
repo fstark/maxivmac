@@ -2021,7 +2021,7 @@ t_launcher() {
 	cat >"$T/ui.txt" <<-EOF
 		click Broken
 		wait 100
-		expect Show the file
+		expect Edit the file
 		absent Duplicate
 		click Letters
 		wait 100
@@ -2029,7 +2029,8 @@ t_launcher() {
 		click Duplicate
 		wait 300
 		expect Letters 2
-		click More
+		click Manage
+		wait 100
 		answer yes
 		click Delete
 		wait 300
@@ -2077,7 +2078,7 @@ t_panel() {
 		click Create
 		wait 300
 		expect Letters
-		click Edit
+		click Manage
 		wait 100
 		click Mac
 		wait 100
@@ -2119,7 +2120,7 @@ t_panel_mouse() {
 	fi
 	cat >"$T/ui.txt" <<-EOF
 		pointer
-		click Edit
+		click Manage
 		wait 200
 		click Monitor
 		wait 200
@@ -2278,7 +2279,7 @@ t_panel_start() {
 		macs $T/mac.txt
 		click A
 		wait 100
-		click Edit
+		click Manage
 		wait 100
 		click Keep system.hfs
 		wait 100

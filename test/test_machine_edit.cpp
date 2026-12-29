@@ -29,7 +29,7 @@ MacFileEntry Parsed(const std::string &json)
 struct Place
 {
 	TempFolder folder{"machine_edit"};
-	fs::path floppy, system, hardDisk, startupDisk, blankDisk, cd, letter;
+	fs::path floppy, system, hardDisk, blankDisk, cd, letter;
 
 	Place()
 	{
@@ -37,10 +37,6 @@ struct Place
 		floppy = make("floppy.dsk", 819200, {});
 		system = make("system.hfs", 1 << 20, {{0, {'L', 'K'}}, {1024, {'B', 'D'}}});
 		hardDisk = make("disk.img", 1 << 20, {{0, {'E', 'R'}}});
-		/* One driver, and a partition at block 4 */
-		startupDisk = make("startup.img", 1 << 20,
-						   {{0, {'E', 'R', 2, 0}}, {16, {0, 1}}, {512, {'P', 'M'}}, {520, {0, 0, 0, 4}},
-							{560, {'A', 'p', 'p', 'l', 'e', '_', 'H', 'F', 'S'}}, {2048, {'L', 'K'}}});
 		blankDisk = make("blank.img", 1 << 20, {});
 		cd = make("disc.iso", 1 << 20, {{0, {'E', 'R'}}});
 		letter = make("letter.txt", 3, {{0, {'a', 'b', 'c'}}});
@@ -63,9 +59,7 @@ TEST_CASE("image kind")
 	const Place place;
 	CHECK(LookAtImage(place.floppy).kind == ImageKind::BlankFloppy);
 	CHECK(LookAtImage(place.system).kind == ImageKind::Volume);
-	CHECK(LookAtImage(place.system).canStart);
 	CHECK(LookAtImage(place.hardDisk).kind == ImageKind::HardDisk);
-	CHECK_FALSE(LookAtImage(place.hardDisk).canStart);
 	CHECK(LookAtImage(place.blankDisk).kind == ImageKind::BlankDisk);
 	CHECK(LookAtImage(place.cd).kind == ImageKind::Cdrom);
 	CHECK(LookAtImage(place.letter).kind == ImageKind::Unknown);
@@ -175,37 +169,11 @@ TEST_CASE("machine edit: the same disk twice")
 	CHECK(edit.addScsi(2, Type::Cdrom, place.cd.string()).empty());
 }
 
-TEST_CASE("machine edit: the startup disk")
+TEST_CASE("machine edit: floppies and hard disks")
 {
 	const Place place;
-	CHECK(LookAtImage(place.startupDisk).canStart);
-	CHECK(LookAtImage(place.startupDisk).hasDriver);
-	CHECK_FALSE(LookAtImage(place.hardDisk).hasDriver);
-	CHECK_FALSE(LookAtImage(place.system).hasDriver);
-
-	MachineEdit edit(Parsed(R"({ "model": "SE" })"));
-	const auto isNone = [&] { return !edit.startup().drive && !edit.startup().scsi; };
-	CHECK(isNone());
-	(void)edit.addDrive(place.floppy.string());
-	(void)edit.addScsi(6, Type::Disk, place.hardDisk.string());
-	CHECK(isNone());
-	(void)edit.addScsi(2, Type::Disk, place.startupDisk.string());
-	CHECK(edit.startup().scsi == 2);
-	CHECK(edit.driveWarning(0).contains("eject"));
-
-	/* The drives come first, but not those without a System */
-	(void)edit.addDrive(place.system.string());
-	CHECK(edit.startup().drive == 1);
-	CHECK_FALSE(edit.startup().scsi);
-	CHECK(edit.driveWarning(0).contains("eject"));
-	CHECK(edit.driveWarning(1).empty());
-	edit.startFrom(1);
-	CHECK(edit.startup().drive == 0);
-	CHECK(edit.driveWarning(1).empty());
-
-	/* Each in its place */
 	MachineEdit other(Parsed(R"({ "model": "SE" })"));
-	CHECK(other.addDrive(place.startupDisk.string()).contains("Add it to a SCSI ID"));
+	CHECK(other.addDrive(place.hardDisk.string()).contains("Add it to a SCSI ID"));
 	CHECK(other.addScsi(1, Type::Disk, place.system.string()).contains("floppy drive"));
 	CHECK(other.entry().drives.empty());
 	CHECK_FALSE(other.hasDevices());
@@ -216,15 +184,10 @@ TEST_CASE("machine edit: warnings")
 	const Place place;
 	MachineEdit edit(Parsed(R"({ "model": "Plus" })"));
 	(void)edit.addImage(place.floppy.string());
-	CHECK(edit.driveWarning(0).empty());
-	(void)edit.addImage(place.startupDisk.string());
-	CHECK(edit.driveWarning(0).contains("eject"));
+	(void)edit.addImage(place.hardDisk.string());
 	CHECK(edit.scsiWarning().empty());
 	(void)edit.addImage(place.cd.string());
 	CHECK(edit.scsiWarning().contains("highest ID"));
-	(void)edit.addImage(place.system.string());
-	edit.startFrom(1);
-	CHECK(edit.driveWarning(0).empty());
 }
 
 TEST_CASE("machine edit: drives and IDs")
@@ -232,7 +195,7 @@ TEST_CASE("machine edit: drives and IDs")
 	const Place place;
 	MachineEdit edit(Parsed(R"({ "model": "II", "drives": [ { "image": "a" }, { "image": "b" }, { "image": "c" } ],
 		"scsi": { "6": { "type": "disk", "image": "d" } } })"));
-	edit.startFrom(2);
+	edit.putFirst(2);
 	CHECK(edit.entry().drives[0].image == "c");
 	CHECK(edit.entry().drives[1].image == "a");
 	edit.removeDrive(1);

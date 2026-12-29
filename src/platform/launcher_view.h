@@ -35,7 +35,6 @@ struct LauncherRequest
 		Edit,
 		ShowFile,
 		Copy, // Duplicate, Make it mine
-		Reveal,
 		OpenFolder, // its path is that of the folder
 		Delete,
 		NewFrom, // a template

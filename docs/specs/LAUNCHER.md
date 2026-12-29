@@ -38,18 +38,18 @@ is a mistake in its file.
 | | One of your Macs | Template |
 |---|---|---|
 | Main button | **Start**, or **Show** if it is on | **Try it** |
-| Others | **Edit**, **Duplicate**, **More** | **Make it mine** |
+| Others | **Manage**, **Duplicate** | **Make it mine** |
 | Lines | Screen, disks with their capacity, SCSI devices, shared folders | The same |
 | Bottom | When it was last used | What you do in it is forgotten |
 
-- **Edit** opens the [edit panel](../features/EDIT_PANEL.md), and so does **New Mac**. If the Mac is on, its own
+- **Manage** opens the [edit panel](../features/EDIT_PANEL.md), and so does **New Mac**. If the Mac is on, its own
   process opens it.
 - **Start** is gray if the ROM or an image is missing, and the card says which one.
 - If a Mac couldn't start, the card gives the reason.
-- **More** has **Show in Finder** and **Delete**, which asks first and moves the folder to the Trash.
-  Images outside the folder are never deleted.
+- **Show in Finder** and **Delete** are in that panel. Delete asks first and moves the folder to the Trash. Images outside
+  the folder are never deleted.
 - A Mac that is on can't be duplicated or deleted.
-- If the file can't be read, **Show the file** opens it in a text editor.
+- If the file can't be read, **Edit the file** opens it in a text editor, and **Delete** is on the card.
 
 ---
 

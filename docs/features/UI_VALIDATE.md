@@ -19,7 +19,7 @@ Launch without arguments unless stated otherwise.
 | A6  | Launch with the path of a `.mac` folder, or of a plain `.mac` file. | Boots directly; no launcher. |
 | A7  | Click **Try it** on a template, change something, close the Mac, and try it again. | The change is gone. |
 | A8  | Click **Make it mine** on a template. | A new Mac is on your shelf, and keeps its changes. |
-| A9  | **Duplicate** a Mac, then **More › Delete** the copy. | It asks first. The copy goes to the Trash. |
+| A9  | **Duplicate** a Mac, then **Manage** the copy and click **Delete**. | It asks first. The copy goes to the Trash. |
 | A10 | Close the launcher while a Mac is on, and open it again. | The Mac keeps running, and the launcher shows it as on. |
 | A11 | In the Finder, double-click a `.mac` folder. | The Mac starts. |
 
@@ -28,17 +28,17 @@ Launch without arguments unless stated otherwise.
 
 | #   | Test | Expected |
 |-----|------|----------|
-| A12 | **Edit** a Mac II, and move the mouse over the page. | What can be clicked gets a blue outline. |
+| A12 | **Manage** a Mac II, and move the mouse over the page. | What can be clicked gets a blue outline. |
 | A13 | Click the Mac, and choose a Macintosh Plus. | The monitor is gone, the memory is 4 MB, and a yellow note says so. |
 | A14 | Drop a disk image on the page, then one of a CD on an empty SCSI ID. | The first is in a drive, the second in a CD-ROM drive at that ID. |
 | A15 | Click **Cancel**. | The Mac is as before. |
 | A16 | **New Mac**, from a template, then **Create**. | The new Mac is on your shelf, and starts. |
-| A17 | **Edit** a Mac that is on. | Its window comes to the front, with the panel beside it. The Mac keeps running. |
+| A17 | **Manage** a Mac that is on. | Its window comes to the front, with the panel beside it. The Mac keeps running. |
 | A18 | In that panel, add a disk and save. | The disk appears in the Mac. |
 | A19 | Click **Saves** on a disk. | It becomes an orange **Forgets**. No popup opens. |
 | A20 | Click **Save and start**. | The Mac starts, and the panel stays, with **Show the Mac**. Close the Mac: **Save and start** is back. |
 | A21 | Click a shared folder on the launcher's card. | It opens in the Finder. |
-| A22 | In the panel, click another floppy with a System, then **Start from this floppy**. | It becomes the first one, with the happy Mac. The Mac starts from it. |
+| A22 | In the panel, click **Show in Finder**, then **Edit the file**. | The Finder shows the machine. Its file opens in a text editor. |
 
 ---
 

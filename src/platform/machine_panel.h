@@ -25,7 +25,8 @@ public:
 		Cancelled,
 		Saved,
 		SavedToStart, // and the panel stays, to change it again after a try
-		ShowMac		  // that is on
+		ShowMac,	  // that is on
+		Delete		  // the whole machine
 	};
 
 	// "isOn": it is the panel of a running Mac, which can't be renamed

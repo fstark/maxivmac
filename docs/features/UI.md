@@ -104,7 +104,7 @@ Always visible in the upper part of the panel.
 | Reboot | R | Restart the emulated Mac. Disks stay in their drives |
 | Power Off | Q | Terminate emulation |
 
-### Edit this Mac
+### Manage this Mac
 
 Opens the [edit panel](EDIT_PANEL.md) in a window beside the Mac. While you try a template, the button is
 **Keep this Mac** instead: it makes the template one of your Macs, with everything it did so far. A Mac

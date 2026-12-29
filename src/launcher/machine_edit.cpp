@@ -234,7 +234,7 @@ std::string MachineEdit::fullPath(const std::string &image) const
 storage::ImageInfo MachineEdit::look(const std::string &image) const
 {
 	if (const auto it = newImages_.find(image); it != newImages_.end())
-		return {ImageKind::BlankDisk, it->second, false};
+		return {ImageKind::BlankDisk, it->second};
 	const std::string path = fullPath(image);
 	const auto known = looked_.find(path);
 	if (known != looked_.end()) return known->second;
@@ -356,7 +356,7 @@ void MachineEdit::removeDrive(size_t index)
 	entry_.drives.erase(entry_.drives.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
-void MachineEdit::startFrom(size_t index)
+void MachineEdit::putFirst(size_t index)
 {
 	const auto first = entry_.drives.begin();
 	std::rotate(first, first + static_cast<std::ptrdiff_t>(index), first + static_cast<std::ptrdiff_t>(index) + 1);
@@ -487,33 +487,6 @@ std::string MachineEdit::scsiWarning() const
 		return "Give the highest ID to a disk with Apple's driver. With another one there, a Plus can crash when "
 			   "it starts.";
 	return {};
-}
-
-/* The ROM tries the drives in order, then SCSI from the highest ID */
-MachineEdit::Startup MachineEdit::startup() const
-{
-	for (size_t i = 0; i < entry_.drives.size(); i++)
-	{
-		const storage::ImageInfo info = look(entry_.drives[i].image);
-		if (info.canStart && info.kind == ImageKind::Volume) return {.drive = i, .scsi = {}};
-	}
-	for (int id = static_cast<int>(entry_.scsi.size()) - 1; id >= 0; id--)
-	{
-		const auto &device = entry_.scsi.at(id);
-		if (!device || device->image.empty()) continue;
-		const storage::ImageInfo info = look(device->image);
-		if (info.canStart && info.hasDriver) return {.drive = {}, .scsi = id};
-	}
-	return {};
-}
-
-/* It ejects those it tries before */
-std::string MachineEdit::driveWarning(size_t index) const
-{
-	const Startup from = startup();
-	if (!from.scsi && (!from.drive || index >= *from.drive)) return {};
-	return "This Mac can't start from this floppy, so it ejects it when it starts. Insert it again once the Mac is on" +
-		   std::string(from.drive ? ", or put it after the one it starts from." : ".");
 }
 
 /* ── Network and folders ──────────────────────────────── */

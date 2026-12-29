@@ -68,11 +68,11 @@ raw file.
 | | One of your Macs | A template |
 |---|---|---|
 | Main button | **Start**, or **Show** if it is on | **Try it** |
-| Others | Edit, Duplicate, More | Make it mine |
+| Others | Manage, Duplicate | Make it mine |
 | Below | Screen, disks and SCSI devices with their capacity, shared folders | The same, and a reminder that nothing is kept |
 
 - **When the launcher opens,** the last Mac used is selected, so Return starts it. A double-click starts any Mac.
-- **More** has Show in Finder and Delete. Delete moves the folder to the Trash.
+- **Manage** opens the edit panel, that also has Show in Finder and Delete. Delete moves the folder to the Trash.
 - **Duplicate** copies the folder, with the disks inside it.
 - **New Mac** asks which template to start from, or an empty machine, then opens the edit panel.
 - **A Mac that is on** has a green dot and "On" under its name *(proposed)*. The other screens aren't dark, as
@@ -87,7 +87,7 @@ raw file.
 
 ![The edit panel](machines/panel.png)
 
-It is in the same window as the launcher, at the same size. **Edit** moves the Mac from its shelf to the desk, and
+It is in the same window as the launcher, at the same size. **Manage** moves the Mac from its shelf to the desk, and
 what is plugged into it appears around it. **Save** and **Cancel** put it back, and **Save and start**
 starts it, but stays, to change it again after a try.
 
@@ -96,7 +96,7 @@ starts it, but stays, to change it again after a try.
 | **The name** | The name |
 | **The monitor**, or the text about the screen | The monitor, from a list of real ones, and the number of colors. "Another size…" takes any |
 | **The Mac**, or the text about it | The model and the memory |
-| **A floppy** | Keep what the Mac writes, start from this floppy, show it in the Finder, remove it |
+| **A floppy** | Keep what the Mac writes, put it first, show it in the Finder, remove it |
 | **Add a floppy** | An image, or a new empty one |
 | **A SCSI device** | Its ID, and its own settings. The IDs already taken are grayed out |
 | **An empty SCSI ID** | What to add there: a hard disk, a new empty one, a CD-ROM drive, a network card |
@@ -112,17 +112,20 @@ starts it, but stays, to change it again after a try.
 - **Dropping an image** on the Mac puts it in a drive, and on a SCSI ID, makes it a device there. We look inside the
   image to know what it can be.
 - **Removing a disk** never deletes its file.
-- **Show the file** opens `machine.json` in a text editor.
+- **Edit the file** opens `machine.json` in a text editor.
 
 ### Disks and SCSI
 
-- **There are 6 drives.** The first disk is the startup disk.
+- **There are 6 floppy drives.** The Mac tries them in order.
+- **The panel doesn't say which disk the Mac starts from.** That depends on what is in each partition, on the drivers, and
+  on the PRAM once we save it. A wrong guess is worse than none.
+- **Open: ejected floppies.** A Mac ejects those it can't start from, and all of them when it restarts. What the user
+  should see, and get back, needs its own design.
 - **Without any SCSI device,** the desk only shows "Add a SCSI device". With one, it shows all the IDs, from 6 to 0, as the
   Mac's own SCSI tools do.
 - **Macs without SCSI** don't show it at all.
 - **New devices get a free ID:** 6 and down for a hard disk, 3 for a CD-ROM drive, 4 for a network card.
-- **Two warnings are needed.** A Mac that starts from SCSI
-  [ejects a data disk in a drive](../features/SCSI.md#1-today), and a Plus can
+- **One warning is needed.** A Plus can
   [crash at startup](../features/SCSI.md#several-disks-on-a-plus) if the highest ID has a disk without Apple's
   driver.
 

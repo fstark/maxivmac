@@ -208,18 +208,15 @@ void LauncherView::drawButtons(Frame &frame, const ShelfMachine &machine, float 
 		if (ui.button("Make it mine", {x, y, width, 34}, false, machine.isReadable())) frame.ask(Kind::Copy, path);
 		return;
 	}
+	const float half = (width - 8) / 2;
 	if (!machine.isReadable())
 	{
-		const float half = (width - 8) / 2;
-		if (ui.button("Show the file", {x, y, half, 34})) frame.ask(Kind::ShowFile, path);
-		if (ui.button("More", {x + half + 8, y, half, 34})) ui.openPopup("more");
+		if (ui.button("Edit the file", {x, y, half, 34})) frame.ask(Kind::ShowFile, path);
+		if (ui.button("Delete", {x + half + 8, y, half, 34})) frame.ask(Kind::Delete, path);
 		return;
 	}
-	const float third = (width - 16) / 3;
-	if (ui.button("Edit", {x, y, third, 34})) frame.ask(Kind::Edit, path);
-	if (ui.button("Duplicate", {x + third + 8, y, third, 34}, false, !machine.isOn))
-		frame.ask(Kind::Copy, path);
-	if (ui.button("More", {x + 2 * (third + 8), y, third, 34})) ui.openPopup("more");
+	if (ui.button("Manage", {x, y, half, 34})) frame.ask(Kind::Edit, path);
+	if (ui.button("Duplicate", {x + half + 8, y, half, 34}, false, !machine.isOn)) frame.ask(Kind::Copy, path);
 }
 
 float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
@@ -292,23 +289,6 @@ void LauncherView::drawPopups(Frame &frame)
 {
 	Ui &ui = frame.ui;
 	static constexpr float kRow = 34;
-	ui.popup("more", kWidth - 26 - 180, 366, 180,
-			 [&](float x, float y, float width)
-			 {
-				 const auto item = [&](const char *label, Kind kind, bool isEnabled)
-				 {
-					 if (ui.choice(label, "", {x, y, width, 32}, false, isEnabled))
-					 {
-						 frame.ask(kind, selected_);
-						 ui.closePopup();
-					 }
-					 y += kRow;
-				 };
-				 const ShelfMachine *machine = frame.find(selected_);
-				 item(kRevealLabel, Kind::Reveal, true);
-				 item("Delete", Kind::Delete, machine && !machine->isOn);
-				 return 2 * kRow - 2;
-			 });
 	ui.popup("new", 150, 120, 320,
 			 [&](float x, float y, float width)
 			 {

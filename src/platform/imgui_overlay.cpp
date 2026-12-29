@@ -283,7 +283,7 @@ void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks, ImGuiBacke
 	}
 	else if (backend->canEditMac())
 	{
-		if (ImGui::Button("Edit this Mac...", ImVec2(ImGui::GetContentRegionAvail().x, 28)))
+		if (ImGui::Button("Manage this Mac...", ImVec2(ImGui::GetContentRegionAvail().x, 28)))
 			backend->executeAction(UIAction::EditMac);
 		if (!hoverHelp_ && ImGui::IsItemHovered())
 			hoverHelp_ = "Its disks, SCSI devices, network and speed, and the Mac itself. Some changes count at once, the others when you start it again.";

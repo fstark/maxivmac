@@ -111,7 +111,7 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 | `model` | Identifier of a `MacModel` (`Plus`, `II`, `SE`, etc.) |
 | `memory` | Such as `"4M"`. Whole megabytes only, so a 2.5 MB Plus is not possible yet. Default: from the Model |
 | `screen` | `width`, `height` and `colors`, all three: 2, 4, 16, 256, 32768 or 16777216 colors. Default: from the Model. A Mac II can't have more colors than its video card. From the 128K to the Classic, the width must be a multiple of 16 |
-| `drives` | The disks, each with its `image`. The first is the startup disk. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true`. The same image can be there twice only if both have `false` |
+| `drives` | The disks, each with its `image`. The Mac tries them in order. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true`. The same image can be there twice only if both have `false` |
 | `scsi` | The devices, by ID, `"0"` to `"6"`. The `type` is `disk`, with an `image` and `keepChanges`, `cdrom`, with an `image` or none for an empty drive, or `daynaport`, an Ethernet card. See [SCSI.md](SCSI.md) |
 | `network` | `ethernet`: `true` for the network of maxivmac's own driver. `forwardedPorts`: each `host` port, such as `8080`, leads to a `guest` address and port. `"0.0.0.0:8080"` opens it to the whole network. `"protocol": "udp"` is possible. See [ETHERNET.md](ETHERNET.md) |
 | `sharedFolders` | Folders of the host, mounted as shared drives |

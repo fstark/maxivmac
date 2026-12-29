@@ -237,19 +237,16 @@ float MachinePanel::drivePopup(Ui &ui, float x, float y, float width)
 	y += drawNote(ui, x, y, width, note_);
 	const std::string place = isInside ? "In this machine" : ShortPath(folder, UserFolder());
 	y += ui.paragraph(x, y, width, place + ", " + diskDetail(drive.image), Font::Body, kInk) + kGap;
-	const bool isStartup = edit_.startup().drive == index;
 	if (IsFatFloppy(edit_.look(drive.image).size))
 		y += ui.paragraph(x, y, width, "A fat floppy: no real one is that large. It has no partitions, so it can't go on SCSI.", Font::Small,
 						  kQuiet) + kGap;
-	if (isStartup) y += ui.paragraph(x, y, width, "The Mac starts from this floppy.", Font::Body, kInk) + kGap;
-	y += drawNote(ui, x, y, width, edit_.driveWarning(index));
 	if (ui.checkbox(kKeep, x, y, drive.keepChanges)) note_ = edit_.setDriveKeepsChanges(index, !drive.keepChanges);
 	y += ui.lineHeight(Font::Body) + kGap;
 
 	Links links{ui, x, x, y, x + width};
-	if (!isStartup && edit_.look(drive.image).canStart && links.link("Start from this floppy"))
+	if (index > 0 && links.link("Put it first"))
 	{
-		edit_.startFrom(index);
+		edit_.putFirst(index);
 		at_ = 0;
 	}
 	if (!edit_.isToCreate(drive.image) && links.link(kRevealLabel) && !UiScript::get().isActive()) RevealFile(path);
@@ -306,7 +303,6 @@ float MachinePanel::devicePopup(Ui &ui, SDL_Window *window, float x, float y, fl
 							   : device.image.empty() ? "No disc"
 													  : ShortPath(edit_.fullPath(device.image), UserFolder()) + ", " + diskDetail(device.image);
 	y += ui.paragraph(x, y, width, detail, Font::Body, kInk) + kGap;
-	if (edit_.startup().scsi == at_) y += ui.paragraph(x, y, width, isCd ? "The Mac starts from this disc." : "The Mac starts from this hard disk.", Font::Body, kInk) + kGap;
 	if (!device.image.empty()) y += drawNote(ui, x, y, width, edit_.scsiWarning());
 	y += Label(ui, x, y, "SCSI ID");
 	y += Grid(x, y, width, 7, 7,

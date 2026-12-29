@@ -142,9 +142,6 @@ void LauncherApp::handle(const LauncherRequest &request)
 		case Edit: return edit(request.path);
 		case ShowFile: return showFile(request.path);
 		case Copy: return copy(request.path);
-		case Reveal:
-			if (!UiScript::get().isActive()) RevealFile(request.path);
-			return;
 		case LauncherRequest::Kind::OpenFolder:
 			if (!UiScript::get().isActive()) ::OpenFolder(request.path);
 			return;
@@ -231,6 +228,12 @@ void LauncherApp::drawPanel()
 	if (result == MachinePanel::Result::None) return;
 	if (result == MachinePanel::Result::Cancelled) return closePanel();
 	if (result == MachinePanel::Result::ShowMac) return startOrShow(before);
+	if (result == MachinePanel::Result::Delete)
+	{
+		remove(before);
+		if (!find(before)) closePanel();
+		return;
+	}
 	const std::string path = panel_->savedPath();
 	problems_.erase(path);
 	view_.select(path);

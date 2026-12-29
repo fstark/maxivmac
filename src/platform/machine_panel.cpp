@@ -80,7 +80,7 @@ void MachinePanel::drawTop(Ui &ui, SDL_Window *window, Result &result)
 	const auto button = [&](const char *label, float width, bool isMain, bool isEnabled)
 	{
 		x -= width;
-		const bool isClicked = ui.button(label, {x, 20, width, 34}, isMain, isEnabled);
+		const bool isClicked = ui.button(label, {x, 12, width, 34}, isMain, isEnabled);
 		x -= 10;
 		return isClicked;
 	};
@@ -93,26 +93,39 @@ void MachinePanel::drawTop(Ui &ui, SDL_Window *window, Result &result)
 	const bool isToSave = button(isNew ? "Create" : "Save", 74, isOn_, problem.empty());
 	const bool hasNothingToLose = !isNew && !edit_.isChanged();
 	if (button(hasNothingToLose ? "Close" : "Cancel", 74, false, true)) result = Result::Cancelled;
-	if (button("Show the file", 110, false, !isNew) && !UiScript::get().isActive())
-		OpenInTextEditor(MachineJsonPath(edit_.entry().filePath));
 
 	const float textWidth = x - kLeft;
-	const bool canRename = !isOn_ && !isRunning_ && !isStarting_ && !edit_.isPlainFile();
-	const bool hasLine = isOn_ || isRunning_ || isStarting_ || !problem.empty();
-	const float nameY = hasLine ? 10 : 18;
-	if (canRename)
+	const bool isBusy = isOn_ || isRunning_ || isStarting_;
+	const float nameY = isNew && problem.empty() ? 18 : 10;
+	if (!isBusy && !edit_.isPlainFile())
 		ui.textField("Name", {kLeft, nameY, textWidth, 38}, edit_.name, Font::Heading, false);
 	else
 		ui.text(kLeft, nameY + 2, edit_.name, Font::Heading, kInk, textWidth);
-	if (!problem.empty())
-		ui.text(kLeft, 48, problem, Font::Small, kProblem, textWidth);
-	else if (isOn_)
-		ui.text(kLeft, 48, "It is on. New floppies and the speed count at once, the rest when you start it again.", Font::Small, kQuiet, textWidth);
 
-	else if (isRunning_)
-		ui.text(kLeft, 48, "It is on. What you save counts when you start it again.", Font::Small, kQuiet, textWidth);
-	else if (isStarting_)
-		ui.text(kLeft, 48, "It is starting…", Font::Small, kQuiet, textWidth);
+	/* What can be done with the machine itself */
+	static constexpr float kLinkY = 48;
+	if (!problem.empty())
+		ui.text(kLeft, kLinkY, problem, Font::Small, kProblem, textWidth);
+	else if (!isNew)
+	{
+		const std::string &path = edit_.entry().filePath;
+		const bool isScript = UiScript::get().isActive();
+		float linkX = kLeft;
+		const auto link = [&](const char *label)
+		{
+			const float from = linkX;
+			linkX += ui.widthOf(label, Font::Body) + 18;
+			return ui.link(label, from, kLinkY);
+		};
+		if (link(kRevealLabel) && !isScript) RevealFile(path);
+		if (link("Edit the file") && !isScript) OpenInTextEditor(MachineJsonPath(path));
+		if (!isBusy && link("Delete")) result = Result::Delete;
+	}
+	const char *const state = isOn_			? "It is on. New floppies and the speed count at once, the rest when you start it again."
+							  : isRunning_	? "It is on. What you save counts when you start it again."
+							  : isStarting_ ? "It is starting…"
+											: "";
+	ui.text(kLeft, 52, state, Font::Small, kQuiet, kWidth - 2 * kLeft, Align::Right);
 
 	if (!isToSave && !isToStart) return;
 	const auto saved = edit_.save();
@@ -237,9 +250,7 @@ void MachinePanel::drawDrive(Ui &ui, size_t index, const Rect &rect)
 	Box(ui.draw(), rect, kCase, kInk, 6);
 	DrawFloppyIcon(ui.draw(), rect.x + 6 + kFat, rect.y + (rect.h - kIcon) / 2, IsFatFloppy(size));
 	const float badgeX = rect.right() - kBadgeWidth - 8;
-	const bool isStartup = edit_.startup().drive == index;
-	if (isStartup) DrawHappyMacIcon(ui.draw(), rect.right() - 8 - kHappyMacWidth, rect.y + 3);
-	ui.text(rect.x + kTextX, rect.y + 3, file, Font::BodyBold, kInk, rect.w - kTextX - (isStartup ? kHappyMacWidth + 14 : 8));
+	ui.text(rect.x + kTextX, rect.y + 3, file, Font::BodyBold, kInk, rect.w - kTextX - 8);
 	ui.text(rect.x + kTextX, rect.y + 21, diskDetail(drive.image), Font::Small, size ? kQuiet : kProblem, badgeX - rect.x - kTextX - 4);
 	const bool isOverBadge = drawKeepBadge(ui, file, badgeX, rect.y + 20.5f, drive.keepChanges,
 										   [&](bool keeps) { return edit_.setDriveKeepsChanges(index, keeps); });
@@ -318,13 +329,7 @@ void MachinePanel::drawDevice(Ui &ui, int id, const Rect &rect)
 	ui.text(rect.x + 13, rect.y + 18, std::to_string(id), Font::LabelBold, kInk);
 	const bool isDisk = device.type == Type::Disk;
 	const float textX = rect.x + 82, badgeX = rect.right() - 32 - kBadgeWidth;
-	float textEnd = isDisk ? badgeX : rect.right() - 32;
-	if (edit_.startup().scsi == id)
-	{
-		textEnd -= kHappyMacWidth + 8;
-		DrawHappyMacIcon(draw, textEnd, middle - kHappyMacHeight / 2);
-	}
-	const float textWidth = textEnd - textX - 8;
+	const float textWidth = (isDisk ? badgeX : rect.right() - 32) - textX - 8;
 	ui.text(textX, rect.y + 9, DeviceTitle(device.type), Font::BodyBold, kInk, textWidth);
 	ui.text(textX, rect.y + 28, detail, Font::Small, kQuiet, textWidth);
 	const bool isOverBadge = isDisk && drawKeepBadge(ui, ImageName(device.image), badgeX, middle - kBadgeHeight / 2, device.keepChanges,

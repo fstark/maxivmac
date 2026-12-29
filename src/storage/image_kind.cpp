@@ -36,28 +36,6 @@ static uint32_t WordAt(std::span<const uint8_t> data, size_t offset)
 	return offset + 2 <= data.size() ? static_cast<uint32_t>(data[offset] << 8 | data[offset + 1]) : 0;
 }
 
-static uint32_t LongAt(std::span<const uint8_t> data, size_t offset)
-{
-	return WordAt(data, offset) << 16 | WordAt(data, offset + 2);
-}
-
-static constexpr uint32_t kBootBlocks = 0x4C4B;
-
-/* Is there a partition with boot blocks?  "start" has the partition map. */
-static bool HasStartupPartition(std::ifstream &in, std::span<const uint8_t> start)
-{
-	static constexpr uint32_t kPartition = 0x504D;
-	static constexpr std::string_view kHfsType{"Apple_HFS\0", 10};
-	static constexpr size_t kFirstBlock = 8, kType = 48;
-	for (size_t entry = kBlock; entry + kBlock <= start.size() && WordAt(start, entry) == kPartition; entry += kBlock)
-	{
-		const auto type = start.subspan(entry + kType, kHfsType.size());
-		if (!std::ranges::equal(type, kHfsType, {}, [](uint8_t b) { return static_cast<char>(b); })) continue;
-		if (WordAt(Read(in, uint64_t{LongAt(start, entry + kFirstBlock)} * kBlock, 2), 0) == kBootBlocks) return true;
-	}
-	return false;
-}
-
 static bool IsIso9660(std::ifstream &in)
 {
 	static constexpr std::string_view kSignature = "CD001";
@@ -114,7 +92,6 @@ ImageInfo LookAtImage(const fs::path &path)
 	const bool isVolume = volume == kHfs || volume == kMfs;
 	const bool isBlank = !start.empty() && std::ranges::all_of(start, [](uint8_t b) { return b == 0; });
 	const bool isPartitioned = WordAt(start, 0) == kDriverDescriptor;
-	info.canStart = isPartitioned ? HasStartupPartition(in, start) : isVolume && WordAt(start, 0) == kBootBlocks;
 	info.canWrite = CanWrite(path);
 	if (IsRawCd(start))
 		info.kind = ImageKind::RawCdrom;
@@ -126,11 +103,6 @@ ImageInfo LookAtImage(const fs::path &path)
 		info.kind = ImageKind::Volume;
 	else if (isBlank)
 		info.kind = std::ranges::contains(kFloppies, info.size) ? ImageKind::BlankFloppy : ImageKind::BlankDisk;
-
-	/* A Mac can't use the driver of a CD that counts in the blocks of a hard disk: docs/features/SCSI.md */
-	static constexpr size_t kBlockSize = 2, kDriverCount = 16;
-	info.hasDriver = isPartitioned && WordAt(start, kDriverCount) > 0 &&
-					 (info.kind != ImageKind::Cdrom || WordAt(start, kBlockSize) == 2048);
 	return info;
 }
 } // namespace storage

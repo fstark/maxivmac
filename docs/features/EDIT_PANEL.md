@@ -12,7 +12,7 @@ outlines what can be clicked.
 |---|---|
 | The monitor, or the text about the screen | The monitor and its colors. On a compact Mac, the size of its screen |
 | The Mac, or the text about it | The model and the memory |
-| A floppy | Whether what the Mac writes is kept, and which one it starts from |
+| A floppy | Whether what the Mac writes is kept, and which one the Mac tries first |
 | **Saves** or **Forgets** on a floppy or a hard disk | The same, in one click |
 | **Add a floppy** | An image, or a new empty floppy that the Mac formats |
 | A SCSI device | Its ID, its disc, and whether what the Mac writes is kept |
@@ -29,8 +29,6 @@ outlines what can be clicked.
 - **Floppies and hard disks aren't the same.** A floppy is a volume without partitions, and goes in a floppy drive. A hard
   disk has partitions, and goes on SCSI. The panel refuses one in the place of the other. An image such as `7.1.hfs` is a
   **fat floppy**: a volume that is too large for a real floppy. Its icon has sides that bulge.
-- **A happy Mac**: the Mac starts from it. It is the first floppy with a System, or else the SCSI disk with the highest ID
-  that has a System and a driver. The floppies before it are ejected.
 - **"Saves"** on a disk: what the Mac writes to it is there the next time. **"Forgets"**: it is lost when you close the Mac.
   The launcher's card shows the disks that forget.
 - **The same image can be there twice** only if both forget. Otherwise the Mac would see one disk change under the other.
@@ -42,9 +40,12 @@ outlines what can be clicked.
 - **Nothing is written before Save**, or before **Create** for a new Mac, not even its empty disks.
 - **Values written by hand** that the panel doesn't offer, such as 8 MB in a Plus, are shown and stay until you change them.
 
+**Under its name** are **Show in Finder**, **Edit the file**, and **Delete**, which asks first and moves the machine to the
+Trash.
+
 ## A Mac that is on
 
-**Edit this Mac** in the [overlay](UI.md#control-overlay), or **Edit** in the launcher, opens the panel in a window beside it.
+**Manage this Mac** in the [overlay](UI.md#control-overlay), or **Manage** in the launcher, opens the panel in a window beside it.
 
 | At once | When you start it again |
 |---|---|

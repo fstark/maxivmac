@@ -27,8 +27,6 @@ struct ImageInfo
 {
 	ImageKind kind = ImageKind::Unknown;
 	uint64_t size = 0;
-	bool canStart = false;	// it has a System: boot blocks
-	bool hasDriver = false; // that the ROM loads from SCSI
 	bool canWrite = true;  // the file
 };
 

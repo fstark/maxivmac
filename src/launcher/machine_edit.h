@@ -17,7 +17,6 @@
 #include <cstdint>
 #include <expected>
 #include <map>
-#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -91,7 +90,7 @@ public:
 	// It is created by save(), in the folder of the machine
 	std::string addNewFloppy(uint64_t size);
 	void removeDrive(size_t index);
-	void startFrom(size_t index); // the first one is the startup disk
+	void putFirst(size_t index); // the Mac tries them in order
 	std::string setDriveKeepsChanges(size_t index, bool keeps);
 
 	/* ── SCSI ── */
@@ -123,15 +122,6 @@ public:
 	std::string addCard(int id);
 	// What may surprise with these disks, or nothing
 	std::string scsiWarning() const;
-	std::string driveWarning(size_t index) const;
-
-	/* The disk that the Mac starts from: a drive, or a SCSI device.  Neither: it asks for a disk. */
-	struct Startup
-	{
-		std::optional<size_t> drive;
-		std::optional<int> scsi;
-	};
-	Startup startup() const;
 
 	// Creates, renames and writes.  Returns the path of the machine, or the problem.
 	std::expected<std::string, std::string> save();
