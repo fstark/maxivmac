@@ -2,6 +2,7 @@
 	PROGram MAIN.
 */
 
+#include "core/memory_size.h"
 #include "core/common.h"
 
 #include "devices/ethernet.h"
@@ -545,15 +546,7 @@ static void UseGoldenModel(const StateRecorder::HeaderInfo &golden)
 
 static void UseGoldenSettings(const StateRecorder::HeaderInfo &golden)
 {
-	if (s_machineConfig.ramBSize > 0)
-	{
-		s_machineConfig.ramASize = golden.ramSize / 2;
-		s_machineConfig.ramBSize = golden.ramSize / 2;
-	}
-	else
-	{
-		s_machineConfig.ramASize = golden.ramSize;
-	}
+	SetMemory(s_machineConfig, golden.ramSize / 1024);
 	s_machineConfig.screenWidth = golden.screenWidth;
 	s_machineConfig.screenHeight = golden.screenHeight;
 	s_machineConfig.screenDepth = golden.screenDepth;
@@ -631,15 +624,16 @@ static void CreateMachine()
 		UseGoldenModel(golden);
 	}
 
-	s_machineConfig = BuildMachineConfig(s_launchConfig);
-	if (verify) UseGoldenSettings(golden);
-	if (const std::string problem =
-			ScreenWidthProblem(s_machineConfig.model, s_machineConfig.screenWidth);
-		!problem.empty())
+	const auto refuse = [](const std::string &problem)
 	{
+		if (problem.empty()) return;
 		std::fprintf(stderr, "Error: %s\n", problem.c_str());
 		std::exit(kExitBadOption);
-	}
+	};
+	if (s_launchConfig.memoryKB) refuse(MemoryProblem(s_launchConfig.model, s_launchConfig.memoryKB));
+	s_machineConfig = BuildMachineConfig(s_launchConfig);
+	if (verify) UseGoldenSettings(golden);
+	refuse(ScreenWidthProblem(s_machineConfig.model, s_machineConfig.screenWidth));
 	StartRecorder();
 
 	s_rig = std::make_unique<Rig>(s_machineConfig);
@@ -653,7 +647,7 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	s_launchConfig.model = lc.model;
 	s_launchConfig.modelExplicit = lc.modelExplicit;
 	if (s_launchConfig.romPath.empty()) s_launchConfig.romPath = lc.romPath;
-	if (s_launchConfig.ramMB == 0) s_launchConfig.ramMB = lc.ramMB;
+	if (s_launchConfig.memoryKB == 0) s_launchConfig.memoryKB = lc.memoryKB;
 	if (!s_launchConfig.speed) s_launchConfig.speed = lc.speed;
 	/* Disks and shared folders given on the command line come after the machine's own */
 	auto putFirst = [](std::vector<std::string> &all, const std::vector<std::string> &own)

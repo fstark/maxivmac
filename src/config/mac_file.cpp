@@ -7,6 +7,7 @@
 
 #include "config/mac_file.h"
 #include "core/config_loader.h"
+#include "core/memory_size.h"
 #include "core/model_defs.h"
 #include "core/md5.h"
 #include "core/speed.h"
@@ -88,29 +89,6 @@ std::string MachineJsonPath(std::string_view macPath)
 	const fs::path path(WithoutSlash(macPath));
 	std::error_code ec;
 	return (fs::is_directory(path, ec) ? path / kMachineJson : path).string();
-}
-
-// Parse RAM size: "4M", "8M" etc. Returns MB or 0 on error.
-static uint32_t parseRamSpec(std::string_view val, std::string &errorOut)
-{
-	const char suffix = val.empty() ? '\0' : val.back();
-	const bool hasMB = suffix == 'M' || suffix == 'm';
-	const bool hasKB = suffix == 'K' || suffix == 'k';
-	uint32_t n = 0;
-	const char *end = val.data() + val.size() - (val.empty() ? 0 : 1);
-	const auto [last, ec] = std::from_chars(val.data(), end, n);
-	if ((!hasMB && !hasKB) || ec != std::errc{} || last != end || n == 0)
-	{
-		errorOut = "'" + std::string(val) + "' is not a memory size, such as \"4M\"";
-		return 0;
-	}
-	if (hasMB) return n;
-	if (n % 1024 != 0)
-	{
-		errorOut = "sizes with a part of a megabyte aren't supported";
-		return 0;
-	}
-	return n / 1024;
 }
 
 namespace
@@ -303,8 +281,10 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 	std::string problem;
 	if (const auto memory = file.text("memory"))
 	{
-		out.ramOverrideMB = parseRamSpec(*memory, problem);
-		if (!problem.empty()) file.fail("memory", problem);
+		const std::optional<uint32_t> kilobytes = ParseMemorySize(*memory);
+		if (!kilobytes) file.fail("memory", "'" + *memory + "' is not a memory size, such as \"4M\"");
+		if (problem = MemoryProblem(out.model, *kilobytes); !problem.empty()) file.fail("memory", problem);
+		out.memoryKB = *kilobytes;
 	}
 	if (const Json *screen = file.find("screen")) ReadScreen(*screen, out);
 	ReadDrives(file.list("drives"), out);

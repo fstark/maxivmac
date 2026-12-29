@@ -44,7 +44,7 @@ std::vector<uint32_t> MemoryChoices(MacModel model)
 		case MacModel::Plus:
 		case MacModel::SE:
 		case MacModel::SEFDHD:
-		case MacModel::Classic: return {1 * kMB, 2 * kMB, 4 * kMB};
+		case MacModel::Classic: return {1 * kMB, 2 * kMB, 2 * kMB + 512, 4 * kMB};
 		/* Two equal banks, each of 1, 4, 16 or 64 MB.  The first ROM of the II stops at 4. */
 		case MacModel::II: return {2 * kMB, 8 * kMB};
 		case MacModel::IIFDHD: return {2 * kMB, 8 * kMB, 32 * kMB, 128 * kMB};
@@ -128,9 +128,9 @@ static std::string FitMemory(MacFileEntry &entry)
 {
 	const std::vector<uint32_t> choices = MemoryChoices(entry.model);
 	const uint32_t wanted = MemoryKB(entry);
-	if (entry.ramOverrideMB == 0 || std::ranges::contains(choices, wanted)) return {};
+	if (entry.memoryKB == 0 || std::ranges::contains(choices, wanted)) return {};
 	const bool isTooMuch = wanted > choices.back();
-	entry.ramOverrideMB = isTooMuch && choices.back() >= 1024 ? choices.back() / 1024 : 0;
+	entry.memoryKB = isTooMuch ? choices.back() : 0;
 	const std::string now = "Memory is now " + MemoryText(MemoryKB(entry));
 	return now + (isTooMuch ? ", the most this Mac can have." : ": this Mac can't have " + MemoryText(wanted) + ".");
 }
@@ -144,7 +144,7 @@ std::string MachineEdit::setModel(MacModel model)
 	entry_.model = model;
 	entry_.caseId.reset(); // it was one for the other model
 	std::string note = FitMemory(entry_);
-	if (note.empty() && entry_.ramOverrideMB == 0 && MemoryKB(entry_) != memoryBefore)
+	if (note.empty() && entry_.memoryKB == 0 && MemoryKB(entry_) != memoryBefore)
 		note = "Memory is now " + MemoryText(MemoryKB(entry_)) + ".";
 
 	const bool isSameKind = HasMonitor(before) == HasMonitor(model) && CanHaveAnySize(before) == CanHaveAnySize(model);
@@ -173,7 +173,7 @@ void MachineEdit::setMemory(uint32_t kilobytes)
 {
 	MacFileEntry standard;
 	standard.model = entry_.model;
-	entry_.ramOverrideMB = kilobytes == MemoryKB(standard) ? 0 : kilobytes / 1024;
+	entry_.memoryKB = kilobytes == MemoryKB(standard) ? 0 : kilobytes;
 }
 
 /* The original size isn't written in the file, unless something else is */

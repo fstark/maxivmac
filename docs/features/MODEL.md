@@ -109,7 +109,7 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 | `description` | Longer text, for the user |
 | `notes` | Never used by maxivmac. JSON has no comments, so they go here |
 | `model` | Identifier of a `MacModel` (`Plus`, `II`, `SE`, etc.) |
-| `memory` | Such as `"4M"`. Whole megabytes only, so a 2.5 MB Plus is not possible yet. Default: from the Model |
+| `memory` | Such as `"4M"`, `"2.5M"` or `"512K"`. Default: from the Model. A Plus, SE or Classic can have 1, 2, 2.5 or 4 MB, a Mac II 2 or 8 MB, and a II FDHD also 32 or 128 MB. A size that the Mac would only see a part of is refused |
 | `screen` | `width` and `height`. Default: from the Model. From the 128K to the Classic, the width must be a multiple of 16. On a Mac II, the Mac can only use that size, unless `multipleScan` is `true`: it then chooses among all those of the card, and the width and height, now optional, are the ones it starts in. `colors` is rarely useful: it is the number of colors a Mac II starts in, 256 by default and at most, until its System finds its own setting on the disk. See [VIDEO.md](VIDEO.md#who-chooses-the-colours-and-the-size) |
 | `drives` | The disks, each with its `image`. The Mac tries them in order. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true`. The same image can be there twice only if both have `false` |
 | `scsi` | The devices, by ID, `"0"` to `"6"`. The `type` is `disk`, with an `image` and `keepChanges`, `cdrom`, with an `image` or none for an empty drive, or `daynaport`, an Ethernet card. See [SCSI.md](SCSI.md) |

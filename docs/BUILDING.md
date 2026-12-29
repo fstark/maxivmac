@@ -99,7 +99,7 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 | `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `MacIIFDHD`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512Ke`.  Without it, or a `.mac` file, the launcher opens (an error with `--headless`) |
 | `--rom=PATH` | Path to ROM file (auto-detected from model if omitted) |
 | `--romdir=DIR` | Directory to search for ROM files |
-| `--ram=SIZE` | RAM size: `1M`, `2M`, `4M`, `8M` (default: model-specific) |
+| `--ram=SIZE` | RAM size: `512K`, `1M`, `2M`, `2.5M`, `4M`, `8M` (default: model-specific) |
 | `--screen=WxHxD` | Screen geometry: `512x342x1`, `640x480x8`, etc. (D = log₂ bpp) |
 | `--speed=Nx` | CPU speed, compared with a real Mac: any whole number from `1x` to `32x`, or `max` (default: `16x`). The old numbers, `0` to `5` for 1x to 32x, still work with a warning |
 | `--scale=N` | Window scale factor (default: 2) |

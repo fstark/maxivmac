@@ -44,7 +44,7 @@ TEST_CASE("ParseMacFile: every field")
 	CHECK(e.name == "C# · \"Plus\"");
 	CHECK(e.description == "A test entry.");
 	CHECK(e.model == MacModel::Plus);
-	CHECK(e.ramOverrideMB == 4);
+	CHECK(e.memoryKB == 4096);
 	CHECK(e.speed == 8);
 	CHECK(e.caseId == CaseId::PlusPlatinum);
 	CHECK(e.overlayKey == OverlayKey::RightOption);
@@ -94,7 +94,7 @@ TEST_CASE("ParseMacFile: only the model is needed")
 	REQUIRE(ParseMacFileFromString(R"({ "model": "II" })", "some/My Mac.mac", e, err));
 	CHECK(e.name == "My Mac");
 	CHECK(e.model == MacModel::II);
-	CHECK(e.ramOverrideMB == 0);
+	CHECK(e.memoryKB == 0);
 	CHECK(e.screenW == 0);
 	CHECK_FALSE(e.speed);
 	CHECK_FALSE(e.overlayKey);
@@ -186,7 +186,7 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Plus", "memory": "4" })", "test.mac: memory: '4' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "M" })", "test.mac: memory: 'M' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "" })", "test.mac: memory: '' is not a memory size"},
-		{R"({ "model": "Plus", "memory": "2560K" })", "test.mac: memory: sizes with a part"},
+		{R"({ "model": "Plus", "memory": "3M" })", "test.mac: memory: a MacPlus can't have 3M of memory"},
 		{R"({ "model": "Plus", "speed": "banana" })", "test.mac: speed: 'banana' is not a speed"},
 		{R"({ "model": "Plus", "case": "SE/30" })", "test.mac: case: unknown case 'SE/30'"},
 		{R"({ "model": "Plus", "overlayKey": "x" })", "test.mac: overlayKey: unknown overlay key"},
@@ -435,7 +435,7 @@ TEST_CASE("LaunchConfigFromMacEntry: basic conversion")
 	e.drives = {{"@disks/boot.hfs"}};
 	e.sharedDirs = {"@shared/"};
 	e.serialA = "slip";
-	e.ramOverrideMB = 8;
+	e.memoryKB = 8192;
 	e.screenW = 800;
 	e.screenH = 600;
 	e.screenDepth = 3;
@@ -444,7 +444,7 @@ TEST_CASE("LaunchConfigFromMacEntry: basic conversion")
 	CHECK(lc.model == MacModel::Plus);
 	CHECK(lc.modelExplicit == true);
 	CHECK(lc.romPath == "/data/roms/MacPlus.ROM");
-	CHECK(lc.ramMB == 8);
+	CHECK(lc.memoryKB == 8192);
 	CHECK(lc.screenW == 800);
 	CHECK(lc.screenH == 600);
 	CHECK(lc.screenDepth == 3);

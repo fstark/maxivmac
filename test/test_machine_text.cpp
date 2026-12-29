@@ -13,7 +13,7 @@ TEST_CASE("machine text: memory")
 	MacFileEntry entry;
 	entry.model = MacModel::Mac128K;
 	CHECK(MemoryKB(entry) == 128);
-	entry.ramOverrideMB = 4;
+	entry.memoryKB = 4096;
 	CHECK(MemoryKB(entry) == 4096);
 }
 

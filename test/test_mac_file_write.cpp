@@ -40,6 +40,15 @@ TEST_CASE("Writing a .mac file: nothing changed")
 	CHECK(MacFileText(kFile, Parsed(kFile)) == kFile);
 }
 
+TEST_CASE("Writing a .mac file: 2.5 MB")
+{
+	MacFileEntry entry = Parsed(R"({ "model": "Plus" })");
+	entry.memoryKB = 2560;
+	const std::string text = MacFileText("", entry);
+	CHECK(text.find(R"("memory": "2.5M")") != std::string::npos);
+	CHECK(Parsed(text).memoryKB == 2560);
+}
+
 TEST_CASE("Writing a .mac file: monitors")
 {
 	const std::string old = R"({ "model": "II", "screen": { "width": 640, "height": 480, "colors": 2, "tint": 1 } })";
@@ -60,7 +69,7 @@ TEST_CASE("Writing a .mac file: the rest stays")
 {
 	MacFileEntry entry = Parsed(kFile);
 	entry.model = MacModel::II;
-	entry.ramOverrideMB = 8;
+	entry.memoryKB = 8192;
 	std::swap(entry.drives[0], entry.drives[1]);
 	entry.drives[1].keepChanges = false;
 	entry.scsi[2] = std::exchange(entry.scsi[6], std::nullopt);
@@ -134,7 +143,7 @@ TEST_CASE("Writing a .mac file: what was edited elsewhere meanwhile stays")
 	const MacFileEntry saved = Parsed(MacFileText(now, before, after));
 	CHECK(saved.speed == kMaxSpeed);
 	CHECK(saved.model == MacModel::SE);
-	CHECK(saved.ramOverrideMB == 2);
+	CHECK(saved.memoryKB == 2048);
 	CHECK(saved.drives[0].image == "b.hfs");
 }
 

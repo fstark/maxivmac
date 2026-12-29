@@ -82,11 +82,11 @@ TEST_CASE("machine edit: another model")
 	CHECK(ScreenOf(edit.entry()) == ScreenSize{512, 342, 0});
 	CHECK(edit.setModel(MacModel::SE).empty());
 	edit.setMemory(1024);
-	CHECK(edit.entry().ramOverrideMB == 1);
+	CHECK(edit.entry().memoryKB == 1024);
 	CHECK(edit.setModel(MacModel::II) ==
 		  "Memory is now 8 MB: this Mac can't have 1 MB. It needs a monitor: it now has a 13-inch one.");
 	/* Only what differs is in the file */
-	CHECK(edit.entry().ramOverrideMB == 0);
+	CHECK(edit.entry().memoryKB == 0);
 	CHECK(edit.entry().screenW == 0);
 }
 

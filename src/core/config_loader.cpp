@@ -7,6 +7,7 @@
 #include "core/config_loader.h"
 #include "core/model_defs.h"
 #include "core/diag.h"
+#include "core/memory_size.h"
 #include "core/speed.h"
 #include "core/state_recorder.hpp"
 #include "config/mac_file.h"
@@ -177,25 +178,16 @@ static void parseScsiDevice(const char *arg, std::array<std::string, 7> &devices
 	device = path;
 }
 
-// Parse RAM size string like "1M", "2M", "4M", "8M" or just a number in bytes
-static uint32_t parseRAMSize(const char *s)
+// "4M", "2.5M", "512K", or a number: of megabytes if it is small, else of bytes
+static uint32_t ReadMemoryOption(const char *text)
 {
 	char *end = nullptr;
-	unsigned long val = strtoul(s, &end, 10);
-	if (end && (*end == 'M' || *end == 'm'))
-	{
-		return (uint32_t)(val * 1024 * 1024);
-	}
-	else if (end && (*end == 'K' || *end == 'k'))
-	{
-		return (uint32_t)(val * 1024);
-	}
-	// If just a number and it's small, assume MB
-	if (val > 0 && val <= 128)
-	{
-		return (uint32_t)(val * 1024 * 1024);
-	}
-	return (uint32_t)val;
+	const unsigned long number = strtoul(text, &end, 10);
+	std::string size = text;
+	if (*end == '\0') size = number <= 128 ? size + "M" : std::to_string(number / 1024) + "K";
+	if (const std::optional<uint32_t> kilobytes = ParseMemorySize(size)) return *kilobytes;
+	fprintf(stderr, "Error: --ram takes a size such as 4M, 2.5M or 512K, not '%s'\n", text);
+	exit(kExitBadOption);
 }
 
 // Parse screen spec "WxHxD" (e.g. "640x480x8")
@@ -262,7 +254,7 @@ void PrintUsage(const char *progname)
 			"                   executable, in the app bundle, or ./data)\n"
 			"  --userdir=DIR    Where your Macs are, and what maxivmac notes about them (default:\n"
 			"                   its folder in your account)\n"
-			"  --ram=SIZE       RAM size: 1M, 2M, 4M, 8M (default: model-specific)\n"
+			"  --ram=SIZE       RAM size, such as 1M, 2.5M or 4M (default: model-specific)\n"
 			"  --screen=WxHxD   Screen size: 512x342x1, 640x480x8, etc.\n"
 			"  --speed=Nx       CPU speed, compared with a real Mac: 1x to 32x, or max\n"
 			"                   (default: 16x)\n"
@@ -435,9 +427,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		}
 		if (strncmp(arg, "--ram=", 6) == 0)
 		{
-			uint32_t ramBytes = parseRAMSize(arg + 6);
-			lc.ramMB = ramBytes / (1024 * 1024);
-			if (lc.ramMB == 0) lc.ramMB = 1;
+			lc.memoryKB = ReadMemoryOption(arg + 6);
 			continue;
 		}
 		if (strncmp(arg, "--screen=", 9) == 0)
@@ -632,9 +622,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		}
 		if (strcmp(arg, "--ram") == 0 && i + 1 < argc)
 		{
-			uint32_t ramBytes = parseRAMSize(argv[++i]);
-			lc.ramMB = ramBytes / (1024 * 1024);
-			if (lc.ramMB == 0) lc.ramMB = 1;
+			lc.memoryKB = ReadMemoryOption(argv[++i]);
 			continue;
 		}
 		if (strcmp(arg, "--screen") == 0 && i + 1 < argc)
@@ -765,20 +753,8 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 	MachineConfig config = MachineConfigForModel(launch.model);
 
 	// Apply overrides from command line
-	if (launch.ramMB > 0)
-	{
-		uint32_t totalRAM = launch.ramMB * 1024 * 1024;
-		if (config.ramBSize > 0)
-		{
-			// Two-bank model (Mac II): split evenly
-			config.ramASize = totalRAM / 2;
-			config.ramBSize = totalRAM / 2;
-		}
-		else
-		{
-			config.ramASize = totalRAM;
-		}
-	}
+	if (launch.memoryKB > 0 && MemoryProblem(launch.model, launch.memoryKB).empty())
+		SetMemory(config, launch.memoryKB);
 
 	if (launch.screenW > 0 && launch.screenH > 0)
 	{
@@ -922,7 +898,7 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.model = entry.model;
 	lc.modelExplicit = true;
 	lc.romPath = entry.romPath;
-	lc.ramMB = entry.ramOverrideMB;
+	lc.memoryKB = entry.memoryKB;
 	lc.screenW = entry.screenW;
 	lc.screenH = entry.screenH;
 	lc.screenDepth = entry.screenDepth.value_or(LaunchConfig::kScreenDepthDefault);

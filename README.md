@@ -187,7 +187,7 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 | `--rom=PATH` | ROM file (auto-detected from model name if omitted) |
 | `--romdir=DIR` | Additional directory to search for ROMs |
 | `--datadir=DIR` | maxivmac `data/` directory (default: found next to the executable) |
-| `--ram=SIZE` | `1M` `2M` `4M` `8M` (default: model-specific) |
+| `--ram=SIZE` | `1M` `2M` `2.5M` `4M` `8M` (default: model-specific) |
 | `--screen=WxHxD` | e.g. `512x342x1`, `640x480x8`. From the 128K to the Classic, W must be a multiple of 16 |
 | `--speed=Nx` | `1x` to `32x`, or `max` (default: `16x`) |
 | `--fullscreen` | Start in fullscreen mode |

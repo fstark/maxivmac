@@ -33,7 +33,7 @@ std::string_view ModelTitle(MacModel model)
 
 uint32_t MemoryKB(const MacFileEntry &entry)
 {
-	if (entry.ramOverrideMB) return entry.ramOverrideMB * 1024;
+	if (entry.memoryKB) return entry.memoryKB;
 	const ModelDef *def = ModelDefFor(entry.model);
 	return (def->ramASize + def->ramBSize) / 1024;
 }
