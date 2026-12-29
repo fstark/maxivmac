@@ -219,7 +219,7 @@ error in an expression.
 (dbg) x/8w $400
 $00000400: 0001 0002 0003 0004 0005 0006 0007 0008
 (dbg) x/2i $401A
-$0000401A: LINK A6, #0
+$0000401A: LINK A6, #$0
 $0000401E: MOVE.L D0, -(A7)
 (dbg) x/p CurApName
 $00000910: "Finder"
@@ -315,14 +315,24 @@ after 64 matches by default; `find/N` limits to N matches.
 
 ```
 (dbg) disas $7C3A60 $7C3AC0
-$007C3A60: MOVEA.L  (A7)+,A0
-$007C3A64: MOVE.L   D0,-(A7)
+$007C3A60: MOVEA.L (A7)+, A0
+$007C3A62: MOVE.L D0, -(A7)
 …
 (dbg) disas $7C3A60 +20
 …
 ```
 
 If no end address is given, disassembles 64 bytes from start.
+
+All numbers are hexadecimal, and offsets have a sign: `MOVE.W $4E, -$A0(A6)`.
+After `(PC)`, the number is the address that it leads to, not the offset:
+`LEA $402030(PC), A0`.  Both forms of an index are shown as in Motorola's
+manual: `$14(A0,D0.W*4)` and, on a 68020, `([$14,A0],D1.L*4,-$8)`.
+
+`???` stands for the operands of a few 68020 instructions that it only knows by
+name: `CAS`, `CAS2`, `CHK2`, `CMP2`, `MOVES`, `PACK`, `UNPK` and those on bit
+fields.  It doesn't know their length either, so the lines after them can be
+wrong.  FPU instructions are shown as their first word only.
 
 ### Trap Tracing
 
@@ -525,7 +535,7 @@ did it:
 
 ```
 [GUEST FATAL: address error: read at $00001001
-  by $003F8DA8: 3038  MOVE.W (1001), D0]
+  by $003F8DA8: 3038  MOVE.W $1001, D0]
 ```
 
 A script fails there.  To let the Mac show its bomb, or to test a program that
@@ -746,7 +756,7 @@ if the command failed:
 ```
 Client → Server:  step 5\n
 Server → Client:  $00400E2A: 4E75  RTS\n
-                   $0040087C: 2F00  MOVE.L  D0,-(A7)\n
+                   $0040087C: 2F00  MOVE.L D0, -(A7)\n
                    \x04\n
 ```
 
