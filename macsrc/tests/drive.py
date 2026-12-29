@@ -11,7 +11,7 @@ Each Mac boots once, then goes back to a checkpoint before each test.  Tests che
 the files on the host, or the text on the Mac's screen.  A System whose
 disk is missing is skipped: 7.1 is extras/disks/7.1.hfs, 7.5.3 data/disks/ii-753.hfs.
 """
-import argparse, os, re, shutil, subprocess, sys, tempfile, threading, time
+import argparse, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -43,16 +43,15 @@ def need(condition, message):
 def make_disk(system, init_dir, work):
     """A copy of the disk with the INIT, and the text editor as host files"""
     disk, _, folder, app = SYSTEMS[system]
-    home = work / ('home-' + system)
-    home.mkdir()
+    files = work / ('files-' + system)
+    files.mkdir()
     out = work / (system + '.hfs')
     subprocess.run(['cp', '-c', disk, out], check=True)
     for name in (INIT, '._' + INIT):
-        shutil.copy(init_dir / name, home)
-    env = dict(os.environ, HOME=str(home))  # hfsutils keeps its state there
+        shutil.copy(init_dir / name, files)
 
     def run(*args, check=True):
-        subprocess.run(args, cwd=home, env=env, check=check, stdout=subprocess.DEVNULL,
+        subprocess.run(args, cwd=files, check=check, stdout=subprocess.DEVNULL,
                        stderr=None if check else subprocess.DEVNULL)
     run(ROOT / 'bld/macos/ad2bin', INIT)
     run('hmount', out)
@@ -103,8 +102,8 @@ class Mac:
         (self.dir / 'boot.dbg').write_text(script)
         ram = [] if self.system != '753' else ['--ram=4M' if self.model == 'MacPlus' else '--ram=8M']
         self.process = subprocess.Popen(
-            [EMU, '--headless', '--silent', f'--datadir={ROOT}/data', f'--model={self.model}', *ram,
-             '--time-limit=240', f'--shared={self.shared}', f'--debugserver={self.socket}',
+            [EMU, f'--userdir={self.dir}/user', '--headless', '--silent', f'--datadir={ROOT}/data',
+             f'--model={self.model}', *ram, '--time-limit=240', f'--shared={self.shared}', f'--debugserver={self.socket}',
              f'--dbg-script={self.dir}/boot.dbg', self.dir / 'disk.hfs'],
             stdin=subprocess.DEVNULL, stdout=open(self.dir / 'emulator.txt', 'w'), stderr=subprocess.STDOUT)
         while not self.socket.exists():

@@ -26,11 +26,10 @@ if [ ! -f "$DISK_SRC" ]; then
     exit 1
 fi
 
+# It is also maxivmac's data folder, instead of the user's own: disk changes go there
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-verify.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' INT TERM
-# Not the user's own data folder: disk changes go there during a run
-export HOME="$WORK" XDG_DATA_HOME="$WORK" APPDATA="$WORK"
 
 if [ $# -gt 0 ]; then
     MODELS="$*"
@@ -45,7 +44,7 @@ fi
 # Each model gets its own disk copy, because the emulator writes to it.
 verify_model() {
     cp "$DISK_SRC" "$WORK/$1.hfs" || return 1
-    "$EMU" --model="$1" --rom="$ROMS/$1.ROM" --headless --silent \
+    "$EMU" --userdir="$WORK/$1" --model="$1" --rom="$ROMS/$1.ROM" --headless --silent \
            --verify="$TESTDIR/$1.golden" "$WORK/$1.hfs" \
            >"$WORK/$1.log" 2>&1 &&
         grep -q "^PASS" "$WORK/$1.log" && : >"$WORK/$1.ok"

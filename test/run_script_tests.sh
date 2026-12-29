@@ -44,6 +44,10 @@ if [ ! -f "$DISK" ] || [ ! -f "$DIR/data/roms/MacPlus.ROM" ]; then
 fi
 
 WORK="$(native "$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-script-tests.XXXXXX")")"
+if [ ! -d "$WORK" ]; then
+	echo "ERROR: no folder for the tests"
+	exit 1
+fi
 if [ "${KEEP:-0}" = 1 ]; then
 	echo "Work directory: $WORK"
 else
@@ -107,8 +111,8 @@ not_on_windows() {
 }
 
 # begin NAME SCRIPT [no-disk]: set up $T with the script and a fresh disk in $T/cwd, and a
-# user data folder of its own, in $T/home.  The disk is $IMAGE, a copy of $ORIGINAL, with
-# its volume at $START.
+# user data folder in $T/user, for --userdir: without it, maxivmac would use the real one.
+# The disk is $IMAGE, a copy of $ORIGINAL, with its volume at $START.
 begin() {
 	T="$WORK/$1"
 	OK=1
@@ -122,8 +126,7 @@ begin() {
 		START=$((96 * 512)) # after what "imgutil mkdisk" adds
 		DISK_ARG=--scsi0=disk.img
 	fi
-	mkdir -p "$T/cwd" "$T/home"
-	export HOME="$T/home" XDG_DATA_HOME="$T/home" APPDATA="$T/home"
+	mkdir -p "$T/cwd" "$T/user"
 	cp "$SCRIPTS/$2.dbg" "$T/"
 	[ "${3:-}" = no-disk ] || cp "$ORIGINAL" "$IMAGE" # 100 MB
 	printf '%-28s ' "$1"
@@ -160,7 +163,7 @@ emu_real() {
 	model="$1"
 	script="$2"
 	shift 2
-	(cd "$T/cwd" && "$EMU" --headless --silent --model="$model" \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model="$model" \
 		--dbg-script="$T/$script.dbg" "$@" $DISK_ARG </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 }
@@ -175,7 +178,7 @@ emu_open() {
 		echo $! >"$T/sleep.pid"
 		wait
 	} 2>/dev/null | (
-		cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
+		cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus \
 			--dbg-script="$T/$script.dbg" "$@" disk.hfs >"$T/out.txt" 2>&1
 		rc=$?
 		kill "$(cat "$T/sleep.pid")"
@@ -190,7 +193,7 @@ emu_bg() {
 	script="$2"
 	log="$3"
 	shift 3
-	(cd "$T/cwd" && exec "$EMU" --headless --silent --model="$model" \
+	(cd "$T/cwd" && exec "$EMU" --userdir="$T/user" --headless --silent --model="$model" \
 		--dbg-script="$T/$script.dbg" "$@" $DISK_ARG </dev/null >"$log" 2>&1) &
 	BG=$!
 }
@@ -226,7 +229,7 @@ near() {
 }
 expect_file() { [ -f "$1" ] || fail "missing file: $1"; }
 expect_no_file() { [ ! -e "$1" ] || fail "unexpected file: $1"; }
-cow_files() { find "$T/home" -name '*.cow'; }
+cow_files() { find "$T/user" -name '*.cow'; }
 expect_no_changes() { [ -z "$(cow_files)" ] || fail "changes left: $(cow_files)"; }
 
 end() {
@@ -374,7 +377,7 @@ t_error() {
 	begin "$4" short no-disk
 	printf 'print 1\n%s\nprint 222\n' "$3" >"$T/bad.dbg"
 	printf '\nprint 1 +\n' >"$T/inner_bad.dbg"
-	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus \
 		--dbg-script="$T/bad.dbg" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 1
@@ -404,7 +407,7 @@ t_nested() {
 	printf 'source inner.dbg\nprint $12\n' >"$T/outer.dbg"
 	printf 'print $10\nwait for 100ms  # a comment\nprint $11\n' >"$T/inner.dbg"
 	printf 'wait for 100ms\nprint $20\n' >"$T/second.dbg"
-	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/outer.dbg" \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --dbg-script="$T/outer.dbg" \
 		--dbg-script="$T/second.dbg" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 0
@@ -412,17 +415,17 @@ t_nested() {
 	[ "$got" = "10 11 12 20 " ] || fail "ran '$got' instead of '10 11 12 20 '"
 	# Stopping at a breakpoint is fine at the end, but not before
 	printf 'break #50\ncontinue\n\n# the end\n' >"$T/end.dbg"
-	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/end.dbg" \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --dbg-script="$T/end.dbg" \
 		</dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 0
 	echo 'print 1' >>"$T/end.dbg"
-	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/end.dbg" \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --dbg-script="$T/end.dbg" \
 		</dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 1
 	expect_out 'stopped before the end of the script'
-	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/none.dbg" \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --dbg-script="$T/none.dbg" \
 		</dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 1
@@ -618,7 +621,7 @@ t_no_datadir() {
 	begin no_datadir boot_wait
 	mkdir -p "$T/bin"
 	cp "$EMU" "$T/bin/maxivmac"
-	(cd "$T/cwd" && "$T/bin/maxivmac" --headless --silent --model=MacPlus \
+	(cd "$T/cwd" && "$T/bin/maxivmac" --userdir="$T/user" --headless --silent --model=MacPlus \
 		--romdir="$DIR/data/roms" --dbg-script="$T/boot_wait.dbg" disk.hfs \
 		</dev/null >"$T/out.txt" 2>&1)
 	RC=$?
@@ -633,7 +636,7 @@ t_datadir_option() {
 	begin datadir_option boot_wait
 	mkdir -p "$T/bin"
 	cp "$EMU" "$T/bin/maxivmac"
-	(cd "$T/cwd" && "$T/bin/maxivmac" --headless --silent --model=MacPlus \
+	(cd "$T/cwd" && "$T/bin/maxivmac" --userdir="$T/user" --headless --silent --model=MacPlus \
 		--datadir="$DIR/data" --dbg-script="$T/boot_wait.dbg" disk.hfs \
 		</dev/null >"$T/out.txt" 2>&1)
 	RC=$?
@@ -686,7 +689,7 @@ run clipboard t_clipboard
 t_max_speed() {
 	begin max_speed boot_wait
 	printf '{"model": "Plus", "speed": "max", "drives": [{"image": "%s"}]}\n' "$T/cwd/disk.hfs" >"$T/max.mac"
-	(cd "$T/cwd" && exec "$EMU" --headless --silent --datadir="$DIR/data" \
+	(cd "$T/cwd" && exec "$EMU" --userdir="$T/user" --headless --silent --datadir="$DIR/data" \
 		--dbg-script="$T/boot_wait.dbg" "$T/max.mac" </dev/null >"$T/out.txt" 2>&1) &
 	BG=$!
 	wait_for "$T/out.txt" 'text match "Trash"' || fail "did not boot"
@@ -710,7 +713,7 @@ mac_time() {
 t_clock() {
 	begin clock boot_wait
 	(cd "$T/cwd" && printf 'wait text "Trash" 120s\nwait for 5s\nx/1l 0x20C\nquit\n' |
-		"$EMU" --debugger --headless --silent --model=MacPlus disk.hfs >"$T/out.txt" 2>&1)
+		"$EMU" --userdir="$T/user" --debugger --headless --silent --model=MacPlus disk.hfs >"$T/out.txt" 2>&1)
 	guest="$(sed -n 's/.*\$0000020C: *\([0-9A-F]*\).*/\1/p' "$T/out.txt" | tail -1)"
 	guest=$((0x${guest:-0}))
 	host="$(mac_time "$(date +%s)")"
@@ -747,7 +750,7 @@ t_unthrottled() {
 	[ $(($(date +%s) - start)) -le 5 ] || fail "10 s of guest time took more than 5 s"
 	fast="$(ticks "$T/out.txt")"
 	[ -n "$normal" ] && [ "$normal" = "$fast" ] || fail "Ticks is '$fast' instead of '$normal'"
-	"$EMU" --unthrottled --model=MacPlus </dev/null >"$T/out.txt" 2>&1
+	"$EMU" --userdir="$T/user" --unthrottled --model=MacPlus </dev/null >"$T/out.txt" 2>&1
 	RC=$?
 	expect_rc 2
 	expect_out 'needs --headless'
@@ -936,7 +939,7 @@ t_checkpoint_time_limit() {
 	# Blocked at a prompt
 	printf 'checkpoint\ndebugger\n' >"$T/prompt.dbg"
 	mkfifo "$T/stdin"
-	(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --time-limit=2 \
+	(cd "$T/cwd" && exec "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --time-limit=2 \
 		--dbg-script="$T/prompt.dbg" disk.hfs <>"$T/stdin" >"$T/out.txt" 2>&1) &
 	BG=$!
 	wait_for "$T/out.txt" '^Checkpoint' || fail "no checkpoint"
@@ -962,7 +965,7 @@ not_on_windows 'no checkpoints' checkpoint_time_limit t_checkpoint_time_limit
 # t_no_start STATUS TEXT ARGS: must stop at once with both.  ARGS is split at spaces.
 t_no_start() {
 	begin "$4" short
-	(cd "$T/cwd" && "$EMU" --headless --silent --time-limit=20 --dbg-script="$T/short.dbg" \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --time-limit=20 --dbg-script="$T/short.dbg" \
 		$3 </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc "$1"
@@ -1017,7 +1020,7 @@ t_redir() {
 		expect_out "UDP \*:$port" "$T/ports.txt"
 		! grep -q 'cannot forward' "$T/first.txt" || fail "a port was opened twice"
 		cp "$DISK" "$T/cwd/disk2.hfs"
-		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --ethernet \
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --ethernet \
 			--slip-redir=tcp:$port:10.0.2.15:80 --dbg-script="$SCRIPTS/short.dbg" disk2.hfs \
 			</dev/null >"$T/out.txt" 2>&1)
 		expect_out "cannot forward tcp 127.0.0.1:$port -> 10.0.2.15:80: Address already in use"
@@ -1118,7 +1121,7 @@ run disk_exit-prompt t_disk_exit 0 'debugger\n' '--debugger'
 
 t_disk_verify() {
 	begin disk_verify short
-	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus \
 		--verify="$DIR/test/MacPlus.golden" disk.hfs </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 0
@@ -1150,7 +1153,7 @@ t_disk_signal() {
 	expect_flushed
 
 	cp "$DISK" "$T/cwd/disk.hfs"
-	(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --unthrottled disk.hfs \
+	(cd "$T/cwd" && exec "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --unthrottled disk.hfs \
 		</dev/null >"$T/out.txt" 2>&1) &
 	BG=$!
 	i=0
@@ -1236,7 +1239,7 @@ t_checkpoint_disks() {
 	cp -R "$DIR/data/debug" "$DIR/data/roms" "$DIR/data/system" "$T/data/"
 	chmod 644 "$T/data/system/tools.hfs" "$T/cwd/two.dsk"
 	[ "$1" = flush ] || discard=--discard-disks
-	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --unthrottled ${discard:-} \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --unthrottled ${discard:-} \
 		--datadir="$T/data" --dbg-script="$T/checkpoint_disks.dbg" \
 		disk.hfs two.dsk ../data/system/tools.hfs </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
@@ -1290,7 +1293,7 @@ t_disk_fresh() {
 	rm "$T/cwd/disk.hfs"
 	for i in 1 2; do
 		cp "$DISK" "$T/cwd/$1"
-		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus \
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus \
 			--dbg-script="$T/short.dbg" "$1" \
 			</dev/null >"$T/out.txt" 2>&1)
 		RC=$?
@@ -1352,7 +1355,7 @@ t_disk_copy() {
 	begin "$2" short
 	make_disk_copy "$1"
 	[ "$1" = exit ] || echo 'wait for 100000s' >>"$T/run.dbg"
-	(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --unthrottled \
+	(cd "$T/cwd" && exec "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --unthrottled \
 		--dbg-script="$T/run.dbg" disk.hfs floppy.image </dev/null >"$T/out.txt" 2>&1) &
 	BG=$!
 	if [ "$1" != exit ]; then
@@ -1364,7 +1367,7 @@ t_disk_copy() {
 	RC=$?
 	[ "$1" != exit ] || expect_rc 0
 	if [ "$1" = killed ]; then
-		(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --dbg-script="$T/short.dbg" \
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --dbg-script="$T/short.dbg" \
 			disk.hfs floppy.image </dev/null >"$T/out.txt" 2>&1)
 		RC=$?
 		expect_rc 0
@@ -1415,7 +1418,7 @@ run discard_time_limit t_discard_exit 124 'wait for 100000s\n'
 t_discard_disk_copy() {
 	begin "$2" short
 	make_disk_copy "$1"
-	(cd "$T/cwd" && "$EMU" --headless --silent --model=MacPlus --unthrottled --discard-disks \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --unthrottled --discard-disks \
 		--dbg-script="$T/run.dbg" disk.hfs floppy.image </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 0
@@ -1493,13 +1496,13 @@ t_discard_shipped() {
 	printf '{"model": "Plus", "drives": [{"image": "@disks/disk.hfs"}]}\n' >"$T/x.mac"
 	echo 'wait text "Trash" 120s
 guest disk keep 0 on' >"$T/keep.dbg"
-	(cd "$T/cwd" && "$EMU" --headless --silent --datadir="$T/data" \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --datadir="$T/data" \
 		--dbg-script="$T/keep.dbg" "$T/x.mac" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 1
 	expect_out 'can.t be kept: this disk comes with maxivmac'
 	expect_untouched "$T/data/disks/disk.hfs"
-	[ -z "$(find "$T/home" -name disk.hfs)" ] || fail "a copy was made"
+	[ -z "$(find "$T/user" -name disk.hfs)" ] || fail "a copy was made"
 	end
 }
 run discard_shipped t_discard_shipped
@@ -1514,7 +1517,7 @@ t_template() {
 		>"$T/data/templates/Try me.mac/machine.json"
 	echo 'wait text "Trash" 120s
 guest disk list' >"$T/try.dbg"
-	(cd "$T/cwd" && "$EMU" --headless --silent --datadir="$T/data" \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --datadir="$T/data" \
 		--dbg-script="$T/try.dbg" "$T/data/templates/Try me.mac/" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 0
@@ -1531,18 +1534,18 @@ t_machine_twice() {
 	printf '{"model": "Plus"}\n' >"$T/My Mac.mac/machine.json"
 	echo 'wait text "never" 600s' >"$T/first.dbg"
 	echo 'exit 0' >"$T/second.dbg"
-	"$EMU" --headless --silent --time-limit=8 --dbg-script="$T/first.dbg" "$T/My Mac.mac" \
+	"$EMU" --userdir="$T/user" --headless --silent --time-limit=8 --dbg-script="$T/first.dbg" "$T/My Mac.mac" \
 		</dev/null >"$T/first.txt" 2>&1 &
 	first=$!
 	for i in 1 2 3 4 5 6 7 8 9 10; do
-		[ -n "$(find "$T/home" -name '*.lock')" ] || sleep 0.3
+		[ -n "$(find "$T/user" -name '*.lock')" ] || sleep 0.3
 	done
-	"$EMU" --headless --silent --dbg-script="$T/second.dbg" "$T/My Mac.mac" </dev/null >"$T/out.txt" 2>&1
+	"$EMU" --userdir="$T/user" --headless --silent --dbg-script="$T/second.dbg" "$T/My Mac.mac" </dev/null >"$T/out.txt" 2>&1
 	RC=$?
 	expect_rc 3
 	expect_out '^"My Mac" is already on.'
 	wait $first
-	"$EMU" --headless --silent --dbg-script="$T/second.dbg" "$T/My Mac.mac" </dev/null >"$T/out.txt" 2>&1
+	"$EMU" --userdir="$T/user" --headless --silent --dbg-script="$T/second.dbg" "$T/My Mac.mac" </dev/null >"$T/out.txt" 2>&1
 	RC=$?
 	expect_rc 0
 	end
@@ -1592,7 +1595,6 @@ t_mac_scsi() {
 	expect_out 'text match "Screen 0"'
 	cmp -s "$WORK/6.0.8.img" "$T/disk.img" || fail "the image changed"
 	[ -d "$T/user/running" ] || fail "--userdir isn't used"
-	[ ! -e "$T/home/Library" ] || fail "something is in the user's own folder"
 	end
 }
 run mac_scsi t_mac_scsi
@@ -1776,7 +1778,7 @@ begin_cd() {
 }
 # in_discs [args...]: like emu, from the folder of the discs
 in_discs() {
-	(cd "$WORK" && "$EMU" --headless --silent --model="$MODEL" --unthrottled "$@" \
+	(cd "$WORK" && "$EMU" --userdir="$T/user" --headless --silent --model="$MODEL" --unthrottled "$@" \
 		"$T/cwd/disk.hfs" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_no_changes
@@ -1832,7 +1834,7 @@ t_tool_disk() {
 	chmod 644 "$tools"
 	cp "$DISK" "$T/cwd/other.hfs"
 	for disk in other disk; do
-		(cd "$T/cwd" && exec "$EMU" --headless --silent --model=MacPlus --unthrottled \
+		(cd "$T/cwd" && exec "$EMU" --userdir="$T/user" --headless --silent --model=MacPlus --unthrottled \
 			--datadir="$T/data" --dbg-script="$T/tool_disk.dbg" $disk.hfs \
 			../data/system/tools.hfs </dev/null >"$T/$disk.txt" 2>&1) &
 		[ $disk = disk ] || other=$!
@@ -1908,7 +1910,7 @@ rec() {
 	*.mac) ;;
 	*) set -- --model="$machine" "$@" disk.hfs && machine= ;;
 	esac
-	(cd "$T/cwd" && "$EMU" --headless --silent --unthrottled --time-limit=20 "$@" $machine \
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --time-limit=20 "$@" $machine \
 		</dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 }
