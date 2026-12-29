@@ -39,7 +39,7 @@ void PMUDevice::reset()
 	sendNext_ = 0;
 	buffL_ = 0;
 	sending_ = false;
-	std::memset(paramRAM_, 0, sizeof(paramRAM_));
+	// paramRAM_ has a battery
 }
 
 void PMUDevice::startSendResult(uint8_t resultCode, uint8_t len)

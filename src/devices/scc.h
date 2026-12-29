@@ -15,7 +15,6 @@ class SCCDevice : public Device
 public:
 	// Device interface
 	uint32_t access(uint32_t data, bool writeMem, uint32_t addr) override;
-	void zap() override {} // SCC has no separate zap
 	void reset() override;
 	const char *name() const override { return "SCC"; }
 

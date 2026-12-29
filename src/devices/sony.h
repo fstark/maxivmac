@@ -12,7 +12,6 @@ class SonyDevice : public Device
 {
 public:
 	uint32_t access(uint32_t data, bool /*writeMem*/, uint32_t /*addr*/) override { return data; }
-	void zap() override {}
 	void reset() override;
 	const char *name() const override { return "Sony"; }
 
@@ -20,7 +19,6 @@ public:
 	void extnDiskAccess(uint32_t p);
 	void extnSonyAccess(uint32_t p);
 	void setQuitOnEject();
-	void unmountAllDisks();
 	void update();
 
 	// Time of each read and write.  The driver must have been installed with its

@@ -15,7 +15,6 @@ public:
 	{
 		return data;
 	} // Not memory-mapped
-	void zap() override {}
 	void reset() override;
 	const char *name() const override { return "Keyboard"; }
 

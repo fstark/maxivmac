@@ -442,13 +442,9 @@ static tMacErr Drive_EjectDelete(DriveIndex driveNo)
 }
 
 /* The disks stay in their drives: the guest mounts them again as it boots. */
-void SonyDevice::unmountAllDisks()
-{
-	s_sonyMountedMask = 0;
-}
-
 void SonyDevice::reset()
 {
+	s_sonyMountedMask = 0; // so that the driver is told about each disk again
 	s_delayUntilNextInsert = 0;
 	s_quitOnEject = false;
 	s_mountCallBack = 0;

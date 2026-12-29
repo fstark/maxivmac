@@ -23,6 +23,17 @@
 static bool s_adbListenDatBuf;
 static uint8_t ADB_IndexDatBuf;
 
+void ADBDevice::reset()
+{
+	s_adbListenDatBuf = s_adbTalkDatBuf = false;
+	ADB_IndexDatBuf = s_adbSzDatBuf = 0;
+	s_adbCurCmd = 0;
+	s_notSoRandAddr = 1;
+	s_mouseADBDeltaH = s_mouseADBDeltaV = 0;
+	ADB_DoReset();
+	// not s_savedCurMouseButton: the user may be holding it
+}
+
 void ADBDevice::doNewState()
 {
 	uint8_t state = ADB_st1 * 2 + ADB_st0;

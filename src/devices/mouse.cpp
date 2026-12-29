@@ -49,7 +49,12 @@ bool Mouse_Enabled()
 	return !ADBMouseDisabled;
 }
 
-/* Global singleton */
+// The mouse must not write in memory while the ROM tests it, also after a restart.
+void MouseDevice::reset()
+{
+	s_mouseEnabledLatch = false;
+	ADBMouseDisabled = 1;
+}
 
 /* Process queued mouse events: apply position deltas or absolute
    coordinates into Mac low-memory globals, and handle button state

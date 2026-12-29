@@ -190,16 +190,6 @@ void VIABase::clear()
 	T1IntReady = false;
 }
 
-void VIABase::zap()
-{
-	const auto &cfg = viaConfig();
-	clear();
-	if (cfg.interruptWire >= 0)
-	{
-		g_wires.set(cfg.interruptWire, 0);
-	}
-}
-
 void VIABase::reset()
 {
 	setDDR_A(0);

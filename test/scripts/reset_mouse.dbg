@@ -1,0 +1,18 @@
+# The mouse must not write in memory while the ROM tests it, also after a restart.
+set default-timeout 120s
+wait text "Trash"
+wait for 2s
+guest mousemove 100 100
+wait for 1s
+x/1wx 0x828
+guest reset
+wait for 100ms
+guest mousemove 200 150
+wait for 300ms
+x/1wx 0x828
+wait text "Trash"
+wait for 1s
+guest mousemove 60 70
+wait for 1s
+x/1wx 0x828
+exit 0

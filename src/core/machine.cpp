@@ -57,18 +57,10 @@ extern void put_vm_long(uint32_t addr, uint32_t l);
 
 uint32_t g_diskIconAddr;
 
-// Reset all emulated devices to their power-on state.
+// The RESET instruction.
 void CustomReset()
 {
-	if (auto *d = g_rig->findDevice<IWMDevice>()) d->reset();
-	if (auto *d = g_rig->findDevice<SCCDevice>()) d->reset();
-	if (auto *d = g_rig->findDevice<SCSIDevice>()) d->reset();
-	if (auto *d = g_rig->findDevice<RTCDevice>()) d->reset();
-	if (auto *d = g_rig->findDevice<VideoDevice>()) d->macWillStart();
-	if (auto *d = g_rig->findDevice<VIA1Device>()) d->reset();
-	if (auto *d = g_rig->findDevice<VIA2Device>()) d->reset();
-	if (auto *d = g_rig->findDevice<SonyDevice>()) d->reset();
-	ExtnReset();
+	g_rig->reset();
 	if (g_rig->config().isCompactMac() || g_rig->config().isSEFamily())
 	{
 		g_wantMacReset = true;
@@ -721,7 +713,6 @@ public:
 	{
 		return extnAccess(data, writeMem, addr);
 	}
-	void zap() override {}
 	void reset() override {}
 	const char *name() const override { return "Extn"; }
 };

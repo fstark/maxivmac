@@ -121,7 +121,6 @@ New type aliases must use PascalCase: `DriveIndex`, `ErrorCode`, etc.
 
 ```cpp
 void reset();
-void zap();
 uint32_t access(uint32_t data, bool writeMem, uint32_t addr);
 const char* name() const;
 void dataLineChngNtfy();

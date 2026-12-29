@@ -164,8 +164,7 @@ running Mac is left as it is, and the message says why.
 Steps 1 to 4 need nothing else, and are useful without snapshots:
 
 1. `Stateful` and `WithState`, with the clock as first user, and the test that lists variables.
-2. One device per commit. The goldens must not change. Reset can then be `state_ = {}`, which
-   helps with the incomplete Restart (DEV-1).
+2. One device per commit. The goldens must not change. `reset()` can then be `state_ = {}`.
 3. Processor, timers, wires, memory map, and the shared variables.
 4. The replay test, without disk changes.
 5. Disks, once the [COW files](COW.md) exist.
