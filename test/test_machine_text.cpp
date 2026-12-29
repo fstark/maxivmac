@@ -21,12 +21,14 @@ TEST_CASE("machine text: screen")
 {
 	MacFileEntry entry;
 	entry.model = MacModel::Plus;
-	CHECK(ScreenText(ScreenOf(entry)) == "512 × 342, black and white");
-	entry.screenW = 640;
-	entry.screenH = 480;
-	entry.screenDepth = 3;
-	CHECK(ScreenText(ScreenOf(entry)) == "640 × 480, 256 colors");
-	CHECK(ScreenText({832, 624, 4}) == "832 × 624, thousands of colors");
+	CHECK(ScreenText(entry) == "512 × 342, black and white");
+	entry.model = MacModel::II;
+	CHECK(ScreenText(entry) == "640 × 480, up to millions of colors");
+	entry.screenW = 832;
+	entry.screenH = 624;
+	CHECK(ScreenText(entry) == "832 × 624, up to millions of colors");
+	entry.multipleScan = true;
+	CHECK(ScreenText(entry) == "Multiple Scan, up to millions of colors");
 }
 
 TEST_CASE("machine text: capacity")

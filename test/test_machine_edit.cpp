@@ -128,6 +128,31 @@ TEST_CASE("machine edit: screen")
 	CHECK_FALSE(edit.isChanged());
 }
 
+TEST_CASE("machine edit: monitors")
+{
+	MachineEdit edit(Parsed(R"({ "model": "II" })"));
+	const std::span<const Monitor> monitors = Monitors(MacModel::II);
+	const Monitor &standard = monitors[1], &large = monitors[2], &multipleScan = monitors.back();
+	CHECK(edit.isMonitor(standard));
+	CHECK_FALSE(edit.isMonitor(multipleScan)); // it starts in the same size
+
+	edit.setMonitor(large);
+	CHECK(edit.isMonitor(large));
+	CHECK(ScreenOf(edit.entry()) == ScreenSize{832, 624, 3});
+	CHECK_FALSE(edit.entry().screenDepth); // the Mac chooses
+
+	edit.setMonitor(multipleScan);
+	CHECK(edit.isMonitor(multipleScan));
+	CHECK_FALSE(edit.isMonitor(standard));
+	CHECK(edit.setModel(MacModel::IIFDHD).empty());
+	CHECK(edit.isMonitor(multipleScan));
+	edit.setModel(MacModel::Plus);
+	CHECK_FALSE(edit.entry().multipleScan);
+
+	edit.setModel(MacModel::II);
+	CHECK(edit.isMonitor(standard));
+}
+
 TEST_CASE("machine edit: an image goes where the Mac can use it")
 {
 	const Place place;

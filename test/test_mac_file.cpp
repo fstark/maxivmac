@@ -143,6 +143,33 @@ TEST_CASE("ParseMacFile: screen depths")
 	}
 }
 
+TEST_CASE("ParseMacFile: monitors")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({ "model": "II", "screen": { "width": 832, "height": 624 } })", e, err));
+	CHECK(e.screenW == 832);
+	CHECK_FALSE(e.screenDepth);
+	CHECK_FALSE(e.multipleScan);
+	CHECK_FALSE(LaunchConfigFromMacEntry(e, "/data").multipleScan);
+
+	MacFileEntry any;
+	REQUIRE(parse(R"({ "model": "II", "screen": { "multipleScan": true } })", any, err));
+	CHECK(any.multipleScan);
+	CHECK(any.screenW == 0);
+	CHECK(LaunchConfigFromMacEntry(any, "/data").multipleScan);
+}
+
+TEST_CASE("LaunchConfigFromMacEntry: without a screen in the file, the Mac has the one of its model")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({ "model": "II" })", e, err));
+	const MachineConfig config = BuildMachineConfig(LaunchConfigFromMacEntry(e, "/data"));
+	CHECK(config.screenWidth == 640);
+	CHECK(config.screenDepth == 3); // 256 colors, not black and white
+}
+
 TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 {
 	const std::pair<const char *, const char *> cases[] = {
@@ -164,7 +191,7 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Plus", "case": "SE/30" })", "test.mac: case: unknown case 'SE/30'"},
 		{R"({ "model": "Plus", "overlayKey": "x" })", "test.mac: overlayKey: unknown overlay key"},
 		{R"({ "model": "Plus", "screen": "640x480x8" })", "test.mac: screen: must be between {"},
-		{R"({ "model": "Plus", "screen": { "width": 640 } })", "test.mac: screen: needs a width"},
+		{R"({ "model": "Plus", "screen": { "width": 640 } })", "test.mac: screen: needs a width and a height"},
 		{R"({ "model": "II", "screen": { "width": 640, "height": -1, "colors": 2 } })",
 		 "test.mac: screen.height: must be a whole number"},
 		{R"({ "model": "II", "screen": { "width": 640, "height": 480, "colors": 8 } })",

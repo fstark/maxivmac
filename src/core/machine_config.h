@@ -109,7 +109,8 @@ struct MachineConfig
 	// Screen
 	uint16_t screenWidth = 640;
 	uint16_t screenHeight = 480;
-	uint8_t screenDepth = 3; // log2 bpp: 0=1bpp, 3=8bpp
+	uint8_t screenDepth = 3;  // log2 bpp: 0=1bpp, 3=8bpp
+	bool multipleScan = true; // the video card offers every size, not only this one
 
 	// VIA port configuration (populated by model factory)
 	VIAConfig via1Config;

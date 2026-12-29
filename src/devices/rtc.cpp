@@ -141,7 +141,8 @@ static constexpr uint8_t kDeepestIndexedMode = 0x83; // 256 colors
 	The Mac is about to start.  Until the System has loaded 32-Bit QuickDraw, a Mac II can't draw in
 	thousands or millions of colors: it stops at a gray screen.  A real card sees to it in its
 	PrimaryInit ("Designing Cards and Drivers", 3rd edition, page 179).  Ours has none, so ask for
-	256 colors here.  The System then goes back to the mode that is saved on the disk.
+	256 colors here.  The System then goes back to the mode that is saved on the disk, once
+	SecondaryInit has shown it (video.cpp).
 */
 void RTCDevice::reset()
 {

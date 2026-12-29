@@ -65,9 +65,10 @@ maxivmac --shared ~/Documents --shared /tmp disk.img
 
 ### Dynamic Mac II video
 
-The Mac II supports resolutions up to 640×480 at depths from 1-bit
-monochrome up to 32-bit true color, switchable live from the Monitors
-control panel.  The host window resizes automatically.
+The Mac II goes from black and white to millions of colors, chosen in its
+Monitors control panel, on screens up to 1152×870.  With a Multiple Scan
+monitor and System 7.5, it also changes size while it runs, and the host
+window follows.
 
 ---
 

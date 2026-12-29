@@ -196,14 +196,18 @@ void ReadScreen(const Json &json, MacFileEntry &out)
 	const auto width = screen.number("width", UINT16_MAX);
 	const auto height = screen.number("height", UINT16_MAX);
 	const auto colors = screen.number("colors", 1u << 24);
-	if (!width || !height || !colors)
-		throw MacFileError{"screen: needs a width, a height and a number of colors"};
-	out.screenW = static_cast<uint16_t>(*width);
-	out.screenH = static_cast<uint16_t>(*height);
+	out.multipleScan = screen.boolean("multipleScan").value_or(false);
+	const bool isSizeOptional = out.multipleScan && !width && !height;
+	if (!isSizeOptional && (!width || !height)) throw MacFileError{"screen: needs a width and a height"};
+	out.screenW = static_cast<uint16_t>(width.value_or(0));
+	out.screenH = static_cast<uint16_t>(height.value_or(0));
 
-	const auto it = std::ranges::find(kColors, *colors);
-	if (it == kColors.end()) screen.fail("colors", "must be 2, 4, 16, 256, 32768 or 16777216");
-	out.screenDepth = static_cast<uint8_t>(it - kColors.begin());
+	if (colors)
+	{
+		const auto it = std::ranges::find(kColors, *colors);
+		if (it == kColors.end()) screen.fail("colors", "must be 2, 4, 16, 256, 32768 or 16777216");
+		out.screenDepth = static_cast<uint8_t>(it - kColors.begin());
+	}
 	screen.noteUnknown(out.unknownFields);
 }
 

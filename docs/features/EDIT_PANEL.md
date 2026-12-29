@@ -10,7 +10,7 @@ outlines what can be clicked.
 
 | You click | You can change |
 |---|---|
-| The monitor, or the text about the screen | The monitor and its colors. On a compact Mac, the size of its screen |
+| The monitor, or the text about the screen | The monitor. Each has one size, except **Multiple Scan**, where the Mac chooses. The colors are chosen in the Mac, in Monitors. On a compact Mac, the size of its screen |
 | The Mac, or the text about it | The model and the memory |
 | A floppy | Whether what the Mac writes is kept, and which one the Mac tries first |
 | **Saves** or **Forgets** on a floppy or a hard disk | The same, in one click |

@@ -63,6 +63,7 @@ void CustomReset()
 	if (auto *d = g_rig->findDevice<SCCDevice>()) d->reset();
 	if (auto *d = g_rig->findDevice<SCSIDevice>()) d->reset();
 	if (auto *d = g_rig->findDevice<RTCDevice>()) d->reset();
+	if (auto *d = g_rig->findDevice<VideoDevice>()) d->macWillStart();
 	if (auto *d = g_rig->findDevice<VIA1Device>()) d->reset();
 	if (auto *d = g_rig->findDevice<VIA2Device>()) d->reset();
 	if (auto *d = g_rig->findDevice<SonyDevice>()) d->reset();

@@ -90,6 +90,7 @@ static void DoMacReset()
 	/* Let go of the VIA output lines first.  Among other things they select the
 	   Mac II's memory layout, and its ROM fails its RAM test on the old one. */
 	if (auto *d = g_rig->findDevice<RTCDevice>()) d->reset();
+	if (auto *d = g_rig->findDevice<VideoDevice>()) d->macWillStart();
 	if (auto *d = g_rig->findDevice<VIA1Device>()) d->reset();
 	if (auto *d = g_rig->findDevice<VIA2Device>()) d->reset();
 	if (auto *d = g_rig->findDevice<KeyboardDevice>()) d->reset();
@@ -668,6 +669,7 @@ void SetLaunchConfig(const LaunchConfig &lc)
 		s_launchConfig.screenH = lc.screenH;
 		s_launchConfig.screenDepth = lc.screenDepth;
 	}
+	s_launchConfig.multipleScan = lc.multipleScan;
 	if (s_launchConfig.serialA.empty()) s_launchConfig.serialA = lc.serialA;
 	if (s_launchConfig.serialB.empty()) s_launchConfig.serialB = lc.serialB;
 	if (lc.ethernet) s_launchConfig.ethernet = true;

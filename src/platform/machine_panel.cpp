@@ -185,9 +185,7 @@ void MachinePanel::drawTexts(Ui &ui)
 {
 	const MacFileEntry &entry = edit_.entry();
 	const std::string mac = std::string(ModelTitle(entry.model)) + ", " + MemoryText(MemoryKB(entry));
-	const ScreenSize size = ScreenOf(entry);
-	const bool hasColors = HasMonitor(entry.model) || size.depth > 0;
-	const std::string screen = hasColors ? ScreenText(size) : std::to_string(size.width) + " × " + std::to_string(size.height);
+	const std::string screen = ScreenText(entry);
 	static constexpr float kGap = 26, kTextY = kMacFloor + 16;
 	const float macWidth = ui.widthOf(mac, Font::LabelBold), screenWidth = ui.widthOf(screen, Font::Label);
 	const float height = ui.lineHeight(Font::Label);

@@ -94,7 +94,7 @@ starts it, but stays, to change it again after a try.
 | You click | You can change |
 |---|---|
 | **The name** | The name |
-| **The monitor**, or the text about the screen | The monitor, from a list of real ones, and the number of colors. "Another size…" takes any |
+| **The monitor**, or the text about the screen | The monitor, from a list of real ones. "Another size…" takes any |
 | **The Mac**, or the text about it | The model and the memory |
 | **A floppy** | Keep what the Mac writes, put it first, show it in the Finder, remove it |
 | **Add a floppy** | An image, or a new empty one |
@@ -109,6 +109,11 @@ starts it, but stays, to change it again after a try.
 - **The monitors** are the sizes of our video card: 12, 13, 16, 19 and 21 inches. A Mac II with any other size starts in 640 × 480,
   so there is no Portrait monitor, contrary to the drawing. "Another size…" is for the compact Macs.
 - **Hovering** highlights what can be clicked.
+- **Each monitor has one size,** as a real one, so the Mac can't leave it. A **Multiple Scan** monitor has them all: the Mac
+  chooses, and System 7.5 remembers it on the disk.
+- **The colors aren't in the panel:** the Mac chooses them in Monitors, and its disk remembers. The panel only says "up to
+  millions of colors", in the Mac's own words. The drawing above still shows the old choice.
+- **Later:** the memory and the colors of the video card.
 - **The drawing follows each change:** the monitor has the right shape, and a Plus has its own screen.
 - **Dropping an image** on the Mac puts it in a drive, and on a SCSI ID, makes it a device there. We look inside the
   image to know what it can be.

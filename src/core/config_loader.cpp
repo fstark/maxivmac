@@ -789,6 +789,7 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 	{
 		config.screenDepth = launch.screenDepth;
 	}
+	config.multipleScan = launch.multipleScan;
 
 	/*
 		Compact Macs (128K through Classic) normally share the
@@ -924,7 +925,8 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.ramMB = entry.ramOverrideMB;
 	lc.screenW = entry.screenW;
 	lc.screenH = entry.screenH;
-	lc.screenDepth = entry.screenDepth;
+	lc.screenDepth = entry.screenDepth.value_or(LaunchConfig::kScreenDepthDefault);
+	lc.multipleScan = entry.multipleScan;
 	lc.serialA = entry.serialA;
 	lc.macFilePath = entry.filePath;
 	lc.title = entry.name;

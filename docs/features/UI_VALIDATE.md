@@ -29,6 +29,7 @@ Launch without arguments unless stated otherwise.
 | #   | Test | Expected |
 |-----|------|----------|
 | A12 | **Manage** a Mac II, and move the mouse over the page. | What can be clicked gets a blue outline. |
+| A12b | On a Mac II with System 7.5, choose the 16-inch monitor and start it. Then choose Multiple Scan, start it, and change the size in the Mac. | The first can only be 832 × 624. The second changes, and comes back to that size at the next start. |
 | A13 | Click the Mac, and choose a Macintosh Plus. | The monitor is gone, the memory is 4 MB, and a yellow note says so. |
 | A14 | Drop a disk image on the page, then one of a CD on an empty SCSI ID. | The first is in a drive, the second in a CD-ROM drive at that ID. |
 | A15 | Click **Cancel**. | The Mac is as before. |

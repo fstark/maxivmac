@@ -57,29 +57,20 @@ std::vector<uint32_t> MemoryChoices(MacModel model)
 	}
 }
 
-bool HasMonitor(MacModel model)
-{
-	return model == MacModel::II || model == MacModel::IIFDHD;
-}
-
 bool CanHaveAnySize(MacModel model)
 {
 	return model >= MacModel::Mac512Ke && model <= MacModel::Classic;
 }
 
-uint8_t DeepestScreen(MacModel model)
-{
-	return HasMonitor(model) ? 3 : 0;
-}
-
 std::span<const Monitor> Monitors(MacModel model)
 {
 	/* The sizes of our video card: with another one, the Mac would start in 640 × 480 */
-	static constexpr std::array<Monitor, 5> kColor = {{{"12-inch", 512, 384},
+	static constexpr std::array<Monitor, 6> kColor = {{{"12-inch", 512, 384},
 													   {"13-inch", 640, 480},
 													   {"16-inch", 832, 624},
 													   {"19-inch", 1024, 768},
-													   {"21-inch", 1152, 870}}};
+													   {"21-inch", 1152, 870},
+													   {"Multiple Scan", 640, 480, true}}};
 	static constexpr std::array<Monitor, 3> kCompact = {
 		{{"Built in", 512, 342}, {"Larger", 640, 480}, {"Fits a MacBook Pro", 736, 474}}};
 	static constexpr std::array<Monitor, 1> kPowerBook = {{{"Built in", 640, 400}}};
@@ -157,7 +148,12 @@ std::string MachineEdit::setModel(MacModel model)
 		note = "Memory is now " + MemoryText(MemoryKB(entry_)) + ".";
 
 	const bool isSameKind = HasMonitor(before) == HasMonitor(model) && CanHaveAnySize(before) == CanHaveAnySize(model);
-	if (!isSameKind) entry_.screenW = entry_.screenH = entry_.screenDepth = 0;
+	if (!isSameKind)
+	{
+		entry_.screenW = entry_.screenH = 0;
+		entry_.screenDepth.reset();
+		entry_.multipleScan = false;
+	}
 	if (HasMonitor(before) && !HasMonitor(model))
 		note = WithSpace(note) + "It has its own screen, so the monitor is gone.";
 	else if (!HasMonitor(before) && HasMonitor(model))
@@ -180,14 +176,26 @@ void MachineEdit::setMemory(uint32_t kilobytes)
 	entry_.ramOverrideMB = kilobytes == MemoryKB(standard) ? 0 : kilobytes / 1024;
 }
 
-static void SetScreen(MacFileEntry &entry, ScreenSize screen)
+/* The original size isn't written in the file, unless something else is */
+static void SetSize(MacFileEntry &entry, uint16_t width, uint16_t height)
 {
-	MacFileEntry standard;
-	standard.model = entry.model;
-	if (screen == ScreenOf(standard)) screen = {0, 0, 0};
-	entry.screenW = screen.width;
-	entry.screenH = screen.height;
-	entry.screenDepth = screen.depth;
+	const ScreenDef &original = ModelDefFor(entry.model)->screen;
+	const bool isOriginal = width == original.width && height == original.height && !entry.screenDepth;
+	entry.screenW = isOriginal ? 0 : width;
+	entry.screenH = isOriginal ? 0 : height;
+}
+
+void MachineEdit::setMonitor(const Monitor &monitor)
+{
+	entry_.multipleScan = monitor.isMultipleScan;
+	SetSize(entry_, monitor.width, monitor.height);
+}
+
+bool MachineEdit::isMonitor(const Monitor &monitor) const
+{
+	if (monitor.isMultipleScan || entry_.multipleScan) return monitor.isMultipleScan == entry_.multipleScan;
+	const ScreenSize screen = ScreenOf(entry_);
+	return monitor.width == screen.width && monitor.height == screen.height;
 }
 
 std::string MachineEdit::setScreenSize(uint16_t width, uint16_t height)
@@ -201,15 +209,8 @@ std::string MachineEdit::setScreenSize(uint16_t width, uint16_t height)
 		return "The width must be a multiple of 16, such as " + std::to_string(below) + " or " +
 			   std::to_string(below + 16) + ".";
 	}
-	SetScreen(entry_, {width, height, ScreenOf(entry_).depth});
+	SetSize(entry_, width, height);
 	return {};
-}
-
-void MachineEdit::setScreenDepth(uint8_t depth)
-{
-	ScreenSize screen = ScreenOf(entry_);
-	screen.depth = depth;
-	SetScreen(entry_, screen);
 }
 
 uint8_t MachineEdit::speed() const

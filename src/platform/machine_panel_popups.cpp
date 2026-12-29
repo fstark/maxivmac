@@ -154,10 +154,10 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	bool isListed = false;
 	for (const Monitor &monitor : Monitors(model))
 	{
-		const bool isIt = monitor.width == screen.width && monitor.height == screen.height;
+		const bool isIt = edit_.isMonitor(monitor);
 		isListed |= isIt;
-		if (ui.choice(monitor.name, SizeText(monitor.width, monitor.height), {x, y, width, kChoice}, isIt))
-			note_ = edit_.setScreenSize(monitor.width, monitor.height);
+		const std::string size = monitor.isMultipleScan ? "Every size" : SizeText(monitor.width, monitor.height);
+		if (ui.choice(monitor.name, size, {x, y, width, kChoice}, isIt)) edit_.setMonitor(monitor);
 		y += kRow;
 	}
 	if (CanHaveAnySize(model) || !isListed)
@@ -171,16 +171,13 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 		}
 		y += kRow;
 	}
-	if (DeepestScreen(model) == 0) return y - 2 - top;
+	if (!HasMonitor(model)) return y - 2 - top;
 	y += kGap - 2;
-	y += Label(ui, x, y, "Colors");
-	y += Grid(x, y, width, DeepestScreen(model) + 1u, 4,
-			  [&](size_t depth, const Rect &rect)
-			  {
-				  const std::string colors = std::to_string(ColorsOfDepth(static_cast<uint8_t>(depth)));
-				  if (ui.choice(colors, "", rect, screen.depth == depth, true, Align::Center))
-					  edit_.setScreenDepth(static_cast<uint8_t>(depth));
-			  });
+	if (edit_.entry().multipleScan)
+		y += ui.paragraph(x, y, width, "With System 7.5, you choose the size in the Mac, in its Monitors control panel. An earlier "
+									   "System stays at " + SizeText(screen.width, screen.height) + ".", Font::Label, kQuiet) + 6;
+	y += ui.paragraph(x, y, width, "You choose the colors in the Mac, in Monitors: up to 256 with System 6, and millions with "
+								   "System 7.", Font::Label, kQuiet);
 	return y - top;
 }
 

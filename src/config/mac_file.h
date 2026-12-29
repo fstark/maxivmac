@@ -73,7 +73,8 @@ struct MacFileEntry
 	uint32_t ramOverrideMB = 0;
 	uint16_t screenW = 0;
 	uint16_t screenH = 0;
-	uint8_t screenDepth = 0;
+	std::optional<uint8_t> screenDepth; // what the Mac starts in: the System then has its own setting
+	bool multipleScan = false;			// a monitor with every size: the Mac chooses
 	std::optional<uint8_t> speed;
 	std::optional<OverlayKey> overlayKey;
 

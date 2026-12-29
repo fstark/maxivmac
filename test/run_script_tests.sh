@@ -1627,6 +1627,16 @@ t_restart_millions() {
 }
 run restart_millions with_scsi "$WORK/7.1.img" t_restart_millions
 
+t_system6_colors() {
+	begin system6_colors system6_colors
+	emu MacII system6_colors --diag=vid
+	expect_rc 0
+	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
+	[ "$modes" = "83 83 " ] || fail "the modes of the screen are $modes"
+	end
+}
+run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
+
 # The same tests as for the .Sony disks: every sector is there, or none
 run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed
 run scsi_exit-exit with_scsi "$WORK/6.0.8.img" t_disk_exit 7 'exit 7\n' ''

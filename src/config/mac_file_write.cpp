@@ -155,11 +155,18 @@ static Json NetworkOf(const MacFileEntry &entry, const Json &current)
 
 static Json ScreenOf(const MacFileEntry &entry, const Json &current)
 {
-	if (!entry.screenW || !entry.screenH) return {};
+	const bool hasSize = entry.screenW && entry.screenH;
+	if (!hasSize && !entry.multipleScan) return {};
 	Json screen = current.is_object() ? current : Json::object();
-	screen["width"] = entry.screenW;
-	screen["height"] = entry.screenH;
-	screen["colors"] = ColorsOfDepth(entry.screenDepth);
+	for (const char *key : {"width", "height", "colors", "multipleScan"})
+		screen.erase(key);
+	if (hasSize)
+	{
+		screen["width"] = entry.screenW;
+		screen["height"] = entry.screenH;
+	}
+	if (entry.screenDepth) screen["colors"] = ColorsOfDepth(*entry.screenDepth);
+	if (entry.multipleScan) screen["multipleScan"] = true;
 	return screen;
 }
 

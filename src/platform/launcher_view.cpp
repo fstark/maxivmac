@@ -244,7 +244,7 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 	};
 	const auto gap = [&] { y += 8; };
 
-	row("Screen", ScreenText(ScreenOf(entry)), "");
+	row("Screen", ScreenText(entry), "");
 	gap();
 	for (const MacDrive &drive : entry.drives)
 		row(&drive == &entry.drives.front() ? "Floppies" : "", ImageName(drive.image), CapacityOf(entry, drive.image),

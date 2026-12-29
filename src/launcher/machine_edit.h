@@ -34,11 +34,10 @@ struct Monitor
 {
 	const char *name;
 	uint16_t width, height;
+	bool isMultipleScan = false; // every size: the Mac chooses
 };
 std::span<const Monitor> Monitors(MacModel model);
-bool HasMonitor(MacModel model);	   // a separate one, with colors
-bool CanHaveAnySize(MacModel model);   // of screen
-uint8_t DeepestScreen(MacModel model); // log2 of the bits per pixel
+bool CanHaveAnySize(MacModel model); // of screen
 
 enum class NetworkChoice
 {
@@ -79,7 +78,8 @@ public:
 	std::string setModel(MacModel model);
 	void setMemory(uint32_t kilobytes);
 	std::string setScreenSize(uint16_t width, uint16_t height);
-	void setScreenDepth(uint8_t depth);
+	void setMonitor(const Monitor &monitor); // one of Monitors()
+	bool isMonitor(const Monitor &monitor) const;
 	void setSpeed(uint8_t speed);
 	uint8_t speed() const;
 

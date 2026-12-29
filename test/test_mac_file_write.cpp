@@ -40,6 +40,22 @@ TEST_CASE("Writing a .mac file: nothing changed")
 	CHECK(MacFileText(kFile, Parsed(kFile)) == kFile);
 }
 
+TEST_CASE("Writing a .mac file: monitors")
+{
+	const std::string old = R"({ "model": "II", "screen": { "width": 640, "height": 480, "colors": 2, "tint": 1 } })";
+	MacFileEntry entry = Parsed(old);
+	entry.multipleScan = true;
+	entry.screenW = entry.screenH = 0;
+	entry.screenDepth.reset();
+	const std::string text = MacFileText(old, entry);
+	CHECK(text.find(R"("tint": 1)") != std::string::npos);
+	CHECK(text.find(R"("multipleScan": true)") != std::string::npos);
+	CHECK(text.find("width") == std::string::npos);
+	CHECK(Parsed(text).multipleScan);
+	entry.multipleScan = false;
+	CHECK(MacFileText(old, entry).find("screen") == std::string::npos);
+}
+
 TEST_CASE("Writing a .mac file: the rest stays")
 {
 	MacFileEntry entry = Parsed(kFile);

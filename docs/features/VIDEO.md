@@ -234,7 +234,7 @@ pixel size, component count/size, and device type (CLUT vs direct).
 | 8 | GetGamma | stub (returns statusErr) |
 | 9 | GetDefaultMode | ✅ returns preferred depth |
 | 10 | GetCurrentMode | ✅ mode, displayModeID, page, base |
-| 12 | GetConnection | ✅ kVGAConnect, kAllModes |
+| 12 | GetConnection | ✅ kFixedModeCRTConnect with one size, kMultiModeCRT3Connect (Multiple Scan) with several |
 | 13 | GetModeTiming | ✅ timing format + valid/safe/default flags |
 | 14 | GetModeBaseAddress | ✅ VidBaseAddr |
 | 16 | GetPreferredConfiguration | ✅ preferred mode + displayModeID |
@@ -479,16 +479,23 @@ Monitors saves that mode in the PRAM all the same, and the next start stopped at
 reset, `RTCDevice::reset()` brings the mode back to 256 colours. In 7.1 and 7.5.3, the disk then restores
 the others.
 
-A real card does this in its declaration ROM (*Designing Cards and Drivers for the Macintosh
+**The card hides the direct modes until the System can use them,** as a real one does in its declaration ROM (*Designing Cards and Drivers for the Macintosh
 Family*, 3rd edition, pages 177 to 180): PrimaryInit starts in an indexed mode, and SecondaryInit adds
-the direct ones once the System is loaded, if it finds 32-Bit QuickDraw (trap `$AB03`). Ours has neither,
-so System 6 offers Thousands, and stops when you choose it (DEV-17 in [ANALYSIS.md](../ANALYSIS.md)).
+the direct ones once the System is loaded, if it finds 32-Bit QuickDraw (trap `$AB03`). Ours has no PrimaryInit:
+`VideoDevice::macWillStart()` hides the modes on each reset, by ending the list of modes in the ROM before
+them. Its SecondaryInit makes the same check, then asks the host to show them (`kCmndVideoShowDirectModes`).
+System 7 runs it. System 6 doesn't, so its Monitors ends at 256. We haven't tried System 6 with the 32-Bit
+QuickDraw extension: it may stay at 256 too.
+
+**The monitor decides the sizes.** With a fixed monitor (a `.mac` file without `multipleScan`), the card only
+has one, so a disk that remembers another can't leave it: 7.5.3 then starts in the size of the monitor. With
+Multiple Scan, and from the command line, the card has them all.
 
 ### L1 — Direct-colour boot requires System 7
 
 Direct-colour modes (16/32 bpp) require 32-Bit QuickDraw, available
 in System 7.0+ or System 6 with the separate 32-Bit QuickDraw INIT.
-The emulator boots at 8 bpp and lets the user switch via Monitors CP.
+The emulator boots at 8 bpp, and the System goes back to the mode saved on its disk.
 
 ### L2 — No gamma support
 
