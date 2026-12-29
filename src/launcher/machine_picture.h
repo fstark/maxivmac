@@ -111,7 +111,7 @@ enum class ScreenContent : uint8_t
 struct PictureInput
 {
 	MacModel model = MacModel::II;
-	std::optional<CaseId> caseId; // from the .mac file's `case =` key
+	std::optional<CaseId> caseId; // from the .mac file's `case` field
 	uint16_t screenW = 0;		  // 0 = the model's default screen
 	uint16_t screenH = 0;
 	uint8_t screenDepthLog2 = 0;

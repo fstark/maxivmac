@@ -20,262 +20,147 @@ static bool parse(const char *content, MacFileEntry &out, std::string &err)
 	return ParseMacFileFromString(content, "test.mac", out, err);
 }
 
-TEST_CASE("ParseMacFile: valid file")
+TEST_CASE("ParseMacFile: every field")
 {
 	MacFileEntry e;
 	std::string err;
-	bool ok = parse("name = Mac Plus Test\n"
-					"model = Plus\n"
-					"active = false\n"
-					"page = dev\n"
-					"disk = boot.hfs\n"
-					"shared = shared/\n"
-					"serial-a = slip\n"
-					"description = A test entry.\n",
-					e, err);
-	REQUIRE(ok);
+	REQUIRE(parse(R"({
+		"format": 1,
+		"name": "C# · \"Plus\"",
+		"description": "A test entry.",
+		"notes": "For people",
+		"active": false,
+		"page": "dev",
+		"model": "Plus",
+		"memory": "4M",
+		"speed": "8x",
+		"case": "Plus-Platinum",
+		"overlayKey": "right-option",
+		"screen": { "width": 640, "height": 480, "colors": 256 },
+		"drives": [ { "image": "/C# projects/boot.hfs", "keepChanges": true }, { "image": "b.hfs" } ],
+		"sharedFolders": [ "dir1/", "/absolute/dir2" ],
+		"modemPort": "slip"
+	})",
+				  e, err));
 	CHECK(err.empty());
-	CHECK(e.name == "Mac Plus Test");
+	CHECK(e.name == "C# · \"Plus\"");
 	CHECK(e.description == "A test entry.");
-	CHECK(e.active == false);
+	CHECK_FALSE(e.active);
 	CHECK(e.page == "dev");
 	CHECK(e.model == MacModel::Plus);
-	CHECK(e.disks.size() == 1);
-	CHECK(e.disks[0] == "boot.hfs");
-	CHECK(e.sharedDirs.size() == 1);
-	CHECK(e.sharedDirs[0] == "shared/");
-	CHECK(e.serialA == "slip");
-}
-
-TEST_CASE("ParseMacFile: missing required name")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("model = Plus\n", e, err);
-	CHECK_FALSE(ok);
-	CHECK(err.find("name") != std::string::npos);
-}
-
-TEST_CASE("ParseMacFile: missing required model")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("name = Test\n", e, err);
-	CHECK_FALSE(ok);
-	CHECK(err.find("model") != std::string::npos);
-}
-
-TEST_CASE("ParseMacFile: unknown key")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("name = Test\n"
-					"model = Plus\n"
-					"bogus = value\n",
-					e, err);
-	CHECK_FALSE(ok);
-	CHECK(err.find("bogus") != std::string::npos);
-}
-
-TEST_CASE("ParseMacFile: icon key is gone")
-{
-	// Launcher icons are generated; a PNG can no longer replace them.
-	MacFileEntry e;
-	std::string err;
-	CHECK_FALSE(parse("name = Test\n"
-					  "model = Plus\n"
-					  "icon = some.png\n",
-					  e, err));
-	CHECK(err.find("unknown key 'icon'") != std::string::npos);
-}
-
-TEST_CASE("ParseMacFile: active default and explicit")
-{
-	MacFileEntry e;
-	std::string err;
-
-	REQUIRE(parse("name = Test\n"
-				  "model = Plus\n",
-				  e, err));
-	CHECK(e.active == true);
-
-	REQUIRE(parse("name = Test\n"
-				  "model = Plus\n"
-				  "active = no\n",
-				  e, err));
-	CHECK(e.active == false);
-}
-
-TEST_CASE("ParseMacFile: page default and explicit")
-{
-	MacFileEntry e;
-	std::string err;
-
-	REQUIRE(parse("name = Test\n"
-				  "model = Plus\n",
-				  e, err));
-	CHECK(e.page == "main");
-
-	REQUIRE(parse("name = Test\n"
-				  "model = Plus\n"
-				  "page = dev\n",
-				  e, err));
-	CHECK(e.page == "dev");
-
-	CHECK_FALSE(parse("name = Test\n"
-					   "model = Plus\n"
-					   "page =\n",
-					   e, err));
-}
-
-TEST_CASE("ParseMacFile: active invalid value")
-{
-	MacFileEntry e;
-	std::string err;
-	CHECK_FALSE(parse("name = Test\n"
-					   "model = Plus\n"
-					   "active = maybe\n",
-					   e, err));
-	CHECK(err.find("invalid boolean") != std::string::npos);
-}
-
-TEST_CASE("ParseMacFile: repeatable disk")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("name = Test\n"
-					"model = Plus\n"
-					"disk = boot.hfs\n"
-					"disk = data.hfs\n",
-					e, err);
-	REQUIRE(ok);
-	CHECK(e.disks.size() == 2);
-	CHECK(e.disks[0] == "boot.hfs");
-	CHECK(e.disks[1] == "data.hfs");
-}
-
-TEST_CASE("ParseMacFile: repeatable shared")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("name = Test\n"
-					"model = Plus\n"
-					"shared = dir1/\n"
-					"shared = /absolute/dir2\n",
-					e, err);
-	REQUIRE(ok);
-	CHECK(e.sharedDirs.size() == 2);
-	CHECK(e.sharedDirs[0] == "dir1/");
-	CHECK(e.sharedDirs[1] == "/absolute/dir2");
-}
-
-TEST_CASE("ParseMacFile: RAM size 4M")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("name = Test\n"
-					"model = Plus\n"
-					"ram = 4M\n",
-					e, err);
-	REQUIRE(ok);
 	CHECK(e.ramOverrideMB == 4);
-}
-
-TEST_CASE("ParseMacFile: RAM size 8m lowercase")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("name = Test\n"
-					"model = Plus\n"
-					"ram = 8m\n",
-					e, err);
-	REQUIRE(ok);
-	CHECK(e.ramOverrideMB == 8);
-}
-
-TEST_CASE("ParseMacFile: RAM size sub-MB error")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("name = Test\n"
-					"model = Plus\n"
-					"ram = 2560K\n",
-					e, err);
-	CHECK_FALSE(ok);
-	CHECK(err.find("sub-MB") != std::string::npos);
-}
-
-TEST_CASE("ParseMacFile: screen spec 640x480x8")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("name = Test\n"
-					"model = II\n"
-					"screen = 640x480x8\n",
-					e, err);
-	REQUIRE(ok);
+	CHECK(e.speed == 8);
+	CHECK(e.caseId == CaseId::PlusPlatinum);
+	CHECK(e.overlayKey == OverlayKey::RightOption);
+	CHECK(LaunchConfigFromMacEntry(e, "").overlayKey == OverlayKey::RightOption);
 	CHECK(e.screenW == 640);
 	CHECK(e.screenH == 480);
 	CHECK(e.screenDepth == 3); // log2(8)=3
+	CHECK(e.disks == std::vector<std::string>{"/C# projects/boot.hfs", "b.hfs"});
+	CHECK(e.sharedDirs == std::vector<std::string>{"dir1/", "/absolute/dir2"});
+	CHECK(e.serialA == "slip");
+	CHECK(e.unknownFields.empty());
 }
 
-TEST_CASE("ParseMacFile: speed spec")
+TEST_CASE("ParseMacFile: only the model is needed")
 {
 	MacFileEntry e;
 	std::string err;
-
-	SUBCASE("1x")
-	{
-		REQUIRE(parse("name = T\nmodel = Plus\nspeed = 1x\n", e, err));
-		CHECK(e.speed == 1);
-	}
-	SUBCASE("8x")
-	{
-		REQUIRE(parse("name = T\nmodel = Plus\nspeed = 8x\n", e, err));
-		CHECK(e.speed == 8);
-	}
-	SUBCASE("max")
-	{
-		REQUIRE(parse("name = T\nmodel = Plus\nspeed = max\n", e, err));
-		CHECK(e.speed == kMaxSpeed);
-	}
-	SUBCASE("0, the old way")
-	{
-		REQUIRE(parse("name = T\nmodel = Plus\nspeed = 0\n", e, err));
-		CHECK(e.speed == 1);
-	}
-	SUBCASE("invalid")
-	{
-		CHECK_FALSE(parse("name = T\nmodel = Plus\nspeed = banana\n", e, err));
-		CHECK(err.find(":3: 'banana' is not a speed") != std::string::npos);
-	}
-	SUBCASE("default")
-	{
-		REQUIRE(parse("name = T\nmodel = Plus\n", e, err));
-		CHECK_FALSE(e.speed);
-	}
+	REQUIRE(ParseMacFileFromString(R"({ "model": "II" })", "some/My Mac.mac", e, err));
+	CHECK(e.name == "My Mac");
+	CHECK(e.model == MacModel::II);
+	CHECK(e.active);
+	CHECK(e.page == "main");
+	CHECK(e.ramOverrideMB == 0);
+	CHECK(e.screenW == 0);
+	CHECK_FALSE(e.speed);
+	CHECK_FALSE(e.overlayKey);
+	CHECK(BuildEmulatorConfig(LaunchConfigFromMacEntry(e, "")).overlayKey == OverlayKey::Ctrl);
+	CHECK(e.disks.empty());
 }
 
-TEST_CASE("ParseMacFile: overlay key")
+TEST_CASE("ParseMacFile: unknown fields are noted, and the rest is used")
 {
 	MacFileEntry e;
 	std::string err;
+	REQUIRE(parse(R"({ "model": "Plus", "bogus": 1,
+		"screen": { "width": 512, "height": 342, "colors": 2, "depth": 1 },
+		"drives": [ { "image": "a.hfs", "id": 3 } ] })",
+				  e, err));
+	CHECK(e.unknownFields == std::vector<std::string>{"screen.depth", "drives[0].id", "bogus"});
+	CHECK(e.disks.size() == 1);
+}
 
-	SUBCASE("given")
+TEST_CASE("ParseMacFile: speeds")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({ "model": "Plus", "speed": "1x" })", e, err));
+	CHECK(e.speed == 1);
+	REQUIRE(parse(R"({ "model": "Plus", "speed": "max" })", e, err));
+	CHECK(e.speed == kMaxSpeed);
+	REQUIRE(parse(R"({ "model": "Plus", "speed": "0" })", e, err)); // the old way
+	CHECK(e.speed == 1);
+}
+
+TEST_CASE("ParseMacFile: screen depths")
+{
+	const std::pair<const char *, int> depths[] = {{"2", 0},   {"4", 1},	 {"16", 2},
+												   {"256", 3}, {"32768", 4}, {"16777216", 5}};
+	for (const auto &[colors, depth] : depths)
 	{
-		REQUIRE(parse("name = T\nmodel = Plus\noverlay-key = right-option\n", e, err));
-		CHECK(e.overlayKey == OverlayKey::RightOption);
-		CHECK(LaunchConfigFromMacEntry(e, "").overlayKey == OverlayKey::RightOption);
+		CAPTURE(colors);
+		MacFileEntry e;
+		std::string err;
+		const std::string text =
+			R"({ "model": "II", "screen": { "width": 640, "height": 480, "colors": )" +
+			std::string(colors) + " } }";
+		REQUIRE(parse(text.c_str(), e, err));
+		CHECK(e.screenDepth == depth);
 	}
-	SUBCASE("default")
+}
+
+TEST_CASE("ParseMacFile: errors say what is wrong, and where")
+{
+	const std::pair<const char *, const char *> cases[] = {
+		{"name = Old\nmodel = Plus\n", "test.mac: not a JSON file: parse error at line 1"},
+		{"{ \"model\": \"Plus\",\n}", "test.mac: not a JSON file: parse error at line 2"},
+		{"", "test.mac: not a JSON file"},
+		{"[]", "test.mac: the file must be between { and }"},
+		{R"({ "name": "T" })", "test.mac: model: is missing"},
+		{R"({ "model": "Mac Pro" })", "test.mac: model: unknown model 'Mac Pro'"},
+		{R"({ "model": 5 })", "test.mac: model: must be a text"},
+		{R"({ "format": 2, "model": "Plus" })", "test.mac: format: this file is for a newer"},
+		{R"({ "model": "Plus", "page": "" })", "test.mac: page: must not be empty"},
+		{R"({ "model": "Plus", "active": "no" })", "test.mac: active: must be true or false"},
+		{R"({ "model": "Plus", "memory": "4" })", "test.mac: memory: '4' is not a memory size"},
+		{R"({ "model": "Plus", "memory": "M" })", "test.mac: memory: 'M' is not a memory size"},
+		{R"({ "model": "Plus", "memory": "" })", "test.mac: memory: '' is not a memory size"},
+		{R"({ "model": "Plus", "memory": "2560K" })", "test.mac: memory: sizes with a part"},
+		{R"({ "model": "Plus", "speed": "banana" })", "test.mac: speed: 'banana' is not a speed"},
+		{R"({ "model": "Plus", "case": "SE/30" })", "test.mac: case: unknown case 'SE/30'"},
+		{R"({ "model": "Plus", "overlayKey": "x" })", "test.mac: overlayKey: unknown overlay key"},
+		{R"({ "model": "Plus", "screen": "640x480x8" })", "test.mac: screen: must be between {"},
+		{R"({ "model": "Plus", "screen": { "width": 640 } })", "test.mac: screen: needs a width"},
+		{R"({ "model": "II", "screen": { "width": 640, "height": -1, "colors": 2 } })",
+		 "test.mac: screen.height: must be a whole number"},
+		{R"({ "model": "II", "screen": { "width": 640, "height": 480, "colors": 8 } })",
+		 "test.mac: screen.colors: must be 2, 4"},
+		{R"({ "model": "Plus", "drives": "a.hfs" })", "test.mac: drives: must be a list"},
+		{R"({ "model": "Plus", "drives": [ "a.hfs" ] })", "test.mac: drives[0]: must be between {"},
+		{R"({ "model": "Plus", "drives": [ {} ] })", "test.mac: drives[0].image: is missing"},
+		{R"({ "model": "Plus", "drives": [ { "image": "a", "keepChanges": false } ] })",
+		 "test.mac: drives[0].keepChanges: can't be false yet"},
+		{R"({ "model": "Plus", "sharedFolders": [ 1 ] })", "test.mac: sharedFolders: must be a"},
+	};
+	for (const auto &[text, expected] : cases)
 	{
-		REQUIRE(parse("name = T\nmodel = Plus\n", e, err));
-		CHECK_FALSE(e.overlayKey);
-		CHECK(BuildEmulatorConfig(LaunchConfigFromMacEntry(e, "")).overlayKey == OverlayKey::Ctrl);
-	}
-	SUBCASE("unknown")
-	{
-		CHECK_FALSE(parse("name = T\nmodel = Plus\noverlay-key = banana\n", e, err));
+		CAPTURE(text);
+		MacFileEntry e;
+		std::string err;
+		CHECK_FALSE(parse(text, e, err));
+		CAPTURE(err);
+		CHECK(err.starts_with(expected));
 	}
 }
 
@@ -291,23 +176,6 @@ TEST_CASE("NeedsFixedClock: only for runs that must be repeatable, or don't foll
 	CHECK(NeedsFixedClock(lc));
 }
 
-TEST_CASE("ParseMacFile: comments and blank lines")
-{
-	MacFileEntry e;
-	std::string err;
-	bool ok = parse("# This is a comment\n"
-					"\n"
-					"name = Test  # inline comment\n"
-					"\n"
-					"# Another comment\n"
-					"model = Plus\n"
-					"\n",
-					e, err);
-	REQUIRE(ok);
-	CHECK(e.name == "Test");
-	CHECK(e.model == MacModel::Plus);
-}
-
 TEST_CASE("ScanMacDirectory: scans data/macs")
 {
 	// Uses the real data/macs/ directory from the repo
@@ -318,6 +186,14 @@ TEST_CASE("ScanMacDirectory: scans data/macs")
 	}
 	auto entries = ScanMacDirectory("data/macs");
 	CHECK(entries.size() >= 2);
+	for (const auto &shipped : ScanMacDirectory("dist/macs"))
+		entries.push_back(shipped);
+	for (const auto &e : entries)
+	{
+		CAPTURE(e.filePath);
+		CHECK(e.validationError.empty());
+		CHECK(e.unknownFields.empty());
+	}
 	// Should find plus and macii entries
 	bool foundPlus = false, foundII = false;
 	for (const auto &e : entries)
@@ -385,7 +261,7 @@ TEST_CASE("ValidateMacEntry: a screen the Mac can't have")
 	}
 	MacFileEntry e;
 	std::string err;
-	REQUIRE(parse("name = Test\nmodel = Plus\nscreen = 728x474x1\n", e, err));
+	REQUIRE(parse(R"({ "model": "Plus", "screen": { "width": 728, "height": 474, "colors": 2 } })", e, err));
 	ValidateMacEntry(e, "data");
 	CHECK(e.romAvailable);
 	CHECK_FALSE(e.screenPossible);

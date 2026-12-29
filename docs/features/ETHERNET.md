@@ -170,11 +170,11 @@ use the same port at the same time, and a forwarded port can lead to an address 
 
 | | Today | Goal |
 |---|---|---|
-| `.mac` file | SLIP only, through `serial-a` | Every adapter, and forwarded ports |
+| `.mac` file | SLIP only, through `modemPort` | Every adapter, and forwarded ports |
 | Hardware address | One per adapter, but the same ones in every emulator | Different in every emulator, for several Macs on one network |
 
-The syntax in the `.mac` file waits for a more structured format, like the settings of disks
-([COW.md](COW.md)) and SCSI devices ([SCSI.md](SCSI.md)).
+The [format](MODEL.md#mac-file-format) has room for them now, but no fields yet. The same goes for
+SCSI devices ([SCSI.md](SCSI.md)).
 
 ---
 
@@ -193,4 +193,4 @@ The syntax in the `.mac` file waits for a more structured format, like the setti
 
 1. One network, one address per adapter, forwarded ports opened once: done.
 2. The SCSI card: done.
-3. All of it in the `.mac` file, once the format allows it.
+3. All of it in the `.mac` file.

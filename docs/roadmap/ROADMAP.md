@@ -9,6 +9,10 @@ See [ANALYSIS.md, section 9](../ANALYSIS.md#9-roadmap) for the order of work.
 **Changed on 25 December 2026:** v1.0 is for macOS only, installed with
 Homebrew, which builds it from source. Windows, Linux and CI come later, so the
 sections about them below describe the longer-term plan.
+
+**Changed on 28 December 2026:** users can create and edit Macintoshes in v1.0.
+This was planned for v1.1, and v1.0 was to have no config panel.
+
 See [../GLOSSARY.md](../GLOSSARY.md) for terminology.
 
 ---
@@ -122,10 +126,11 @@ Launch → Scan for ROMs
        → Click → Boot
 ```
 
-- **No config panel.** No tabs. No RAM dropdown. Each card is a
-  fixed, pre-defined Macintosh.
-- **v1.0 Macintoshes:** Plus+6.0.8, Plus+7.0.1, MacII+6.0.8 (beta).
-  Hardcoded. Users cannot create new ones.
+- **A panel to create and edit Macintoshes.** Users never need to write
+  a `.mac` file by hand. Its design is being discussed, see
+  [#27](https://github.com/fstark/maxivmac/issues/27).
+- **Shipped Macintoshes** are there to start from: Plus + 6.0.8 and
+  Mac II + 7.1.
 - **CLI escape hatch:** `maxivmac --model=Plus --disk=myweird.hfs`
   bypasses the launcher. Power users use command line.
 - **No model → error.** If disk is specified but no model, fail with
@@ -150,10 +155,9 @@ Launch → Scan for ROMs
 
 ### Model → Macintosh Concept
 
-The launcher shows **Macintoshes**, not Models. In v1.0, each Model
-produces exactly one hardcoded Macintosh (no user customization).
-The Macintosh concept is the foundation for v1.1 (user-creatable
-machines with custom RAM, disks, shared drives).
+The launcher shows **Macintoshes**, not Models. Several Macintoshes can
+use the same Model, with their own RAM, screen, disks and shared drives.
+Users can create and edit them in v1.0.
 
 ---
 
@@ -245,8 +249,6 @@ worked at some point.
 
 ## v1.1 Roadmap (Post-Release)
 
-- **Macintosh concept:** User-creatable machines (RAM, disks, shared
-  drive, per-machine settings). "+ New Macintosh" button in launcher.
 - **Tools disk:** Auto-mounted read-only HFS with INIT. Host detects
   if INIT is installed; overlay button to mount tools disk if not.
   INIT build automated via maxivmac CI.

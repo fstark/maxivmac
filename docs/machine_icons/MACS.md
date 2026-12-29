@@ -21,7 +21,7 @@ Conventions:
 
 ## Emulated models → default case
 
-| `MacModel` | `.mac` slug | Default case | Other plausible cases (`case =`) |
+| `MacModel` | `.mac` slug | Default case | Other plausible cases (`case`) |
 |---|---|---|---|
 | `Twig43` | Twig43 | Twiggy prototype (drawn as 128K) | — |
 | `Twiggy` | Twiggy | Twiggy prototype (drawn as 128K) | — |

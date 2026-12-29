@@ -287,6 +287,7 @@ target_include_directories(maxivmac PRIVATE
     "${CMAKE_SOURCE_DIR}/libs/stb"
     "${CMAKE_BINARY_DIR}/generated"
 )
+target_include_directories(maxivmac SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/libs") # nlohmann/json.hpp
 
 # Build-time generated version source
 target_sources(maxivmac PRIVATE "${VERSION_GENERATED}")

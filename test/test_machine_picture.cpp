@@ -111,8 +111,8 @@ TEST_CASE("ParseMacFile: case key")
 {
 	MacFileEntry e;
 	std::string err;
-	REQUIRE(ParseMacFileFromString("name = T\nmodel = SE\ncase = SE-HD\n", "t.mac", e, err));
+	REQUIRE(ParseMacFileFromString(R"({ "model": "SE", "case": "SE-HD" })", "t.mac", e, err));
 	CHECK(e.caseId == CaseId::SEHD);
-	CHECK_FALSE(ParseMacFileFromString("name = T\nmodel = SE\ncase = SE/30\n", "t.mac", e, err));
+	CHECK_FALSE(ParseMacFileFromString(R"({ "model": "SE", "case": "SE/30" })", "t.mac", e, err));
 	CHECK(err.find("unknown case") != std::string::npos);
 }

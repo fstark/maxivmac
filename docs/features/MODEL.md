@@ -40,9 +40,7 @@ needed to boot: disk image(s), optional RAM/screen overrides, shared
 drive(s), serial port configuration.
 
 Macintosh definitions live as `.mac` files in the `data/macs/`
-directory.  The format is the same `key = value` syntax used by
-`.def` files.  `#` begins a comment.  Keys may repeat to express
-lists.
+directory, in JSON.
 
 The Launcher scans `data/macs/`, parses each `.mac` file, validates
 that the referenced ROM and disk(s) exist, and presents every
@@ -54,45 +52,55 @@ the user understands why they can't boot.
 
 ## `.mac` File Format
 
-```
-# Mac Plus · System 6
-name = Mac Plus · System 6
-description = The classic compact Macintosh experience.
-model = Plus
-disk = @disks/plus-608.hfs
-shared = @shared/shared
-```
+A `.mac` file is JSON. Only `model` is required:
 
-```
-# Mac II · System 7
-name = Mac II · System 7
-description = Color Macintosh with networking.
-model = II
-disk = @disks/macii-7.hfs
-shared = @shared/shared
-serial-a = slip
-screen = 640x480x8
-ram = 8M
+```json
+{
+  "format": 1,
+  "name": "Mac II · System 7",
+  "description": "Color Macintosh with networking.",
+  "model": "II",
+  "memory": "8M",
+  "screen": { "width": 640, "height": 480, "colors": 256 },
+  "drives": [
+    { "image": "@disks/macii-7.hfs" },
+    { "image": "/Users/me/Disks/Games.hfs" }
+  ],
+  "sharedFolders": ["@shared/shared"],
+  "modemPort": "slip"
+}
 ```
 
-### Fields
+| Field | Description |
+|---|---|
+| `format` | Version of the format, `1`. A file with another number is refused |
+| `name` | Label of the Launcher card. Default: the name of the file, without `.mac` |
+| `description` | Longer text, for the user |
+| `notes` | Never used by maxivmac. JSON has no comments, so they go here |
+| `active` | `false` hides the Macintosh from the Launcher. Default: `true` |
+| `page` | Launcher page that groups cards. Default: `main` |
+| `model` | Identifier of a `MacModel` (`Plus`, `II`, `SE`, etc.) |
+| `memory` | Such as `"4M"`. Whole megabytes only, so a 2.5 MB Plus is not possible yet. Default: from the Model |
+| `screen` | `width`, `height` and `colors`, all three: 2, 4, 16, 256, 32768 or 16777216 colors. Default: from the Model. A Mac II can't have more colors than its video card. From the 128K to the Classic, the width must be a multiple of 16 |
+| `drives` | The disks, each with its `image`. The first is the startup disk. Without any, the Mac asks for a disk |
+| `sharedFolders` | Folders of the host, mounted as shared drives |
+| `modemPort` | What is on the modem port, as with `--serial-a` (e.g. `slip`) |
+| `speed` | `"1x"` to `"32x"`, or `"max"`. Default: `"16x"` |
+| `overlayKey` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option` or `right-command`. See [UI.md](UI.md#overlay-key) |
+| `case` | Look of the machine in the Launcher only. See [machine_icons](../machine_icons/README.md) |
 
-| Key           | Required | Repeatable | Description |
-|---------------|----------|------------|-------------|
-| `name`        | yes      | no  | Informal user-facing label for the Launcher card. |
-| `description` | no       | no  | Longer descriptive text.  May or may not be displayed. |
-| `active`      | no       | no  | Launcher visibility flag (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`).  Default: `true`.  If `false`, the Macintosh is hidden from Launcher pages. |
-| `page`        | no       | no  | Launcher page name used to group cards into a sober tab-like switcher.  Default: `main`. |
-| `model`       | yes      | no  | Model identifier matching a `MacModel` enum name (`Plus`, `II`, `SE`, etc.). |
-| `disk`        | no       | yes | Disk image path.  Prefix with `@` to resolve relative to `data/` (e.g. `@disks/plus-608.hfs`).  Absolute paths (`/…`) are used as-is; bare names are relative to cwd.  First occurrence is the boot disk.  Zero disks is valid — the Mac boots to the "insert disk" screen. |
-| `shared`      | no       | yes | Shared drive directory.  Prefix with `@` to resolve relative to `data/` (e.g. `@shared/shared`).  Absolute paths (`/…`) are used as-is; bare names are relative to cwd. |
-| `serial-a`    | no       | no  | Serial port A configuration (e.g. `slip`). |
-| `ram`          | no       | no  | RAM size override (e.g. `4M`).  Whole megabytes only, so a 2.5 MB Plus is not possible yet.  Replaces the Model default. |
-| `screen`       | no       | no  | Screen geometry override (e.g. `640x480x8`).  Replaces the Model default.  Depth is respected for Mac II (clamped to the video card's maximum CLUT depth).  From the 128K to the Classic, the width must be a multiple of 16. |
-| `speed`       | no       | no  | `1x` to `32x`, or `max`.  Default: `16x`. |
-| `overlay-key` | no       | no  | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option` or `right-command`.  See [UI.md](UI.md#overlay-key). |
+**Paths** that start with `@` are in the `data/` folder. Others are used as they are, so a relative one starts from
+the current directory. On Windows, write them with `/`, or double each `\`.
 
-Unrecognized keys cause a parse error (fail fast).
+**Unknown fields** are ignored, with a warning. A wrong value is an error that names the field, such as
+`screen.colors`. `keepChanges` in a drive is reserved: `false` is refused until it works, as ignoring it
+would write to the image.
+
+**Not there yet:** SCSI devices, the other network adapters, and forwarded ports. They are only on the command line.
+
+The code is `src/config/mac_file.cpp`, with [JSON for Modern C++](https://github.com/nlohmann/json) in
+`libs/nlohmann/`.
+
 
 ---
 

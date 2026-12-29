@@ -36,7 +36,6 @@ struct MacFileEntry
 	// Serial
 	std::string serialA;
 
-
 	// Case drawn in the launcher (cosmetic; default comes from the model)
 	std::optional<CaseId> caseId;
 
@@ -50,6 +49,7 @@ struct MacFileEntry
 
 	// Raw file content (for display in launcher)
 	std::string rawContent;
+	std::vector<std::string> unknownFields; // such as "screen.depth": ignored, with a warning
 
 	// Validation status (populated by ValidateMacEntry)
 	bool romAvailable = false;

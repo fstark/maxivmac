@@ -1,10 +1,13 @@
-# Mac II · System 7
-name = Mac II · System 7
-description = Color Macintosh with networking.
-model = II
-disk = @disks/ii-753.hfs
-disk = macsrc/build.hfs
-shared = @shared/shared
-shared = macsrc/init
-serial-a = slip
-screen = 1024x768x8
+{
+  "format": 1,
+  "name": "Mac II · System 7",
+  "description": "Color Macintosh with networking.",
+  "model": "II",
+  "screen": { "width": 1024, "height": 768, "colors": 256 },
+  "drives": [
+    { "image": "@disks/ii-753.hfs" },
+    { "image": "macsrc/build.hfs" }
+  ],
+  "sharedFolders": ["@shared/shared", "macsrc/init"],
+  "modemPort": "slip"
+}

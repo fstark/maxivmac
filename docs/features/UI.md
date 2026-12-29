@@ -212,7 +212,7 @@ grabbed by macOS below the app level and cannot be forwarded — platform limita
 
 By default both Ctrl keys open the overlay, and the guest never sees them.  A right-click
 reaches the guest as a Control-click.  For guest software that needs the Control key, choose
-another overlay key with `--overlay-key=` or, in a `.mac` file, `overlay-key =`:
+another overlay key with `--overlay-key=` or, in a `.mac` file, `"overlayKey"`:
 
 | Value | Opens the overlay | Sent to the guest as Control |
 |-------|-------------------|------------------------------|
