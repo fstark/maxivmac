@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The Macintosh SE of 1989, that reads high-density floppies, with System 6.0.8.",
+  "model": "SEFDHD",
+  "drives": [
+    { "image": "disks/6.0.8.hfs" }
+  ]
+}

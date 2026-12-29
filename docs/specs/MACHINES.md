@@ -40,13 +40,14 @@ My Mac II.mac/
 
 ### Templates
 
-The app comes with a few machines to start from, now a Plus with System 6.0.8 and a Mac II with System 7.1. Each is a
-folder with its disk inside, and never changes.
+The app comes with one machine to start from for each Mac that maxivmac emulates: 128K, 512Ke, Plus, SE, SE FDHD,
+Classic, II and II FDHD. Each is a folder, and never changes. So templates can share their disks: the app has each System
+once, in `templates/disks`.
 
 | | |
 |---|---|
 | **Try it** | Starts the template. What the Mac writes is kept across a restart, and forgotten when it is closed |
-| **Make it mine** | Copies the folder. The copy is one of your machines, and keeps everything |
+| **Make it mine** | Copies the folder, and the shared disks that it uses. The copy is one of your machines, and keeps everything |
 
 While you try a template, **Keep this Mac** in the overlay makes it yours, with what you did in it. We could also ask
 when it is closed, if the Mac wrote more than the few KB that it always writes. That can wait.
@@ -60,6 +61,7 @@ So there is no "reset": make the template yours again.
 ![The launcher, with one of the user's Macs selected](machines/launcher.png)
 
 **On the left, the Macs stand on shelves:** yours, then the templates. Each shows its picture, its name and its model.
+A template is called like its model, so it shows its System instead.
 The first line ends with **New Mac**.
 
 **On the right, a card describes the selected Mac.** It replaces the text under each icon, and the "?" window with the

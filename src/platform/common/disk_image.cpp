@@ -315,9 +315,19 @@ static std::string s_leftFolder, s_newFolder;
 static std::string PathNow(const std::string &path)
 {
 	if (s_leftFolder.empty()) return path;
-	const std::filesystem::path relative = std::filesystem::path(path).lexically_relative(s_leftFolder);
-	if (relative.empty() || *relative.begin() == "..") return path;
-	return (std::filesystem::path(s_newFolder) / relative).string();
+	namespace fs = std::filesystem;
+	const auto inside = [&path](const std::string &folder)
+	{
+		const fs::path relative = fs::path(path).lexically_relative(folder);
+		return relative.empty() || *relative.begin() == ".." ? fs::path{} : relative;
+	};
+	if (const fs::path relative = inside(s_leftFolder); !relative.empty())
+		return (fs::path(s_newFolder) / relative).string();
+	/* A disk that the template shared with others: the copy has its own */
+	std::error_code ec;
+	const fs::path shared = inside(TemplatesDir());
+	const fs::path own = fs::path(s_newFolder) / shared;
+	return !shared.empty() && fs::is_regular_file(own, ec) ? own.string() : path;
 }
 
 MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to)

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "A color Macintosh, with System 7.1.",
+  "description": "The first color Macintosh, of 1987, with System 7.1.",
   "model": "II",
   "drives": [
     { "image": "disks/7.1.hfs" }

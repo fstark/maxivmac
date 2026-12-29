@@ -17,6 +17,7 @@
 struct ShelfMachine
 {
 	MacFileEntry entry;
+	std::string subtitle; // its model, or its System if the model is its name
 	bool isTemplate = false;
 	bool isOn = false;		 // it runs
 	bool isStarting = false; // not yet

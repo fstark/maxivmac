@@ -11,6 +11,7 @@
 #include "core/model_defs.h"
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 namespace fs = std::filesystem;
 
@@ -241,23 +242,18 @@ TEST_CASE("ScanMacDirectory: scans dist/templates")
 		MESSAGE("Skipping: dist/templates not found (run from repo root)");
 		return;
 	}
-	const auto entries = ScanMacDirectory("dist/templates");
-	CHECK(entries.size() == 2);
-	for (const auto &e : entries)
+	std::set<MacModel> models;
+	for (const auto &e : ScanMacDirectory("dist/templates"))
 	{
 		CAPTURE(e.filePath);
 		CHECK(e.validationError.empty());
 		CHECK(e.unknownFields.empty());
+		CHECK_FALSE(e.description.empty());
+		CHECK(models.insert(e.model).second); // one for each Mac
+		REQUIRE(e.drives.size() == 1);
+		CHECK(fs::exists("extras/" + e.drives[0].image));
 	}
-	// Should find plus and macii entries
-	bool foundPlus = false, foundII = false;
-	for (const auto &e : entries)
-	{
-		if (e.model == MacModel::Plus) foundPlus = true;
-		if (e.model == MacModel::II) foundII = true;
-	}
-	CHECK(foundPlus);
-	CHECK(foundII);
+	CHECK(models.size() == 8); // all but the PowerBook 100, that doesn't start
 }
 
 TEST_CASE("ValidateMacEntry: ROM present")
@@ -591,6 +587,19 @@ TEST_CASE("Templates and installed disks are never written")
 	CHECK_FALSE(IsTemplate(mine.string()));
 	CHECK(IsShippedDisk((other / "disks" / "sys.hfs").string()));
 	CHECK_FALSE(IsShippedDisk((mine / "disks" / "sys.hfs").string()));
+
+	/* Templates share their disks: only a template that lacks one looks there */
+	const fs::path shared = fx.data / "templates" / "disks" / "shared.hfs";
+	fs::create_directories(shared.parent_path());
+	std::ofstream(shared) << "x";
+	std::ofstream(shared.parent_path() / "sys.hfs") << "x";
+	const auto found = [&](const char *disk, const fs::path &folder)
+	{ return fs::path(ResolveMacPath(fx.data.string(), disk, folder.string())); };
+	CHECK(fs::equivalent(found("disks/shared.hfs", other), shared));
+	CHECK(IsShippedDisk(found("disks/shared.hfs", other).string()));
+	CHECK(found("disks/sys.hfs", other) == other / "disks/sys.hfs");
+	CHECK(found("disks/none.hfs", other) == other / "disks/none.hfs");
+	CHECK(found("disks/shared.hfs", mine) == mine / "disks/shared.hfs");
 
 	fs::create_directories(fx.data / "disks");
 	std::ofstream(fx.data / "disks" / "a.hfs") << "x";

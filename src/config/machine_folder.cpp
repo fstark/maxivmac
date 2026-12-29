@@ -145,6 +145,24 @@ static std::error_code CopyFolder(const fs::path &from, const fs::path &to)
 	return ec;
 }
 
+/* What the template uses, and shares with the others: the copy needs its own */
+static std::error_code CopySharedDisks(const fs::path &from, const fs::path &to)
+{
+	std::error_code ec;
+	const fs::path folder = from.lexically_normal();
+	for (const fs::path &disk : ContentsOf(folder).disks)
+	{
+		const fs::path place = disk.lexically_relative(folder);
+		const std::string shared = SharedByTemplates(place.string());
+		std::error_code ignored;
+		if (shared.empty() || fs::exists(to / place, ignored)) continue;
+		fs::create_directories((to / place).parent_path(), ec);
+		if (!ec) ec = CopyFile(shared, to / place);
+		if (ec) break;
+	}
+	return ec;
+}
+
 /* A plain .mac file becomes a folder.  Its disks stay where they are. */
 static std::error_code FolderOfPlainFile(const std::string &from, const fs::path &to)
 {
@@ -182,6 +200,7 @@ MachineResult CopyMachine(const std::string &from, const std::string &name)
 	partial += ".partial";
 	fs::remove_all(partial, ignored);
 	std::error_code ec = isFolder ? CopyFolder(from, partial) : FolderOfPlainFile(from, partial);
+	if (!ec && isFolder && IsTemplate(from)) ec = CopySharedDisks(from, partial);
 	if (!ec) fs::rename(partial, to, ec);
 	if (!ec) return to.string();
 	fs::remove_all(partial, ignored);
@@ -252,7 +271,7 @@ std::vector<std::string> AdoptOldDisks()
 	static constexpr struct
 	{
 		const char *disk, *templateName;
-	} kOld[] = {{"6.0.8.hfs", "System 6"}, {"7.1.hfs", "System 7"}};
+	} kOld[] = {{"6.0.8.hfs", "Macintosh Plus"}, {"7.1.hfs", "Macintosh II"}};
 
 	std::vector<std::string> made;
 	std::error_code ec;

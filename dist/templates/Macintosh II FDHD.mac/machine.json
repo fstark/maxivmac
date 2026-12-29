@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The Macintosh II after Apple's upgrade for high-density floppies, with System 7.1.",
+  "model": "IIFDHD",
+  "drives": [
+    { "image": "disks/7.1.hfs" }
+  ]
+}

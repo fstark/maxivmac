@@ -31,9 +31,12 @@ std::string ResolveMacPath(std::string_view dataDir, std::string_view raw, std::
 {
 	if (!raw.empty() && raw[0] == '@')
 		return std::string(dataDir) + "/" + std::string(raw.substr(1));
-	if (!raw.empty() && !folder.empty() && fs::path(raw).is_relative())
-		return (fs::path(folder) / fs::path(raw)).string();
-	return std::string(raw);
+	if (raw.empty() || folder.empty() || !fs::path(raw).is_relative()) return std::string(raw);
+	const fs::path path = fs::path(folder) / fs::path(raw);
+	std::error_code ec;
+	if (!fs::exists(path, ec) && IsTemplate(folder))
+		if (const std::string shared = SharedByTemplates(raw); !shared.empty()) return shared;
+	return path.string();
 }
 
 /* In the order of screenDepth.  Of 16 bits per pixel, 15 are used, and 24 of 32. */
@@ -656,6 +659,13 @@ bool IsTemplate(std::string_view macPath)
 	std::error_code ec;
 	return IsInside(fs::weakly_canonical(TemplatesDir(), ec),
 					fs::weakly_canonical(fs::path(WithoutSlash(macPath)), ec));
+}
+
+std::string SharedByTemplates(std::string_view path)
+{
+	const fs::path shared = fs::path(TemplatesDir()) / fs::path(path);
+	std::error_code ec;
+	return fs::is_regular_file(shared, ec) ? shared.string() : std::string{};
 }
 
 bool IsShippedDisk(const std::string &path)

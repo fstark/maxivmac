@@ -2,11 +2,13 @@
 # the Homebrew recipe builds from.  Everything stays in the repository.
 #
 # An ignored folder can't have exceptions, so extras/disks lists its contents:
-# the disks that CMakeLists.txt installs (6.0.8.hfs, 7.1.hfs) must stay.
+# the disks that CMakeLists.txt installs must stay.
 /extras/mydriver export-ignore
 /extras/utils export-ignore
 /extras/trans.txt export-ignore
 /extras/disks/* export-ignore
+/extras/disks/1.1.dsk -export-ignore
+/extras/disks/3.2.dsk -export-ignore
 /extras/disks/6.0.8.hfs -export-ignore
 /extras/disks/7.1.hfs -export-ignore
 /macdocs export-ignore
