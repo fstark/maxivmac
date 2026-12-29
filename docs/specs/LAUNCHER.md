@@ -20,7 +20,7 @@ The Mac that you used last is selected.
 
 | Shelf | Where it looks |
 |---|---|
-| My Macs | `macs/` in the user data folder, and the plain `.mac` files of `data/macs/` |
+| My Macs | `macs/` in the user data folder |
 | Templates | `templates/` in the data folder |
 
 ---

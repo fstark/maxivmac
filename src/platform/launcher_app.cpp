@@ -68,7 +68,7 @@ private:
 
 /* ── The machines ─────────────────────────────────────── */
 
-/* The user's machines first, then those of a checkout, then the templates */
+/* The user's machines first, then the templates */
 void LauncherApp::scan()
 {
 	machines_.clear();
@@ -84,7 +84,6 @@ void LauncherApp::scan()
 		}
 	};
 	add(MachinesDir(), false);
-	add(DataDir() + "/macs", false);
 	add(TemplatesDir(), true);
 	updateStates();
 }

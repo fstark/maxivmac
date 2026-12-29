@@ -677,8 +677,7 @@ endif()
 # ---------------------------------------------------------------------------
 # The app carries its data/ (found next to the executable at run time, see
 # ResolveDataDir): debugger definitions, default icons, ROMs, the Tool Disk,
-# and the templates of dist/ with their disks.  The development machines in
-# data/macs (which use disks outside git) are not installed.
+# and the templates of dist/ with their disks.
 include(GNUInstallDirs)
 if(APPLE)
     set(MAXIVMAC_APP "maxivmac.app")

@@ -67,7 +67,6 @@ The name of the folder is the name of the machine.
 |---|---|
 | `macs/` in the user's data folder (`~/Library/Application Support/maxivmac` on macOS) | The user's machines |
 | `data/templates/`, from `dist/templates/` | Templates, which come with maxivmac. **They never change:** what the Mac writes is lost when it is closed. In a development build, they are in `bld/<preset>/templates` |
-| `data/macs/` | Plain files for development, not installed |
 
 The same goes for every other disk of an installed app: it is never written. The code is in
 `src/config/machine_folder.cpp`, and the plan in [MACHINES.md](../specs/MACHINES.md).
@@ -87,7 +86,7 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
   "memory": "8M",
   "screen": { "width": 832, "height": 624 },
   "drives": [
-    { "image": "@disks/macii-7.hfs" },
+    { "image": "disks/7.1.hfs" },
     { "image": "/Users/me/Disks/Games.hfs", "keepChanges": false }
   ],
   "scsi": {
@@ -98,7 +97,7 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
     "ethernet": true,
     "forwardedPorts": [ { "host": 8080, "guest": "10.0.2.15:80" } ]
   },
-  "sharedFolders": ["@shared/shared"],
+  "sharedFolders": ["/Users/me/Documents/Mac"],
   "modemPort": "slip"
 }
 ```
@@ -145,9 +144,7 @@ binary.  The binary resolves its own path at startup and looks for
 maxivmac              (binary)
 data/
 ├── roms/             ROM files (MacPlus.ROM, MacII.ROM, ...)
-├── disks/            Boot disk images (plus-608.hfs, macii-7.hfs)
-├── macs/             Macintosh definitions (.mac files)
-├── shared/           Default shared drive content
+├── templates/        The templates, each with its disk
 ├── system/           maxivmac internal assets (tool disk with INIT, etc.)
 └── debug/            Debugger .def files (traps.def, globals.def, ...)
 ```
@@ -173,8 +170,7 @@ At startup (or when the Launcher is displayed), the app:
 
 ### Disk Validation
 
-Each `.mac` file may reference disk filenames.  The app checks that
-each referenced file exists in `data/disks/`.  Any missing disk →
+The app checks that each disk of a `.mac` file exists.  Any missing disk →
 that Macintosh can't be started, and its card gives the reason.
 A `.mac` file with zero disks is valid — the Mac boots to the
 "insert disk" screen and the user can drag-and-drop a disk image.
