@@ -490,8 +490,9 @@ Family*, 3rd edition, pages 177 to 180): PrimaryInit starts in an indexed mode, 
 the direct ones once the System is loaded, if it finds 32-Bit QuickDraw (trap `$AB03`). Ours has no PrimaryInit:
 `VideoDevice::macWillStart()` hides the modes on each reset, by ending the list of modes in the ROM before
 them. Its SecondaryInit makes the same check, then asks the host to show them (`kCmndVideoShowDirectModes`).
-System 7 runs it. System 6 doesn't, so its Monitors ends at 256. We haven't tried System 6 with the 32-Bit
-QuickDraw extension: it may stay at 256 too.
+System 7 runs it. System 6 alone doesn't have it, so its Monitors ends at 256. With the extension of the same name,
+that is on the "Printing Tools" floppy of 6.0.8, it offers thousands and millions, and goes back to them after a
+restart.
 
 **The monitor decides the sizes.** With a fixed monitor (a `.mac` file without `multipleScan`), the card only
 has one, so a disk that remembers another can't leave it: 7.5.3 then starts in the size of the monitor. With

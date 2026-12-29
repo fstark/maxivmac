@@ -29,6 +29,19 @@ static void out_hex(uint32_t x)
 	snprintf(buf, sizeof(buf), "%X", x);
 	s_out->append(buf);
 }
+/* $14 */
+static void out_num(uint32_t x)
+{
+	out_str("$");
+	out_hex(x);
+}
+/* $14 or -$A0: an offset, or a number that is extended to 32 bits */
+static void out_signed(uint32_t x)
+{
+	const bool isNegative = static_cast<int32_t>(x) < 0;
+	if (isNegative) out_str("-");
+	out_num(isNegative ? 0 - x : x);
+}
 
 /* -- PC and memory access ---- */
 
@@ -90,6 +103,11 @@ static uint32_t Disasm_nextilong()
 	return r;
 }
 
+static uint32_t Disasm_nextSignedWord()
+{
+	return static_cast<uint32_t>(static_cast<int16_t>(Disasm_nextiword()));
+}
+
 static void Disasm_setpc(uint32_t newpc)
 {
 	/* Even for the same address: the memory map may have changed */
@@ -128,6 +146,123 @@ static void DisasmOpSizeFromb76()
 	}
 }
 
+/* #$78, of the size of the operation */
+static void DisasmImmediate()
+{
+	out_str("#");
+	out_num(Disasm_opsize == 4 ? Disasm_nextilong()
+							   : (Disasm_opsize == 2 ? Disasm_nextiword() : Disasm_nextibyte()));
+}
+
+/* A displacement of the long form: none, a word or a long.  Returns whether there is one. */
+static bool DisasmNextDisplacement(uint32_t size, uint32_t &value)
+{
+	value = size == 2 ? Disasm_nextSignedWord() : (size == 3 ? Disasm_nextilong() : 0);
+	return size >= 2;
+}
+
+/*
+	A register or the PC, and an index.  "M68000 Family Programmer's Reference Manual", 2.1:
+
+		$14(A0,D0.W*4)                 the short form, the only one of a 68000
+		([$14,A0,D0.W*4],$8)           the long one, with an address read from memory, and the
+		([$14,A0],D0.W*4,$8)           index before or after that
+
+	The displacement of the PC is shown as the address that it leads to.
+*/
+static void DisasmIndexed(const std::string &base, bool isPC)
+{
+	const uint32_t start = Disasm_pc;
+	const uint16_t ext = Disasm_nextiword();
+	const bool isLong = (ext & 0x0100) != 0;
+	const bool hasBase = !isLong || (ext & 0x0080) == 0;
+	const bool hasIndex = !isLong || (ext & 0x0040) == 0;
+	const uint32_t indirect = isLong ? ext & 7 : 0;
+
+	uint32_t displacement = static_cast<uint32_t>(static_cast<int8_t>(ext));
+	bool hasDisplacement = displacement != 0;
+	if (isLong) hasDisplacement = DisasmNextDisplacement((ext >> 4) & 3, displacement);
+	uint32_t outer = 0;
+	const bool hasOuter = DisasmNextDisplacement(indirect & 3, outer);
+
+	const auto outDisplacement = [&]
+	{
+		if (isPC && hasBase)
+			out_num(start + displacement);
+		else
+			out_signed(displacement);
+	};
+	const auto outIndex = [&]
+	{
+		out_str((ext & 0x8000) ? "A" : "D");
+		out_hex((ext >> 12) & 7);
+		out_str((ext & 0x0800) ? ".L" : ".W");
+		if (const uint32_t scale = (ext >> 9) & 3; scale != 0)
+		{
+			out_str("*");
+			out_hex(1u << scale);
+		}
+	};
+	hasDisplacement = hasDisplacement || (isPC && hasBase);
+	const std::string baseName = hasBase ? base : (isPC ? "ZPC" : "");
+
+	if (indirect == 0)
+	{
+		if (hasDisplacement || (baseName.empty() && !hasIndex)) outDisplacement();
+		if (baseName.empty() && !hasIndex) return;
+		out_str("(");
+		out_str(baseName.c_str());
+		if (hasIndex)
+		{
+			if (!baseName.empty()) out_str(",");
+			outIndex();
+		}
+		out_str(")");
+		return;
+	}
+	if (indirect == 4 || (!hasIndex && indirect > 4))
+	{
+		out_str("???"); // reserved
+		return;
+	}
+
+	const bool isIndexInside = hasIndex && indirect < 4;
+	const char *comma = "";
+	const auto separate = [&]
+	{
+		out_str(comma);
+		comma = ",";
+	};
+	out_str("([");
+	if (hasDisplacement || (baseName.empty() && !isIndexInside))
+	{
+		separate();
+		outDisplacement();
+	}
+	if (!baseName.empty())
+	{
+		separate();
+		out_str(baseName.c_str());
+	}
+	if (isIndexInside)
+	{
+		separate();
+		outIndex();
+	}
+	out_str("]");
+	if (hasIndex && !isIndexInside)
+	{
+		out_str(",");
+		outIndex();
+	}
+	if (hasOuter)
+	{
+		out_str(",");
+		out_signed(outer);
+	}
+	out_str(")");
+}
+
 static void DisasmModeRegister(uint32_t themode, uint32_t thereg)
 {
 	switch (themode)
@@ -156,53 +291,35 @@ static void DisasmModeRegister(uint32_t themode, uint32_t thereg)
 			out_str(")");
 			break;
 		case 5:
-			out_hex(Disasm_nextiword());
+			out_signed(Disasm_nextSignedWord());
 			out_str("(A");
 			out_hex(thereg);
 			out_str(")");
 			break;
 		case 6:
-			out_str("???");
+			DisasmIndexed("A" + std::to_string(thereg), false);
 			break;
 		case 7:
 			switch (thereg)
 			{
 				case 0:
-					out_str("(");
-					out_hex(Disasm_nextiword());
-					out_str(")");
+					out_num(Disasm_nextSignedWord());
 					break;
 				case 1:
-					out_str("(");
-					out_hex(Disasm_nextilong());
-					out_str(")");
+					out_num(Disasm_nextilong());
 					break;
 				case 2:
 				{
-					uint32_t s = Disasm_pc;
-					s += static_cast<uint32_t>(static_cast<int16_t>(Disasm_nextiword()));
-					out_str("(");
-					out_hex(s);
-					out_str(")");
+					const uint32_t start = Disasm_pc;
+					out_num(start + Disasm_nextSignedWord());
+					out_str("(PC)");
 				}
 				break;
 				case 3:
-					out_str("???");
+					DisasmIndexed("PC", true);
 					break;
 				case 4:
-					out_str("#");
-					if (Disasm_opsize == 2)
-					{
-						out_hex(Disasm_nextiword());
-					}
-					else if (Disasm_opsize < 2)
-					{
-						out_hex(Disasm_nextibyte());
-					}
-					else
-					{
-						out_hex(Disasm_nextilong());
-					}
+					DisasmImmediate();
 					break;
 			}
 			break;
@@ -242,19 +359,8 @@ static void DisasmI_xxxxxxxxssmmmrrr(const char *s)
 {
 	DisasmStartOne(s);
 	DisasmOpSizeFromb76();
-	out_str(" #");
-	if (Disasm_opsize == 2)
-	{
-		out_hex(static_cast<uint32_t>(static_cast<int16_t>(Disasm_nextiword())));
-	}
-	else if (Disasm_opsize < 2)
-	{
-		out_hex(static_cast<uint32_t>(static_cast<int8_t>(Disasm_nextibyte())));
-	}
-	else
-	{
-		out_hex(static_cast<uint32_t>(Disasm_nextilong()));
-	}
+	out_str(" ");
+	DisasmImmediate();
 	out_str(", ");
 	DisasmModeRegister(Disasm_mode, Disasm_reg);
 }
@@ -263,6 +369,7 @@ static void DisasmsAA_xxxxdddxssxxxrrr(const char *s)
 {
 	DisasmStartOne(s);
 	DisasmOpSizeFromb76();
+	out_str(" ");
 	DisasmModeRegister(3, Disasm_reg);
 	out_str(", ");
 	DisasmModeRegister(3, Disasm_rg9);
@@ -285,7 +392,7 @@ static void Disasm_xxxxnnnxssmmmrrr(const char *s)
 	DisasmStartOne(s);
 	DisasmOpSizeFromb76();
 	out_str(" #");
-	out_hex(Disasm_octdat(Disasm_rg9));
+	out_num(Disasm_octdat(Disasm_rg9));
 	out_str(", ");
 	DisasmModeRegister(Disasm_mode, Disasm_reg);
 }
@@ -361,7 +468,7 @@ static inline void DisasmCmpM()
 static void DisasmCC()
 {
 	static const char *const cc_names[16] = {"T",  "F",	 "HI", "LS", "CC", "CS", "NE", "EQ",
-											 "VC", "VS", "P",  "MI", "GE", "LT", "GT", "LE"};
+											 "VC", "VS", "PL", "MI", "GE", "LT", "GT", "LE"};
 	out_str(cc_names[(Disasm_opcode >> 8) & 15]);
 }
 
@@ -393,7 +500,7 @@ static inline void DisasmBcc()
 	{
 		s += static_cast<uint32_t>(static_cast<int8_t>(src));
 	}
-	out_hex(s);
+	out_num(s);
 }
 
 static inline void DisasmDBcc()
@@ -408,7 +515,7 @@ static inline void DisasmDBcc()
 	out_str(", ");
 
 	s += (int32_t)(int16_t)Disasm_nextiword();
-	out_hex(s);
+	out_num(s);
 }
 
 static inline void DisasmSwap()
@@ -458,7 +565,7 @@ static inline void DisasmMoveAW()
 static inline void DisasmMoveQ()
 {
 	DisasmStartOne("MOVEQ #");
-	out_hex(static_cast<uint32_t>(static_cast<int8_t>(Disasm_opcode)));
+	out_signed(static_cast<uint32_t>(static_cast<int8_t>(Disasm_opcode)));
 	out_str(", D");
 	out_hex(Disasm_rg9);
 }
@@ -534,7 +641,7 @@ static inline void DisasmBsr()
 	{
 		s += (int32_t)(int8_t)src;
 	}
-	out_hex(s);
+	out_num(s);
 }
 
 static inline void DisasmJsr()
@@ -545,8 +652,8 @@ static inline void DisasmJsr()
 
 static inline void DisasmLinkA6()
 {
-	DisasmStartOne("LINK A6, ");
-	out_hex(Disasm_nextiword());
+	DisasmStartOne("LINK A6, #");
+	out_signed(Disasm_nextSignedWord());
 }
 
 static inline void DisasmMOVEMRmM()
@@ -627,7 +734,7 @@ static inline void DisasmMOVEMApR()
 
 static inline void DisasmUnlkA6()
 {
-	DisasmStartOne("UNLINK A6");
+	DisasmStartOne("UNLK A6");
 }
 static inline void DisasmRts()
 {
@@ -652,7 +759,7 @@ static inline void DisasmAddA()
 static inline void DisasmAddQA()
 {
 	DisasmStartOne("ADDQA #");
-	out_hex(Disasm_octdat(Disasm_rg9));
+	out_num(Disasm_octdat(Disasm_rg9));
 	out_str(", A");
 	out_hex(Disasm_reg);
 }
@@ -660,7 +767,7 @@ static inline void DisasmAddQA()
 static inline void DisasmSubQA()
 {
 	DisasmStartOne("SUBQA #");
-	out_hex(Disasm_octdat(Disasm_rg9));
+	out_num(Disasm_octdat(Disasm_rg9));
 	out_str(", A");
 	out_hex(Disasm_reg);
 }
@@ -672,7 +779,7 @@ static inline void DisasmSubA()
 
 static inline void DisasmCmpA()
 {
-	DisasmStartOne("CMPA ");
+	DisasmStartOne(Disasm_b8 ? "CMPA.L " : "CMPA.W ");
 	Disasm_opsize = Disasm_b8 * 2 + 2;
 	DisasmModeRegister(Disasm_mode, Disasm_reg);
 	out_str(", A");
@@ -698,8 +805,8 @@ static inline void DisasmSubXm()
 
 static void DisasmBinOp1(uint32_t x)
 {
-	static const char *const shift_ops[2][4] = {{"ASR", "LSR", "RXR", "ROR"},
-												{"ASL", "LSL", "RXL", "ROL"}};
+	static const char *const shift_ops[2][4] = {{"ASR", "LSR", "ROXR", "ROR"},
+												{"ASL", "LSL", "ROXL", "ROL"}};
 	if (x < 4)
 	{
 		DisasmStartOne(shift_ops[Disasm_b8 ? 1 : 0][x]);
@@ -719,7 +826,7 @@ static inline void DisasmRolopND()
 	DisasmBinOp1(Disasm_mode & 3);
 	DisasmOpSizeFromb76();
 	out_str(" #");
-	out_hex(Disasm_octdat(Disasm_rg9));
+	out_num(Disasm_octdat(Disasm_rg9));
 	out_str(", ");
 	DisasmModeRegister(0, Disasm_reg);
 }
@@ -768,7 +875,7 @@ static inline void DisasmBitOpND()
 	DisasmBinBitOp1();
 	Disasm_opsize = 4;
 	out_str(" #");
-	out_hex(static_cast<uint32_t>(static_cast<int8_t>(Disasm_nextibyte())));
+	out_num(Disasm_nextibyte());
 	out_str(", ");
 	DisasmModeRegister(0, Disasm_reg);
 }
@@ -778,7 +885,7 @@ static inline void DisasmBitOpNM()
 	DisasmBinBitOp1();
 	Disasm_opsize = 1;
 	out_str(" #");
-	out_hex(static_cast<uint32_t>(static_cast<int8_t>(Disasm_nextibyte())));
+	out_num(Disasm_nextibyte());
 	out_str(", ");
 	DisasmModeRegister(Disasm_mode, Disasm_reg);
 }
@@ -960,7 +1067,7 @@ static void DisasmBinOpStatusCCR()
 	}
 	DisasmOpSizeFromb76();
 	out_str(" #");
-	out_hex(static_cast<uint32_t>(static_cast<int16_t>(Disasm_nextiword())));
+	out_num(Disasm_b76 != 0 ? Disasm_nextiword() : Disasm_nextibyte());
 	if (Disasm_b76 != 0)
 	{
 		out_str(", SR");
@@ -1035,7 +1142,6 @@ static void DisasmByteBinOp(const char *s, uint32_t m1, uint32_t r1, uint32_t m2
 {
 	DisasmStartOne(s);
 	out_str(" ");
-	DisasmOpSizeFromb76();
 	DisasmModeRegister(m1, r1);
 	out_str(", ");
 	DisasmModeRegister(m2, r2);
@@ -1130,8 +1236,8 @@ static inline void DisasmChkW()
 
 static inline void DisasmTrap()
 {
-	DisasmStartOne("TRAP ");
-	out_hex(Disasm_opcode & 15);
+	DisasmStartOne("TRAP #");
+	out_num(Disasm_opcode & 15);
 }
 
 static inline void DisasmTrapV()
@@ -1147,13 +1253,13 @@ static inline void DisasmLink()
 {
 	DisasmStartOne("LINK A");
 	out_hex(Disasm_reg);
-	out_str(", ");
-	out_hex(Disasm_nextiword());
+	out_str(", #");
+	out_signed(Disasm_nextSignedWord());
 }
 
 static inline void DisasmUnlk()
 {
-	DisasmStartOne("UNLINK A");
+	DisasmStartOne("UNLK A");
 	out_hex(Disasm_reg);
 }
 
@@ -1186,7 +1292,7 @@ static inline void DisasmFLine()
 static inline void DisasmCallMorRtm()
 {
 	DisasmStartOne("CALLM #");
-	out_hex(Disasm_nextibyte());
+	out_num(Disasm_nextibyte());
 	out_str(", ");
 	DisasmModeRegister(Disasm_mode, Disasm_reg);
 }
@@ -1194,7 +1300,7 @@ static inline void DisasmCallMorRtm()
 static inline void DisasmStop()
 {
 	DisasmStartOne("STOP #");
-	out_hex(Disasm_nextiword());
+	out_num(Disasm_nextiword());
 }
 
 static inline void DisasmReset()
@@ -1216,12 +1322,12 @@ static inline void DisasmTRAPcc()
 	switch (Disasm_reg)
 	{
 		case 2:
-			out_str(" ");
-			out_hex(Disasm_nextiword());
+			out_str(" #");
+			out_num(Disasm_nextiword());
 			break;
 		case 3:
-			out_str(" ");
-			out_hex(Disasm_nextilong());
+			out_str(" #");
+			out_num(Disasm_nextilong());
 			break;
 		case 4:
 			break;
@@ -1253,7 +1359,7 @@ static inline void DisasmDivL()
 		uint32_t rDq = (extra >> 12) & 7;
 
 		out_str((extra & 0x0800) ? "S" : "U");
-		if (extra & 0x0400)
+		if (rDr != rDq && (extra & 0x0400) == 0) // the dividend has 32 bits
 		{
 			out_str("L");
 		}
@@ -1303,7 +1409,7 @@ static inline void DisasmMulL()
 static inline void DisasmRtd()
 {
 	DisasmStartOne("RTD #");
-	out_hex((int32_t)(int16_t)Disasm_nextiword());
+	out_signed(Disasm_nextSignedWord());
 }
 
 static void DisasmControlReg(uint16_t i)
@@ -1371,8 +1477,8 @@ static inline void DisasmLinkL()
 {
 	DisasmStartOne("LINK.L A");
 	out_hex(Disasm_reg);
-	out_str(", ");
-	out_hex(Disasm_nextilong());
+	out_str(", #");
+	out_signed(Disasm_nextilong());
 }
 
 static inline void DisasmPack()
@@ -1633,7 +1739,8 @@ static inline void DisasmCode0()
 		}
 		else if (Disasm_rg9 == 6)
 		{
-			if (IsValidDataAltAddrMode())
+			/* A 68020 also compares with what is relative to the PC */
+			if (IsValidDataAddrMode() && !(Disasm_mode == 7 && Disasm_reg == 4))
 			{
 				DisasmCmpI();
 			}
@@ -1646,7 +1753,7 @@ static inline void DisasmCode0()
 		{
 			if (IsValidAltMemAddrMode())
 			{
-				DisasmMoveSREa();
+				DisasmMOVES();
 			}
 			else
 			{
@@ -2042,7 +2149,7 @@ static inline void DisasmCode4()
 				{
 					if (Disasm_b76 == 0)
 					{
-						if (IsValidDataAltAddrMode())
+						if (IsValidDataAddrMode())
 						{
 							DisasmTst();
 						}

@@ -25,15 +25,14 @@ The file is read and written by `src/config/pram_file.cpp`, and `src/core/saved_
 
 ## What the bytes mean
 
-What the control panels of 7.1 and 7.5.3 wrote, seen on 2026-12-29. The panel shows only these
+What the control panels of 6.0.8, 7.1 and 7.5.3 wrote, seen on 2026-12-29. The panel shows only these
 (`src/launcher/battery.cpp`).
 
 | Byte | Macs | Meaning |
 |---|---|---|
 | `$01`, bit 7 | SE and later | Set: doesn't wait for a disk at SCSI ID 0. See [SCSI.md](SCSI.md). Seen on an SE and a Mac II |
-| `$08`, bits 0 to 2 | All | Volume of the speaker, 0 to 7. Seen on a Mac II. The volume of the alerts in 7.5 isn't in the PRAM |
+| `$08`, bits 0 to 2 | All | Volume of the speaker, 0 to 7. Seen on a Plus and a Mac II. The volume of the alerts in 7.5 isn't in the PRAM |
+| `$0B` | All | Bits 2 and 3: how many times a menu item blinks, 0 to 3. Seen on a Plus. Bit 4: start from the external floppy drive (*Inside Macintosh*, Operating System Utilities). It also has the speed of the mouse. Not shown in the panel |
 | `$48` | Mac II | Mode of the video card at startup: `$80` black and white, `$81` 4 colors, `$82` 16, `$83` 256. See [VIDEO.md](VIDEO.md) |
 | `$78` to `$7B` | SE and later | Startup disk. `$7A` and `$7B` are the number of its driver, -33 for SCSI ID 0 to -39 for ID 6. A new Mac has -2: none chosen. Seen on an SE and a Mac II, with IDs 2 and 5 |
 | `$8A` | Mac II | `$05`: 32-bit addressing is on. `$00`: off |
-
-`$0B` changes too, with several control panels. We don't know what it means.

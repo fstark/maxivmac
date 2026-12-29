@@ -9,12 +9,14 @@
 
 #include "core/common.h"
 #include "core/machine_config.h"
+#include "cpu/disasm.h"
 #include "cpu/m68k.h"
 #include "debugger/debugger.h"
 
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <string>
@@ -55,8 +57,10 @@ bool MemAccessNtfy(ATTEntryPtr)
 	return false;
 }
 
-void DisasmOneOrSave(uint32_t) {}
 void dbglog_writeln(char *) {}
+void dbglog_writeHex(uint32_t) {}
+void dbglog_writeCStr(char *) {}
+void dbglog_writeReturn() {}
 void dbglog_writelnNum(char *, int32_t) {}
 void ScriptCaptureText(std::string_view, std::string_view) {}
 
@@ -206,6 +210,15 @@ public:
 		const uint32_t from = m68k_getPC_public();
 		m68k_go_nCycles(8000 * kCycleScale);
 		return 8000.0 * 2 * code.size() / (m68k_getPC_public() - from);
+	}
+
+	/* Where the processor is after the first instruction of the program */
+	uint32_t pcAfterOne()
+	{
+		ipl_ = 0;
+		m68k_reset();
+		m68k_go_nCycles(1);
+		return m68k_getPC_public();
 	}
 
 	/* Change the interrupt level, as the VIA does, then run on */
@@ -2164,4 +2177,135 @@ TEST_CASE("fpu: the instructions of the 68040 don't exist on a 68881")
 		CAPTURE(operation);
 		CHECK(readBack(calculate(m, 0, operation, kOne, kOne)).exception == 11);
 	}
+}
+
+/* ── The disassembler ─────────────────────────────────── */
+
+namespace
+{
+
+/* The text of the first instruction, with its number of words if it isn't that of WORDS */
+std::string disassembled(std::initializer_list<uint16_t> words)
+{
+	BareMachine m(true);
+	m.begin().op(words);
+	uint32_t pc = kCode;
+	std::string text = Disassemble(pc);
+	const size_t length = (pc - kCode) / 2;
+	return length == words.size() ? text : text + " in " + std::to_string(length) + " words";
+}
+
+} // namespace
+
+TEST_CASE("disassembler: an index")
+{
+	/* The Control Panel of System 6, around its bug: https://github.com/fstark/maxivmac/pull/126 */
+	CHECK(disassembled({0x2070, 0x0014}) == "MOVEA.L $14(A0,D0.W), A0");
+	CHECK(disassembled({0x3D78, 0x004E, 0xFF60}) == "MOVE.W $4E, -$A0(A6)");
+
+	CHECK(disassembled({0x1030, 0x0000}) == "MOVE.B (A0,D0.W), D0");
+	CHECK(disassembled({0x1031, 0x98FE}) == "MOVE.B -$2(A1,A1.L), D0");
+	CHECK(disassembled({0x2032, 0x1C08}) == "MOVE.L $8(A2,D1.L*4), D0");
+	CHECK(disassembled({0x11B0, 0x0001, 0x1002}) == "MOVE.B $1(A0,D0.W), $2(A0,D1.W)");
+	/* The table of a switch: JMP from kCode + 2, 6 bytes further */
+	CHECK(disassembled({0x4EFB, 0x0006}) == "JMP $1008(PC,D0.W)");
+}
+
+TEST_CASE("disassembler: the long form of an index")
+{
+	CHECK(disassembled({0x2030, 0x0120, 0x1234}) == "MOVE.L $1234(A0,D0.W), D0");
+	CHECK(disassembled({0x2030, 0x0130, 0xFFFF, 0xFFF0}) == "MOVE.L -$10(A0,D0.W), D0");
+	CHECK(disassembled({0x2030, 0x0110}) == "MOVE.L (A0,D0.W), D0");
+	CHECK(disassembled({0x2030, 0x0160, 0x0008}) == "MOVE.L $8(A0), D0");
+	CHECK(disassembled({0x2030, 0x01A0, 0x0008}) == "MOVE.L $8(D0.W), D0");
+	CHECK(disassembled({0x2030, 0x01F0, 0x0000, 0x1000}) == "MOVE.L $1000, D0");
+	CHECK(disassembled({0x2030, 0x01D0}) == "MOVE.L $0, D0");
+
+	/* An address from memory, with the index before and after */
+	CHECK(disassembled({0x2030, 0x0121, 0x0014}) == "MOVE.L ([$14,A0,D0.W]), D0");
+	CHECK(disassembled({0x2030, 0x1D22, 0x0014, 0x0008}) == "MOVE.L ([$14,A0,D1.L*4],$8), D0");
+	CHECK(disassembled({0x2030, 0x1D27, 0x0014, 0xFFFF, 0xFFF8}) ==
+		  "MOVE.L ([$14,A0],D1.L*4,-$8), D0");
+	CHECK(disassembled({0x2030, 0x0151}) == "MOVE.L ([A0]), D0");
+	CHECK(disassembled({0x2030, 0x01E1, 0x0A5C}) == "MOVE.L ([$A5C]), D0");
+
+	CHECK(disassembled({0x203B, 0x0120, 0x0010}) == "MOVE.L $1012(PC,D0.W), D0");
+	CHECK(disassembled({0x203B, 0x01A0, 0x0010}) == "MOVE.L $10(ZPC,D0.W), D0");
+}
+
+TEST_CASE("disassembler: numbers are hexadecimal, and offsets have a sign")
+{
+	CHECK(disassembled({0x4E56, 0xFF60}) == "LINK A6, #-$A0");
+	CHECK(disassembled({0x4E56, 0x0000}) == "LINK A6, #$0");
+	CHECK(disassembled({0x2F2E, 0x0008}) == "MOVE.L $8(A6), -(A7)");
+	CHECK(disassembled({0x2038, 0x016A}) == "MOVE.L $16A, D0");
+	CHECK(disassembled({0x2038, 0x8000}) == "MOVE.L $FFFF8000, D0");
+	CHECK(disassembled({0x2039, 0x0040, 0x0000}) == "MOVE.L $400000, D0");
+	CHECK(disassembled({0x41FA, 0xFFFE}) == "LEA $1000(PC), A0");
+	CHECK(disassembled({0x303C, 0xFFFF}) == "MOVE.W #$FFFF, D0");
+	CHECK(disassembled({0x0000, 0x0080}) == "ORI.B #$80, D0");
+	CHECK(disassembled({0x0C80, 0x6364, 0x6576}) == "CMP.L #$63646576, D0");
+	CHECK(disassembled({0x003C, 0x0010}) == "OR.B #$10, CCR");
+	CHECK(disassembled({0x0800, 0x001F}) == "BTST #$1F, D0");
+	CHECK(disassembled({0x70FF}) == "MOVEQ #-$1, D0");
+	CHECK(disassembled({0x5048}) == "ADDQA #$8, A0");
+	CHECK(disassembled({0x60FE}) == "BRA $1000");
+	CHECK(disassembled({0x6AFE}) == "BPL $1000");
+	CHECK(disassembled({0x51C8, 0xFFFE}) == "DBF D0, $1000");
+	CHECK(disassembled({0x4E4F}) == "TRAP #$F");
+	CHECK(disassembled({0xB308}) == "CMP.B (A0)+, (A1)+");
+	CHECK(disassembled({0xC300}) == "ABCD D0, D1");
+	CHECK(disassembled({0x4C41, 0x0800}) == "DIVS.L D1, D0");
+	CHECK(disassembled({0x4C41, 0x0C02}) == "DIVS.L D1, D2:D0");
+	CHECK(disassembled({0x4C41, 0x0802}) == "DIVSL.L D1, D2:D0");
+}
+
+TEST_CASE("disassembler: every index is as long as for the processor")
+{
+	BareMachine m(true);
+	int wrong = 0;
+	for (uint32_t ext = 0; ext < 0x10000; ext++)
+	{
+		const bool isLong = (ext & 0x100) != 0;
+		const bool isReserved = (ext & 0x08) != 0 || (ext & 0x30) == 0 || (ext & 7) == 4 ||
+								((ext & 0x40) != 0 && (ext & 7) > 4);
+		if (isLong && isReserved) continue;
+		/* LEA with A1 or the PC, and even addresses in what follows */
+		const uint16_t opcode = (ext & 0x200) != 0 ? 0x41F1 : 0x41FB;
+		m.begin().op({opcode, static_cast<uint16_t>(ext), 0x0010, 0x0020, 0x0030, 0x0040, 0x0050});
+		uint32_t pc = kCode;
+		const std::string text = Disassemble(pc);
+		if (pc != m.pcAfterOne() || text.find('?') != std::string::npos) wrong++;
+	}
+	CHECK(wrong == 0);
+}
+
+TEST_CASE("disassembler: every instruction is as long as for the processor")
+{
+	std::string wrong;
+	int compared = 0;
+	for (uint32_t opcode = 0; opcode < 0xF000; opcode++)
+	{
+		if (opcode >> 12 == 0xA) continue;				   /* the traps of the Mac */
+		if (opcode >= 0x06C0 && opcode < 0x0700) continue; /* CALLM: not in our processor */
+		if (opcode >= 0x4E80 && opcode < 0x4F00) continue; /* JSR and JMP: they go elsewhere */
+
+		BareMachine m(true);
+		m.begin().op({static_cast<uint16_t>(opcode), 0x0010, 0x0020, 0x0030, 0x0040, 0x0050});
+		uint32_t pc = kCode;
+		const std::string text = Disassemble(pc);
+		if (text.find("???") != std::string::npos) continue; /* 68020: only has the name */
+
+		const uint32_t real = m.pcAfterOne();
+		const bool isException = real < kCode;
+		if (isException) continue;
+		compared++;
+		char target[16];
+		std::snprintf(target, sizeof(target), "$%X", (unsigned)real);
+		const bool hasJumped = text.find(target) != std::string::npos;
+		if (hasJumped) continue;
+		if (pc != real || text == "ILLEGAL") wrong += text + "; ";
+	}
+	CHECK(wrong == "");
+	CHECK(compared > 30000);
 }
