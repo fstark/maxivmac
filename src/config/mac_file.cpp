@@ -282,8 +282,7 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 	if (const auto memory = file.text("memory"))
 	{
 		const std::optional<uint32_t> kilobytes = ParseMemorySize(*memory);
-		if (!kilobytes) file.fail("memory", "'" + *memory + "' is not a memory size, such as \"4M\"");
-		if (problem = MemoryProblem(out.model, *kilobytes); !problem.empty()) file.fail("memory", problem);
+		if (!kilobytes) file.fail("memory", "'" + *memory + "' is not a memory size from \"128K\", such as \"4M\"");
 		out.memoryKB = *kilobytes;
 	}
 	if (const Json *screen = file.find("screen")) ReadScreen(*screen, out);

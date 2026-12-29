@@ -293,7 +293,7 @@ protocol.  Two mechanisms are supported:
 
 **Resolution table:**  Six classic resolutions (512×342 through
 1152×870) plus up to two host-derived resolutions (matching the host
-display), built at init by `buildResolutionTable()`.
+display), and the one asked for if it is another, built at init by `buildResolutionTable()`.
 
 **DM2 protocol:**  The driver implements `GetNextResolution` (status
 csCode 17), `GetVideoParameters` (csCode 18), `GetModeTiming`
@@ -332,11 +332,9 @@ one.  Other widths are refused.
 **Mac II family:**  `--screen` sets the **boot resolution and depth**.
 The boot depth is capped at 8 bpp (depth 3) even if a higher depth is
 specified, because direct-colour modes require 32-Bit QuickDraw to be
-fully initialised.  The boot resolution must match one of the entries
-in the resolution table (the six classic resolutions plus any
-host-derived ones); if the requested resolution is not in the table,
-boot **falls back to 640×480** — exotic resolutions are not added to
-the table dynamically.
+fully initialised.  A size that is not in the resolution table is added to it,
+so a monitor that never existed works too.  Only one that needs more than
+6 MB in black and white falls back to 640×480.
 
 The Mac II boots into the `--screen` resolution and remains there
 until a resolution change is triggered.  Three mechanisms can change

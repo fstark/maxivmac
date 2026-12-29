@@ -64,9 +64,10 @@ bool CanHaveAnySize(MacModel model)
 
 std::span<const Monitor> Monitors(MacModel model)
 {
-	/* The sizes of our video card: with another one, the Mac would start in 640 × 480 */
-	static constexpr std::array<Monitor, 6> kColor = {{{"12-inch", 512, 384},
+	/* Those that existed.  A file can ask for any other size. */
+	static constexpr std::array<Monitor, 7> kColor = {{{"12-inch", 512, 384},
 													   {"13-inch", 640, 480},
+													   {"15-inch Portrait", 640, 870},
 													   {"16-inch", 832, 624},
 													   {"19-inch", 1024, 768},
 													   {"21-inch", 1152, 870},

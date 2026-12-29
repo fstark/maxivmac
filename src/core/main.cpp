@@ -624,16 +624,15 @@ static void CreateMachine()
 		UseGoldenModel(golden);
 	}
 
-	const auto refuse = [](const std::string &problem)
-	{
-		if (problem.empty()) return;
-		std::fprintf(stderr, "Error: %s\n", problem.c_str());
-		std::exit(kExitBadOption);
-	};
-	if (s_launchConfig.memoryKB) refuse(MemoryProblem(s_launchConfig.model, s_launchConfig.memoryKB));
 	s_machineConfig = BuildMachineConfig(s_launchConfig);
 	if (verify) UseGoldenSettings(golden);
-	refuse(ScreenWidthProblem(s_machineConfig.model, s_machineConfig.screenWidth));
+	if (const std::string problem =
+			ScreenWidthProblem(s_machineConfig.model, s_machineConfig.screenWidth);
+		!problem.empty())
+	{
+		std::fprintf(stderr, "Error: %s\n", problem.c_str());
+		std::exit(kExitBadOption);
+	}
 	StartRecorder();
 
 	s_rig = std::make_unique<Rig>(s_machineConfig);

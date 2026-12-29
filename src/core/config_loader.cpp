@@ -186,7 +186,7 @@ static uint32_t ReadMemoryOption(const char *text)
 	std::string size = text;
 	if (*end == '\0') size = number <= 128 ? size + "M" : std::to_string(number / 1024) + "K";
 	if (const std::optional<uint32_t> kilobytes = ParseMemorySize(size)) return *kilobytes;
-	fprintf(stderr, "Error: --ram takes a size such as 4M, 2.5M or 512K, not '%s'\n", text);
+	fprintf(stderr, "Error: --ram takes a size from 128K, such as 4M or 2.5M, not '%s'\n", text);
 	exit(kExitBadOption);
 }
 
@@ -753,8 +753,7 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 	MachineConfig config = MachineConfigForModel(launch.model);
 
 	// Apply overrides from command line
-	if (launch.memoryKB > 0 && MemoryProblem(launch.model, launch.memoryKB).empty())
-		SetMemory(config, launch.memoryKB);
+	if (launch.memoryKB > 0) SetMemory(config, launch.memoryKB);
 
 	if (launch.screenW > 0 && launch.screenH > 0)
 	{

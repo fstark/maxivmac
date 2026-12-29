@@ -7,6 +7,7 @@
 	Macintosh port of vMac, by Philip Cummins.
 */
 
+#include "core/memory_size.h"
 #include "core/common.h"
 #include "core/rig.h"
 
@@ -31,7 +32,7 @@ void ScreenDevice::endTickNotify()
 		/* Compact Macs: screen buffer in main RAM.
 		   VIA1 port A bit 6 (vPage2): 1 = main, 0 = alternate. */
 		uint32_t offset = g_wires.get(Wire_VIA1_iA6) ? kMain_Offset : kAlternate_Offset;
-		screencurrentbuff = get_ram_address(g_rig->config().ramSize() - offset);
+		screencurrentbuff = g_ram + CompactRamOffset(g_rig->config(), 0x400000 - offset);
 	}
 
 	Screen_OutputFrame(screencurrentbuff);

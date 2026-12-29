@@ -998,8 +998,7 @@ run no_disk_mac t_no_start 3 "The disk image '$WORK/nope.hfs' can't be opened: N
 	"--datadir=$DIR/data $WORK/no-disk.mac"
 
 run bad_option t_no_start 2 "unknown option '--bogus'" "--model=MacPlus --bogus disk.hfs"
-run bad_memory t_no_start 2 "a MacPlus can't have 3M of memory: use 1M, 2M, 2.5M or 4M" "--model=MacPlus --ram=3M"
-run bad_memory-text t_no_start 2 "takes a size such as 4M, 2.5M or 512K, not 'lots'" "--model=MacPlus --ram=lots"
+run bad_memory t_no_start 2 "takes a size from 128K, such as 4M or 2.5M, not 'lots'" "--model=MacPlus --ram=lots"
 run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736" \
 	"--model=MacPlus --screen=728x474x1 disk.hfs"
 printf '{"model": "Plus", "screen": {"width": 728, "height": 474, "colors": 2}}\n' >"$WORK/bad-width.mac"
@@ -1629,14 +1628,29 @@ t_restart_millions() {
 }
 run restart_millions with_scsi "$WORK/7.1.img" t_restart_millions
 
-# Two banks that aren't equal: 2 MB, and 512 KB
+# t_memory MODEL SIZE KILOBYTES: the size that the Finder shows
 t_memory() {
-	begin "memory-$1" memory
-	emu "$1" memory --ram=2.5M
+	begin "memory-$1-$2" memory
+	sed "s/2,560K/$3/" "$T/memory.dbg" >"$T/size.dbg"
+	emu "$1" size "--ram=$2"
 	expect_rc 0
 	end
 }
-for model in MacPlus MacSE SEFDHD Classic; do run memory-$model t_memory $model; done
+for model in MacPlus MacSE SEFDHD Classic; do run memory-$model-2.5M t_memory $model 2.5M 2,560K; done
+# No such Mac was ever sold
+run memory-MacPlus-3M t_memory MacPlus 3M 3,072K
+run memory-MacPlus-8M t_memory MacPlus 8M 4,096K
+run memory-MacII-5M t_memory MacII 5M 5,120K
+
+t_odd_monitor() {
+	begin odd_monitor memory
+	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
+	emu MacII size --screen=1600x1200x8 --diag=vid
+	expect_rc 0
+	expect_out 'boot=1600x1200'
+	end
+}
+run odd_monitor t_odd_monitor
 
 t_system6_colors() {
 	begin system6_colors system6_colors

@@ -38,7 +38,7 @@
 #define kMaxModes 6
 
 /* Maximum number of resolutions */
-#define kMaxResolutions 8
+#define kMaxResolutions 9 /* six classic ones, two of the host, one asked for */
 
 /* NuBus slot 9 VRAM address-space cap: 6 banks × 1 MB.
    In 32-bit mode the banks span 0xF9900000–0xF9E00000;
@@ -265,6 +265,14 @@ static int maxDepthForResolution(uint16_t w, uint16_t h, uint32_t vidMemSize)
    If host desktop dimensions were set via Vid_SetHostDesktop(),
    append host-derived resolutions (IDs 100, 101) provided they
    differ from the classic set and fit within 15 MB VRAM. */
+static void AddResolution(uint32_t id, uint16_t width, uint16_t height)
+{
+	for (int i = 0; i < s_numResolutions; i++)
+		if (s_resolutions[i].width == width && s_resolutions[i].height == height) return;
+	if (s_numResolutions >= kMaxResolutions || VRAMForResolution(width, height, 0) > kMaxVRAM) return;
+	s_resolutions[s_numResolutions++] = {id, width, height};
+}
+
 static void buildResolutionTable()
 {
 	static const struct
@@ -348,8 +356,9 @@ bool VideoDevice::init()
 	/* Build resolution table (classic resolutions only for now) */
 	buildResolutionTable();
 
-	/* Find the boot resolution — pick the classic entry matching
-	   the configured screen size, or default to 640×480 (ID 3). */
+	/* Find the boot resolution — the entry matching the configured screen size.
+	   A monitor that never existed gets its own; 640×480 (ID 3) if it can't fit. */
+	AddResolution(102, bootWidth, bootHeight);
 	const ResolutionEntry *bootRes = nullptr;
 	int bootIndex = -1;
 	for (int i = 0; i < s_numResolutions; i++)

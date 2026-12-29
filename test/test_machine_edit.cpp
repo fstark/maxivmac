@@ -132,7 +132,7 @@ TEST_CASE("machine edit: monitors")
 {
 	MachineEdit edit(Parsed(R"({ "model": "II" })"));
 	const std::span<const Monitor> monitors = Monitors(MacModel::II);
-	const Monitor &standard = monitors[1], &large = monitors[2], &multipleScan = monitors.back();
+	const Monitor &standard = monitors[1], &large = monitors[3], &multipleScan = monitors.back();
 	CHECK(edit.isMonitor(standard));
 	CHECK_FALSE(edit.isMonitor(multipleScan)); // it starts in the same size
 

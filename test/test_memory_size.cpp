@@ -12,7 +12,7 @@ TEST_CASE("memory size: text")
 	CHECK(ParseMemorySize("2.5M") == 2560);
 	CHECK(ParseMemorySize("2560K") == 2560);
 	CHECK(ParseMemorySize("512k") == 512);
-	for (const char *wrong : {"", "M", "4", "4MB", "2.M", ".5M", "2.3M", "2.5K", "-4M", "0M", "4 M", "99999M", "2.5000M"})
+	for (const char *wrong : {"", "M", "4", "4MB", "2.M", ".5M", "2.3M", "2.5K", "-4M", "0M", "64K", "4 M", "99999M", "2.5000M"})
 	{
 		CAPTURE(wrong);
 		CHECK_FALSE(ParseMemorySize(wrong));
@@ -21,28 +21,45 @@ TEST_CASE("memory size: text")
 		CHECK(MemorySizeText(*ParseMemorySize(text)) == text);
 }
 
-TEST_CASE("memory size: what a Mac can have")
+struct Banks
 {
-	for (const uint32_t size : {512, 1024, 2048, 2560, 4096})
-		CHECK(MemoryProblem(MacModel::Plus, size).empty());
-	CHECK(MemoryProblem(MacModel::Plus, 3072) == "a MacPlus can't have 3M of memory: use 1M, 2M, 2.5M or 4M");
-	CHECK(MemoryProblem(MacModel::II, 2560) == "a MacII can't have 2.5M of memory: use 2M or 8M");
-	CHECK_FALSE(MemoryProblem(MacModel::II, 4096).empty()); // it would only see 2 MB
-	CHECK(MemoryProblem(MacModel::IIFDHD, 32768).empty());
+	uint32_t a, b;
+	bool operator==(const Banks &) const = default;
+};
+
+static Banks BanksOf(MacModel model, uint32_t kilobytes)
+{
+	MachineConfig config = MachineConfigForModel(model);
+	SetMemory(config, kilobytes);
+	return {config.ramASize / 1024, config.ramBSize / 1024};
 }
 
 TEST_CASE("memory size: the banks")
 {
+	CHECK(BanksOf(MacModel::Plus, 4096) == Banks{4096, 0});
+	CHECK(BanksOf(MacModel::Plus, 2560) == Banks{2048, 512});
+	CHECK(BanksOf(MacModel::Plus, 8192) == Banks{8192, 0});
+	CHECK(BanksOf(MacModel::II, 2048) == Banks{1024, 1024});
+	CHECK(BanksOf(MacModel::II, 5120) == Banks{4096, 1024});
+	/* No chip has these: the rest is lost */
+	CHECK(BanksOf(MacModel::Plus, 3584) == Banks{2048, 1024});
+	CHECK(BanksOf(MacModel::Plus, 2049) == Banks{2048, 0});
+}
+
+TEST_CASE("memory size: the screen of a compact Mac is inside its memory, whatever the size")
+{
+	static constexpr uint32_t kScreen = 0x5900;
+	for (uint32_t kilobytes = 128; kilobytes < 20000; kilobytes += 37)
+	{
+		CAPTURE(kilobytes);
+		MachineConfig config = MachineConfigForModel(MacModel::Plus);
+		SetMemory(config, kilobytes);
+		REQUIRE(CompactRamOffset(config, 0x400000 - 0xD900) + kScreen <= config.ramSize());
+		REQUIRE(CompactRamOffset(config, 0x400000 - kScreen) + kScreen <= config.ramSize());
+	}
 	MachineConfig plus = MachineConfigForModel(MacModel::Plus);
 	SetMemory(plus, 2560);
-	CHECK(plus.ramASize == 0x200000);
-	CHECK(plus.ramBSize == 0x80000);
-	SetMemory(plus, 4096);
-	CHECK(plus.ramASize == 0x400000);
-	CHECK(plus.ramBSize == 0);
-
-	MachineConfig ii = MachineConfigForModel(MacModel::II);
-	SetMemory(ii, 2048);
-	CHECK(ii.ramASize == 0x100000);
-	CHECK(ii.ramBSize == 0x100000);
+	CHECK(CompactRamOffset(plus, 0x3FA700) == 0x27A700);
+	SetMemory(plus, 8192);
+	CHECK(CompactRamOffset(plus, 0x3FA700) == 0x3FA700);
 }

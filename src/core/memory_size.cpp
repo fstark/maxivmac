@@ -3,18 +3,13 @@
 */
 
 #include "core/memory_size.h"
-#include "core/config_loader.h"
 #include "core/model_defs.h"
 #include <bit>
-#include <cassert>
 #include <charconv>
 #include <format>
 
 static constexpr uint32_t kMB = 1024;
-static constexpr uint32_t kMostKB = 1024 * kMB;
-
-/* Two 1 MB SIMMs in a bank, and two of 256 KB in the other */
-static constexpr uint32_t kUnequal = 2560, kUnequalLarge = 2048;
+static constexpr uint32_t kLeastKB = 128, kMostKB = 1024 * kMB;
 
 static std::optional<uint32_t> ParseNumber(std::string_view digits)
 {
@@ -44,7 +39,7 @@ std::optional<uint32_t> ParseMemorySize(std::string_view text)
 		if (!part || *part * kMB % 1000 != 0) return {};
 		kilobytes = *whole * kMB + *part * kMB / 1000;
 	}
-	return kilobytes && *kilobytes > 0 && *kilobytes <= kMostKB ? kilobytes : std::nullopt;
+	return kilobytes && *kilobytes >= kLeastKB && *kilobytes <= kMostKB ? kilobytes : std::nullopt;
 }
 
 std::string MemorySizeText(uint32_t kilobytes)
@@ -53,37 +48,19 @@ std::string MemorySizeText(uint32_t kilobytes)
 	return kilobytes >= kMB && ParseMemorySize(inMB) == kilobytes ? inMB : std::to_string(kilobytes) + "K";
 }
 
-static bool HasTwoEqualBanks(MacModel model)
-{
-	return ModelDefFor(model)->ramBSize > 0;
-}
-
-std::string MemoryProblem(MacModel model, uint32_t kilobytes)
-{
-	const char *choices = "1M, 2M, 2.5M or 4M";
-	if (!HasTwoEqualBanks(model))
-	{
-		/* Address lines choose the chip: only a power of two has no holes */
-		if (kilobytes == kUnequal || (std::has_single_bit(kilobytes) && kilobytes >= 128)) return {};
-	}
-	else
-	{
-		/* Its VIA selects banks of 1, 4, 16 or 64 MB.  With others, it only sees a part.  The
-		   first ROM of the II stops at 4. */
-		const bool isFirst = model == MacModel::II;
-		if (kilobytes == 2 * kMB || kilobytes == 8 * kMB) return {};
-		if (!isFirst && (kilobytes == 32 * kMB || kilobytes == 128 * kMB)) return {};
-		choices = isFirst ? "2M or 8M" : "2M, 8M, 32M or 128M";
-	}
-	return std::format("a {} can't have {} of memory: use {}", ModelToString(model), MemorySizeText(kilobytes), choices);
-}
-
 void SetMemory(MachineConfig &config, uint32_t kilobytes)
 {
-	assert(MemoryProblem(config.model, kilobytes).empty());
-	const uint32_t large = HasTwoEqualBanks(config.model) ? kilobytes / 2
-						   : kilobytes == kUnequal		  ? kUnequalLarge
-														  : kilobytes;
+	/* Address lines choose the chip, so a bank is a power of two.  What is left over is lost. */
+	const bool hasTwoEqualBanks = ModelDefFor(config.model)->ramBSize > 0 && std::has_single_bit(kilobytes);
+	const uint32_t large = hasTwoEqualBanks ? kilobytes / 2 : std::bit_floor(kilobytes);
+	const uint32_t small = std::bit_floor(kilobytes - large);
 	config.ramASize = large * 1024;
-	config.ramBSize = (kilobytes - large) * 1024;
+	config.ramBSize = small >= kLeastKB ? small * 1024 : 0;
+}
+
+uint32_t CompactRamOffset(const MachineConfig &config, uint32_t address)
+{
+	address &= 0x3FFFFF;
+	const uint32_t a = config.ramASize, b = config.ramBSize;
+	return b && (address & a) ? a + (address & (b - 1)) : address & (a - 1);
 }

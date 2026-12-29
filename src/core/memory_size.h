@@ -11,14 +11,15 @@
 #include <string>
 #include <string_view>
 
-// "4M", "2.5M" or "512K", in KB.  Nothing if it isn't a size.
+// "4M", "2.5M" or "512K", in KB.  Nothing if it isn't a size, or is below the 128K of the first Mac.
 std::optional<uint32_t> ParseMemorySize(std::string_view text);
 
 // The shortest text that ParseMemorySize() reads back: "2.5M", "512K".
 std::string MemorySizeText(uint32_t kilobytes);
 
-// Why this model can't have that much, or empty if it can.
-std::string MemoryProblem(MacModel model, uint32_t kilobytes);
-
-// Shares it between the two banks.  There must be no MemoryProblem().
+// Shares it between the two banks.  Any size will do, even one that no Mac had.
 void SetMemory(MachineConfig &config, uint32_t kilobytes);
+
+// Compact Macs: where an address of the 4 MB of memory is in g_ram.  With less memory, it repeats.
+// The screen and the sound are at the end of these 4 MB, whatever the size.
+uint32_t CompactRamOffset(const MachineConfig &config, uint32_t address);

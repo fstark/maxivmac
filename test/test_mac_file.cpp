@@ -186,7 +186,7 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Plus", "memory": "4" })", "test.mac: memory: '4' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "M" })", "test.mac: memory: 'M' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "" })", "test.mac: memory: '' is not a memory size"},
-		{R"({ "model": "Plus", "memory": "3M" })", "test.mac: memory: a MacPlus can't have 3M of memory"},
+		{R"({ "model": "Plus", "memory": "64K" })", "test.mac: memory: '64K' is not a memory size from \"128K\""},
 		{R"({ "model": "Plus", "speed": "banana" })", "test.mac: speed: 'banana' is not a speed"},
 		{R"({ "model": "Plus", "case": "SE/30" })", "test.mac: case: unknown case 'SE/30'"},
 		{R"({ "model": "Plus", "overlayKey": "x" })", "test.mac: overlayKey: unknown overlay key"},

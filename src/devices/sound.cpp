@@ -6,6 +6,7 @@
 	This code adapted from "Sound.c" in vMac by Philip Cummins.
 */
 
+#include "core/memory_size.h"
 #include "core/common.h"
 
 #include "devices/sound.h"
@@ -30,7 +31,6 @@ void SoundDevice::reset()
 
 
 static constexpr int kSnd_Main_Offset = 0x0300;
-#define kSnd_Alt_Offset 0x5F00
 
 /*
 	approximate volume levels of vMac, so:
@@ -84,12 +84,7 @@ void SoundDevice::subTick(int subTick)
 	uint16_t i;
 	uint32_t StartOffset = SubTick_offset[subTick];
 	uint16_t n = SubTick_n[subTick];
-	uint32_t ramSz = g_rig->config().ramSize();
-	unsigned long addy =
-#ifdef SoundBuffer
-		(SoundBuffer == 0) ? (ramSz - kSnd_Alt_Offset) :
-#endif
-						   (ramSz - kSnd_Main_Offset);
+	const uint32_t addy = CompactRamOffset(g_rig->config(), 0x400000 - kSnd_Main_Offset);
 	uint8_t *addr = addy + (2 * StartOffset) + g_ram;
 	uint16_t SoundInvertTime = via1()->getT1InvertTime();
 	uint8_t SoundVolume = g_wires.get(Wire_SoundVolb0) | (g_wires.get(Wire_SoundVolb1) << 1) |
