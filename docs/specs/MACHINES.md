@@ -158,6 +158,15 @@ model. Cancel brings everything back.
 run it, and never refuses it because no Mac was like that.** The panel shows it as it is, and only changes what the user
 changes. Later, a **padlock** will allow such choices in the panel too.
 
+For the padlock:
+
+- **Don't offer 8 MB in a Plus,** nor in an SE or a Classic. Their ROM is at 4 MB in the address space, so they can never
+  use more. A file can ask for it, and the Mac then has 4 MB.
+- **More than 8 MB in a Mac II needs help from the System.** With 17 MB in a II FDHD, System 7.1 finds them all, but counts
+  10 MB as its own and leaves 7 MB for programs. The ROM isn't 32-bit clean, so it takes an extension such as MODE32. The
+  panel already offers 32 and 128 MB, so this deserves a tip in **Need to know**. To check first: which extension works
+  with which System, and up to which size (68 and 128 MB).
+
 ---
 
 ## 5. Several Macs at once
