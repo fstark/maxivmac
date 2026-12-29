@@ -145,12 +145,12 @@ void LauncherView::drawNewMac(Frame &frame, float x, float floor)
 {
 	Ui &ui = frame.ui;
 	const Rect box{x + 18, floor - 104, 86, 104};
-	const Mouse mouse = ui.area("New Mac", {x, box.y, kItemWidth, box.h + 58});
+	const Mouse mouse = ui.area("New Mac…", {x, box.y, kItemWidth, box.h + 58});
 	if (mouse.isOver)
 		ui.draw()->AddRectFilled({box.x, box.y}, {box.right(), box.bottom()}, Rgb(0x7a5c36, 40), 8);
 	ui.dashes(box, 8, kDashes);
 	ui.plus(box.x + box.w / 2, box.y + box.h / 2, 18);
-	ui.text(x, floor + 18, "New Mac", Font::BodyBold, kInk, kItemWidth, Align::Center);
+	ui.text(x, floor + 18, "New Mac…", Font::BodyBold, kInk, kItemWidth, Align::Center);
 	if (mouse.isClicked) ui.openPopup("new");
 }
 
@@ -212,10 +212,10 @@ void LauncherView::drawButtons(Frame &frame, const ShelfMachine &machine, float 
 	if (!machine.isReadable())
 	{
 		if (ui.button("Edit the file", {x, y, half, 34})) frame.ask(Kind::ShowFile, path);
-		if (ui.button("Delete", {x + half + 8, y, half, 34})) frame.ask(Kind::Delete, path);
+		if (ui.button("Delete…", {x + half + 8, y, half, 34})) frame.ask(Kind::Delete, path);
 		return;
 	}
-	if (ui.button("Manage", {x, y, half, 34})) frame.ask(Kind::Edit, path);
+	if (ui.button("Manage…", {x, y, half, 34})) frame.ask(Kind::Edit, path);
 	if (ui.button("Duplicate", {x + half + 8, y, half, 34}, false, !machine.isOn)) frame.ask(Kind::Copy, path);
 }
 

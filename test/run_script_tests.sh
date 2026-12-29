@@ -2029,10 +2029,10 @@ t_launcher() {
 		click Duplicate
 		wait 300
 		expect Letters 2
-		click Manage
+		click Manage…
 		wait 100
 		answer yes
-		click Delete
+		click Delete…
 		wait 300
 		absent Letters 2
 	EOF
@@ -2056,7 +2056,7 @@ t_panel() {
 		return
 	fi
 	cat >"$T/ui.txt" <<-EOF
-		click New Mac
+		click New Mac…
 		wait 100
 		click An empty Mac
 		wait 100
@@ -2065,12 +2065,12 @@ t_panel() {
 		type Letters
 		wait 100
 		key Enter
-		click Add a floppy
+		click Add a floppy…
 		wait 100
 		click New empty floppy
 		wait 100
 		expect Floppy.img
-		click Add a SCSI device
+		click Add a SCSI device…
 		wait 100
 		click CD-ROM drive
 		wait 100
@@ -2078,7 +2078,7 @@ t_panel() {
 		click Create
 		wait 300
 		expect Letters
-		click Manage
+		click Manage…
 		wait 100
 		click Mac
 		wait 100
@@ -2088,7 +2088,7 @@ t_panel() {
 		absent SCSI 3
 		click Save
 		wait 300
-		click New Mac
+		click New Mac…
 		wait 100
 		click An empty Mac
 		wait 100
@@ -2120,7 +2120,7 @@ t_panel_mouse() {
 	fi
 	cat >"$T/ui.txt" <<-EOF
 		pointer
-		click Manage
+		click Manage…
 		wait 200
 		click Monitor
 		wait 200
@@ -2135,7 +2135,7 @@ t_panel_mouse() {
 		click Use this size
 		wait 200
 		absent Use this size
-		click Add a SCSI device
+		click Add a SCSI device…
 		wait 200
 		click New empty hard disk…
 		wait 200
@@ -2239,7 +2239,7 @@ t_panel_running() {
 		wait 1000
 		action panel
 		wait 300
-		click Add a floppy
+		click Add a floppy…
 		wait 100
 		click New empty floppy
 		wait 100
@@ -2279,7 +2279,7 @@ t_panel_start() {
 		macs $T/mac.txt
 		click A
 		wait 100
-		click Manage
+		click Manage…
 		wait 100
 		click Keep system.hfs
 		wait 100
@@ -2287,7 +2287,7 @@ t_panel_start() {
 		wait 100
 		key Escape
 		wait 100
-		click Add a SCSI device
+		click Add a SCSI device…
 		wait 100
 		click New empty hard disk…
 		wait 100

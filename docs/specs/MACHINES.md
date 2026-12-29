@@ -112,6 +112,8 @@ starts it, but stays, to change it again after a try.
 - **Dropping an image** on the Mac puts it in a drive, and on a SCSI ID, makes it a device there. We look inside the
   image to know what it can be.
 - **Removing a disk** never deletes its file.
+- **"…" ends the name of a button that opens something,** a panel, a popup or a box, before anything is done, as on the
+  original Mac. A button that acts at once has none.
 - **Edit the file** opens `machine.json` in a text editor.
 
 ### Disks and SCSI

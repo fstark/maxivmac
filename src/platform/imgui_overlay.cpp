@@ -162,7 +162,7 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 	float btn2W = (avail - sp) * 0.5f;
 
 	/* Row 1: Insert Disk | Screenshot */
-	if (ImGui::Button("Insert Disk (I)", ImVec2(btn2W, btnH)))
+	if (ImGui::Button("Insert Disk... (I)", ImVec2(btn2W, btnH)))
 		backend->executeAction(UIAction::InsertDisk);
 	if (!hoverHelp_ && ImGui::IsItemHovered())
 		hoverHelp_ = "Load a disk image into the emulated Mac. The volume appears on the Finder desktop, just as if you inserted a real floppy or mounted a hard disk.";

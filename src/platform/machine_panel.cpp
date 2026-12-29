@@ -119,7 +119,7 @@ void MachinePanel::drawTop(Ui &ui, SDL_Window *window, Result &result)
 		};
 		if (link(kRevealLabel) && !isScript) RevealFile(path);
 		if (link("Edit the file") && !isScript) OpenInTextEditor(MachineJsonPath(path));
-		if (!isBusy && link("Delete")) result = Result::Delete;
+		if (!isBusy && link("Delete…")) result = Result::Delete;
 	}
 	const char *const state = isOn_			? "It is on. New floppies and the speed count at once, the rest when you start it again."
 							  : isRunning_	? "It is on. What you save counts when you start it again."
@@ -236,8 +236,8 @@ void MachinePanel::drawDrives(Ui &ui)
 	if (count >= MachineEdit::kMostDrives) return;
 	const Rect add = driveRect(count);
 	ui.dashes(add, 6, kDashes);
-	ui.text(add.x, add.y + (add.h - ui.lineHeight(Font::Body)) / 2, "Add a floppy", Font::Body, kInk, add.w, Align::Center);
-	thing(ui, "Add a floppy", add, 6, "add floppy");
+	ui.text(add.x, add.y + (add.h - ui.lineHeight(Font::Body)) / 2, "Add a floppy…", Font::Body, kInk, add.w, Align::Center);
+	thing(ui, "Add a floppy…", add, 6, "add floppy");
 }
 
 void MachinePanel::drawDrive(Ui &ui, size_t index, const Rect &rect)
@@ -275,8 +275,8 @@ void MachinePanel::drawScsi(Ui &ui)
 		if (!edit_.hasScsi()) return;
 		const Rect add{kScsiX, kScsiY, kScsiWidth, kDeviceHeight};
 		ui.dashes(add, 6, kDashes);
-		ui.text(add.x, add.y + 19, "Add a SCSI device", Font::Body, kInk, add.w, Align::Center);
-		thing(ui, "Add a SCSI device", add, 6, "add device", MachineEdit::kDiskId);
+		ui.text(add.x, add.y + 19, "Add a SCSI device…", Font::Body, kInk, add.w, Align::Center);
+		thing(ui, "Add a SCSI device…", add, 6, "add device", MachineEdit::kDiskId);
 		return;
 	}
 	ui.text(kScsiX, 96, "SCSI", Font::BodyBold, kInk, kScsiWidth, Align::Right);
@@ -292,7 +292,7 @@ void MachinePanel::drawScsi(Ui &ui)
 		ui.text(rect.x + 13, rect.y + 6, std::to_string(id), Font::BodyBold, kInk);
 		const std::string name = "SCSI " + std::to_string(id);
 		if (thing(ui, name.c_str(), rect, 6, "add device", id).isOver)
-			ui.text(rect.x + 40, rect.y + 6, "Add a device", Font::Body, kInk);
+			ui.text(rect.x + 40, rect.y + 6, "Add a device…", Font::Body, kInk);
 	}
 }
 
