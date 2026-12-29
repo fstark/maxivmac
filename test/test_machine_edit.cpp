@@ -98,6 +98,13 @@ TEST_CASE("machine edit: a model without SCSI")
 	CHECK(edit.network() == NetworkChoice::Off);
 }
 
+TEST_CASE("machine edit: the models that are offered")
+{
+	CHECK(OfferedModels().size() == 8);
+	for (const MacModel model : {MacModel::Twig43, MacModel::Twiggy, MacModel::Kanji, MacModel::PB100})
+		CHECK_FALSE(std::ranges::contains(OfferedModels(), model));
+}
+
 TEST_CASE("machine edit: every choice of memory is one that a file can have")
 {
 	for (const MacModel model : OfferedModels())

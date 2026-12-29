@@ -25,8 +25,7 @@ using storage::ImageKind;
 std::span<const MacModel> OfferedModels()
 {
 	using enum MacModel;
-	static constexpr std::array kModels = {Mac128K, Mac512Ke, Plus, SE, SEFDHD, Classic,
-										   II, IIFDHD, Kanji, Twiggy, Twig43};
+	static constexpr std::array kModels = {Mac128K, Mac512Ke, Plus, SE, SEFDHD, Classic, II, IIFDHD};
 	return kModels;
 }
 

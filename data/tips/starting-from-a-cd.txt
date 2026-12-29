@@ -1,5 +1,6 @@
 title: Some old CDs only start from an old drive
 roms: MacPlus MacPlusKanji MacSE SEFDHD Classic MacII MacIIFDHD
+roms-ok: Twig43 Twiggy Mac128K Mac512Ke PB100
 when: cd-drive
 
 Some CDs from before 1995 can't start this Mac from a later CD-ROM drive: the Mac ejects the disc,
@@ -11,4 +12,4 @@ AppleCD SC.
 The cause is a bug in the ROM of these Macs, that Apple's software for later drives runs into. CDs
 from 1995 on avoid it.
 
-In maxivmac, the bug is there too, but the drive is an AppleCD SC. You have nothing to do.
+In maxivmac, the bug is emulated too, but the drive is an AppleCD SC. You have nothing to do.

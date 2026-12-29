@@ -26,9 +26,11 @@ struct Tip
 
 	std::string title, text; // each paragraph is one line, with an empty line between them
 	std::vector<MacModel> models; // whose ROM is concerned
+	std::vector<MacModel> modelsWithout; // that we checked, and that don't have it
 	std::vector<Condition> conditions; // all of them
 
 	bool appliesTo(const MacFileEntry &entry) const;
+	bool isChecked(MacModel model) const; // one way or the other
 };
 
 // Or what is wrong in it

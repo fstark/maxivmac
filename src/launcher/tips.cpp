@@ -48,6 +48,11 @@ bool Tip::appliesTo(const MacFileEntry &entry) const
 		   std::ranges::all_of(conditions, [&](Condition condition) { return IsTrue(condition, entry); });
 }
 
+bool Tip::isChecked(MacModel model) const
+{
+	return std::ranges::contains(models, model) || std::ranges::contains(modelsWithout, model);
+}
+
 /* ── Reading ──────────────────────────────────────────── */
 
 static std::optional<Tip::Condition> ConditionNamed(std::string_view name)
@@ -77,14 +82,15 @@ static std::string ReadHeader(const std::string &line, Tip &tip)
 		std::getline(words >> std::ws, tip.title);
 		return {};
 	}
-	if (key != "roms" && key != "when") return "unknown key '" + key + "'";
+	if (key != "roms" && key != "roms-ok" && key != "when") return "unknown key '" + key + "'";
 	for (std::string word; words >> word;)
 	{
-		if (key == "roms")
+		if (key != "when")
 		{
 			MacModel model;
 			if (!ParseModelName(word, model)) return "unknown ROM '" + word + "'";
-			tip.models.push_back(model);
+			if (tip.isChecked(model)) return "'" + word + "' is there twice";
+			(key == "roms" ? tip.models : tip.modelsWithout).push_back(model);
 			continue;
 		}
 		const auto condition = ConditionNamed(word);

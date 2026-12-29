@@ -2,6 +2,7 @@
 	test_tips.cpp — what the user needs to know about a machine, and when
 */
 
+#include "core/model_defs.h"
 #include "launcher/tips.h"
 
 #include "doctest/doctest.h"
@@ -37,16 +38,20 @@ using Titles = std::set<std::string>;
 
 TEST_CASE("tips: a file")
 {
-	const auto tip = ParseTip("title: Hello: you\r\nroms: MacPlus macse\nwhen: hard-disk\n\n\none\ntwo\n\nthree\n");
+	const auto tip = ParseTip("title: Hello: you\r\nroms: MacPlus macse\nroms-ok: MacII\nwhen: hard-disk\n\n\none\ntwo\n\nthree\n");
 	REQUIRE(tip.has_value());
 	CHECK(tip->title == "Hello: you");
 	CHECK(tip->text == "one two\n\nthree");
 	CHECK(tip->models == std::vector{MacModel::Plus, MacModel::SE});
+	CHECK(tip->modelsWithout == std::vector{MacModel::II});
+	CHECK(tip->isChecked(MacModel::II));
+	CHECK_FALSE(tip->isChecked(MacModel::Classic));
 	CHECK(tip->conditions == std::vector{Tip::Condition::HardDisk});
 
 	CHECK(ParseTip("title: T\nroms: MacPlus Mac9000\n\ntext").error().contains("Mac9000"));
 	CHECK(ParseTip("title: T\nroms: MacPlus\nwhen: raining\n\ntext").error().contains("raining"));
 	CHECK(ParseTip("title: T\nmodels: MacPlus\n\ntext").error().contains("models"));
+	CHECK(ParseTip("title: T\nroms: MacPlus\nroms-ok: MacPlus\n\ntext").error().contains("twice"));
 	CHECK(ParseTip("title: T\n\ntext").error() == "no ROM");
 	CHECK(ParseTip("title: T\nroms: MacPlus\n").error() == "no text");
 	CHECK(ParseTip("").error() == "no title");
@@ -58,6 +63,19 @@ TEST_CASE("tips: all those of data/tips can be read")
 	CHECK(files > 0);
 	CHECK(LoadTips("data/tips").size() == static_cast<size_t>(files));
 	CHECK(LoadTips("data/nothing-here").empty());
+}
+
+/* A new ROM makes this fail: check it for each tip, and add it to "roms" or "roms-ok", or here if
+   that can't be done yet */
+TEST_CASE("tips: the ROMs that nobody checked")
+{
+	std::set<std::string> unchecked;
+	for (const Tip &tip : LoadTips("data/tips"))
+		for (const ModelDef &def : kModelDefs)
+			if (!tip.isChecked(def.id)) unchecked.insert(std::string(def.name) + ": " + tip.title);
+	/* It never starts */
+	CHECK(unchecked == std::set<std::string>{"PB100: Several SCSI disks can crash a Plus",
+											 "PB100: Your Mac waits for its internal hard disk"});
 }
 
 TEST_CASE("tips: the wait for a hard disk at ID 0")
