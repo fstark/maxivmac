@@ -101,7 +101,7 @@ Always visible in the upper part of the panel.
 | Zoom | Z | Snap to largest Pixel Perfect multiple, centered |
 | Pause, 1× 2× 4× 8× 16× 32× Max | 0, 1–6, 9, ← / → | Speed presets; the current one is highlighted. Max uses as much host time as it can without slowing the display |
 | Screenshot | S | Capture guest screen as PNG to the host clipboard (Shift+S: save to a file). Its ▾ menu also offers **Use as launcher icon** (only for a machine started from a `.mac` file) and **Remove launcher icon**; see [machine_icons](../machine_icons/README.md#screen-contents) |
-| Reboot | R | Restart the emulated Mac. Disks stay in their drives |
+| Reboot | R | Flush the disks of the Mac, then restart it. They stay in their drives |
 | Power Off | Q | Flush the disks of the Mac, then quit ([COW.md](COW.md)) |
 
 ### Manage this Mac

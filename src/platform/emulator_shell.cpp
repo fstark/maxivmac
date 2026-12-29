@@ -28,8 +28,8 @@
 #include "devices/video.h"
 #include "util/time_limit.h"
 
-#include <chrono>
 #include <filesystem>
+#include <utility>
 #include "devices/scc.h"
 #include "devices/serial_factory.h"
 #include "platform/sdl_sound.h"
@@ -484,10 +484,6 @@ void EmulatorShell::dispatchEvent(const PlatformEvent &evt)
 
 /* --- State machine --- */
 
-/* When the user quits: how long the Mac has to be ready to flush its disks, then to be done */
-static constexpr std::chrono::seconds kFlushWait{2};
-static constexpr std::chrono::seconds kFlushTime{15};
-
 void EmulatorShell::processSavedTasks()
 {
 	/* A disk that was dropped, chosen, put back after a restart, or can't be written */
@@ -498,27 +494,9 @@ void EmulatorShell::processSavedTasks()
 		backend_->showMessageBox("Problem with a disk", problems.c_str());
 	}
 
-	if (g_requestMacOff)
-	{
-		g_requestMacOff = false;
-		/* The second time, the user doesn't want to wait */
-		if (isFlushing_ || !guest::RequestFlush()) g_forceMacOff = true;
-		isFlushing_ = true;
-		flushStart_ = std::chrono::steady_clock::now();
-	}
-	else if (isFlushing_)
-	{
-		const guest::FlushState state = guest::GetFlushState();
-		const auto limit = state == guest::FlushState::Waiting ? kFlushWait : kFlushTime;
-		if (state == guest::FlushState::Done)
-			g_forceMacOff = true;
-		else if (std::chrono::steady_clock::now() - flushStart_ > limit)
-		{
-			fprintf(stderr, "Warning: the Mac doesn't answer, so its disks may miss the end of "
-							"the files that were open.\n");
-			g_forceMacOff = true;
-		}
-	}
+	if (std::exchange(g_requestMacOff, false)) guest::FlushThen([] { g_forceMacOff = true; });
+	if (std::exchange(g_requestMacReset, false)) guest::FlushThen([] { g_wantMacReset = true; });
+	guest::PollFlush();
 
 	if (g_forceMacOff)
 	{
@@ -539,7 +517,7 @@ void EmulatorShell::processSavedTasks()
 	}
 
 	const bool stopsBehind = !g_runInBackground && !isPanelInFront_;
-	const bool stops = !isFlushing_ && (g_speedStopped || (backgroundFlag_ && stopsBehind));
+	const bool stops = !guest::IsFlushing() && (g_speedStopped || (backgroundFlag_ && stopsBehind));
 	if (curSpeedStopped_ != stops)
 	{
 		curSpeedStopped_ = !curSpeedStopped_;

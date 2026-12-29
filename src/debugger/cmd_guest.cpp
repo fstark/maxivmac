@@ -24,6 +24,7 @@ void CmdLaunch(Debugger &dbg, const std::vector<Token> &args);
 void CmdExitToShell(Debugger &dbg, const std::vector<Token> &args);
 void CmdShutdown(Debugger &dbg, const std::vector<Token> &args);
 void CmdReset(Debugger &dbg, const std::vector<Token> &args);
+void CmdReboot(Debugger &dbg, const std::vector<Token> &args);
 void CmdScreen(Debugger &dbg, const std::vector<Token> &args);
 void CmdMenu(Debugger &dbg, const std::vector<Token> &args);
 void CmdClick(Debugger &dbg, const std::vector<Token> &args);
@@ -90,8 +91,11 @@ static CmdEntry s_guestCmds[] = {
 	{"shutdown", "", CmdShutdown, "Shut down guest via INIT",
 	 "guest shutdown\n  Queue a shutdown command for the SharedDrive INIT.\n", "Guest"},
 	{"reset", "", CmdReset, "Restart the emulated Mac",
-	 "guest reset\n  Restart at once, like the overlay's Reboot.  Disks stay in, but the guest\n"
-	 "  can't save anything first: shut down in the guest to keep its disks clean.\n",
+	 "guest reset\n  Restart at once, even a Mac that is frozen.  Disks stay in, but the guest\n"
+	 "  can't save anything first: a power cut.  See 'guest reboot'.\n",
+	 "Guest"},
+	{"reboot", "", CmdReboot, "Restart the emulated Mac, as the user does",
+	 "guest reboot\n  The guest flushes its disks, then restarts, like the overlay's Reboot.\n",
 	 "Guest"},
 	{"screen", "", CmdScreen, "List what is on the screen",
 	 "guest screen\n  List the applications, menus, windows, buttons and text on the screen, with\n"

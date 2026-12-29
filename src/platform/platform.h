@@ -149,6 +149,8 @@ extern void Screen_OutputFrame(uint8_t *screencurrentbuff);
 extern void DoneWithDrawingForTick();
 
 extern bool g_requestMacOff;
+/* The same as a reset, once the Mac has flushed its disks */
+extern bool g_requestMacReset;
 extern bool g_forceMacOff;
 
 extern bool g_wantMacInterrupt;

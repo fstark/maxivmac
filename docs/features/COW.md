@@ -81,7 +81,7 @@ for the first time, or after one was added, the copy grows, and so does the Syst
 
 Seen with `extras/disks/6.0.8.hfs`, on a Plus and a Mac II. All the blocks that the Mac wrote were in the image.
 
-**So closing the window isn't pulling the plug.** The emulator first calls `FlushVol` in the Mac, for each volume in a drive
+**So closing the window isn't pulling the plug,** nor is Reboot. The emulator first calls `FlushVol` in the Mac, for each volume in a drive
 (`src/guest/flush_volumes.h`). Nothing is installed in the Mac for this.
 
 - It waits for an application to call `GetNextEvent` or `WaitNextEvent`, with the File Manager idle. The processor then runs
@@ -89,11 +89,11 @@ Seen with `extras/disks/6.0.8.hfs`, on a Plus and a Mac II. All the blocks that 
   back, and sees nothing.
 - It copies the numbers of the volumes from the list of the Mac (`VCBQHdr`) before the first call. The list is empty after Shut
   Down, so a Plus that waits to be switched off quits at once.
-- A Mac that is frozen, or shows a bomb, doesn't ask for events. The emulator quits after 2 seconds, without touching its disks:
-  its memory can't be trusted. Closing the window a second time doesn't wait.
+- A Mac that is frozen, or shows a bomb, doesn't ask for events. The emulator goes on after 2 seconds, without touching its disks:
+  its memory can't be trusted. Asking a second time doesn't wait.
 - A document that wasn't saved is lost, as before.
 
-It doesn't happen with Reboot, a signal, `exit` in a script, or a crash of the Mac.
+It doesn't happen with a signal, `exit` or `guest reset` in a script, or a crash of the Mac.
 
 **Restart:** a Mac ejects all its disks to restart, and `PutBackEjectedDisks()`
 puts the hard disks back. An eject alone therefore can't mean "discard".

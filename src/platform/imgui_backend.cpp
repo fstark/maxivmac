@@ -933,7 +933,7 @@ void ImGuiBackend::executeAction(UIAction action)
 			mountToolDisk();
 			break;
 		case UIAction::Reboot:
-			g_wantMacReset = true;
+			g_requestMacReset = true;
 			overlayMode_ = OverlayMode::Hidden;
 			break;
 		case UIAction::PowerOff:

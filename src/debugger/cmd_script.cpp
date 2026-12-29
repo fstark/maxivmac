@@ -593,6 +593,11 @@ void CmdClose(Debugger &dbg, const std::vector<Token> &)
 	CmdContinue(dbg, {}); // the Mac has something to do first
 }
 
+void CmdReboot(Debugger &, const std::vector<Token> &)
+{
+	g_requestMacReset = true;
+}
+
 void CmdReset(Debugger &, const std::vector<Token> &)
 {
 	g_wantMacReset = true;

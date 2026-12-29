@@ -1803,6 +1803,18 @@ t_power_cut() {
 }
 run power_cut t_power_cut
 
+# Reboot flushes the disks too.  "guest reset" doesn't: the Mac never gets back to the Finder.
+t_reboot() {
+	begin "$1" close_window
+	command=$2 code=$3
+	sed "s/^close\$/guest $command\nwait for 5s\nwait text \"Special\" 60s\nexit 0/" "$T/close_window.dbg" >"$T/restart.dbg"
+	emu MacPlus restart --diag=extfs
+	expect_rc "$code"
+	end
+}
+run reboot t_reboot reboot reboot 0
+run reset_cuts t_reboot reset_cuts reset 4
+
 # After Shut Down, a Plus waits for the user to switch it off: there is nothing to flush
 t_close_after_shutdown() {
 	begin close_after_shutdown close_window

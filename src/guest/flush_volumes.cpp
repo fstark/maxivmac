@@ -5,6 +5,9 @@
 #include "guest/guest_mem.h"
 
 #include <array>
+#include <chrono>
+#include <cstdio>
+#include <utility>
 #include <vector>
 
 extern void put_vm_word(uint32_t addr, uint16_t w);
@@ -45,6 +48,13 @@ constexpr uint32_t kParamSize = 80;
 constexpr uint32_t kCodeSize = 4;
 
 constexpr int kA0 = 8, kA7 = 15;
+
+/* How long the Mac has to be ready, then to be done */
+constexpr std::chrono::seconds kWaitLimit{2};
+constexpr std::chrono::seconds kFlushLimit{15};
+
+std::function<void()> s_action; // once flushed
+std::chrono::steady_clock::time_point s_start;
 
 FlushState s_state = FlushState::None;
 std::vector<int16_t> s_volumes; // still to flush
@@ -123,6 +133,39 @@ bool RequestFlush()
 FlushState GetFlushState()
 {
 	return s_state;
+}
+
+static void EndFlush()
+{
+	g_isFlushWanted = false;
+	s_state = FlushState::None;
+	if (const auto action = std::exchange(s_action, nullptr)) action();
+}
+
+void FlushThen(std::function<void()> action)
+{
+	const bool isImpatient = IsFlushing();
+	s_action = std::move(action);
+	s_start = std::chrono::steady_clock::now();
+	if (isImpatient || !RequestFlush()) EndFlush();
+}
+
+bool IsFlushing()
+{
+	return s_action != nullptr;
+}
+
+void PollFlush()
+{
+	if (!IsFlushing()) return;
+	const auto limit = s_state == FlushState::Waiting ? kWaitLimit : kFlushLimit;
+	if (s_state != FlushState::Done)
+	{
+		if (std::chrono::steady_clock::now() - s_start <= limit) return;
+		fprintf(stderr, "Warning: the Mac doesn't answer, so its disks may miss the end of the "
+						"files that were open.\n");
+	}
+	EndFlush();
 }
 
 std::optional<uint32_t> FlushOnTrap(uint16_t trap, uint32_t pc)

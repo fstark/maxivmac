@@ -11,7 +11,6 @@
 
 #include "platform/platform_backend.h"
 #include "platform/display_state.h"
-#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -127,8 +126,6 @@ private:
 	bool isPanelInFront_ = false;
 	bool trueBackgroundFlag_ = false;
 	bool curSpeedStopped_ = true;
-	bool isFlushing_ = false; // the user quits, and the Mac flushes its disks
-	std::chrono::steady_clock::time_point flushStart_;
 
 	/* --- Cursor state --- */
 	bool haveCursorHidden_ = false;

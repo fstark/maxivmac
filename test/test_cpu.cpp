@@ -2406,3 +2406,33 @@ TEST_CASE("flush: not with a list of volumes that makes no sense")
 	m.long_(kVolumeList, 0x7000); /* no volume there */
 	CHECK_FALSE(guest::RequestFlush());
 }
+
+TEST_CASE("flush: then quit or restart")
+{
+	BareMachine m(false);
+	int done = 0;
+	const auto action = [&] { done++; };
+
+	quitWith(m, {});
+	guest::FlushThen(action); /* nothing is mounted */
+	CHECK(done == 1);
+	CHECK_FALSE(guest::IsFlushing());
+
+	quitWith(m, {{1, 0, 0xFFFF}});
+	guest::FlushThen(action);
+	guest::PollFlush();
+	CHECK(done == 1);
+	quitWith(m, {{1, 0, 0xFFFF}});
+	CHECK(done == 1); /* not in the middle of an instruction */
+	guest::PollFlush();
+	CHECK(done == 2);
+	guest::PollFlush();
+	CHECK(done == 2);
+
+	guest::FlushThen(action); /* the Mac doesn't answer, and the user asks again */
+	CHECK(done == 2);
+	guest::FlushThen(action);
+	CHECK(done == 3);
+	CHECK_FALSE(guest::g_isFlushWanted);
+	CHECK_FALSE(guest::IsFlushing());
+}
