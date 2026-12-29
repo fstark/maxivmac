@@ -1895,7 +1895,7 @@ run address_error_bomb-MacPlus t_address_error address_error_bomb MacPlus 0 'tex
 run address_error_bomb-MacSE t_address_error address_error_bomb MacSE 0 'text match "address error"'
 run address_error_none-MacII t_address_error address_error_none MacII 0 'FFFFFC04'
 run address_error_stop t_address_error address_error_stop MacPlus 1 \
-	'by .*: 3038  MOVE.W (1001), D0'
+	'by .*: 3038  MOVE.W [$]1001, D0'
 run address_error_halt t_address_error address_error_halt MacPlus 1 'the CPU halted: double fault'
 
 # ── Recording and tracing ──────────────────────────────────────────────
