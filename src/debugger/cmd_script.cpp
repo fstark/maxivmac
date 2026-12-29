@@ -585,6 +585,14 @@ void CmdShutdown(Debugger &, const std::vector<Token> &)
 	ExtFS_QueueGuestCmd(3);
 }
 
+void CmdContinue(Debugger &dbg, const std::vector<Token> &args);
+
+void CmdClose(Debugger &dbg, const std::vector<Token> &)
+{
+	g_requestMacOff = true;
+	CmdContinue(dbg, {}); // the Mac has something to do first
+}
+
 void CmdReset(Debugger &, const std::vector<Token> &)
 {
 	g_wantMacReset = true;
@@ -594,7 +602,8 @@ void CmdReset(Debugger &, const std::vector<Token> &)
 
 static void PushMousePos(ScaledCycleCount t, int h, int v)
 {
-	EventQ_Push({t, EvtQElKind::MousePos, {.pos = {static_cast<int16_t>(h), static_cast<int16_t>(v)}}});
+	EventQ_Push(
+		{t, EvtQElKind::MousePos, {.pos = {static_cast<int16_t>(h), static_cast<int16_t>(v)}}});
 }
 
 static void PushMouseButton(ScaledCycleCount t, bool down)

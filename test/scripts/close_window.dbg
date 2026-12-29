@@ -1,0 +1,8 @@
+# Opens the Control Panel of System 6 for the first time, which makes the System file longer
+# but leaves the new length in memory.  Then the user closes the window.
+set default-timeout 200s
+wait text "Special"
+wait for 20s
+guest drag 20 10 50 124
+wait for 60s
+close

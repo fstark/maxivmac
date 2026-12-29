@@ -566,6 +566,16 @@ The script must wait for shutdown to complete:
   safely" — use `wait text` to detect it.
 - Mac II: powers off — use `wait off`.
 
+### close
+
+```
+close
+```
+
+Close the window, as the user does: the Mac flushes its disks, then the emulator quits with the
+code 0.  Use it as the last command.  `exit` is a power cut instead: the end of a file that is
+still open may be missing on the disk (see [COW.md](COW.md)).
+
 ### fail
 
 ```

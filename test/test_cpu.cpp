@@ -12,9 +12,11 @@
 #include "cpu/disasm.h"
 #include "cpu/m68k.h"
 #include "debugger/debugger.h"
+#include "guest/flush_volumes.h"
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -58,6 +60,7 @@ bool MemAccessNtfy(ATTEntryPtr)
 }
 
 void dbglog_writeln(char *) {}
+void dbg_printf(const char *, ...) {}
 void dbglog_writeHex(uint32_t) {}
 void dbglog_writeCStr(char *) {}
 void dbglog_writeReturn() {}
@@ -99,7 +102,14 @@ public:
 		att_.usebase = ram_;
 
 		MINEM68K_Init(&ipl_, &config_);
+		clear();
+		SetHeadATTel(&att_);
+	}
 
+	/* The memory as it was at the start.  A new machine takes much longer. */
+	void clear()
+	{
+		std::memset(ram_, 0, sizeof(ram_));
 		long_(0, 0x2000);
 		long_(4, kCode);
 		for (uint32_t v = 2; v < 256; v++)
@@ -107,7 +117,6 @@ public:
 			long_(v * 4, kHandlers + v * 2);
 			word_(kHandlers + v * 2, 0x60FE);
 		}
-		SetHeadATTel(&att_);
 	}
 
 	void word_(uint32_t addr, uint16_t w)
@@ -2282,6 +2291,7 @@ TEST_CASE("disassembler: every index is as long as for the processor")
 
 TEST_CASE("disassembler: every instruction is as long as for the processor")
 {
+	BareMachine m(true);
 	std::string wrong;
 	int compared = 0;
 	for (uint32_t opcode = 0; opcode < 0xF000; opcode++)
@@ -2290,7 +2300,7 @@ TEST_CASE("disassembler: every instruction is as long as for the processor")
 		if (opcode >= 0x06C0 && opcode < 0x0700) continue; /* CALLM: not in our processor */
 		if (opcode >= 0x4E80 && opcode < 0x4F00) continue; /* JSR and JMP: they go elsewhere */
 
-		BareMachine m(true);
+		m.clear();
 		m.begin().op({static_cast<uint16_t>(opcode), 0x0010, 0x0020, 0x0030, 0x0040, 0x0050});
 		uint32_t pc = kCode;
 		const std::string text = Disassemble(pc);
@@ -2308,4 +2318,91 @@ TEST_CASE("disassembler: every instruction is as long as for the processor")
 	}
 	CHECK(wrong == "");
 	CHECK(compared > 30000);
+}
+
+/* ── Flushing the disks before quitting ───────────────── */
+
+namespace
+{
+
+constexpr uint32_t kVolumeList = 0x5000;
+constexpr uint32_t kFlushed = 0x6000; /* the volumes that FlushVol got, then its caller's stack */
+
+/* An application that asks for an event, with these volumes: {drive, file system, number} */
+Result quitWith(BareMachine &m, std::initializer_list<std::array<uint16_t, 3>> volumes,
+				bool isBusy = false)
+{
+	m.begin();
+	m.long_(0x356 + 2, volumes.size() == 0 ? 0 : kVolumeList);
+	uint32_t vcb = kVolumeList;
+	size_t left = volumes.size();
+	for (const auto &[drive, fileSystem, number] : volumes)
+	{
+		m.long_(vcb, --left == 0 ? 0 : vcb + 0x100);
+		m.word_(vcb + 8, 0x4244);
+		m.word_(vcb + 72, drive);
+		m.word_(vcb + 76, fileSystem);
+		m.word_(vcb + 78, number);
+		vcb += 0x100;
+	}
+	m.word_(0x360, isBusy ? 1 : 0); /* the queue of the File Manager, over our vectors */
+	m.long_(0x362, 0);
+
+	/* Any trap: add 1 to D7, and for FlushVol, write its volume at (A6)+.  Then go on after it. */
+	m.handler(10, {0x5287,					 /* ADDQ.L #1,D7 */
+				   0x226F, 0x0002,			 /* MOVEA.L 2(A7),A1 */
+				   0x0C51, 0xA013,			 /* CMPI.W #$A013,(A1) */
+				   0x6604,					 /* BNE.S *+6 */
+				   0x3CE8, 0x0016,			 /* MOVE.W 22(A0),(A6)+ */
+				   0x54AF, 0x0002, 0x4E73}); /* ADDQ.L #2,2(A7) ; RTE */
+	return m.setA(0, 0x1234).setA(6, kFlushed).setD(3, 0x5678).setD(7, 0).op({0xA970}).run();
+}
+
+} // namespace
+
+TEST_CASE("flush: FlushVol for each volume in a drive, then the application goes on")
+{
+	BareMachine m(false);
+	/* The second one was ejected, the third is a shared folder */
+	quitWith(m, {});
+	CHECK_FALSE(guest::RequestFlush());
+
+	quitWith(m, {{1, 0, 0xFFFF}, {0, 0, 0xFFFE}, {9, 0x4D56, 0xFFFD}, {2, 0, 0xFFFC}});
+	REQUIRE(guest::RequestFlush());
+	CHECK(guest::GetFlushState() == guest::FlushState::Waiting);
+
+	const Result r =
+		quitWith(m, {{1, 0, 0xFFFF}, {0, 0, 0xFFFE}, {9, 0x4D56, 0xFFFD}, {2, 0, 0xFFFC}});
+	CHECK(guest::GetFlushState() == guest::FlushState::Done);
+	CHECK(r.exception == 0);
+	CHECK(r.d[7] == 1); /* the event that it asked for: it sees nothing of the others */
+	CHECK(r.a[6] == kFlushed);
+	CHECK(m.wordAt(kFlushed) == 0xFFFC);
+	CHECK(m.wordAt(kFlushed + 2) == 0xFFFF);
+	CHECK(r.a[0] == 0x1234);
+	CHECK(r.d[3] == 0x5678);
+	CHECK(r.a[7] == 0x2000);
+	CHECK_FALSE(guest::g_isFlushWanted);
+}
+
+TEST_CASE("flush: not in the middle of a call to the File Manager")
+{
+	BareMachine m(false);
+	quitWith(m, {{1, 0, 0xFFFF}});
+	REQUIRE(guest::RequestFlush());
+	CHECK(quitWith(m, {{1, 0, 0xFFFF}}, true).d[7] == 1);
+	CHECK(guest::GetFlushState() == guest::FlushState::Waiting);
+
+	CHECK(quitWith(m, {{1, 0, 0xFFFF}}).d[7] == 1);
+	CHECK(guest::GetFlushState() == guest::FlushState::Done);
+}
+
+TEST_CASE("flush: not with a list of volumes that makes no sense")
+{
+	BareMachine m(false);
+	quitWith(m, {{1, 0, 0xFFFF}});
+	m.long_(kVolumeList, kVolumeList); /* a loop */
+	CHECK_FALSE(guest::RequestFlush());
+	m.long_(kVolumeList, 0x7000); /* no volume there */
+	CHECK_FALSE(guest::RequestFlush());
 }

@@ -125,8 +125,8 @@ Launch without arguments unless stated otherwise.
 | H5  | Speed buttons 1×…∞. | Emulation speed changes; selected button highlighted. |
 | H6  | Screenshot. | Guest screen captured as PNG to clipboard. Paste in a host app to verify. |
 | H7  | Reboot. | Guest warm-restarts. |
-| H8  | Power Off. | Emulation terminates; app exits. |
-| H9  | Close window (title-bar ×). | App quits immediately; no dialog. |
+| H8  | Power Off. | The Mac flushes its disks, then the app exits. |
+| H9  | Close window (title-bar ×). | The same, with no visible delay and no dialog. After at most 2 seconds if the Mac is frozen. |
 | H10 | Interrupt. | NMI sent (if Programmer's Key handler installed, debugger appears). |
 | H11 | Filter toggle. | Nearest ↔ Linear. Visible difference on a scaled viewport. |
 | H12 | Stopped checkbox. | Emulation pauses. Uncheck → resumes. |

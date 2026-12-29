@@ -148,6 +148,7 @@ DisplayState &GetDisplayState();
 extern void Screen_OutputFrame(uint8_t *screencurrentbuff);
 extern void DoneWithDrawingForTick();
 
+extern bool g_requestMacOff;
 extern bool g_forceMacOff;
 
 extern bool g_wantMacInterrupt;

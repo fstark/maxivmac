@@ -1775,6 +1775,45 @@ t_scsi_shutdown() {
 }
 run scsi_shutdown with_scsi "$WORK/6.0.8.img" t_scsi_shutdown
 
+# The user closes the window: the Mac flushes its disks first, so the next start works.  The
+# Control Panel of System 6 doesn't do it right: see docs/features/COW.md.
+t_close_window() {
+	begin "close_window-$1" close_window
+	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
+	emu "$1" close_window --diag=extfs
+	expect_rc 0
+	expect_out 'FlushVol(-1) -> 0'
+	emu "$1" again
+	expect_rc 0
+	end
+}
+run close_window-MacPlus t_close_window MacPlus
+run close_window-MacII t_close_window MacII
+
+# The same as a power cut, or the test above proves nothing
+t_power_cut() {
+	begin power_cut close_window
+	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
+	sed 's/^close$/exit 0/' "$T/close_window.dbg" >"$T/cut.dbg"
+	emu MacPlus cut
+	expect_rc 0
+	emu MacPlus again
+	expect_rc 4 # it never gets there
+	end
+}
+run power_cut t_power_cut
+
+# After Shut Down, a Plus waits for the user to switch it off: there is nothing to flush
+t_close_after_shutdown() {
+	begin close_after_shutdown close_window
+	sed 's/^close$/guest menu "Special" "Shut Down"\nwait for 20s\nclose/' "$T/close_window.dbg" >"$T/shutdown.dbg"
+	emu MacPlus shutdown --diag=extfs
+	expect_rc 0
+	grep -E "FlushVol|doesn't answer" "$T/out.txt" && fail "it tried to flush"
+	end
+}
+run close_after_shutdown t_close_after_shutdown
+
 # --diag=scsi shows the commands
 t_scsi_diag() {
 	begin "$1" boot_wait
