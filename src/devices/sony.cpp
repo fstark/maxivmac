@@ -743,7 +743,7 @@ static constexpr int kDriveStatus = 8;
 static uint32_t sony_MinSonVarsSize()
 {
 	auto m = g_rig->config().model;
-	if (m == MacModel::Mac128K) return 0x000000FA;
+	if (m <= MacModel::Mac512K) return 0x000000FA;
 	return 0x00000310;
 }
 #define MIN_SON_VARS_SIZE sony_MinSonVarsSize()
@@ -797,9 +797,9 @@ static tMacErr Sony_Mount(uint32_t p)
 #endif
 
 		auto mdl = g_rig->config().model;
-		if ((L == 800) || (mdl > MacModel::Mac128K && L == 1600))
+		if ((L == 800) || (mdl > MacModel::Mac512K && L == 1600))
 		{
-			if (mdl <= MacModel::Mac128K)
+			if (mdl <= MacModel::Mac512K)
 			{
 				put_vm_byte(dvl + kTwoSideFmt, 0x00);
 				/* Drive i Single Format */
@@ -1039,7 +1039,7 @@ static tMacErr Sony_Control(uint32_t p)
 		dbglog_WriteNote("Sony : Control : kTrackCacheControl");
 #endif
 
-		if (g_rig->config().model <= MacModel::Mac128K)
+		if (g_rig->config().model <= MacModel::Mac512K)
 		{
 			result = tMacErr::controlErr;
 		}
@@ -1281,7 +1281,7 @@ static tMacErr Sony_OpenB(uint32_t p)
 	uint32_t SonyVars = get_vm_long(p + EXTN_DAT_PARAMS + 4);
 	/* uint32_t ParamBlk = get_vm_long(p + EXTN_DAT_PARAMS + 24); (unused) */
 	uint32_t DeviceCtl = 0;
-	if (g_rig->config().model > MacModel::Mac128K)
+	if (g_rig->config().model > MacModel::Mac512K)
 	{
 		DeviceCtl = get_vm_long(p + EXTN_DAT_PARAMS + 28);
 	}
@@ -1297,7 +1297,7 @@ static tMacErr Sony_OpenB(uint32_t p)
 	{
 		put_vm_byte(dvl + kDiskInPlace, 0x00); /* Drive i No Disk */
 		put_vm_byte(dvl + kInstalled, 0x01);   /* Drive i Installed */
-		if (g_rig->config().model <= MacModel::Mac128K)
+		if (g_rig->config().model <= MacModel::Mac512K)
 		{
 			put_vm_byte(dvl + kSides, 0x00);
 			/* Drive i Single Sided */
@@ -1318,13 +1318,13 @@ static tMacErr Sony_OpenB(uint32_t p)
 		/* use same drive for hard disk as used for sony floppies */
 	}
 
-	if (g_rig->config().model > MacModel::Mac128K)
+	if (g_rig->config().model > MacModel::Mac512K)
 	{
 		/* driver version in driver i/o queue header */
 		put_vm_byte(DeviceCtl + 7, 1);
 	}
 
-	if (g_rig->config().model <= MacModel::Mac128K)
+	if (g_rig->config().model <= MacModel::Mac512K)
 	{
 		/* init Drive Queue */
 		put_vm_word(0x308, 0);
@@ -1337,7 +1337,7 @@ static tMacErr Sony_OpenB(uint32_t p)
 	put_vm_word(p + EXTN_DAT_PARAMS + 14, NumDrives);
 	put_vm_word(p + EXTN_DAT_PARAMS + 16, 1);
 	put_vm_word(p + EXTN_DAT_PARAMS + 18, 0xFFFB);
-	if (g_rig->config().model <= MacModel::Mac128K)
+	if (g_rig->config().model <= MacModel::Mac512K)
 	{
 		put_vm_long(p + EXTN_DAT_PARAMS + 20, 0);
 	}

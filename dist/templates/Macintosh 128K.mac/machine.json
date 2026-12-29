@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The first Macintosh, of 1984, with System 1.1. It has a single floppy drive and no hard disk.",
+  "model": "128K",
+  "drives": [
+    { "image": "disks/1.1.dsk" }
+  ]
+}

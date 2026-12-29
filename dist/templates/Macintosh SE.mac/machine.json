@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The first compact Macintosh with an expansion slot, of 1987, with System 6.0.8.",
+  "model": "SE",
+  "drives": [
+    { "image": "disks/6.0.8.hfs" }
+  ]
+}

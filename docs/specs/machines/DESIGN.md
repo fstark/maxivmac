@@ -9,7 +9,7 @@ How [MACHINES.md](../MACHINES.md) is built. The spec says what the user gets, th
 | What | Where |
 |---|---|
 | The user's machines | `<UserDataDir>/macs/*.mac/` |
-| Templates | `<data>/templates/*.mac/`. In a development build, `bld/<preset>/templates`, made by CMake: the disks there are links to `extras/disks` |
+| Templates | `<data>/templates/*.mac/`. In a development build, `bld/<preset>/templates`, made by CMake: the disks there, shared by all, are links to `extras/disks` |
 | Development machines | `<data>/macs/*.mac`, plain files. Not installed |
 | What runs now | `<UserDataDir>/running/` |
 

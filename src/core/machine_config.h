@@ -34,10 +34,12 @@ struct VIAConfig
 	int interruptWire = -1; // WireID for interrupt request output
 };
 
-// Model IDs — same values as the existing #defines in machine.h.  0, 1 and 4 were removed models.
+// From the oldest to the newest of each family: the code compares them.  The golden files of the
+// tests have these numbers.
 enum class MacModel : int
 {
-	Mac128K = 2,
+	Mac128K = 1,
+	Mac512K = 2, // the last one with the first ROM, of 64 KB
 	Mac512Ke = 3,
 	Plus = 5,
 	SE = 6,

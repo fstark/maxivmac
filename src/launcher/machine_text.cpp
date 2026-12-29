@@ -5,7 +5,9 @@
 #include "launcher/machine_text.h"
 #include "core/model_defs.h"
 #include "storage/atomic_file.h"
+#include "storage/disk_copy.h"
 
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -19,6 +21,7 @@ std::string_view ModelTitle(MacModel model)
 	switch (model)
 	{
 		case MacModel::Mac128K: return "Macintosh 128K";
+		case MacModel::Mac512K: return "Macintosh 512K";
 		case MacModel::Mac512Ke: return "Macintosh 512Ke";
 		case MacModel::Plus: return "Macintosh Plus";
 		case MacModel::SE: return "Macintosh SE";
@@ -79,11 +82,23 @@ std::string CapacityText(uint64_t bytes)
 	return std::format("{:g} GB", std::round(megabytes / 1024 * 10) / 10);
 }
 
+/* The disk only: a Disk Copy image also has a header, and the tags of the sectors */
+static uint64_t DiskSize(const fs::path &path, uint64_t fileSize)
+{
+	if (fileSize % 512 == 0) return fileSize; // no header: this is asked for each frame
+	std::array<uint8_t, storage::DiskCopyImage::kDataOffset> start{};
+	std::ifstream in(path, std::ios::binary);
+	if (!in.read(reinterpret_cast<char *>(start.data()), start.size())) return fileSize;
+	const auto image = storage::FindDiskCopyImage(start, fileSize);
+	return image ? image->dataSize : fileSize;
+}
+
 std::string CapacityOf(const MacFileEntry &entry, const std::string &image)
 {
 	std::error_code ec;
-	const uintmax_t size = fs::file_size(ResolveMacPath(DataDir(), image, entry.folder), ec);
-	return ec ? std::string{} : CapacityText(size);
+	const fs::path path = ResolveMacPath(DataDir(), image, entry.folder);
+	const uintmax_t size = fs::file_size(path, ec);
+	return ec ? std::string{} : CapacityText(DiskSize(path, size));
 }
 
 std::string ShortPath(const std::string &path, const std::string &userFolder)

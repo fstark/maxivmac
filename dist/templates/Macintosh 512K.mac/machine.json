@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The first Macintosh with enough memory, of 1984, with System 2.0. It starts from a 400 KB floppy.",
+  "model": "512K",
+  "drives": [
+    { "image": "disks/2.0.dsk" }
+  ]
+}

@@ -326,7 +326,7 @@ static const uint8_t my_disk_icon[] = {
 static uint32_t getSonyDriverBase()
 {
 	auto m = g_rig->config().model;
-	if (m == MacModel::Mac128K) return 0x1690;
+	if (m <= MacModel::Mac512K) return 0x1690;
 	if (m <= MacModel::Plus) return 0x17D30;
 	if (m <= MacModel::Classic) return 0x34680;
 	return 0x2D72C; /* II */
@@ -424,7 +424,7 @@ bool ROMDevice::init()
 	/* skip the rom checksum */
 	{
 		auto m = g_rig->config().model;
-		if (m == MacModel::Mac128K)
+		if (m <= MacModel::Mac512K)
 		{
 			do_put_mem_word(0xE2 + g_rom, 0x6004);
 		}
@@ -445,7 +445,7 @@ bool ROMDevice::init()
 
 	{
 		auto m = g_rig->config().model;
-		if (m <= MacModel::Mac128K)
+		if (m <= MacModel::Mac512K)
 		{
 			/* nothing */
 		}

@@ -5,6 +5,8 @@
 #include "doctest/doctest.h"
 #include "launcher/machine_text.h"
 
+#include <filesystem>
+
 TEST_CASE("machine text: memory")
 {
 	CHECK(MemoryText(128) == "128 KB");
@@ -39,6 +41,12 @@ TEST_CASE("machine text: capacity")
 	CHECK(CapacityText(100ull << 20) == "100 MB");
 	CHECK(CapacityText(2ull << 30) == "2 GB");
 	CHECK(CapacityOf(MacFileEntry{}, "/no/such/disk.hfs").empty());
+	/* Disk Copy images: without the header and the tags */
+	if (std::filesystem::exists("extras/disks/1.1.dsk"))
+	{
+		CHECK(CapacityOf(MacFileEntry{}, "extras/disks/1.1.dsk") == "400 KB");
+		CHECK(CapacityOf(MacFileEntry{}, "extras/disks/3.2.dsk") == "800 KB");
+	}
 }
 
 TEST_CASE("machine text: short paths")

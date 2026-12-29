@@ -144,7 +144,7 @@ binary.  The binary resolves its own path at startup and looks for
 maxivmac              (binary)
 data/
 ├── roms/             ROM files (MacPlus.ROM, MacII.ROM, ...)
-├── templates/        The templates, each with its disk
+├── templates/        The templates, and the disks they share
 ├── system/           maxivmac internal assets (tool disk with INIT, etc.)
 └── debug/            Debugger .def files (traps.def, globals.def, ...)
 ```
@@ -181,9 +181,12 @@ A `.mac` file with zero disks is valid — the Mac boots to the
 
 ### Models
 
-All 9 `MacModel` values have Model definitions:
-Mac128K, Mac512Ke, Plus, SE, SEFDHD,
+All 10 `MacModel` values have Model definitions:
+Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD,
 Classic, PB100, II, IIFDHD.
+
+The 512K is the 128K with four times the memory, and the same ROM: `Mac128K.ROM` (`28BA4E50`). That ROM knows neither HFS
+nor 800 KB floppies, which is probably why our floppy of System 3.2 shows a sad Mac, `0F0064`. Systems 1.1 and 2.0 start.
 
 The II FDHD is the II after Apple's SuperDrive upgrade. Only its ROM differs
 here: `MacIIFDHD.ROM` (`97221136`), where the II has `MacII.ROM` (`9779D2C4`).
@@ -196,21 +199,31 @@ ran on the 68020 core, so it was a Mac II under another name. A real
 IIx needs 68030 emulation.
 
 Two ROMs are here for models to come, and nothing uses them yet: `MacLC.ROM` (`350EACF0`) and
-`Portable.ROM` (`96CA3846`). The original 512K needs none: its ROM is `Mac128K.ROM` (`28BA4E50`).
+`Portable.ROM` (`96CA3846`).
 
 ### Bundled Macintoshes
 
-Two templates ship with the binary:
+One template for each Mac ships with the binary, in the order of the launcher:
 
-| Template | Model | Disk | Notes |
-|------|-------|------|-------|
-| `System 6.mac` | Plus | `6.0.8.hfs` | Classic compact Mac |
-| `System 7.mac` | II | `7.1.hfs` | Color |
+| Template | Disk |
+|------|------|
+| `Macintosh 128K.mac` | `1.1.dsk` |
+| `Macintosh 512K.mac` | `2.0.dsk` |
+| `Macintosh 512Ke.mac` | `3.2.dsk` |
+| `Macintosh Plus.mac`, `SE`, `SE FDHD`, `Classic` | `6.0.8.hfs` |
+| `Macintosh II.mac`, `II FDHD` | `7.1.hfs` |
+
+**They share their disks,** as they never change. A template says `disks/7.1.hfs`, like any machine. If it doesn't have
+that file, maxivmac takes `templates/disks/7.1.hfs`. "Make it mine" and "Keep this Mac" copy it into the new machine. Only
+templates look there.
+
+To add one: a folder in `dist/templates`, with `machine.json` and `state.json`. A new disk goes in `extras/disks`, and its
+name in `CMakeLists.txt` and `.gitattributes`.
 
 ### Bundled Assets
 
-- 2 ROM files: `MacPlus.ROM`, `MacII.ROM`
-- 2 boot disk images with INIT pre-installed
+- The ROM files, in `data/roms/`
+- 5 startup disks, shared by the templates
 - 1 tool disk with INIT installer (in `data/system/`)
 - 1 `shared/` directory with default content
 - Debugger `.def` files (moved from current `assets/`)

@@ -254,9 +254,9 @@ set(MINIVMAC_SOURCES
 
 add_executable(maxivmac ${MINIVMAC_SOURCES})
 
-# The templates of the launcher, and the disk inside each, from extras/disks (also listed
+# The templates of the launcher, and the disks that they share, from extras/disks (also listed
 # in .gitattributes).  A development build finds them beside the executable.
-set(MAXIVMAC_TEMPLATE_DISKS "System 6|6.0.8.hfs" "System 7|7.1.hfs")
+set(MAXIVMAC_TEMPLATE_DISKS 1.1.dsk 2.0.dsk 3.2.dsk 6.0.8.hfs 7.1.hfs)
 file(GLOB MAXIVMAC_TEMPLATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/dist/templates/*/*")
 add_custom_command(
     OUTPUT "${CMAKE_BINARY_DIR}/templates.stamp"
@@ -704,12 +704,8 @@ endif()
 install(DIRECTORY data/debug data/defaults data/fonts data/roms data/system data/tips
     DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(DIRECTORY dist/templates DESTINATION "${MAXIVMAC_DATA_DEST}")
-foreach(PAIR IN LISTS MAXIVMAC_TEMPLATE_DISKS)
-    string(REPLACE "|" ";" PAIR "${PAIR}")
-    list(GET PAIR 0 TEMPLATE)
-    list(GET PAIR 1 DISK)
-    install(FILES "extras/disks/${DISK}"
-        DESTINATION "${MAXIVMAC_DATA_DEST}/templates/${TEMPLATE}.mac/disks")
+foreach(DISK IN LISTS MAXIVMAC_TEMPLATE_DISKS)
+    install(FILES "extras/disks/${DISK}" DESTINATION "${MAXIVMAC_DATA_DEST}/templates/disks")
 endforeach()
 # Marks an installed data/: its disks are never written
 install(FILES dist/installed.txt DESTINATION "${MAXIVMAC_DATA_DEST}" RENAME .installed)

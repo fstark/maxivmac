@@ -24,6 +24,7 @@ Conventions:
 | `MacModel` | `.mac` slug | Default case | Other plausible cases (`case`) |
 |---|---|---|---|
 | `Mac128K` | Mac128K | Macintosh 128K | 512K |
+| `Mac512K` | Mac512K | Macintosh 512K | 128K |
 | `Mac512Ke` | Mac512Ke | Macintosh 512Ke | 512K, 128K |
 | `Plus` | Plus | Macintosh Plus (beige) | Plus (platinum), 512Ke |
 | `SE` | SE | Macintosh SE (dual floppy) | SE (floppy + HD) |

@@ -60,7 +60,7 @@ struct Machines
 		return place.string();
 	}
 	std::string mine(const char *name) const { return make(user / "macs" / (std::string(name) + ".mac")); }
-	std::string aTemplate() const { return make(data / "templates" / "System 6.mac"); }
+	std::string aTemplate() const { return make(data / "templates" / "Macintosh Plus.mac"); }
 
 	/* What is left after a crash, when the Mac wrote to its disk */
 	void leaveChanges(const std::string &machine) const
@@ -130,6 +130,24 @@ TEST_CASE("Copy a template: it can be written, even if the app can't")
 	const auto permissions = fs::status(fs::path(*copy) / "disks" / "a.hfs").permissions();
 	CHECK((permissions & fs::perms::owner_write) != fs::perms::none);
 	CHECK_FALSE(IsTemplate(*copy));
+}
+
+TEST_CASE("Copy a template that shares its disk: the copy has its own")
+{
+	const Machines machines;
+	const fs::path from = machines.aTemplate();
+	const fs::path shared = machines.data / "templates" / "disks";
+	fs::rename(from / "disks", shared);
+	WriteWhole(shared / "other.hfs", Bytes(kDiskSize, 2));
+	const auto copy = CopyMachine(from.string(), "Mine");
+	REQUIRE(copy);
+	CHECK(Machines::firstByte(*copy) == 1);
+	CHECK_FALSE(fs::exists(fs::path(*copy) / "disks" / "other.hfs")); // not one of its disks
+	WriteWhole(fs::path(*copy) / "disks" / "a.hfs", Bytes(kDiskSize, 5));
+	CHECK(ReadWhole(shared / "a.hfs").at(0) == 1);
+	const auto second = CopyMachine(*copy, "Mine 2");
+	REQUIRE(second);
+	CHECK(Machines::firstByte(*second) == 5);
 }
 
 TEST_CASE("What a crash left for a disk is added before its machine is copied, moved or deleted")
@@ -221,7 +239,7 @@ TEST_CASE("The disks of the first alpha become machines, once")
 	}
 	const auto made = AdoptOldDisks();
 	REQUIRE(made.size() == 1);
-	CHECK(fs::path(made[0]).filename() == "My System 6.mac");
+	CHECK(fs::path(made[0]).filename() == "My Macintosh Plus.mac");
 	const Bytes disk = ReadWhole(fs::path(made[0]) / "disks" / "6.0.8.hfs");
 	CHECK(disk[0] == 8);
 	CHECK(disk[512] == 9);

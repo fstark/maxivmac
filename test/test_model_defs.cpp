@@ -8,16 +8,16 @@
 #include "core/model_defs.h"
 #include "core/config_loader.h"
 
-TEST_CASE("ModelDef table has 9 entries")
+TEST_CASE("ModelDef table has 10 entries")
 {
-	CHECK(kModelDefs.size() == 9);
+	CHECK(kModelDefs.size() == 10);
 }
 
 TEST_CASE("ModelDef table covers all MacModel values")
 {
 	constexpr MacModel allModels[] = {
-		MacModel::Mac128K, MacModel::Mac512Ke, MacModel::Plus,	MacModel::SE,	  MacModel::SEFDHD,
-		MacModel::Classic, MacModel::PB100,	   MacModel::II,	MacModel::IIFDHD,
+		MacModel::Mac128K, MacModel::Mac512K, MacModel::Mac512Ke, MacModel::Plus, MacModel::SE,
+		MacModel::SEFDHD,  MacModel::Classic, MacModel::PB100,	  MacModel::II,	  MacModel::IIFDHD,
 	};
 	for (auto m : allModels)
 	{
@@ -108,7 +108,7 @@ TEST_CASE("ModelDefForSlug returns nullptr for unknown")
 TEST_CASE("ModelDefForSlug finds all models by slug")
 {
 	const char *slugs[] = {
-		"128K", "512Ke", "Plus", "SE", "SEFDHD", "Classic", "PB100", "II", "IIFDHD",
+		"128K", "512K", "512Ke", "Plus", "SE", "SEFDHD", "Classic", "PB100", "II", "IIFDHD",
 	};
 	for (const char *s : slugs)
 	{
@@ -139,6 +139,8 @@ TEST_CASE("ParseModelName accepts legacy aliases")
 	CHECK(m == MacModel::SE);
 	CHECK(ParseModelName("128k", m));
 	CHECK(m == MacModel::Mac128K);
+	CHECK(ParseModelName("512k", m));
+	CHECK(m == MacModel::Mac512K);
 	CHECK(ParseModelName("powerbook100", m));
 	CHECK(m == MacModel::PB100);
 }
@@ -154,8 +156,8 @@ TEST_CASE("ParseModelName rejects unknown")
 TEST_CASE("ModelToString round-trips")
 {
 	constexpr MacModel allModels[] = {
-		MacModel::Mac128K, MacModel::Mac512Ke, MacModel::Plus,	MacModel::SE,	  MacModel::SEFDHD,
-		MacModel::Classic, MacModel::PB100,	   MacModel::II,	MacModel::IIFDHD,
+		MacModel::Mac128K, MacModel::Mac512K, MacModel::Mac512Ke, MacModel::Plus, MacModel::SE,
+		MacModel::SEFDHD,  MacModel::Classic, MacModel::PB100,	  MacModel::II,	  MacModel::IIFDHD,
 	};
 	for (auto m : allModels)
 	{

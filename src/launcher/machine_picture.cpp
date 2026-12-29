@@ -527,6 +527,7 @@ CaseId DefaultCaseFor(MacModel model)
 	switch (model)
 	{
 		case MacModel::Mac128K: return CaseId::Mac128K;
+		case MacModel::Mac512K:
 		case MacModel::Mac512Ke: return CaseId::Mac512K;
 		case MacModel::Plus: return CaseId::Plus;
 		case MacModel::SE: return CaseId::SE;

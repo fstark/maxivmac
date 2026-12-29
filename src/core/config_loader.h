@@ -124,10 +124,9 @@ void PrintUsage(const char *progname);
 bool ParseModelName(const std::string &name, MacModel &out);
 
 // Return the canonical string name for a model (e.g. "MacPlus").
-// This is also the ROM base name: DefaultRomFileName = ModelToString + ".ROM".
 const char *ModelToString(MacModel model);
 
-// Return the default ROM filename for a model (e.g. "MacPlus.ROM").
+// Return the default ROM filename for a model (e.g. "MacPlus.ROM").  The 512K has that of the 128K.
 const char *DefaultRomFileName(MacModel model);
 
 // Resolve ROM path: if romPath is set, return it; otherwise search

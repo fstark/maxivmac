@@ -1,6 +1,6 @@
 title: Some old CDs only start from an old drive
 roms: MacPlus MacSE SEFDHD Classic MacII MacIIFDHD
-roms-ok: Mac128K Mac512Ke PB100
+roms-ok: Mac128K Mac512K Mac512Ke PB100
 when: cd-drive
 
 Some CDs from before 1995 can't start this Mac from a later CD-ROM drive: the Mac ejects the disc,
