@@ -869,7 +869,8 @@ All guest interaction commands use the `guest` prefix.
 | `guest launch "path"` | Launch application via SharedDrive INIT |
 | `guest exittoshell` | Quit current app (ExitToShell via INIT) |
 | `guest shutdown` | Shut down the guest (via INIT) |
-| `guest reset` | Restart at once, like the overlay's Reboot; disks stay in |
+| `guest reboot` | Flush the disks, then restart, like the overlay's Reboot |
+| `guest reset` | Restart at once, a power cut; disks stay in |
 | `guest disk list` | Show the disks in the drives, and if their changes are kept |
 | `guest disk keep <drive> on\|off` | Keep or discard the changes to a disk (see SCRIPTING.md) |
 | `guest cd list` | Show the CD-ROM drives, and their discs |

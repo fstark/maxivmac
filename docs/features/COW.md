@@ -63,7 +63,8 @@ later and those made by the Mac included. It wins over the `.mac` file.
 | The Mac ejects the disk | Flush | Keep the changes: the disk may come back |
 | The Mac shuts down | Flush | Discard |
 | The Mac restarts | Flush, then mount again | Keep the changes |
-| The emulator quits, Mac still running | Flush, as if the plug was pulled | Discard |
+| The user closes the window, Mac still running | The Mac flushes its volumes (see below), then flush | Discard |
+| The emulator stops in another way, Mac still running | Flush, as if the plug was pulled | Discard |
 | The emulator crashes or is killed | Flush at the next mount | Delete at the next start |
 
 **Pulling the plug can break a disk,** and System 6 has a bug that makes it likely. Its Control Panel keeps a copy of the
@@ -79,6 +80,20 @@ for the first time, or after one was added, the copy grows, and so does the Syst
   shows a "?" on every model. With the right number put in by the debugger, the disk starts again.
 
 Seen with `extras/disks/6.0.8.hfs`, on a Plus and a Mac II. All the blocks that the Mac wrote were in the image.
+
+**So closing the window isn't pulling the plug,** nor is Reboot. The emulator first calls `FlushVol` in the Mac, for each volume in a drive
+(`src/guest/flush_volumes.h`). Nothing is installed in the Mac for this.
+
+- It waits for an application to call `GetNextEvent` or `WaitNextEvent`, with the File Manager idle. The processor then runs
+  our two instructions, from below the stack of the application, instead of that call. The application gets its registers
+  back, and sees nothing.
+- It copies the numbers of the volumes from the list of the Mac (`VCBQHdr`) before the first call. The list is empty after Shut
+  Down, so a Plus that waits to be switched off quits at once.
+- A Mac that is frozen, or shows a bomb, doesn't ask for events. The emulator goes on after 2 seconds, without touching its disks:
+  its memory can't be trusted. Asking a second time doesn't wait.
+- A document that wasn't saved is lost, as before.
+
+It doesn't happen with a signal, `exit` or `guest reset` in a script, or a crash of the Mac.
 
 **Restart:** a Mac ejects all its disks to restart, and `PutBackEjectedDisks()`
 puts the hard disks back. An eject alone therefore can't mean "discard".

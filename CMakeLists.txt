@@ -165,6 +165,7 @@ set(MINIVMAC_SOURCES
 
     # Guest memory introspection
     src/guest/guest_dialog.cpp
+    src/guest/flush_volumes.cpp
     src/guest/guest_mem.cpp
     src/guest/guest_screen.cpp
 
@@ -637,7 +638,10 @@ add_executable(cpu_tests
     src/cpu/trap_counter.cpp
     src/cpu/trap_defs.cpp
     src/cpu/trap_tracer.cpp
+    src/core/diag.cpp
     src/core/state_recorder.cpp
+    src/guest/flush_volumes.cpp
+    src/guest/guest_mem.cpp
     src/lang/type_registry.cpp
     src/util/macroman.cpp
 )

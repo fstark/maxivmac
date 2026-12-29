@@ -23,11 +23,13 @@
 #include "platform/screen_convert.h"
 #include "platform/platform.h"
 #include "core/extn_extfs.h"
+#include "guest/flush_volumes.h"
 #include "core/diag.h"
 #include "devices/video.h"
 #include "util/time_limit.h"
 
 #include <filesystem>
+#include <utility>
 #include "devices/scc.h"
 #include "devices/serial_factory.h"
 #include "platform/sdl_sound.h"
@@ -320,10 +322,8 @@ bool EmulatorShell::initMachine()
 		const LaunchConfig &slc = GetLaunchConfig();
 		if (auto *scc = g_rig->findDevice<SCCDevice>())
 		{
-			if (auto b = CreateSerialBackend(slc.serialA, 0))
-				scc->setBackend(0, std::move(b));
-			if (auto b = CreateSerialBackend(slc.serialB, 1))
-				scc->setBackend(1, std::move(b));
+			if (auto b = CreateSerialBackend(slc.serialA, 0)) scc->setBackend(0, std::move(b));
+			if (auto b = CreateSerialBackend(slc.serialB, 1)) scc->setBackend(1, std::move(b));
 		}
 	}
 
@@ -494,16 +494,9 @@ void EmulatorShell::processSavedTasks()
 		backend_->showMessageBox("Problem with a disk", problems.c_str());
 	}
 
-	if (g_requestMacOff)
-	{
-		g_requestMacOff = false;
-		if (AnyDiskInserted())
-		{
-			fprintf(stderr, "Warning: Quitting with disks still mounted. "
-							"Shut down the guest Mac first to avoid data loss.\n");
-		}
-		g_forceMacOff = true;
-	}
+	if (std::exchange(g_requestMacOff, false)) guest::FlushThen([] { g_forceMacOff = true; });
+	if (std::exchange(g_requestMacReset, false)) guest::FlushThen([] { g_wantMacReset = true; });
+	guest::PollFlush();
 
 	if (g_forceMacOff)
 	{
@@ -524,7 +517,8 @@ void EmulatorShell::processSavedTasks()
 	}
 
 	const bool stopsBehind = !g_runInBackground && !isPanelInFront_;
-	if (curSpeedStopped_ != (g_speedStopped || (backgroundFlag_ && stopsBehind)))
+	const bool stops = !guest::IsFlushing() && (g_speedStopped || (backgroundFlag_ && stopsBehind));
+	if (curSpeedStopped_ != stops)
 	{
 		curSpeedStopped_ = !curSpeedStopped_;
 		if (curSpeedStopped_)

@@ -37,6 +37,7 @@ uint32_t g_curMacLongitude = 0;
 uint32_t g_curMacDelta = 0;
 
 bool g_requestMacOff = false;
+bool g_requestMacReset = false;
 
 bool g_forceMacOff = false;
 

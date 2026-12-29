@@ -36,6 +36,7 @@
 #include "cpu/trap_counter.h"
 #include "cpu/trap_tracer.h"
 #include "debugger/debugger.h"
+#include "guest/flush_volumes.h"
 
 /*
 	REPORT_ABNORMAL_ID unused 0x0123 - 0x01FF
@@ -4724,6 +4725,16 @@ static void DoCodeA()
 {
 	BackupPC();
 	uint16_t tw = do_get_mem_word(V_pc_p);
+
+	if (guest::g_isFlushWanted) [[unlikely]]
+	{
+		if (const auto pc = guest::FlushOnTrap(tw, m68k_getPC_public()))
+		{
+			m68k_setpc(*pc);
+			return;
+		}
+	}
+
 	trap_counter_record(tw);
 
 	/* Debugger trap hook */

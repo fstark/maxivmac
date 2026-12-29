@@ -112,7 +112,7 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 				backend->executeAction(UIAction::PowerOff);
 			ImGui::PopStyleColor();
 			if (!hoverHelp_ && ImGui::IsItemHovered())
-				hoverHelp_ = "Cut power to the emulated Mac immediately, like pulling the plug. Any unsaved work in the guest will be lost. Use Reboot for a clean restart.";
+				hoverHelp_ = "Switch the emulated Mac off. Its disks are safe, but documents that you have not saved are lost.";
 		}
 	}
 	ImGui::End();

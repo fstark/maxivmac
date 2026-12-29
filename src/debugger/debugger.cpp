@@ -71,6 +71,7 @@ void CmdSource(Debugger &dbg, const std::vector<Token> &args);
 void CmdGuest(Debugger &dbg, const std::vector<Token> &args);
 void CmdWait(Debugger &dbg, const std::vector<Token> &args);
 void CmdFail(Debugger &dbg, const std::vector<Token> &args);
+void CmdClose(Debugger &dbg, const std::vector<Token> &args);
 void CmdCheckpoint(Debugger &dbg, const std::vector<Token> &args);
 void CmdRestore(Debugger &dbg, const std::vector<Token> &args);
 
@@ -223,6 +224,10 @@ static CmdEntry s_commands[] = {
 	 "wait script\n  From a client: until the running script is over.\n"
 	 "  Durations: 5s, 500ms (emulated time), off, or scaled cycles\n"
 	 "  (68K cycles x 64: 1M, 100k, 40000000).\n",
+	 "Scripting"},
+	{"close", "", CmdClose, "Close the window, as the user does",
+	 "close\n  The Mac flushes its disks, then the emulator quits with the code 0, as when the\n"
+	 "  user closes the window.  The last command of a script.\n",
 	 "Scripting"},
 	{"fail", "", CmdFail, "Abort with error",
 	 "fail [\"message\"]\n  Print error, save screenshot, and stop the script.  Unless there is a\n"
