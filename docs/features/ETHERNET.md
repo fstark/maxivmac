@@ -117,7 +117,9 @@ The other two adapters need a delay for the same reason. Answers lost in 1000 pi
 | Plus | 110 | 2 | 0 | 0 | 124 | 0 |
 | SE | 105 | 0 | 0 | 0 | | |
 
-Netscape loads a page as fast as before: 17 KB/s with our driver, 2 KB/s with SLIP.
+The longer delays don't slow transfers down. A page in Netscape 2.01, on a Mac II with 7.1: 20 KB/s
+with our driver (19 before) and 1.4 KB/s with SLIP (the same before). With our driver, Netscape is
+the limit: it gets 16 KB/s through the DaynaPORT, and 3 KB/s when it has text to lay out.
 
 ---
 
