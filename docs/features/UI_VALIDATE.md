@@ -39,6 +39,7 @@ Launch without arguments unless stated otherwise.
 | A20 | Click **Save and start**. | The Mac starts, and the panel stays, with **Show the Mac**. Close the Mac: **Save and start** is back. |
 | A21 | Click a shared folder on the launcher's card. | It opens in the Finder. |
 | A22 | In the panel, click **Show in Finder**, then **Edit the file**. | The Finder shows the machine. Its file opens in a text editor. |
+| A23 | In a Mac II with a SCSI hard disk, but none at ID 0, click **Need to know…**. Then give ID 0 to the disk. | It explains a gray screen. With the disk at ID 0, the button is gone. |
 
 ---
 

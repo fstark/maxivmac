@@ -100,6 +100,7 @@ starts it, but stays, to change it again after a try.
 | **Add a floppy** | An image, or a new empty one |
 | **A SCSI device** | Its ID, and its own settings. The IDs already taken are grayed out |
 | **An empty SCSI ID** | What to add there: a hard disk, a new empty one, a CD-ROM drive, a network card |
+| **Need to know**, only when there is something | Nothing: it explains a surprise of this Mac. See [EDIT_PANEL.md](../features/EDIT_PANEL.md#need-to-know) |
 | **Network** | One adapter, or none, and the forwarded ports |
 | **Shared folders**, **Speed** | The folders, and the speed. The folders need more room than a popup, as there will be more to set for each one: this has to change |
 

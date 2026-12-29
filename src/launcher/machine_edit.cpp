@@ -8,6 +8,7 @@
 #include "core/config_loader.h"
 #include "core/emulator_config.h"
 #include "core/model_defs.h"
+#include "launcher/tips.h"
 
 #include <algorithm>
 #include <array>
@@ -481,9 +482,8 @@ void MachineEdit::removeScsi(int id)
 /* The two in docs/features/SCSI.md */
 std::string MachineEdit::scsiWarning() const
 {
-	const auto hasDriver = [](const auto &device) { return device && !device->image.empty(); };
 	const bool isPlus = entry_.model == MacModel::Plus || entry_.model == MacModel::Kanji;
-	if (isPlus && std::ranges::count_if(entry_.scsi, hasDriver) > 1)
+	if (isPlus && HasSeveralScsiDisks(entry_))
 		return "Give the highest ID to a disk with Apple's driver. With another one there, a Plus can crash when "
 			   "it starts.";
 	return {};

@@ -123,6 +123,24 @@ other disks. The SE's ROM has the check, and a larger heap.
 We think that a real Plus does the same, but it isn't tested yet
 ([#100](https://github.com/fstark/maxivmac/issues/100)).
 
+### The wait for a hard disk at ID 0
+
+On these Macs, choosing a disk in the **Startup Disk** of System 7.5, then restarting, leaves the screen gray for a
+while. The Mac then starts from the disk that was chosen.
+
+| | Wait | In the ROM |
+|---|---|---|
+| SE, SE FDHD, Classic | 15 s | `$400D24` |
+| Mac II, II FDHD | 20 s | `$408015EA` |
+| Plus | None | |
+
+The ROM waits for the driver of the internal hard disk, at ID 0. It doesn't if there is one, or if bit 7 of
+`_InternalWait` (`$A07F`, with 2 in A0) is set. That bit comes from the PRAM. It is set in the PRAM that we start with,
+the Startup Disk of 7.5 clears it, and that of 7.1 leaves it. We don't save the PRAM, so closing the Mac sets it again.
+**Once we save it, this wait would come at each start.**
+
+All five were measured, with a disk at ID 6. At ID 0, an SE and a Mac II don't wait. We haven't tried a real Mac.
+
 ### An Ethernet card
 
 `--scsi4=daynaport` is a DaynaPORT SCSI/Link. See [ETHERNET.md](ETHERNET.md#2-the-scsi-card).

@@ -4,6 +4,7 @@
 
 #include "core/speed.h"
 #include "launcher/machine_text.h"
+#include "launcher/tips.h"
 #include "platform/host_shell.h"
 #include "platform/machine_panel.h"
 #include "platform/ui_script.h"
@@ -104,6 +105,7 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 	above("port", 20, kBottom, 360, [&](float x, float y, float w) { return portPopup(ui, x, y, w); });
 	above("folders", 311, kBottom, 480, [&](float x, float y, float w) { return foldersPopup(ui, window, x, y, w); });
 	above("speed", 560, kBottom, 330, [&](float x, float y, float w) { return speedPopup(ui, x, y, w); });
+	popup("tips", 432, 122, 440, [&](float x, float y, float w) { return tipsPopup(ui, x, y, w); });
 	popup("message", 270, 250, 360,
 		  [&](float x, float y, float w)
 		  {
@@ -111,6 +113,28 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 			  if (ui.button("OK", {x + w - 80, y + height, 80, 32}, true)) ui.closePopup();
 			  return height + 32;
 		  });
+}
+
+/* ── Need to know ─────────────────────────────────────── */
+
+/* The title of each one, and the text of one of them */
+float MachinePanel::tipsPopup(Ui &ui, float x, float y, float width)
+{
+	const float top = y;
+	const std::vector<const Tip *> tips = TipsFor(edit_.entry());
+	for (size_t i = 0; i < tips.size(); i++)
+	{
+		if (i > 0) y += kGap;
+		if (i != openTip_)
+		{
+			if (ui.link(tips[i]->title, x, y, width)) openTip_ = i;
+			y += ui.lineHeight(Font::Body);
+			continue;
+		}
+		y += Title(ui, x, y, width, tips[i]->title);
+		y += ui.paragraph(x, y, width, tips[i]->text, Font::Body, kInk);
+	}
+	return y - top;
 }
 
 /* ── The monitor and the Mac ──────────────────────────── */

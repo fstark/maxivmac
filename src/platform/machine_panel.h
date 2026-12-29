@@ -69,6 +69,7 @@ private:
 	void drawScsi(desk::Ui &ui);
 	void drawDevice(desk::Ui &ui, int id, const desk::Rect &rect);
 	void drawCable(desk::Ui &ui);
+	void drawTips(desk::Ui &ui);
 	void drawBottom(desk::Ui &ui);
 	desk::Mouse thing(desk::Ui &ui, const char *name, const desk::Rect &rect, float rounding, const char *popup, int at = -1);
 
@@ -86,6 +87,7 @@ private:
 	float portPopup(desk::Ui &ui, float x, float y, float width);
 	float foldersPopup(desk::Ui &ui, SDL_Window *window, float x, float y, float width);
 	float speedPopup(desk::Ui &ui, float x, float y, float width);
+	float tipsPopup(desk::Ui &ui, float x, float y, float width);
 	float drawNote(desk::Ui &ui, float x, float y, float width, const std::string &note) const;
 
 	void open(desk::Ui &ui, const char *popup, int at = -1);
@@ -106,6 +108,7 @@ private:
 	Wanted wanted_ = Wanted::Nothing;
 	int wantedAt_ = -1;
 	int at_ = -1; // the drive or the SCSI ID of the popup
+	size_t openTip_ = 0;
 	std::string note_;
 	std::string width_, height_, hostPort_, guestPort_, diskSize_; // that are typed
 	bool isPortOpen_ = false;

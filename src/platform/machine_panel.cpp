@@ -8,6 +8,7 @@
 #include "core/speed.h"
 #include "launcher/entry_picture.h"
 #include "launcher/machine_text.h"
+#include "launcher/tips.h"
 #include "platform/desk_icons.h"
 #include "platform/host_shell.h"
 #include "platform/ui_script.h"
@@ -33,6 +34,7 @@ MachinePanel::Result MachinePanel::draw(Ui &ui, MachineTextures &textures, float
 	drawTexts(ui);
 	drawDrives(ui);
 	drawScsi(ui);
+	drawTips(ui);
 	drawBottom(ui);
 	drawTop(ui, window, result);
 	drawPopups(ui, window);
@@ -354,6 +356,24 @@ void MachinePanel::drawCable(Ui &ui)
 			ui.draw()->AddBezierCubic({mac - kUnder, kMacFloor - 36}, {470, kMacFloor - 36}, {440, y}, {x, y}, color, 5, 40);
 		from = scsiRect(id).y + kOut;
 	}
+}
+
+/* ── Need to know ─────────────────────────────────────── */
+
+/* Only if there is something to say about this machine */
+void MachinePanel::drawTips(Ui &ui)
+{
+	static constexpr float kY = 86, kTipHeight = 26, kRadius = 8;
+	const size_t count = TipsFor(edit_.entry()).size();
+	if (count == 0) return;
+	const std::string text = count == 1 ? "Need to know…" : "Need to know (" + std::to_string(count) + ")…";
+	const Rect rect{kScsiX, kY, ui.widthOf(text, Font::BodyBold) + 40, kTipHeight};
+	Box(ui.draw(), rect, kNote, kInk, kTipHeight / 2);
+	const float middle = rect.y + rect.h / 2;
+	ui.draw()->AddCircleFilled({rect.x + 15, middle}, kRadius, kInk);
+	ui.text(rect.x + 15 - kRadius, middle - ui.lineHeight(Font::SmallBold) / 2, "i", Font::SmallBold, kNote, 2 * kRadius, Align::Center);
+	ui.text(rect.x + 28, middle - ui.lineHeight(Font::BodyBold) / 2, text, Font::BodyBold, kInk);
+	if (thing(ui, "Need to know…", rect, kTipHeight / 2, "tips").isClicked) openTip_ = 0;
 }
 
 /* ── Bottom ───────────────────────────────────────────── */

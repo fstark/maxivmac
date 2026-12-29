@@ -76,6 +76,7 @@ set(MINIVMAC_SOURCES
     src/launcher/entry_picture.cpp
     src/launcher/machine_text.cpp
     src/launcher/machine_edit.cpp
+    src/launcher/tips.cpp
     src/storage/image_kind.cpp
     src/launcher/machine_lock.cpp
     src/launcher/running_macs.cpp
@@ -534,7 +535,9 @@ add_executable(tests
     test/test_mac_file_write.cpp
     test/test_machine_text.cpp
     test/test_machine_edit.cpp
+    test/test_tips.cpp
     src/launcher/machine_edit.cpp
+    src/launcher/tips.cpp
     src/storage/image_kind.cpp
     test/test_machine_picture.cpp
     src/launcher/machine_picture.cpp
@@ -685,7 +688,7 @@ else()
     install(TARGETS maxivmac RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     set(MAXIVMAC_DATA_DEST "${CMAKE_INSTALL_DATADIR}/maxivmac/data")
 endif()
-install(DIRECTORY data/debug data/defaults data/fonts data/roms data/system
+install(DIRECTORY data/debug data/defaults data/fonts data/roms data/system data/tips
     DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(DIRECTORY dist/templates DESTINATION "${MAXIVMAC_DATA_DEST}")
 foreach(PAIR IN LISTS MAXIVMAC_TEMPLATE_DISKS)

@@ -2075,6 +2075,10 @@ t_panel() {
 		click CD-ROM drive
 		wait 100
 		key Escape
+		wait 100
+		click Need to know…
+		wait 100
+		key Escape
 		click Create
 		wait 300
 		expect Letters
@@ -2086,6 +2090,7 @@ t_panel() {
 		wait 100
 		key Escape
 		absent SCSI 3
+		absent Need to know…
 		click Save
 		wait 300
 		click New Mac…

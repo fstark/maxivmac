@@ -43,6 +43,35 @@ outlines what can be clicked.
 **Under its name** are **Show in Finder**, **Edit the file**, and **Delete**, which asks first and moves the machine to the
 Trash.
 
+## Need to know
+
+**Need to know…**, above the SCSI devices, explains a surprise that this Mac can have, such as a screen that stays gray.
+It is only there when a tip applies, so it can come and go as you change the Mac.
+
+Each tip is a text file in `data/tips`:
+
+```
+title: A gray screen after a restart
+roms: MacSE SEFDHD Classic MacII MacIIFDHD
+when: hard-disk no-hard-disk-at-0
+
+The text. An empty line starts a new paragraph.
+```
+
+| | |
+|---|---|
+| `roms` | The Macs that have it, by the name of their ROM file. One is enough |
+| `when` | What else must be true, all of it. Optional |
+
+| Condition | |
+|---|---|
+| `hard-disk` | There is a SCSI hard disk |
+| `no-hard-disk-at-0` | None is at ID 0 |
+| `several-scsi-disks` | More than one SCSI disk, or a disk and a CD |
+| `cd-drive` | There is a CD-ROM drive |
+
+A new condition is a line in `src/launcher/tips.cpp`. What we know behind each tip is in [SCSI.md](SCSI.md).
+
 ## A Mac that is on
 
 **Manage this Mac** in the [overlay](UI.md#control-overlay), or **Manage** in the launcher, opens the panel in a window beside it.
@@ -63,6 +92,7 @@ It can't be renamed while it is on, because that renames its folder.
 | | |
 |---|---|
 | `src/launcher/machine_edit` | The rules, without drawing: what works on each model, where an image goes, what forces what |
+| `src/launcher/tips` | Which tips of `data/tips` apply |
 | `src/platform/machine_panel` | The page. The popups are in `machine_panel_popups.cpp` |
 | `src/platform/running_panel` | Its window beside a Mac that is on |
 | `src/storage/image_kind` | What a disk image is |
