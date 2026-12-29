@@ -2,14 +2,14 @@
 
 Functional specification of the maxivmac emulator UI (Windowed, Fullscreen, and
 Control Overlay states).  For the pre-boot launcher see
-[specs/LAUNCHER.md](../specs/LAUNCHER.md).
+[specs/LAUNCHER.md](../specs/LAUNCHER.md), and for its settings [EDIT_PANEL.md](EDIT_PANEL.md).
 
 ---
 
 ## Application Flow
 
 ```
-[Launch] → no args / no --model  → [Launcher]  → click card → [Windowed]
+[Launch] → no args / no --model  → [Launcher]  → Start → [Windowed], in its own process
 [Launch] → path/to/file.mac      →                             [Windowed]
 [Launch] → --model <name>        →                             [Windowed]
 [Windowed] ↔ [Fullscreen]   (overlay button or Ctrl+F)
@@ -104,7 +104,13 @@ Always visible in the upper part of the panel.
 | Reboot | R | Restart the emulated Mac. Disks stay in their drives |
 | Power Off | Q | Terminate emulation |
 
-### Disks
+### Edit this Mac
+
+Opens the [edit panel](EDIT_PANEL.md) in a window beside the Mac. While you try a template, the button is
+**Keep this Mac** instead: it makes the template one of your Macs, with everything it did so far. A Mac
+described by options has neither.
+
+### This Mac: its disks
 
 One line for each disk in a drive, with its name and a **Keep changes** checkbox:
 

@@ -1,0 +1,59 @@
+# Edit Panel
+
+How to change a Mac: its model, its screen, its disks, and what is plugged into it. For the reasons behind the design, see
+[MACHINES.md](../specs/MACHINES.md).
+
+![The edit panel](machines/panel.png)
+
+**Nothing on the page is a control. You click the thing you want to change**, and a small panel opens beside it. The mouse
+outlines what can be clicked.
+
+| You click | You can change |
+|---|---|
+| The monitor, or the text about the screen | The monitor and its colors. On a compact Mac, the size of its screen |
+| The Mac, or the text about it | The model and the memory |
+| A disk | Whether what the Mac writes is kept, and which disk it starts from |
+| **Add a disk** | An image, or a new empty floppy that the Mac formats |
+| A SCSI device | Its ID, its disc, and whether what the Mac writes is kept |
+| An empty SCSI ID | A hard disk, a new empty one, a CD-ROM drive, or a network card |
+| **Network** | One adapter, and the forwarded ports. It says what the Mac needs |
+| **Shared folders**, **Speed** | The folders, and the speed |
+
+![A change of model](machines/panel-model.png)
+
+- **Dropping** an image on the page puts it where the Mac can use it: a volume in a drive, a partitioned disk or a CD on SCSI.
+  On an empty SCSI ID, it goes there. A folder becomes a shared folder.
+- **When one choice forces another,** a yellow note says so.
+- **An orange light** on a SCSI device means that something can go wrong. Click it to read what.
+- **"Forgets"** on a disk: what the Mac writes to it is lost when you close it.
+- **Removing** a disk never deletes its file.
+- **An edit made in a text editor meanwhile stays,** except for what you changed in the panel too. A file with a mistake is
+  never replaced: the panel says what to correct.
+- **Nothing is written before Save**, or before **Create** for a new Mac, not even its empty disks.
+- **Values written by hand** that the panel doesn't offer, such as 8 MB in a Plus, are shown and stay until you change them.
+
+## A Mac that is on
+
+**Edit this Mac** in the [overlay](UI.md#control-overlay), or **Edit** in the launcher, opens the panel in a window beside it.
+
+| At once | When you start it again |
+|---|---|
+| New disks, keeping changes on the disks in the drives, the speed | Everything else |
+
+The panel shows the Mac as it is now. Saving therefore also saves the speed and the disk settings that you changed in the
+overlay.
+
+The Mac keeps running while you use the panel.
+
+It can't be renamed while it is on, because that renames its folder.
+
+## Code
+
+| | |
+|---|---|
+| `src/launcher/machine_edit` | The rules, without drawing: what works on each model, where an image goes, what forces what |
+| `src/platform/machine_panel` | The page. The popups are in `machine_panel_popups.cpp` |
+| `src/platform/running_panel` | Its window beside a Mac that is on |
+| `src/storage/image_kind` | What a disk image is |
+
+`--ui-script` can click through it: see `panel` and `panel_running` in `test/run_script_tests.sh`.

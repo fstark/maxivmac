@@ -1,0 +1,68 @@
+/*
+	test_machine_text.cpp — how machines are described to the user
+*/
+
+#include "doctest/doctest.h"
+#include "launcher/machine_text.h"
+
+TEST_CASE("machine text: memory")
+{
+	CHECK(MemoryText(128) == "128 KB");
+	CHECK(MemoryText(1024) == "1 MB");
+	CHECK(MemoryText(2560) == "2.5 MB");
+	MacFileEntry entry;
+	entry.model = MacModel::Mac128K;
+	CHECK(MemoryKB(entry) == 128);
+	entry.ramOverrideMB = 4;
+	CHECK(MemoryKB(entry) == 4096);
+}
+
+TEST_CASE("machine text: screen")
+{
+	MacFileEntry entry;
+	entry.model = MacModel::Plus;
+	CHECK(ScreenText(ScreenOf(entry)) == "512 × 342, black and white");
+	entry.screenW = 640;
+	entry.screenH = 480;
+	entry.screenDepth = 3;
+	CHECK(ScreenText(ScreenOf(entry)) == "640 × 480, 256 colors");
+	CHECK(ScreenText({832, 624, 4}) == "832 × 624, thousands of colors");
+}
+
+TEST_CASE("machine text: capacity")
+{
+	CHECK(CapacityText(400 * 1024) == "400 KB");
+	CHECK(CapacityText(800 * 1024) == "800 KB");
+	CHECK(CapacityText(1440 * 1024) == "1.4 MB");
+	CHECK(CapacityText(100ull << 20) == "100 MB");
+	CHECK(CapacityText(2ull << 30) == "2 GB");
+	CHECK(CapacityOf(MacFileEntry{}, "/no/such/disk.hfs").empty());
+}
+
+TEST_CASE("machine text: short paths")
+{
+	CHECK(ShortPath("/Users/me/Disks/a.hfs", "/Users/me/") == "~/Disks/a.hfs");
+	CHECK(ShortPath("/Users/meg/a.hfs", "/Users/me/") == "/Users/meg/a.hfs");
+	CHECK(ShortPath("/Volumes/a.hfs", "/Users/me") == "/Volumes/a.hfs");
+	CHECK(ShortPath("/Volumes/a.hfs", "") == "/Volumes/a.hfs");
+}
+
+static std::time_t LocalNoon(int year, int month, int day)
+{
+	std::tm time{};
+	time.tm_year = year - 1900;
+	time.tm_mon = month - 1;
+	time.tm_mday = day;
+	time.tm_hour = 12;
+	time.tm_isdst = -1;
+	return std::mktime(&time);
+}
+
+TEST_CASE("machine text: last used")
+{
+	const std::time_t now = LocalNoon(2027, 1, 1);
+	CHECK(LastUsedText(now - 3600, now) == "Last used today");
+	CHECK(LastUsedText(LocalNoon(2026, 12, 31), now) == "Last used yesterday");
+	CHECK(LastUsedText(LocalNoon(2026, 12, 30), now) == "Last used on December 30, 2026");
+	CHECK(LastUsedText(LocalNoon(2027, 1, 1), LocalNoon(2027, 6, 1)) == "Last used on January 1");
+}

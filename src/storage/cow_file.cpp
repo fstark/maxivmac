@@ -748,6 +748,43 @@ std::error_code CowFile::writeMode(CowMode mode)
 }
 
 /* The mark first: nobody else can use the image before it is there */
+CowResult<void> CowFile::moveToCopy(const fs::path &copy)
+{
+	if (auto allowed = checkEnd(); !allowed) return allowed;
+	if (mode() != CowMode::Discard || isReadOnly_ || !image_)
+		return Fail(Kind::NotAllowed, "The changes in " + Quoted(path_) + " can't move");
+	/* The copy was made from what is there now, perhaps from a newer version of the app */
+	const fs::path original = PathFromUtf8(header_.originalPath);
+	const auto now = HostFile::open(original, HostFile::Access::ReadOnly, HostFile::Lock::None);
+	if (!now || now->id() != header_.originalFile || now->modified() != header_.originalDate)
+		return Fail(Kind::OriginalChanged,
+					"The disk image " + Quoted(original) + " was replaced since this Mac started");
+	const fs::path fullPath = FullPath(copy);
+	auto opened = OpenImage(fullPath, true);
+	if (!opened) return std::unexpected(opened.error());
+	const auto date = opened->file.modified();
+	const auto id = opened->file.id();
+	if (!opened->canWrite || !date || !id || opened->file.size() != size())
+		return Fail(Kind::Failed, "The copy " + Quoted(fullPath) + " can't be used");
+
+	/* All in one write: after a crash, the changes are for one or the other */
+	const CowHeader before = header_;
+	header_.mode = CowMode::Flush;
+	header_.originalPath = Utf8FromPath(fullPath);
+	header_.originalFile = *id;
+	header_.originalDate = *date;
+	header_.originalChecksum.reset();
+	if (auto ec = header_.writeTo(*file_))
+	{
+		header_ = before;
+		return Fail(Kind::Failed, "Cannot write " + Quoted(path_), ec);
+	}
+	image_ = std::move(opened->file);
+	canWriteImage_ = true;
+	if (usedPlaces_ != 0) startChecksum();
+	return {};
+}
+
 CowResult<void> CowFile::startDiscarding()
 {
 	if (header_.state != State::Open)
@@ -976,6 +1013,21 @@ CowResult<void> CowFile::discardLeftover(const fs::path &image, const fs::path &
 					"The changes in " + Quoted(leftover) + " can still be used, so they are kept");
 	/* Even if half flushed: the image that needs them is not this one, or not any more */
 	return cow->finish();
+}
+
+bool CowFile::areLeftFor(const fs::path &machine, const fs::path &folder)
+{
+	const auto files = ListCowFiles(folder);
+	if (!files) return false;
+	const fs::path inside = FullPath(machine);
+	return std::ranges::any_of(
+		*files,
+		[&](const FoundFile &found)
+		{
+			if (!found.header || IsDisposable(found.header)) return false;
+			const fs::path image = PathFromUtf8(found.header->originalPath);
+			return std::ranges::mismatch(inside, image).in1 == inside.end();
+		});
 }
 
 CowResult<CowFile::Recovery> CowFile::recover(const fs::path &image, const fs::path &folder,

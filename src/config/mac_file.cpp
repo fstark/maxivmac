@@ -23,17 +23,72 @@
 #include <set>
 #include <sstream>
 
-#ifdef __APPLE__
-#include <sys/clonefile.h>
-#endif
 
 namespace fs = std::filesystem;
 
-std::string ResolveMacPath(std::string_view dataDir, std::string_view raw)
+std::string ResolveMacPath(std::string_view dataDir, std::string_view raw, std::string_view folder)
 {
 	if (!raw.empty() && raw[0] == '@')
 		return std::string(dataDir) + "/" + std::string(raw.substr(1));
+	if (!raw.empty() && !folder.empty() && fs::path(raw).is_relative())
+		return (fs::path(folder) / fs::path(raw)).string();
 	return std::string(raw);
+}
+
+/* In the order of screenDepth.  Of 16 bits per pixel, 15 are used, and 24 of 32. */
+static constexpr std::array<uint32_t, 6> kColors = {2, 4, 16, 256, 1u << 15, 1u << 24};
+
+uint32_t ColorsOfDepth(uint8_t screenDepth)
+{
+	return screenDepth < kColors.size() ? kColors[screenDepth] : kColors[0];
+}
+
+const char *ScsiTypeName(MacScsiDevice::Type type)
+{
+	switch (type)
+	{
+		case MacScsiDevice::Type::Disk: return "disk";
+		case MacScsiDevice::Type::Cdrom: return "cdrom";
+		case MacScsiDevice::Type::DaynaPort: return "daynaport";
+	}
+	return "";
+}
+
+bool HasScsi(MacModel model)
+{
+	switch (model)
+	{
+		case MacModel::Kanji:
+		case MacModel::Plus:
+		case MacModel::SE:
+		case MacModel::SEFDHD:
+		case MacModel::Classic:
+		case MacModel::II:
+		case MacModel::IIFDHD: return true;
+		default: return false;
+	}
+}
+
+std::string ImageName(std::string_view image)
+{
+	return fs::path(image).filename().string();
+}
+
+static constexpr const char *kMachineJson = "machine.json";
+
+/* A shell adds a slash when it completes the name of a folder */
+static std::string_view WithoutSlash(std::string_view path)
+{
+	while (path.size() > 1 && (path.back() == '/' || path.back() == '\\'))
+		path.remove_suffix(1);
+	return path;
+}
+
+std::string MachineJsonPath(std::string_view macPath)
+{
+	const fs::path path(WithoutSlash(macPath));
+	std::error_code ec;
+	return (fs::is_directory(path, ec) ? path / kMachineJson : path).string();
 }
 
 // Parse RAM size: "4M", "8M" etc. Returns MB or 0 on error.
@@ -147,12 +202,18 @@ void ReadScreen(const Json &json, MacFileEntry &out)
 	out.screenW = static_cast<uint16_t>(*width);
 	out.screenH = static_cast<uint16_t>(*height);
 
-	// In the order of screenDepth.  Of 16 bits per pixel, 15 are used, and 24 of 32.
-	static constexpr std::array<uint32_t, 6> kColors = {2, 4, 16, 256, 1u << 15, 1u << 24};
 	const auto it = std::ranges::find(kColors, *colors);
 	if (it == kColors.end()) screen.fail("colors", "must be 2, 4, 16, 256, 32768 or 16777216");
 	out.screenDepth = static_cast<uint8_t>(it - kColors.begin());
 	screen.noteUnknown(out.unknownFields);
+}
+
+/* The image of a drive or of a SCSI device */
+std::string ReadImage(Fields &device, bool isNeeded)
+{
+	const auto image = device.text("image");
+	if (isNeeded && (!image || image->empty())) device.fail("image", "is missing");
+	return image.value_or("");
 }
 
 void ReadDrives(const Json &list, MacFileEntry &out)
@@ -160,14 +221,66 @@ void ReadDrives(const Json &list, MacFileEntry &out)
 	for (size_t i = 0; i < list.size(); i++)
 	{
 		Fields drive(list[i], "drives[" + std::to_string(i) + "]");
-		const auto image = drive.text("image");
-		if (!image || image->empty()) drive.fail("image", "is missing");
-		// Ignoring it would write to an image that must not change
-		if (!drive.boolean("keepChanges").value_or(true))
-			drive.fail("keepChanges", "can't be false yet: use --discard-disks");
-		out.disks.push_back(*image);
+		const std::string image = ReadImage(drive, true);
+		out.drives.push_back({image, drive.boolean("keepChanges").value_or(true)});
 		drive.noteUnknown(out.unknownFields);
 	}
+}
+
+void ReadScsi(const Json &json, MacFileEntry &out)
+{
+	if (!json.is_object()) throw MacFileError{"scsi: must be between { and }"};
+	for (const auto &[id, value] : json.items())
+	{
+		const std::string where = "scsi." + id;
+		if (id.size() != 1 || id[0] < '0' || id[0] > '6')
+			throw MacFileError{where + ": a SCSI ID is \"0\" to \"6\", as 7 is the Mac"};
+		Fields fields(value, where);
+		const auto name = fields.text("type");
+		if (!name) fields.fail("type", "is missing");
+		using enum MacScsiDevice::Type;
+		MacScsiDevice device;
+		const std::array types = {Disk, Cdrom, DaynaPort};
+		const auto type = std::ranges::find(types, *name, ScsiTypeName);
+		if (type == types.end()) fields.fail("type", "must be \"disk\", \"cdrom\" or \"daynaport\"");
+		device.type = *type;
+		if (device.type != DaynaPort) device.image = ReadImage(fields, device.type == Disk);
+		if (device.type == Disk) device.keepChanges = fields.boolean("keepChanges").value_or(true);
+		fields.noteUnknown(out.unknownFields);
+		out.scsi[id[0] - '0'] = device;
+	}
+}
+
+PortForward ReadForwardedPort(Fields &port)
+{
+	const Json *host = port.find("host");
+	const bool isNumber = host && host->is_number_unsigned();
+	if (!host || (!isNumber && !host->is_string()))
+		port.fail("host", "must be a port, such as 8080, or \"0.0.0.0:8080\"");
+	const auto guest = port.text("guest");
+	if (!guest) port.fail("guest", "is missing: the address and the port in the Mac, such as \"10.0.2.15:80\"");
+	const std::string from =
+		isNumber ? std::to_string(host->get<uint64_t>()) : host->get<std::string>();
+	const auto forward =
+		ParsePortForward(port.text("protocol").value_or("tcp") + ":" + from + ":" + *guest);
+	if (!forward)
+		port.fail("host", "needs a port, a guest such as \"10.0.2.15:80\", and \"tcp\" or \"udp\" "
+						  "if there is a protocol");
+	return *forward;
+}
+
+void ReadNetwork(const Json &json, MacFileEntry &out)
+{
+	Fields network(json, "network");
+	out.ethernet = network.boolean("ethernet").value_or(false);
+	const Json &ports = network.list("forwardedPorts");
+	for (size_t i = 0; i < ports.size(); i++)
+	{
+		Fields port(ports[i], "network.forwardedPorts[" + std::to_string(i) + "]");
+		out.forwardedPorts.push_back(ReadForwardedPort(port));
+		port.noteUnknown(out.unknownFields);
+	}
+	network.noteUnknown(out.unknownFields);
 }
 
 void ReadMachine(const Json &json, MacFileEntry &out)
@@ -179,12 +292,6 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 	if (const auto name = file.text("name"); name && !name->empty()) out.name = *name;
 	out.description = file.text("description").value_or("");
 	file.text("notes"); // for people
-	out.active = file.boolean("active").value_or(true);
-	if (const auto page = file.text("page"))
-	{
-		if (page->empty()) file.fail("page", "must not be empty");
-		out.page = *page;
-	}
 
 	const auto model = file.text("model");
 	if (!model) file.fail("model", "is missing");
@@ -198,6 +305,8 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 	}
 	if (const Json *screen = file.find("screen")) ReadScreen(*screen, out);
 	ReadDrives(file.list("drives"), out);
+	if (const Json *scsi = file.find("scsi")) ReadScsi(*scsi, out);
+	if (const Json *network = file.find("network")) ReadNetwork(*network, out);
 	for (const Json &folder : file.list("sharedFolders"))
 	{
 		if (!folder.is_string()) file.fail("sharedFolders", "must be a list of paths");
@@ -229,7 +338,6 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 {
 	out = MacFileEntry{};
 	errorOut.clear();
-	out.page = "main";
 	out.filePath = std::string(path);
 	out.name = fs::path(out.filePath).stem().string();
 
@@ -253,22 +361,40 @@ bool ParseMacFileFromString(std::string_view content, std::string_view path, Mac
 	return false;
 }
 
+bool IsMachinePath(std::string_view path)
+{
+	while (path.size() > 1 && path.ends_with('/'))
+		path.remove_suffix(1);
+	return fs::path(path).extension() == ".mac";
+}
+
 bool ParseMacFile(std::string_view path, MacFileEntry &out, std::string &errorOut)
 {
-	std::string pathStr(path);
-	std::ifstream f(pathStr);
+	const std::string macPath(WithoutSlash(path));
+	const std::string jsonPath = MachineJsonPath(macPath);
+	const bool isFolder = jsonPath != macPath;
+	std::ifstream f(jsonPath);
+	std::ostringstream ss;
+	if (f.is_open()) ss << f.rdbuf();
+	const std::string content = ss.str();
+	const bool isParsed = f.is_open() && ParseMacFileFromString(content, macPath, out, errorOut);
 	if (!f.is_open())
 	{
-		errorOut = std::string(path) + ": cannot open file";
-		return false;
+		out = MacFileEntry{};
+		out.filePath = macPath;
+		errorOut = jsonPath + ": cannot open file";
 	}
-
-	std::ostringstream ss;
-	ss << f.rdbuf();
-	std::string content = ss.str();
-	if (!ParseMacFileFromString(content, path, out, errorOut)) return false;
+	if (isFolder)
+	{
+		/* Renaming the folder renames the machine */
+		const std::string name = fs::path(macPath).stem().string();
+		if (isParsed && out.name != name) out.unknownFields.push_back("name");
+		out.name = name;
+		out.folder = macPath;
+	}
+	if (!isParsed) return false;
 	for (const std::string &field : out.unknownFields)
-		fprintf(stderr, "Warning: %s: '%s' is unknown, so it is ignored\n", pathStr.c_str(),
+		fprintf(stderr, "Warning: %s: '%s' is unknown, so it is ignored\n", macPath.c_str(),
 				field.c_str());
 	out.rawContent = content;
 	return true;
@@ -281,29 +407,24 @@ std::vector<MacFileEntry> ScanMacDirectory(std::string_view dirPath)
 
 	for (const auto &dirEntry : fs::directory_iterator(std::string(dirPath), ec))
 	{
-		if (!dirEntry.is_regular_file()) continue;
-		if (dirEntry.path().extension() != ".mac") continue;
+		const fs::path &path = dirEntry.path();
+		/* macOS puts "._" files beside those of a disk that isn't its own */
+		if (path.extension() != ".mac" || path.filename().string().starts_with('.')) continue;
 
 		MacFileEntry entry;
 		std::string err;
-		if (ParseMacFile(dirEntry.path().string(), entry, err))
-		{
-			entries.push_back(std::move(entry));
-		}
-		else
+		if (!ParseMacFile(path.string(), entry, err))
 		{
 			fprintf(stderr, "%s\n", err.c_str());
-			/* Keep the entry so the Launcher can show it grayed out */
+			/* Keep the entry so the Launcher can show it, with the reason */
 			entry.validationError = err;
-			if (entry.name.empty()) entry.name = dirEntry.path().stem().string();
-			entries.push_back(std::move(entry));
+			if (entry.name.empty()) entry.name = path.stem().string();
 		}
+		entries.push_back(std::move(entry));
 	}
 
 	// Sort by name for deterministic order
-	std::sort(entries.begin(), entries.end(),
-			  [](const MacFileEntry &a, const MacFileEntry &b) { return a.name < b.name; });
-
+	std::ranges::sort(entries, {}, &MacFileEntry::name);
 	return entries;
 }
 
@@ -371,18 +492,26 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 		return;
 	}
 
-	// Check disks
-	for (const auto &disk : entry.disks)
+	const bool hasDevices = std::ranges::any_of(entry.scsi, [](const auto &d) { return d.has_value(); });
+	if (hasDevices && !HasScsi(entry.model))
 	{
-		std::string diskPath = ResolveMacPath(dataDir, disk);
-		if (!fs::exists(diskPath, ec))
-		{
-			entry.allDisksAvailable = false;
-			entry.validationError = "disk missing: " + disk;
-			return;
-		}
+		entry.validationError = "this Mac has no SCSI";
+		return;
 	}
 
+	// Check disks
+	std::vector<std::string> images;
+	for (const MacDrive &drive : entry.drives)
+		images.push_back(drive.image);
+	for (const auto &device : entry.scsi)
+		if (device && !device->image.empty()) images.push_back(device->image);
+	for (const std::string &image : images)
+	{
+		if (fs::exists(ResolveMacPath(dataDir, image, entry.folder), ec)) continue;
+		entry.allDisksAvailable = false;
+		entry.validationError = "disk missing: " + image;
+		return;
+	}
 }
 
 /* ── Data directory ─────────────────────────────────── */
@@ -459,7 +588,7 @@ std::string DataPath(std::string_view rel)
 	return (dir.empty() ? std::string("data") : dir) + "/" + std::string(rel);
 }
 
-/* ── User disks (installed app) ─────────────────────── */
+/* ── Where machines are ─────────────────────────────── */
 
 static std::string s_userDirOverride;
 
@@ -493,49 +622,43 @@ std::string UserDataDir()
 #endif
 }
 
-// Copy src to dst through a temporary name, so an interrupted copy never
-// leaves a half disk behind.  Clones on APFS (instant, no space used).
-static bool CopyDisk(const fs::path &src, const fs::path &dst, std::string &err)
+std::string MachinesDir()
+{
+	const std::string user = UserDataDir();
+	return user.empty() ? user : (fs::path(user) / "macs").string();
+}
+
+std::string TemplatesDir()
+{
+	const std::string inData = DataPath("templates");
+	std::error_code ec;
+	if (fs::is_directory(inData, ec)) return inData;
+	/* The build puts the disks of extras/ into copies of dist/templates */
+	const fs::path built = fs::path(ExecutableDir()) / "templates";
+	return fs::is_directory(built, ec) ? built.string() : inData;
+}
+
+static bool IsInside(const fs::path &folder, const fs::path &path)
+{
+	return std::ranges::mismatch(folder, path).in1 == folder.end();
+}
+
+bool IsTemplate(std::string_view macPath)
 {
 	std::error_code ec;
-	fs::create_directories(dst.parent_path(), ec);
-	if (ec)
-	{
-		err = ec.message();
-		return false;
-	}
-	fs::path tmp = dst;
-	tmp += ".partial";
-	fs::remove(tmp, ec);
-#ifdef __APPLE__
-	if (clonefile(src.c_str(), tmp.c_str(), 0) != 0)
-#endif
-	{
-		fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-		if (ec)
-		{
-			err = ec.message();
-			fs::remove(tmp, ec);
-			return false;
-		}
-	}
-	fs::rename(tmp, dst, ec);
-	if (ec)
-	{
-		err = ec.message();
-		fs::remove(tmp, ec);
-		return false;
-	}
-	return true;
+	return IsInside(fs::weakly_canonical(TemplatesDir(), ec),
+					fs::weakly_canonical(fs::path(WithoutSlash(macPath)), ec));
 }
 
 bool IsShippedDisk(const std::string &path)
 {
-	if (!DataDirIsInstalled(DataDir())) return false;
 	std::error_code ec;
-	const fs::path data = fs::weakly_canonical(DataDir(), ec);
-	const fs::path disk = fs::weakly_canonical(path, ec);
-	return std::ranges::mismatch(data, disk).in1 == data.end();
+	/* In a development build, the disk of a template is a link to one that isn't there */
+	const fs::path given(path);
+	const fs::path place = fs::weakly_canonical(given.parent_path(), ec) / given.filename();
+	if (IsInside(fs::weakly_canonical(TemplatesDir(), ec), place)) return true;
+	return DataDirIsInstalled(DataDir()) && IsInside(fs::weakly_canonical(DataDir(), ec),
+													 fs::weakly_canonical(given, ec));
 }
 
 std::string ToolDiskPath()
@@ -547,35 +670,4 @@ bool IsToolDisk(const std::string &path)
 {
 	std::error_code ec;
 	return fs::equivalent(path, ToolDiskPath(), ec);
-}
-
-std::string ResolveMacDisk(std::string_view dataDir, std::string_view raw)
-{
-	std::string shipped = ResolveMacPath(dataDir, raw);
-	if (raw.empty() || raw[0] != '@' || !DataDirIsInstalled(dataDir)) return shipped;
-
-	std::string userDir = UserDataDir();
-	if (userDir.empty())
-	{
-		fprintf(stderr, "Warning: no user data directory; using %s in place\n", shipped.c_str());
-		return shipped;
-	}
-
-	// "@disks/6.0.8.hfs" -> <user>/disks/6.0.8.hfs
-	fs::path mine = fs::path(userDir) / fs::path(std::string(raw.substr(1))).relative_path();
-	std::error_code ec;
-	if (fs::exists(mine, ec)) return mine.string();
-
-	if (!fs::exists(shipped, ec)) return shipped; // let the caller report it
-
-	std::string err;
-	if (!CopyDisk(shipped, mine, err))
-	{
-		fprintf(stderr, "Warning: cannot create %s (%s); using %s in place\n",
-				mine.string().c_str(), err.c_str(), shipped.c_str());
-		return shipped;
-	}
-	fprintf(stderr, "Created your copy of %s: %s\n", std::string(raw.substr(1)).c_str(),
-			mine.string().c_str());
-	return mine.string();
 }

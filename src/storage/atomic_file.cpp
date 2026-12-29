@@ -2,6 +2,7 @@
 
 #include <cerrno>
 #include <fstream>
+#include <random>
 #include <string>
 
 #ifndef _WIN32
@@ -21,12 +22,35 @@ namespace storage
 
 #ifdef _WIN32
 
-std::error_code ReplaceFile(const fs::path &path, std::string_view contents)
+static std::error_code Write(const fs::path &path, std::string_view contents)
 {
 	std::ofstream out(path, std::ios::binary | std::ios::trunc);
 	out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
 	out.close();
 	return out ? std::error_code{} : std::make_error_code(std::errc::io_error);
+}
+
+std::error_code ReplaceFile(const fs::path &path, std::string_view contents)
+{
+	std::error_code ec;
+	fs::path target = fs::canonical(path, ec);
+	if (ec) target = path;
+	if (fs::hard_link_count(target, ec) > 1 && !ec) return Write(target, contents);
+
+	static std::random_device random;
+	const fs::path temp = target.parent_path() / (".maxivmac-" + std::to_string(random()));
+	std::error_code ignored;
+	if (ec = Write(temp, contents); ec)
+	{
+		fs::remove(temp, ignored);
+		/* A folder where we can't create files.  Not a full disk: the old contents would go. */
+		const bool isFull = fs::space(target.parent_path(), ignored).available < contents.size();
+		return isFull ? ec : Write(target, contents);
+	}
+	fs::rename(temp, target, ec);
+	if (!ec) return {};
+	fs::remove(temp, ignored);
+	return Write(target, contents); // open in another program that lets it be written
 }
 
 #else

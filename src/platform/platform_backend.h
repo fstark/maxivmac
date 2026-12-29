@@ -60,6 +60,7 @@ public:
 	virtual bool createWindow(const char *title, int width, int height, bool fullscreen) = 0;
 	virtual void destroyWindow() = 0;
 	virtual bool recreateWindow(const char *title, int width, int height, bool fullscreen) = 0;
+	virtual void setWindowTitle(const char *title) = 0;
 	virtual void getWindowSize(int *w, int *h) = 0;
 	virtual void getWindowPosition(int *x, int *y) = 0;
 	virtual void setWindowPosition(int x, int y) = 0;

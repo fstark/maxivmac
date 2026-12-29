@@ -2,11 +2,11 @@
 
 How users see, start, create and change their Macs.
 
-**Status:** draft. Of all this, only the JSON format of `.mac` files is done, without the fields of
-[section 6](#6-what-the-mac-file-needs). Points marked *(proposed)* were not discussed. The
-drawings show the intended look and placement, not the final details.
+**Status:** built, except what is marked as later. [DESIGN.md](machines/DESIGN.md) says how. Points marked
+*(proposed)* were built that way without being discussed. The drawings are the ones made before the code.
 
-Today's launcher is described in [LAUNCHER.md](LAUNCHER.md).
+What exists is described in [LAUNCHER.md](LAUNCHER.md) and [EDIT_PANEL.md](../features/EDIT_PANEL.md), with
+pictures of the real windows.
 
 ---
 
@@ -75,7 +75,8 @@ raw file.
 - **More** has Show in Finder and Delete. Delete moves the folder to the Trash.
 - **Duplicate** copies the folder, with the disks inside it.
 - **New Mac** asks which template to start from, or an empty machine, then opens the edit panel.
-- **A Mac that is on** has its screen lit. The others are dark *(proposed)*.
+- **A Mac that is on** has a green dot and "On" under its name *(proposed)*. The other screens aren't dark, as
+  their pictures are how you recognise your Macs.
 - **A Mac that can't start** says why on its card, for example "ROM missing". It can still be edited.
 
 ![The launcher, with a template selected](machines/launcher-template.png)
@@ -103,6 +104,8 @@ what is plugged into it appears around it. **Save** and **Cancel** put it back.
 
 ![A monitor, a SCSI device, a change of model, and a disk](machines/panel-states.png)
 
+- **The monitors** are the sizes of our video card: 12, 13, 16, 19 and 21 inches. A Mac II with any other size starts in 640 × 480,
+  so there is no Portrait monitor, contrary to the drawing. "Another size…" is for the compact Macs.
 - **Hovering** highlights what can be clicked.
 - **The drawing follows each change:** the monitor has the right shape, and a Plus has its own screen.
 - **Dropping an image** on the Mac puts it in a drive, and on a SCSI ID, makes it a device there. We look inside the
@@ -175,7 +178,7 @@ Mac to the front and opens its panel *(proposed)*.
 
 ## 6. What the `.mac` file needs
 
-The current format is in [MODEL.md](../features/MODEL.md#mac-file-format). To add:
+Done: the whole format is in [MODEL.md](../features/MODEL.md#mac-file-format). These were added:
 
 ```json
 {
@@ -221,8 +224,15 @@ Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISK
 
 1. **Where are the user's machines?** *Proposed:* in `macs/`, in the user's data folder. One elsewhere can be opened with a
    double-click, but isn't on the shelf.
-2. **Which models do we offer?** The code has 12, including the Twiggy prototypes.
-3. **Which memory sizes work for each model?** Nothing checks them today, so they must be tried.
-4. **What about the `page` and `active` fields?** *Proposed:* the shelves replace the pages, and `active` goes too.
+2. **Which models do we offer?** *Proposed, done:* all but the PowerBook 100, which never starts. Those whose ROM is missing are gray.
+3. **Which memory sizes work for each model?** **Done:** each one was started, and asked how much it has.
+
+   | Model | Sizes |
+   |---|---|
+   | 512Ke | 512 KB, 1, 2 and 4 MB |
+   | Plus, SE, SE FDHD, Classic | 1, 2 and 4 MB. With 8 MB, they see 4 |
+   | II | 2 and 8 MB. It has two equal banks, which can't be of 2 MB: with 4 MB, it sees 2. It doesn't start with more than 16 |
+   | II FDHD | 2, 8, 32 and 128 MB. Its System uses more than 8 only with 32-bit addressing |
+4. **What about the `page` and `active` fields?** **Done:** the shelves replace the pages, and `active` is gone too.
 5. **How do we show that a disk forgets its changes?** The drawings say "40 MB, forgets". To be seen with some use.
 6. **The plain `.mac` files of `data/macs`,** for development: on which shelf? *Proposed:* with yours.

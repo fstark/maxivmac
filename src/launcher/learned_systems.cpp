@@ -4,10 +4,12 @@
 
 #include "launcher/learned_systems.h"
 #include "config/mac_file.h"
+#include "storage/atomic_file.h"
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -23,22 +25,16 @@ namespace
 
 bool writeAll(const std::string &file, const LearnedSystems &systems)
 {
+	std::ostringstream out;
+	for (const auto &[path, bcd] : systems)
+	{
+		char hex[8];
+		std::snprintf(hex, sizeof(hex), "%04X", bcd);
+		out << hex << ' ' << path << '\n';
+	}
 	std::error_code ec;
 	fs::create_directories(fs::path(file).parent_path(), ec);
-	const std::string tmp = file + ".partial";
-	{
-		std::ofstream out(tmp, std::ios::trunc);
-		if (!out) return false;
-		for (const auto &[path, bcd] : systems)
-		{
-			char hex[8];
-			std::snprintf(hex, sizeof(hex), "%04X", bcd);
-			out << hex << ' ' << path << '\n';
-		}
-		if (!out) return false;
-	}
-	fs::rename(tmp, file, ec);
-	return !ec;
+	return !storage::ReplaceFile(file, out.str());
 }
 
 } // namespace

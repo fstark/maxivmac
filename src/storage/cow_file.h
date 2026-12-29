@@ -98,6 +98,9 @@ public:
 									   IfOtherFile ifOtherFile = IfOtherFile::Refuse,
 									   const BeforeFlush &beforeFlush = {});
 
+	// Is there a COW file with changes to keep, for an image that is or was in this folder?
+	static bool areLeftFor(const std::filesystem::path &machine, const std::filesystem::path &folder);
+
 	// What the user chose after an error with a "leftover", when mounting this image.
 	// Refused if the changes can be applied after all, or if their own image is back.
 	static CowResult<void> discardLeftover(const std::filesystem::path &image,
@@ -123,6 +126,9 @@ public:
 	// refused if the image is in use, can't be written or was changed.  After an error,
 	// the mode is the same as before.
 	CowResult<void> setMode(CowMode mode);
+	// From an image that never changes, in discard mode, to an identical copy of it, in flush
+	// mode: from now on the changes are for the copy.  After an error, nothing has changed.
+	CowResult<void> moveToCopy(const std::filesystem::path &copy);
 	// Flush mode, with an image that can't be written.  flush() has nothing to do.
 	bool isReadOnly() const { return isReadOnly_; }
 	const std::filesystem::path &path() const { return path_; }

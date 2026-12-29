@@ -97,6 +97,13 @@ std::optional<OverlayKey> ParseOverlayKey(std::string_view name)
 	return std::nullopt;
 }
 
+std::string_view OverlayKeyName(OverlayKey key)
+{
+	for (const auto &k : kOverlayKeys)
+		if (k.key == key) return k.name;
+	return "";
+}
+
 const char *OverlayKeyLabel(OverlayKey key)
 {
 	for (const auto &k : kOverlayKeys)
@@ -253,6 +260,8 @@ void PrintUsage(const char *progname)
 			"  --romdir=DIR     Directory to search for ROM files\n"
 			"  --datadir=DIR    maxivmac data directory (default: found next to the\n"
 			"                   executable, in the app bundle, or ./data)\n"
+			"  --userdir=DIR    Where your Macs are, and what maxivmac notes about them (default:\n"
+			"                   its folder in your account)\n"
 			"  --ram=SIZE       RAM size: 1M, 2M, 4M, 8M (default: model-specific)\n"
 			"  --screen=WxHxD   Screen size: 512x342x1, 640x480x8, etc.\n"
 			"  --speed=Nx       CPU speed, compared with a real Mac: 1x to 32x, or max\n"
@@ -290,6 +299,7 @@ void PrintUsage(const char *progname)
 			"                   right-option or right-command.  With any but ctrl, the\n"
 			"                   guest gets the left Control key\n"
 			"  --title=TEXT     Window title\n"
+			"  --ui-script=FILE Drive the launcher, or the window of a Mac, without showing it\n"
 			"  --dbglog=PATH    Write the emulator's internal debug log to PATH\n"
 			"  --record=PATH    Record golden file for non-regression testing\n"
 			"  --verify=PATH    Verify against golden file (exit 0=pass, 1=fail)\n"
@@ -514,9 +524,24 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			lc.title = arg + 8;
 			continue;
 		}
+		if (strncmp(arg, "--report-to=", 12) == 0)
+		{
+			lc.reportPath = arg + 12;
+			continue;
+		}
+		if (strncmp(arg, "--ui-script=", 12) == 0)
+		{
+			lc.uiScriptPath = arg + 12;
+			continue;
+		}
 		if (strncmp(arg, "--romdir=", 9) == 0)
 		{
 			lc.romDir = arg + 9;
+			continue;
+		}
+		if (strncmp(arg, "--userdir=", 10) == 0)
+		{
+			lc.userDir = arg + 10;
 			continue;
 		}
 		if (strncmp(arg, "--datadir=", 10) == 0)
@@ -673,12 +698,14 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 			exit(kExitBadOption);
 		}
 
-		// Positional .mac file → direct launch
+		// Positional .mac file or folder → direct launch.  A shell may add a slash.
 		{
-			size_t len = std::strlen(arg);
-			if (len >= 4 && std::strcmp(arg + len - 4, ".mac") == 0)
+			std::string_view path = arg;
+			while (path.ends_with('/'))
+				path.remove_suffix(1);
+			if (path.ends_with(".mac"))
 			{
-				lc.macFilePath = arg;
+				lc.macFilePath = path;
 				continue;
 			}
 		}
@@ -889,8 +916,7 @@ std::string ResolveRomPath(const std::string &romPath, MacModel model, const std
 	return {};
 }
 
-LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir,
-									  bool discardDisks)
+LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir)
 {
 	LaunchConfig lc;
 	lc.model = entry.model;
@@ -902,17 +928,33 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.screenDepth = entry.screenDepth;
 	lc.serialA = entry.serialA;
 	lc.macFilePath = entry.filePath;
+	lc.title = entry.name;
 
 	lc.speed = entry.speed;
 	lc.overlayKey = entry.overlayKey;
 
-	// Shipped disks of an installed app are used from the user's copies
-	for (const auto &d : entry.disks)
-		lc.diskPaths.push_back(discardDisks ? ResolveMacPath(dataDir, d)
-											: ResolveMacDisk(dataDir, d));
+	const auto resolve = [&](const std::string &path)
+	{ return ResolveMacPath(dataDir, path, entry.folder); };
+	for (const MacDrive &drive : entry.drives)
+	{
+		lc.diskPaths.push_back(resolve(drive.image));
+		if (!drive.keepChanges) lc.disksToDiscard.push_back(lc.diskPaths.back());
+	}
+	for (size_t id = 0; id < entry.scsi.size(); id++)
+	{
+		if (!entry.scsi[id]) continue;
+		const MacScsiDevice &device = *entry.scsi[id];
+		const std::string image = device.image.empty() ? "" : resolve(device.image);
+		if (device.type == MacScsiDevice::Type::DaynaPort) lc.scsiDevices[id] = "daynaport";
+		if (device.type == MacScsiDevice::Type::Cdrom) lc.scsiDevices[id] = "cd:" + image;
+		if (device.type == MacScsiDevice::Type::Disk) lc.scsiDevices[id] = image;
+		if (!device.keepChanges) lc.disksToDiscard.push_back(image);
+	}
+	lc.ethernet = entry.ethernet;
+	lc.netRedirs = entry.forwardedPorts;
 
 	for (const auto &s : entry.sharedDirs)
-		lc.sharedDirs.push_back(ResolveMacPath(dataDir, s));
+		lc.sharedDirs.push_back(resolve(s));
 
 	return lc;
 }

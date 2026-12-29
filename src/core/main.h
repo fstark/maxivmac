@@ -31,6 +31,9 @@ extern const LaunchConfig &GetLaunchConfig();
 // Used by the model selector to apply user choices before initMachine().
 extern void SetLaunchConfig(const LaunchConfig &lc);
 
+// The Mac goes on as another machine: a template that the user keeps
+extern void SetMachinePath(const std::string &macPath);
+
 // Access the emulator config (available after ProgramEarlyInit).
 extern const EmulatorConfig &GetEmulatorConfig();
 extern EmulatorConfig &GetEmulatorConfigMut();

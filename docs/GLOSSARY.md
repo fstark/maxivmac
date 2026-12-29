@@ -122,16 +122,15 @@ See also: ScaledCycleCount
 
 ### Launcher
 
-The pre-boot screen showing available Macintoshes as clickable cards.
-Greyed-out cards show why they can't boot (ROM missing, no boot disk).
+The window with your Macs and the templates on shelves, and a card that
+describes the selected one.  It stays open while Macs run.
 
 Avoid: model selector, start screen
 
 ### .mac File
 
-The file format for a Macintosh definition.  Lives in `data/macs/`.
-Uses the same `key = value` syntax as `.def` files.  Parsed at
-startup by the Launcher.
+The definition of a Macintosh, in JSON: `machine.json` in a folder whose
+name ends with `.mac`, or a plain `.mac` file.
 
 See also: Macintosh, Data Directory
 

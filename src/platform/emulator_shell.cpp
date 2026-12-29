@@ -5,6 +5,7 @@
 */
 
 #include "platform/emulator_shell.h"
+#include "launcher/running_macs.h"
 #include "platform/common/osglu_ui.h"
 #include "platform/common/osglu_ud.h"
 #include "core/rig.h"
@@ -160,13 +161,8 @@ bool EmulatorShell::initPlatform(int argc, char **argv)
 	const LaunchConfig &lc = GetLaunchConfig();
 
 	/* Seed options from launch config */
-	static std::string s_title;
 	static std::string s_romDir;
-	if (!lc.title.empty())
-	{
-		s_title = lc.title;
-		n_arg_ = const_cast<char *>(s_title.c_str());
-	}
+	if (!lc.title.empty()) title_ = lc.title;
 	if (!lc.romDir.empty())
 	{
 		s_romDir = lc.romDir;
@@ -263,6 +259,9 @@ bool EmulatorShell::initMachine()
 	if (!backend_->audioInit()) return false;
 	if (!createMainWindow()) return false;
 
+	for (const std::string &path : lc.disksToDiscard)
+		SetDiscardDisk(path);
+
 	/* Insert disk images from command line */
 	bool allInserted = true;
 	for (const auto &diskPath : lc.diskPaths)
@@ -276,7 +275,9 @@ bool EmulatorShell::initMachine()
 	{
 		/* None if the user was asked, and chose Cancel */
 		std::string problems = TakeDiskProblems();
-		return !problems.empty() && CannotStart(std::move(problems));
+		if (!problems.empty()) return CannotStart(std::move(problems));
+		(void)ReportProblem({});
+		return false;
 	}
 
 	if (!ProgramMain()) return false;
@@ -368,7 +369,7 @@ void EmulatorShell::shutdown()
 	/* Show any pending error message */
 	if (hasQueuedMessage())
 	{
-		backend_->showMessageBox(getBriefMsg(), getLongMsg());
+		if (!ReportProblem(getLongMsg())) backend_->showMessageBox(getBriefMsg(), getLongMsg());
 		clearQueuedMessage();
 	}
 
@@ -522,7 +523,8 @@ void EmulatorShell::processSavedTasks()
 		}
 	}
 
-	if (curSpeedStopped_ != (g_speedStopped || (backgroundFlag_ && !g_runInBackground)))
+	const bool stopsBehind = !g_runInBackground && !isPanelInFront_;
+	if (curSpeedStopped_ != (g_speedStopped || (backgroundFlag_ && stopsBehind)))
 	{
 		curSpeedStopped_ = !curSpeedStopped_;
 		if (curSpeedStopped_)
@@ -975,10 +977,16 @@ bool EmulatorShell::insertDiskOrRom(const char *path, bool silent)
 const char *EmulatorShell::windowTitle() const
 {
 	static char buf[256];
-	const char *base = (nullptr != n_arg_) ? n_arg_ : kStrAppName;
+	const char *base = title_.empty() ? kStrAppName : title_.c_str();
 	snprintf(buf, sizeof(buf), "%s (press %s for overlay)", base,
 			 OverlayKeyLabel(GetEmulatorConfig().overlayKey));
 	return buf;
+}
+
+void EmulatorShell::setTitle(const std::string &title)
+{
+	title_ = title;
+	backend_->setWindowTitle(windowTitle());
 }
 
 /* --- Command line parsing --- */

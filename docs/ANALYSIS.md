@@ -128,7 +128,7 @@ smoke tests were not included, so the debugger figure is slightly low.
 
 Files with almost no coverage: `fpu_math.h`, `fpu_emdev.h`, `disasm.cpp`,
 `extn_extfs.cpp`, `extn_clip.cpp`, `serial_slirp.cpp`, `pmu.cpp`,
-`imgui_backend.cpp`, `imgui_launcher.cpp`, `imgui_overlay.cpp`.
+`imgui_backend.cpp`, `launcher_view.cpp`, `imgui_overlay.cpp`.
 
 ### Remaining legacy
 
@@ -279,7 +279,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | UI-9 | **Bad options are accepted.** `--ram=3M` and `--screen=640x480` give broken setups (`config_loader.cpp`). | Make them errors, as is now done for an unknown `--model` and `--speed` | C | S |
 | UI-10 | File dialog results are handled in SDL's callback, which may be on another thread (`imgui_backend.cpp:1045`). | Post an event to the main loop | S | S |
 | UI-11 | The audio ring buffer is shared between threads with `volatile` (`sdl_sound.cpp:51`), and holds about 184 ms before playing. | Atomic single-producer queue | C | M |
-| UI-12 | Large machine lists are cut off: a fixed 700×500 launcher window with no scrolling (`imgui_launcher.cpp:187`). It is also mouse-only. | Scroll; add keyboard control | C | S |
+| UI-12 | Large machine lists were cut off, and the launcher was mouse-only. | **Done.** The shelves scroll, and the arrows and Return work | C | S |
 | UI-13 | Nothing is remembered between runs: scaling, CRT effect, speed, window position. | Settings file | C | M |
 | UI-14 | No Forward Delete key, nor the extra `<` `>` key of European keyboards. | Add both mappings | C | S |
 | UI-15 | **`--headless` without a model crashes**, with or without a disk (`EmulatorShell::initMachine`). In the GUI, a disk without a model opens the launcher, and choosing a machine then drops the disk (C). `--help`, `README.md` and `BUILDING.md` still say "default: MacII". | **Done.** Clear errors, also for an unknown `--model`. Disks and shared folders from the command line are added after those of the chosen machine | R | S |
@@ -332,7 +332,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
-| PKG-1 | **Homebrew: ready locally, nothing published.** Done: the recipe (`dist/homebrew/maxivmac.rb`), a 6.6 MB source archive (`.gitattributes`), a Mac II with System 7.1 in `dist/macs`, the right minimum macOS version. Left: a real `brew install` test, a version tag, and the repository `fstark/homebrew-tap`. The System disks we install don't contain the INIT, so the clipboard and shared drives don't work until the user installs it from the Tool Disk | **Decided:** `brew install fstark/tap/maxivmac`, built from source, Apple silicon only (Homebrew dropped Intel); no Apple Developer account, so no signing or notarisation | R | M |
+| PKG-1 | **Homebrew: ready locally, nothing published.** Done: the recipe (`dist/homebrew/maxivmac.rb`), a 6.6 MB source archive (`.gitattributes`), a Mac II with System 7.1 in `dist/templates`, the right minimum macOS version. Left: a real `brew install` test, a version tag, and the repository `fstark/homebrew-tap`. The System disks we install don't contain the INIT, so the clipboard and shared drives don't work until the user installs it from the Tool Disk | **Decided:** `brew install fstark/tap/maxivmac`, built from source, Apple silicon only (Homebrew dropped Intel); no Apple Developer account, so no signing or notarisation | R | M |
 | PKG-2 | No release workflow, although `CICD.md` describes one. No Windows DLL copy, and no Linux desktop file. | Add a tag-triggered release job | C | M |
 | PKG-3 | `BUILDING.md` lists MSVC, but the compiler flags are GCC-style with no condition. | Drop the claim or support it | C | S |
 | PKG-4 | **The ROM policy contradicts itself.** ROMs are committed (twice: `data/roms/`, `extras/roms/`) and installed; `ROADMAP.md` says users supply them. | **Decided: ship them.** Done: `ROADMAP.md` updated, duplicate set removed | R | S |
@@ -494,8 +494,8 @@ phases below, which still list the items in detail.
    - [x] ~~Protect host files (SD-3, 5, 6, 7, 11, 16, 27)~~ done
    - [x] ~~Make it reliable (SD-10, 13, 14, 23, 24, 30)~~ done
    - [x] ~~Polish on System 7 (SD-32, and SD-18)~~ done
-8. [ ] Let users create and edit machines (#27, #20, #22, #23): agree on the UI, then on
-   the `.mac` format it needs
+8. [x] ~~Let users create and edit machines (#27, #20, #22, #23): agree on the UI, then on
+   the `.mac` format it needs~~ done, see [MACHINES.md](specs/MACHINES.md)
 9. [ ] Publish through Homebrew (PKG-1), with errors shown in the app (UI-3), and make the
    README images, which are all missing (`media/MEDIA_NEEDED.md`)
 
@@ -552,9 +552,8 @@ platform.
 ### Phase 3: A complete everyday Mac
 
 - [ ] Saved PRAM and settings (DEV-3, UI-13)
-- [ ] User machines, then the launcher's create, edit and reset (#27, #20, #22, #23):
-      now part of the next release, see the current order above
-- [ ] Return to the launcher
+- [x] ~~User machines, then the launcher's create, edit and reset (#27, #20, #22, #23)~~ done
+- [x] ~~Return to the launcher~~ done: it stays open, and each Mac is its own process
 - [ ] Shared drive: new catalog and fork buffers, several drives, restart,
       partial paths (SD-7, SD-10 to SD-20, SD-22 to SD-26)
 - [ ] Sound: lower latency, volume, thread-safe queue (UI-11)

@@ -29,15 +29,13 @@ TEST_CASE("ParseMacFile: every field")
 		"name": "C# · \"Plus\"",
 		"description": "A test entry.",
 		"notes": "For people",
-		"active": false,
-		"page": "dev",
 		"model": "Plus",
 		"memory": "4M",
 		"speed": "8x",
 		"case": "Plus-Platinum",
 		"overlayKey": "right-option",
 		"screen": { "width": 640, "height": 480, "colors": 256 },
-		"drives": [ { "image": "/C# projects/boot.hfs", "keepChanges": true }, { "image": "b.hfs" } ],
+		"drives": [ { "image": "/C# projects/boot.hfs", "keepChanges": true }, { "image": "b.hfs", "keepChanges": false } ],
 		"sharedFolders": [ "dir1/", "/absolute/dir2" ],
 		"modemPort": "slip"
 	})",
@@ -45,8 +43,6 @@ TEST_CASE("ParseMacFile: every field")
 	CHECK(err.empty());
 	CHECK(e.name == "C# · \"Plus\"");
 	CHECK(e.description == "A test entry.");
-	CHECK_FALSE(e.active);
-	CHECK(e.page == "dev");
 	CHECK(e.model == MacModel::Plus);
 	CHECK(e.ramOverrideMB == 4);
 	CHECK(e.speed == 8);
@@ -56,10 +52,39 @@ TEST_CASE("ParseMacFile: every field")
 	CHECK(e.screenW == 640);
 	CHECK(e.screenH == 480);
 	CHECK(e.screenDepth == 3); // log2(8)=3
-	CHECK(e.disks == std::vector<std::string>{"/C# projects/boot.hfs", "b.hfs"});
+	CHECK(e.drives == std::vector<MacDrive>{{"/C# projects/boot.hfs"}, {"b.hfs", false}});
 	CHECK(e.sharedDirs == std::vector<std::string>{"dir1/", "/absolute/dir2"});
 	CHECK(e.serialA == "slip");
 	CHECK(e.unknownFields.empty());
+}
+
+TEST_CASE("ParseMacFile: SCSI devices and the network")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({
+		"model": "II",
+		"drives": [ { "image": "a.hfs", "keepChanges": false } ],
+		"scsi": {
+			"3": { "type": "cdrom" },
+			"4": { "type": "daynaport" },
+			"5": { "type": "cdrom", "image": "@cd/apps.iso" },
+			"6": { "type": "disk", "image": "/big.img", "keepChanges": false }
+		},
+		"network": { "ethernet": true, "forwardedPorts": [
+			{ "host": 8080, "guest": "10.0.2.15:80" },
+			{ "host": "0.0.0.0:69", "guest": "10.0.2.15:69", "protocol": "udp" } ] }
+	})",
+				  e, err));
+	CHECK(e.unknownFields.empty());
+	const LaunchConfig lc = LaunchConfigFromMacEntry(e, "/data");
+	CHECK(lc.scsiDevices ==
+		  std::array<std::string, 7>{"", "", "", "cd:", "daynaport", "cd:/data/cd/apps.iso", "/big.img"});
+	CHECK(lc.disksToDiscard == std::vector<std::string>{"a.hfs", "/big.img"});
+	CHECK(lc.ethernet);
+	REQUIRE(lc.netRedirs.size() == 2);
+	CHECK(FormatPortForward(lc.netRedirs[0]) == "tcp 127.0.0.1:8080 -> 10.0.2.15:80");
+	CHECK(FormatPortForward(lc.netRedirs[1]) == "udp 0.0.0.0:69 -> 10.0.2.15:69");
 }
 
 TEST_CASE("ParseMacFile: only the model is needed")
@@ -69,14 +94,12 @@ TEST_CASE("ParseMacFile: only the model is needed")
 	REQUIRE(ParseMacFileFromString(R"({ "model": "II" })", "some/My Mac.mac", e, err));
 	CHECK(e.name == "My Mac");
 	CHECK(e.model == MacModel::II);
-	CHECK(e.active);
-	CHECK(e.page == "main");
 	CHECK(e.ramOverrideMB == 0);
 	CHECK(e.screenW == 0);
 	CHECK_FALSE(e.speed);
 	CHECK_FALSE(e.overlayKey);
 	CHECK(BuildEmulatorConfig(LaunchConfigFromMacEntry(e, "")).overlayKey == OverlayKey::Ctrl);
-	CHECK(e.disks.empty());
+	CHECK(e.drives.empty());
 }
 
 TEST_CASE("ParseMacFile: unknown fields are noted, and the rest is used")
@@ -88,7 +111,7 @@ TEST_CASE("ParseMacFile: unknown fields are noted, and the rest is used")
 		"drives": [ { "image": "a.hfs", "id": 3 } ] })",
 				  e, err));
 	CHECK(e.unknownFields == std::vector<std::string>{"screen.depth", "drives[0].id", "bogus"});
-	CHECK(e.disks.size() == 1);
+	CHECK(e.drives.size() == 1);
 }
 
 TEST_CASE("ParseMacFile: speeds")
@@ -131,8 +154,8 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Mac Pro" })", "test.mac: model: unknown model 'Mac Pro'"},
 		{R"({ "model": 5 })", "test.mac: model: must be a text"},
 		{R"({ "format": 2, "model": "Plus" })", "test.mac: format: this file is for a newer"},
-		{R"({ "model": "Plus", "page": "" })", "test.mac: page: must not be empty"},
-		{R"({ "model": "Plus", "active": "no" })", "test.mac: active: must be true or false"},
+		{R"({ "model": "Plus", "drives": [ { "image": "a", "keepChanges": "no" } ] })",
+		 "test.mac: drives[0].keepChanges: must be true or false"},
 		{R"({ "model": "Plus", "memory": "4" })", "test.mac: memory: '4' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "M" })", "test.mac: memory: 'M' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "" })", "test.mac: memory: '' is not a memory size"},
@@ -149,8 +172,16 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Plus", "drives": "a.hfs" })", "test.mac: drives: must be a list"},
 		{R"({ "model": "Plus", "drives": [ "a.hfs" ] })", "test.mac: drives[0]: must be between {"},
 		{R"({ "model": "Plus", "drives": [ {} ] })", "test.mac: drives[0].image: is missing"},
-		{R"({ "model": "Plus", "drives": [ { "image": "a", "keepChanges": false } ] })",
-		 "test.mac: drives[0].keepChanges: can't be false yet"},
+		{R"({ "model": "Plus", "scsi": [] })", "test.mac: scsi: must be between {"},
+		{R"({ "model": "Plus", "scsi": { "7": { "type": "cdrom" } } })", "test.mac: scsi.7: a SCSI ID"},
+		{R"({ "model": "Plus", "scsi": { "0": {} } })", "test.mac: scsi.0.type: is missing"},
+		{R"({ "model": "Plus", "scsi": { "0": { "type": "tape" } } })", "test.mac: scsi.0.type: must be"},
+		{R"({ "model": "Plus", "scsi": { "0": { "type": "disk" } } })", "test.mac: scsi.0.image: is missing"},
+		{R"({ "model": "Plus", "network": { "ethernet": 1 } })", "test.mac: network.ethernet: must be"},
+		{R"({ "model": "Plus", "network": { "forwardedPorts": [ { "host": 80 } ] } })",
+		 "test.mac: network.forwardedPorts[0].guest: is missing"},
+		{R"({ "model": "Plus", "network": { "forwardedPorts": [ { "host": 80, "guest": "80" } ] } })",
+		 "test.mac: network.forwardedPorts[0].host: needs a port"},
 		{R"({ "model": "Plus", "sharedFolders": [ 1 ] })", "test.mac: sharedFolders: must be a"},
 	};
 	for (const auto &[text, expected] : cases)
@@ -186,7 +217,7 @@ TEST_CASE("ScanMacDirectory: scans data/macs")
 	}
 	auto entries = ScanMacDirectory("data/macs");
 	CHECK(entries.size() >= 2);
-	for (const auto &shipped : ScanMacDirectory("dist/macs"))
+	for (const auto &shipped : ScanMacDirectory("dist/templates"))
 		entries.push_back(shipped);
 	for (const auto &e : entries)
 	{
@@ -304,7 +335,7 @@ TEST_CASE("ValidateMacEntry: disk missing")
 
 	MacFileEntry e;
 	e.model = MacModel::Plus;
-	e.disks.push_back("@disks/missing.hfs");
+	e.drives.push_back({"@disks/missing.hfs"});
 	ValidateMacEntry(e, tmpDir.string());
 
 	// ROM will fail MD5 check since it's all zeros
@@ -374,7 +405,7 @@ TEST_CASE("LaunchConfigFromMacEntry: basic conversion")
 	e.name = "Test";
 	e.model = MacModel::Plus;
 	e.romPath = "/data/roms/MacPlus.ROM";
-	e.disks = {"@disks/boot.hfs"};
+	e.drives = {{"@disks/boot.hfs"}};
 	e.sharedDirs = {"@shared/"};
 	e.serialA = "slip";
 	e.ramOverrideMB = 8;
@@ -398,7 +429,7 @@ TEST_CASE("LaunchConfigFromMacEntry: disk paths resolved")
 	MacFileEntry e;
 	e.name = "Test";
 	e.model = MacModel::Plus;
-	e.disks = {"@disks/boot.hfs", "@disks/data.hfs"};
+	e.drives = {{"@disks/boot.hfs"}, {"@disks/data.hfs"}};
 
 	LaunchConfig lc = LaunchConfigFromMacEntry(e, "/mydata");
 	REQUIRE(lc.diskPaths.size() == 2);
@@ -442,99 +473,114 @@ TEST_CASE("LaunchConfigFromMacEntry: relative path used as-is")
 	CHECK(lc.sharedDirs[0] == "localdir/");
 }
 
-// --- User disks (installed app) ---
+// --- Machines as folders ---
 
 namespace
 {
-struct UserDiskFixture
+struct MachineFixture
 {
-	fs::path root = fs::temp_directory_path() / "maxivmac_userdisk_test";
+	fs::path root = fs::temp_directory_path() / "maxivmac_machine_test";
 	fs::path data = root / "data";
 	fs::path user = root / "user";
 
-	UserDiskFixture()
+	MachineFixture()
 	{
 		fs::remove_all(root);
-		fs::create_directories(data / "disks");
-		std::ofstream(data / "disks" / "sys.hfs") << "pristine";
+		fs::create_directories(data / "debug");
+		std::ofstream(data / "debug" / "traps.def") << "x";
+		SetDataDirOverride(data.string());
 		SetUserDataDirOverride(user.string());
 	}
-	~UserDiskFixture()
+	~MachineFixture()
 	{
+		SetDataDirOverride("");
 		SetUserDataDirOverride("");
 		std::error_code ec; // throwing here would end all the tests
 		fs::remove_all(root, ec);
 	}
-	void markInstalled() { std::ofstream(data / ".installed") << "x"; }
-	static std::string read(const fs::path &p)
+	static fs::path make(const fs::path &folder, const char *json = R"({"model": "Plus"})")
 	{
-		std::ifstream f(p);
-		std::string s;
-		std::getline(f, s);
-		return s;
+		fs::create_directories(folder / "disks");
+		std::ofstream(folder / "machine.json") << json;
+		std::ofstream(folder / "disks" / "sys.hfs") << "disk";
+		return folder;
 	}
 };
 } // namespace
 
-TEST_CASE("ResolveMacDisk: checkout data dir uses disks in place")
+TEST_CASE("ParseMacFile: a machine is a folder, that gives its name")
 {
-	UserDiskFixture fx;
-	CHECK_FALSE(DataDirIsInstalled(fx.data.string()));
-	CHECK(ResolveMacDisk(fx.data.string(), "@disks/sys.hfs") == fx.data.string() + "/disks/sys.hfs");
-	CHECK_FALSE(fs::exists(fx.user));
-}
-
-TEST_CASE("ResolveMacDisk: installed app copies its disk once, then keeps the user's copy")
-{
-	UserDiskFixture fx;
-	fx.markInstalled();
-	CHECK(DataDirIsInstalled(fx.data.string()));
-
-	std::string mine = ResolveMacDisk(fx.data.string(), "@disks/sys.hfs");
-	CHECK(fs::path(mine) == fx.user / "disks" / "sys.hfs");
-	CHECK(UserDiskFixture::read(mine) == "pristine");
-	CHECK_FALSE(fs::exists(mine + ".partial"));
-
-	// The user's changes survive: no second copy over them
-	std::ofstream(mine) << "changed by the guest";
-	CHECK(ResolveMacDisk(fx.data.string(), "@disks/sys.hfs") == mine);
-	CHECK(UserDiskFixture::read(mine) == "changed by the guest");
-	CHECK(UserDiskFixture::read(fx.data / "disks" / "sys.hfs") == "pristine");
-}
-
-TEST_CASE("LaunchConfigFromMacEntry: with --discard-disks, a shipped disk is used directly")
-{
-	UserDiskFixture fx;
-	fx.markInstalled();
-	const std::string shipped = fx.data.string() + "/disks/sys.hfs";
+	MachineFixture fx;
+	const std::string path =
+		MachineFixture::make(fx.root / "My 7.5 Mac.mac", R"({
+			"name": "Other", "model": "Plus",
+			"drives": [{"image": "disks/sys.hfs"}, {"image": "@disks/a.hfs"}],
+			"sharedFolders": ["files"]})")
+			.string();
 	MacFileEntry e;
-	e.disks = {"@disks/sys.hfs"};
-	CHECK(LaunchConfigFromMacEntry(e, fx.data.string(), true).diskPaths[0] == shipped);
-	CHECK_FALSE(fs::exists(fx.user));
-	/* Even if the user has a copy */
-	const std::string mine = LaunchConfigFromMacEntry(e, fx.data.string()).diskPaths[0];
-	CHECK(mine != shipped);
-	CHECK(LaunchConfigFromMacEntry(e, fx.data.string(), true).diskPaths[0] == shipped);
+	std::string err;
+	REQUIRE(ParseMacFile(path + "/", e, err)); // as a shell completes it
+	CHECK(e.name == "My 7.5 Mac");
+	CHECK(e.unknownFields == std::vector<std::string>{"name"});
+	CHECK(e.filePath == path);
+	CHECK(e.folder == path);
 
-	fs::create_directories(fx.data / "debug");
-	std::ofstream(fx.data / "debug" / "traps.def") << "x";
-	SetDataDirOverride(fx.data.string());
-	CHECK(IsShippedDisk(shipped));
-	CHECK_FALSE(IsShippedDisk(mine));
-	CHECK_FALSE(IsShippedDisk(fx.data.string() + "2/disks/sys.hfs"));
-	fs::remove(fx.data / ".installed"); // a checkout: its disks are the user's
-	CHECK_FALSE(IsShippedDisk(shipped));
-	SetDataDirOverride("");
+	const LaunchConfig lc = LaunchConfigFromMacEntry(e, "/data");
+	CHECK(lc.macFilePath == path);
+	CHECK(fs::path(lc.diskPaths[0]) == fs::path(path) / "disks/sys.hfs");
+	CHECK(lc.diskPaths[1] == "/data/disks/a.hfs");
+	CHECK(fs::path(lc.sharedDirs[0]) == fs::path(path) / "files");
 }
 
-TEST_CASE("ResolveMacDisk: plain paths and missing disks are not copied")
+TEST_CASE("ParseMacFile: a folder without a machine.json keeps its name")
 {
-	UserDiskFixture fx;
-	fx.markInstalled();
-	CHECK(ResolveMacDisk(fx.data.string(), "/somewhere/else.hfs") == "/somewhere/else.hfs");
-	CHECK(ResolveMacDisk(fx.data.string(), "@disks/missing.hfs") ==
-		  fx.data.string() + "/disks/missing.hfs");
-	CHECK_FALSE(fs::exists(fx.user / "disks" / "missing.hfs"));
+	MachineFixture fx;
+	fs::create_directories(fx.root / "Empty.mac");
+	MacFileEntry e;
+	std::string err;
+	CHECK_FALSE(ParseMacFile((fx.root / "Empty.mac").string(), e, err));
+	CHECK(e.name == "Empty");
+	CHECK(err.contains("machine.json: cannot open file"));
+}
+
+TEST_CASE("ScanMacDirectory: folders and plain files, but not what macOS adds")
+{
+	MachineFixture fx;
+	MachineFixture::make(fx.root / "macs" / "B.mac");
+	std::ofstream(fx.root / "macs" / "A.mac") << R"({"model": "II"})";
+	std::ofstream(fx.root / "macs" / "._A.mac") << "x";
+	MachineFixture::make(fx.root / "macs" / "C.mac.partial");
+	const auto entries = ScanMacDirectory((fx.root / "macs").string());
+	REQUIRE(entries.size() == 2);
+	CHECK(entries[0].name == "A");
+	CHECK(entries[0].folder.empty());
+	CHECK(entries[1].name == "B");
+}
+
+TEST_CASE("Templates and installed disks are never written")
+{
+	MachineFixture fx;
+	const fs::path mine = MachineFixture::make(fx.user / "macs" / "Mine.mac");
+	const fs::path other = MachineFixture::make(fx.data / "templates" / "System 6.mac");
+	CHECK(IsTemplate(other.string()));
+	CHECK(IsTemplate(other.string() + "/"));
+	CHECK_FALSE(IsTemplate(mine.string()));
+	CHECK(IsShippedDisk((other / "disks" / "sys.hfs").string()));
+	CHECK_FALSE(IsShippedDisk((mine / "disks" / "sys.hfs").string()));
+
+	fs::create_directories(fx.data / "disks");
+	std::ofstream(fx.data / "disks" / "a.hfs") << "x";
+	const std::string ours = (fx.data / "disks" / "a.hfs").string();
+	CHECK_FALSE(IsShippedDisk(ours)); // a checkout: its disks are the user's
+	std::ofstream(fx.data / ".installed") << "x";
+	CHECK(IsShippedDisk(ours));
+	CHECK_FALSE(IsShippedDisk(fx.data.string() + "2/disks/a.hfs"));
+#ifndef _WIN32
+	/* As in a development build */
+	const fs::path link = other / "disks" / "link.hfs";
+	fs::create_symlink(mine / "disks" / "sys.hfs", link);
+	CHECK(IsShippedDisk(link.string()));
+#endif
 }
 
 TEST_CASE("ValidateMacEntry: a name the system can't look up is missing")
@@ -552,7 +598,7 @@ TEST_CASE("ValidateMacEntry: a name the system can't look up is missing")
 	}
 	e = {};
 	e.model = MacModel::Plus;
-	e.disks.push_back("/" + longName + ".hfs");
+	e.drives.push_back({"/" + longName + ".hfs"});
 	ValidateMacEntry(e, "data");
 	CHECK(e.romAvailable);
 	CHECK(e.validationError.starts_with("disk missing"));

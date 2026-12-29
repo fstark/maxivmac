@@ -42,7 +42,7 @@
 #include "core/state_recorder.hpp"
 #include "core/md5.h"
 #include "core/extn_system.h"
-#include "launcher/learned_systems.h"
+#include "launcher/state_file.h"
 #include "cpu/cpu.h"
 #include "cpu/m68k.h"
 #include "cpu/trap_tracer.h"
@@ -528,8 +528,8 @@ static void rememberGuestSystem()
 	SetInitIdentListener(
 		[](const InitInfo &info)
 		{
-			RememberSystemVersion(LearnedSystemsPath(), s_launchConfig.macFilePath,
-								  static_cast<uint16_t>(info.systemVersion()));
+			NoteSystemVersion(s_launchConfig.macFilePath,
+							  static_cast<uint16_t>(info.systemVersion()));
 		});
 }
 
@@ -658,6 +658,9 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	{ all.insert(all.begin(), own.begin(), own.end()); };
 	putFirst(s_launchConfig.diskPaths, lc.diskPaths);
 	putFirst(s_launchConfig.sharedDirs, lc.sharedDirs);
+	putFirst(s_launchConfig.disksToDiscard, lc.disksToDiscard);
+	for (size_t id = 0; id < lc.scsiDevices.size(); id++)
+		if (s_launchConfig.scsiDevices[id].empty()) s_launchConfig.scsiDevices[id] = lc.scsiDevices[id];
 	if (s_launchConfig.screenW == 0) /* --screen gives all three */
 	{
 		s_launchConfig.screenW = lc.screenW;
@@ -669,11 +672,17 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	if (lc.ethernet) s_launchConfig.ethernet = true;
 	if (s_launchConfig.netRedirs.empty()) s_launchConfig.netRedirs = lc.netRedirs;
 	if (!lc.macFilePath.empty()) s_launchConfig.macFilePath = lc.macFilePath;
+	if (s_launchConfig.title.empty()) s_launchConfig.title = lc.title;
 	if (!s_launchConfig.overlayKey) s_launchConfig.overlayKey = lc.overlayKey;
 	rememberGuestSystem();
 
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
 	CreateMachine();
+}
+
+void SetMachinePath(const std::string &macPath)
+{
+	s_launchConfig.macFilePath = macPath;
 }
 
 const EmulatorConfig &GetEmulatorConfig()
@@ -727,6 +736,7 @@ void ProgramEarlyInit(int argc, char *argv[])
 
 	s_launchConfig = ParseCommandLine(argc, argv);
 	if (!s_launchConfig.dataDir.empty()) SetDataDirOverride(s_launchConfig.dataDir);
+	if (!s_launchConfig.userDir.empty()) SetUserDataDirOverride(s_launchConfig.userDir);
 	s_emulatorConfig = BuildEmulatorConfig(s_launchConfig);
 	if (s_launchConfig.unthrottled) g_skipThrottle = true;
 	if (s_launchConfig.timeLimit) StartTimeLimit(s_launchConfig.timeLimit);

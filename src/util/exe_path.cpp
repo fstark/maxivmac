@@ -46,12 +46,17 @@ static fs::path ExecutablePath()
 #endif
 }
 
-std::string ExecutableDir()
+std::string ExecutableFile()
 {
 	fs::path exe = ExecutablePath();
 	if (exe.empty()) return {};
 	std::error_code ec;
 	fs::path canon = fs::canonical(exe, ec);
 	if (ec) canon = exe;
-	return canon.parent_path().string();
+	return canon.string();
+}
+
+std::string ExecutableDir()
+{
+	return fs::path(ExecutableFile()).parent_path().string();
 }

@@ -10,10 +10,11 @@
 #define IMGUI_BACKEND_H
 
 #include "platform/platform_backend.h"
-#include "platform/imgui_launcher.h"
 #include "platform/imgui_overlay.h"
 #include "platform/render_effect.h"
+#include "platform/running_panel.h"
 #include "core/config_loader.h"
+#include "launcher/running_macs.h"
 #include <SDL3/SDL.h>
 #include <memory>
 
@@ -22,7 +23,6 @@ typedef unsigned int GLuint;
 /* UI state machine — determines what the backend draws each frame. */
 enum class UIState
 {
-	Launcher,	// Pre-boot: .mac file launcher cards
 	Windowed,	// Running emulation in a window (no chrome)
 	Fullscreen, // Running emulation fullscreen
 };
@@ -54,6 +54,8 @@ enum class UIAction : uint8_t
 	Reboot,
 	PowerOff,
 	Interrupt,
+	EditMac,	  // opens the edit panel
+	KeepTemplate, // the template that is tried becomes a machine of the user
 };
 
 /* GL texture filter for the emulator viewport. */
@@ -76,6 +78,7 @@ public:
 	bool createWindow(const char *title, int width, int height, bool fullscreen) override;
 	void destroyWindow() override;
 	bool recreateWindow(const char *title, int width, int height, bool fullscreen) override;
+	void setWindowTitle(const char *title) override;
 	void getWindowSize(int *w, int *h) override;
 	void getWindowPosition(int *x, int *y) override;
 	void setWindowPosition(int x, int y) override;
@@ -109,9 +112,6 @@ public:
 	void enterWindowed();
 	void enterFullscreen();
 
-	/* Create the Launcher UI from .mac file entries. */
-	bool createLauncher(std::vector<MacFileEntry> entries);
-
 	/* GL texture filter */
 	void setTextureFilter(TextureFilter f);
 	TextureFilter textureFilter() const { return textureFilter_; }
@@ -126,6 +126,9 @@ public:
 
 	/* Action dispatch (used by overlay and shortcuts) */
 	void executeAction(UIAction action);
+
+	/* A template can only be kept, and a Mac described by options has no file */
+	bool canEditMac() const;
 
 	/* Launcher icon snapshot: only for machines started from a .mac file. */
 	bool canSaveIconSnapshot() const;
@@ -155,7 +158,6 @@ private:
 	float emuViewH_ = 0;
 	bool relativeMouseMode_ = false;
 	bool emuViewportHovered_ = false;
-	bool cursorHidden_ = false;
 	TextureFilter textureFilter_ = TextureFilter::Linear;
 	ScalingMode scalingMode_ = ScalingMode::PixelPerfect;
 	std::unique_ptr<RenderEffect> effect_;
@@ -163,7 +165,7 @@ private:
 	int currentScale_ = 2;
 
 	/* UI state */
-	UIState uiState_ = UIState::Launcher;
+	UIState uiState_ = UIState::Windowed;
 	enum class OverlayMode : uint8_t
 	{
 		Hidden,
@@ -174,11 +176,10 @@ private:
 	OverlayMode overlayMode_ = OverlayMode::Hidden;
 	uint64_t ctrlDownTick_ = 0;
 	static constexpr uint64_t kPeekThresholdMs = 250;
-	bool pendingBoot_ = false;
-	LaunchConfig pendingBootConfig_;
 
 	/* Overlay */
 	ControlOverlay overlay_;
+	bool pendingKeepTemplate_ = false;
 
 	/* Saved window geometry for returning from fullscreen */
 	int savedWinX_ = 0, savedWinY_ = 0;
@@ -194,12 +195,20 @@ private:
 	void drawViewportFullscreen();
 	void displayEmulatorImage(float w, float h);
 
-	/* Launcher (pre-boot) */
-	Launcher launcher_;
-	std::string launcherDataDir_;
-	void drawLauncher();
-	void bootFromLauncher(const MacFileEntry &entry);
-	void bootFromLauncherConfig(const LaunchConfig &config);
+	/* Several Macs at once (launcher/running_macs.h) */
+	std::vector<StartingMac> starting_; // machines dropped on this one
+	uint64_t lastRequestTick_ = 0;
+	void startDroppedMac(const char *macPath);
+	void pollOtherMacs();
+	void comeToFront();
+	void followScript(); // --ui-script
+	void showPictureInDock();
+
+	/* The edit panel of this Mac */
+	RunningPanel panel_;
+	bool pendingEdit_ = false;
+	void editMac();
+	void applyNow(const RunningPanel::Saved &saved);
 
 	/* Per-state draw dispatchers */
 	void drawWindowedState();
@@ -212,7 +221,8 @@ private:
 	void removeIconSnapshot();
 	void openFileDialog();
 	void mountToolDisk();
-	void keepChanges(DriveIndex driveNo, bool keep);
+	void keepTemplate();
+	bool keepChanges(DriveIndex driveNo, bool keep);
 	void toggleZoom();
 
 	/* Snap window to nearest integer scale that fits the display.

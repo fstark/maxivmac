@@ -39,7 +39,7 @@ Or emulators fascinates you and you want to add a device, fix a bug, or extend t
 
 ### Visual launcher
 
-Look at models, hover for details, and click them to boot them. You can add models by creating a new ``.mac`` file, or completely skip that step via command line flags.
+Your Macs are on a shelf: pick one and start it, or start several. Try a System from the templates, and make it yours if you like it. Each Mac is a folder that you can copy, move or send to a friend. You can also skip the launcher with command line flags.
 
 ---
 

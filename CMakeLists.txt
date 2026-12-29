@@ -34,6 +34,7 @@ add_custom_target(generate_version ALL
         -DMACOS_MINIMUM=${MACOS_MINIMUM}
         -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake
     BYPRODUCTS "${VERSION_GENERATED}" "${INFO_PLIST_GENERATED}"
+        "${CMAKE_BINARY_DIR}/Info-Macintosh.plist"
     COMMENT "Stamping git version"
 )
 # Ensure file exists for first configure (before first build)
@@ -65,9 +66,20 @@ set(MINIVMAC_SOURCES
     src/core/config_loader.cpp
     src/core/speed.cpp
     src/config/mac_file.cpp
+    src/config/mac_file_write.cpp
+    src/config/machine_folder.cpp
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp
     src/launcher/snapshots.cpp
+    src/launcher/state_file.cpp
+    src/launcher/picture_raster.cpp
+    src/launcher/entry_picture.cpp
+    src/launcher/machine_text.cpp
+    src/launcher/machine_edit.cpp
+    src/storage/image_kind.cpp
+    src/launcher/machine_lock.cpp
+    src/launcher/running_macs.cpp
+    src/launcher/keep_template.cpp
     src/core/wire_bus.cpp
     src/core/ict_scheduler.cpp
     src/core/rig.cpp
@@ -209,13 +221,22 @@ set(MINIVMAC_SOURCES
     src/platform/imgui_backend.cpp
     src/platform/crt_effect.cpp
     src/platform/gl_texture.cpp
-    src/platform/imgui_launcher.cpp
-    src/platform/imgui_machine_picture.cpp
+    src/platform/launcher_view.cpp
+    src/platform/machine_panel.cpp
+    src/platform/running_panel.cpp
+    src/platform/machine_panel_popups.cpp
+    src/platform/file_dialog.cpp
+    src/platform/machine_textures.cpp
+    src/platform/desk_ui.cpp
+    src/platform/desk_window.cpp
+    src/platform/ui_script.cpp
+    src/platform/launcher_app.cpp
     src/platform/imgui_overlay.cpp
     src/platform/lomem_globals.cpp
     src/platform/host_pasteboard.cpp
     src/platform/system_clipboard.cpp
     src/platform/stb_impl.cpp
+    src/platform/host_shell.cpp
 
     # Platform — Headless backend
     src/platform/headless_backend.cpp
@@ -226,10 +247,25 @@ set(MINIVMAC_SOURCES
 
 add_executable(maxivmac ${MINIVMAC_SOURCES})
 
+# The templates of the launcher, and the disk inside each, from extras/disks (also listed
+# in .gitattributes).  A development build finds them beside the executable.
+set(MAXIVMAC_TEMPLATE_DISKS "System 6|6.0.8.hfs" "System 7|7.1.hfs")
+file(GLOB MAXIVMAC_TEMPLATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/dist/templates/*/*")
+add_custom_command(
+    OUTPUT "${CMAKE_BINARY_DIR}/templates.stamp"
+    COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}" "-DDEST=${CMAKE_BINARY_DIR}/templates"
+        "-DDISKS=${MAXIVMAC_TEMPLATE_DISKS}" -P "${CMAKE_SOURCE_DIR}/cmake/MakeTemplates.cmake"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/templates.stamp"
+    DEPENDS ${MAXIVMAC_TEMPLATE_FILES} "${CMAKE_SOURCE_DIR}/cmake/MakeTemplates.cmake"
+    COMMENT "Templates"
+    VERBATIM
+)
+add_custom_target(templates ALL DEPENDS "${CMAKE_BINARY_DIR}/templates.stamp")
+
 # macOS pasteboard change counter (Objective-C++)
 if(APPLE)
     target_sources(maxivmac PRIVATE src/platform/platform_macos.mm)
-    target_link_libraries(maxivmac PRIVATE "-framework AppKit")
+    target_link_libraries(maxivmac PRIVATE "-framework AppKit" "-framework UniformTypeIdentifiers")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -494,10 +530,23 @@ add_executable(tests
     test/test_ui.cpp
     test/test_model_defs.cpp
     test/test_mac_file.cpp
+    test/test_mac_file_write.cpp
+    test/test_machine_text.cpp
+    test/test_machine_edit.cpp
+    src/launcher/machine_edit.cpp
+    src/storage/image_kind.cpp
     test/test_machine_picture.cpp
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp
     src/launcher/snapshots.cpp
+    src/launcher/state_file.cpp
+    src/launcher/picture_raster.cpp
+    src/launcher/entry_picture.cpp
+    src/launcher/machine_text.cpp
+    src/config/machine_folder.cpp
+    src/launcher/machine_lock.cpp
+    test/test_machine_folder.cpp
+    test/test_picture_raster.cpp
     test/test_learned_systems.cpp
     test/test_snapshots.cpp
     src/core/model_defs.cpp
@@ -506,6 +555,7 @@ add_executable(tests
     src/core/speed.cpp
     test/test_speed.cpp
     src/config/mac_file.cpp
+    src/config/mac_file_write.cpp
     src/util/exe_path.cpp
     src/guest/guest_dialog.cpp
     src/guest/guest_mem.cpp
@@ -609,7 +659,7 @@ endif()
 # ---------------------------------------------------------------------------
 # The app carries its data/ (found next to the executable at run time, see
 # ResolveDataDir): debugger definitions, default icons, ROMs, the Tool Disk,
-# and the machines and System disks from dist/.  The development machines in
+# and the templates of dist/ with their disks.  The development machines in
 # data/macs (which use disks outside git) are not installed.
 include(GNUInstallDirs)
 if(APPLE)
@@ -619,15 +669,30 @@ if(APPLE)
     install(FILES "${INFO_PLIST_GENERATED}" DESTINATION "${MAXIVMAC_APP}/Contents")
     install(FILES assets/icons/maxivmac.icns DESTINATION "${MAXIVMAC_APP}/Contents/Resources")
     set(MAXIVMAC_DATA_DEST "${MAXIVMAC_APP}/Contents/Resources/data")
+    # Each Mac that runs is an app of its own: a copy of the installed executable, as
+    # install(TARGETS) may change it
+    set(MACINTOSH_APP "${MAXIVMAC_APP}/Contents/Helpers/Macintosh.app/Contents")
+    install(FILES "${CMAKE_BINARY_DIR}/Info-Macintosh.plist"
+        DESTINATION "${MACINTOSH_APP}" RENAME Info.plist)
+    install(FILES assets/icons/maxivmac.icns DESTINATION "${MACINTOSH_APP}/Resources")
+    install(CODE "
+        set(APP \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
+        file(MAKE_DIRECTORY \"\${APP}/${MACINTOSH_APP}/MacOS\")
+        file(COPY_FILE \"\${APP}/${MAXIVMAC_APP}/Contents/MacOS/maxivmac\"
+            \"\${APP}/${MACINTOSH_APP}/MacOS/Macintosh\")")
 else()
     install(TARGETS maxivmac RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     set(MAXIVMAC_DATA_DEST "${CMAKE_INSTALL_DATADIR}/maxivmac/data")
 endif()
-install(DIRECTORY data/debug data/defaults data/roms data/system
+install(DIRECTORY data/debug data/defaults data/fonts data/roms data/system
     DESTINATION "${MAXIVMAC_DATA_DEST}")
-install(DIRECTORY dist/macs DESTINATION "${MAXIVMAC_DATA_DEST}")
-# The disks used by dist/macs (also listed in .gitattributes)
-install(FILES extras/disks/6.0.8.hfs extras/disks/7.1.hfs
-    DESTINATION "${MAXIVMAC_DATA_DEST}/disks")
-# Marks an installed data/: its disks are used from per-user copies
+install(DIRECTORY dist/templates DESTINATION "${MAXIVMAC_DATA_DEST}")
+foreach(PAIR IN LISTS MAXIVMAC_TEMPLATE_DISKS)
+    string(REPLACE "|" ";" PAIR "${PAIR}")
+    list(GET PAIR 0 TEMPLATE)
+    list(GET PAIR 1 DISK)
+    install(FILES "extras/disks/${DISK}"
+        DESTINATION "${MAXIVMAC_DATA_DEST}/templates/${TEMPLATE}.mac/disks")
+endforeach()
+# Marks an installed data/: its disks are never written
 install(FILES dist/installed.txt DESTINATION "${MAXIVMAC_DATA_DEST}" RENAME .installed)

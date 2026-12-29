@@ -44,8 +44,10 @@ struct LaunchConfig
 	std::string title;		  // --title: window title (platform-specific)
 	std::string romDir;		  // --romdir: directory to search for ROM files
 	std::string dbglogPath;	  // --dbglog: emulator debug log file (default: none)
+	std::string userDir; // --userdir: instead of UserDataDir()
 	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
 
+	std::vector<std::string> disksToDiscard; // "keepChanges": false in the .mac file
 	bool discardDisks = false;		  // --discard-disks: never write to the disk images
 	std::optional<DiskCost> diskCost; // --disk-cost: set, even to "off", if scripts may change it
 
@@ -78,6 +80,10 @@ struct LaunchConfig
 
 	// Direct .mac file launch (positional arg ending in .mac)
 	std::string macFilePath;
+	// --report-to: only for the launcher, that starts each Mac in its own process.  Where to
+	// write that the Mac runs, or why it can't.
+	std::string reportPath;
+	std::string uiScriptPath; // --ui-script: see platform/ui_script.h
 
 	// Key that opens the overlay (--overlay-key=, or overlayKey in the .mac file)
 	std::optional<OverlayKey> overlayKey;
@@ -85,6 +91,8 @@ struct LaunchConfig
 
 // Parse an overlay key name: ctrl, right-ctrl, right-option or right-command.
 std::optional<OverlayKey> ParseOverlayKey(std::string_view name);
+
+std::string_view OverlayKeyName(OverlayKey key);
 
 // The key's name as shown to the user (e.g. "Right Option").
 const char *OverlayKeyLabel(OverlayKey key);
@@ -129,7 +137,5 @@ std::string ResolveRomPath(const std::string &romPath, MacModel model,
 // Forward declaration
 struct MacFileEntry;
 
-// Convert a parsed .mac file entry into a LaunchConfig.  With discardDisks, the shipped
-// disks are used directly: nothing will be written to them.
-LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir,
-									  bool discardDisks = false);
+// Convert a parsed .mac file entry into a LaunchConfig.
+LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_view dataDir);

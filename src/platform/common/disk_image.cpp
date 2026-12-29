@@ -33,6 +33,10 @@ static std::vector<std::shared_ptr<DiskImage>> s_images;
 static size_t s_checkpoint = 0;
 /* For the disks that are opened */
 static CowMode s_mode = CowMode::Flush;
+/* Full paths: "keepChanges": false in the .mac file */
+static std::set<std::string> s_disksToDiscard;
+/* The same, for those of a template that the user chose to keep, whatever s_mode is */
+static std::set<std::string> s_disksToKeep;
 
 /* For s_images and the layers of each: the thread of --time-limit flushes them too */
 static std::mutex s_imagesMutex;
@@ -271,6 +275,11 @@ void SetDiscardDisks(bool discard)
 	s_mode = discard ? CowMode::Discard : CowMode::Flush;
 }
 
+void SetDiscardDisk(const std::string &path)
+{
+	s_disksToDiscard.insert(FullPath(path));
+}
+
 bool DiskImage::keepsChanges() const
 {
 	const std::lock_guard lock(s_imagesMutex);
@@ -288,12 +297,53 @@ std::string DiskImage::setKeepsChanges(bool keep)
 	if (s_checkpoint > 0) return "This can't be changed any more after a checkpoint.";
 	if (keep && IsShippedDisk(path_))
 		return "The changes to " + name +
-			   " can't be kept: this disk comes with maxivmac, and is used directly. Without "
-			   "--discard-disks, you get your own copy of it.";
+			   " can't be kept: this disk comes with maxivmac, which never changes it. Use a "
+			   "copy of it instead.";
 	const auto changed = onImage().setMode(keep ? CowMode::Flush : CowMode::Discard);
+	if (changed && keep) s_disksToDiscard.erase(FullPath(path_));
 	if (changed) return {};
 	return "The changes to " + name + " can't be " + (keep ? "kept" : "discarded") + ". " +
 		   changed.error().message + ".";
+}
+
+/* ── Keeping a template ───────────────────────────────── */
+
+/* The folder that MoveDisksToCopy() left, and the one that replaces it.  The Mac may still ask
+   for a disk by its old name, when it restarts. */
+static std::string s_leftFolder, s_newFolder;
+
+static std::string PathNow(const std::string &path)
+{
+	if (s_leftFolder.empty()) return path;
+	const std::filesystem::path relative = std::filesystem::path(path).lexically_relative(s_leftFolder);
+	if (relative.empty() || *relative.begin() == "..") return path;
+	return (std::filesystem::path(s_newFolder) / relative).string();
+}
+
+MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to)
+{
+	const std::lock_guard lock(s_imagesMutex);
+	/* The processes that keep the checkpoints have the same COW files */
+	if (s_checkpoint > 0) return {"This can't be done any more after a checkpoint.", false};
+	s_leftFolder = from;
+	s_newFolder = to;
+	bool isAnyMoved = false;
+	for (const auto &image : s_images)
+	{
+		const std::string path = PathNow(image->path_);
+		if (path == image->path_ || image->isLocked_) continue;
+		if (const auto moved = image->onImage().moveToCopy(path); !moved)
+		{
+			if (!isAnyMoved) s_leftFolder.clear();
+			return {"The changes to " + QuotedName(path) + " can't be kept. " +
+						moved.error().message + ".",
+					isAnyMoved};
+		}
+		image->path_ = path;
+		s_disksToKeep.insert(FullPath(path));
+		isAnyMoved = true;
+	}
+	return {{}, isAnyMoved};
 }
 
 /* ── Opening ──────────────────────────────────────────── */
@@ -402,6 +452,24 @@ static std::string Explain(const std::string &path, const CowError &error)
 	return QuotedName(path) + " can't be opened. " + error.message + ".";
 }
 
+bool AreChangesLeftFor(const std::string &folder)
+{
+	return CowFile::areLeftFor(folder, CowFolder());
+}
+
+std::expected<storage::HostFile, std::string> SettleDisk(const std::string &path)
+{
+	using storage::HostFile;
+	const auto recovery = CowFile::recover(path, CowFolder(), CowFile::IfOtherFile::Refuse,
+										   storage::UpdateDiskCopyChecksums);
+	if (!recovery) return std::unexpected(Explain(path, recovery.error()));
+	auto image = HostFile::open(path, HostFile::Access::ReadOnly, HostFile::Lock::Shared);
+	if (image) return std::move(*image);
+	if (storage::IsInUse(image.error()))
+		return std::unexpected(Explain(path, {CowError::Kind::InUse, {}, {}}));
+	return std::unexpected(QuotedName(path) + " can't be read: " + image.error().message() + ".");
+}
+
 /* What the user is asked about changes that can't be added to the disk */
 static std::string DiscardQuestion(const CowError &error)
 {
@@ -447,8 +515,9 @@ DiskImage::DiskImage(std::string path, std::unique_ptr<CowFile> file, bool isLoc
 	layers_.push_back({std::move(file), s_checkpoint});
 }
 
-std::shared_ptr<DiskImage> DiskImage::open(const std::string &path)
+std::shared_ptr<DiskImage> DiskImage::open(const std::string &asked)
 {
+	const std::string path = PathNow(asked);
 	if (!IsDiskFile(path, false)) return nullptr;
 	{
 		const std::lock_guard lock(s_imagesMutex);
@@ -461,9 +530,12 @@ std::shared_ptr<DiskImage> DiskImage::open(const std::string &path)
 	}
 	/* In discard mode several emulators can use it, and it can't change */
 	const bool isLocked = IsToolDisk(path);
+	const bool isDiscarding =
+		isLocked || IsShippedDisk(path) || s_disksToDiscard.contains(FullPath(path));
 	for (;;)
 	{
-		auto file = Open(path, isLocked ? CowMode::Discard : s_mode);
+		const CowMode mode = s_disksToKeep.contains(FullPath(path)) ? CowMode::Flush : s_mode;
+		auto file = Open(path, isDiscarding ? CowMode::Discard : mode);
 		if (file)
 		{
 			std::shared_ptr<DiskImage> image(new DiskImage(path, std::move(*file), isLocked));

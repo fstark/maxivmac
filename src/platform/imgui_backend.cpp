@@ -14,6 +14,7 @@
 #include "platform/platform.h"
 #include "platform/ui_math.h"
 #include "config/mac_file.h"
+#include "config/mac_file_write.h"
 #include "core/config_loader.h"
 #include "core/main.h"
 #include "core/speed.h"
@@ -57,6 +58,9 @@ extern "C" void platformRemoveMenuKeyEquivalents();
 
 #include "platform/host_pasteboard.h"
 #include "platform/system_clipboard.h"
+#include "platform/ui_script.h"
+#include "launcher/entry_picture.h"
+#include "launcher/keep_template.h"
 #include "launcher/snapshots.h"
 #include "util/stop_signal.h"
 #include "stb_image_write.h"
@@ -169,15 +173,7 @@ void ImGuiBackend::runLoop()
 {
 	if (!shell_) return;
 
-	/* In Launcher state, shouldQuit() would crash (no machine).
-	   Use g_forceMacOff directly when machine isn't inited. */
-	auto wantQuit = [this]() -> bool
-	{
-		if (shell_->isMachineInited()) return shell_->shouldQuit();
-		return g_requestMacOff;
-	};
-
-	while (!wantQuit())
+	while (!shell_->shouldQuit())
 	{
 		/* PeekPending → Peek timer transition */
 		if (overlayMode_ == OverlayMode::PeekPending &&
@@ -207,6 +203,9 @@ void ImGuiBackend::runLoop()
 		SDL_Event event;
 		while (SDL_PollEvent(&event))
 		{
+			if (panel_.handleEvent(event)) continue;
+			/* With the panel open, it isn't the last window: no SDL_EVENT_QUIT comes */
+			if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) executeAction(UIAction::PowerOff);
 			ImGui_ImplSDL3_ProcessEvent(&event);
 
 #if !defined(__APPLE__)
@@ -216,13 +215,6 @@ void ImGuiBackend::runLoop()
 				continue;
 			}
 #endif
-
-			/* In Launcher state, only handle quit events */
-			if (uiState_ == UIState::Launcher)
-			{
-				if (event.type == SDL_EVENT_QUIT) g_requestMacOff = true;
-				continue;
-			}
 
 			/* --- Overlay key state machine --- */
 			if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
@@ -360,46 +352,12 @@ void ImGuiBackend::runLoop()
 			}
 		}
 
-		/* Branch on UI state */
-		switch (uiState_)
-		{
-			case UIState::Launcher:
-			{
-				ImGui_ImplOpenGL3_NewFrame();
-				ImGui_ImplSDL3_NewFrame();
-				ImGui::NewFrame();
-
-				drawLauncher();
-
-				ImGui::Render();
-				{
-					int displayW, displayH;
-					SDL_GetWindowSizeInPixels(window_, &displayW, &displayH);
-					glViewport(0, 0, displayW, displayH);
-					glClearColor(0.78f, 0.78f, 0.78f, 1.0f);
-					glClear(GL_COLOR_BUFFER_BIT);
-					ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-					SDL_GL_SwapWindow(window_);
-				}
-
-				if (pendingBoot_)
-				{
-					pendingBoot_ = false;
-					bootFromLauncherConfig(pendingBootConfig_);
-				}
-				else
-				{
-					SDL_Delay(16);
-				}
-				break;
-			}
-
-			case UIState::Windowed:
-			case UIState::Fullscreen:
-				drawWindowedState();
-				break;
-		}
+		pollOtherMacs();
+		shell_->setPanelInFront(panel_.hasFocus());
+		drawWindowedState();
+		if (const auto saved = panel_.update()) applyNow(*saved);
 	}
+	panel_.close();
 }
 
 /* ── Per-state draw paths ────────────────────────────── */
@@ -435,6 +393,7 @@ void ImGuiBackend::drawWindowedState()
 	/* ImGui frame */
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
+	followScript();
 	ImGui::NewFrame();
 
 	drawEmulatorViewport();
@@ -473,13 +432,18 @@ void ImGuiBackend::drawWindowedState()
 		glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+	if (!panel_.isOpen())
+		if (const std::string shot = UiScript::get().takeShot(); !shot.empty())
+			SaveFrame(shot, displayW, displayH);
 	SDL_GL_SwapWindow(window_);
 
 	/* Only now, as it can open a box */
 	if (const auto choice = overlay_.takeKeepChoice()) keepChanges(choice->driveNo, choice->keep);
+	if (std::exchange(pendingKeepTemplate_, false)) keepTemplate();
+	if (std::exchange(pendingEdit_, false)) editMac();
 }
 
-void ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
+bool ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
 {
 	/* The release of the overlay key goes to the box */
 	if (overlayMode_ == OverlayMode::Peek) overlayMode_ = OverlayMode::Hidden;
@@ -490,10 +454,11 @@ void ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
 			if (disk.driveNo == driveNo) question += '"' + disk.name + '"';
 		question += " since it was inserted will be lost when you close this Mac, and so will "
 					"everything it writes from now on.\n\nThe disk image stays as it was.";
-		if (!confirm("Discard the changes to this disk?", question.c_str(), "Discard")) return;
+		if (!confirm("Discard the changes to this disk?", question.c_str(), "Discard")) return false;
 	}
-	if (const std::string reason = SetKeepsChanges(driveNo, keep); !reason.empty())
-		showMessageBox("Keep changes", reason.c_str());
+	const std::string reason = SetKeepsChanges(driveNo, keep);
+	if (!reason.empty()) showMessageBox("Keep changes", reason.c_str());
+	return reason.empty();
 }
 
 void ImGuiBackend::drawFullscreenState()
@@ -502,102 +467,153 @@ void ImGuiBackend::drawFullscreenState()
 	drawWindowedState();
 }
 
-/* ── Model selector ──────────────────────────────────── */
+/* ── Other Macs ──────────────────────────────────────── */
 
-void ImGuiBackend::bootFromLauncherConfig(const LaunchConfig &config)
+void ImGuiBackend::startDroppedMac(const char *macPath)
 {
-	/* Update the global config with user's choices */
-	SetLaunchConfig(config);
-	g_speed = GetEmulatorConfig().speed;
-
-	/* Tear down the selector window — initMachine will create
-	   the properly-sized emulation window. */
-	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplSDL3_Shutdown();
-	ImGui::DestroyContext();
-	if (glContext_)
+	if (const auto processID = RunningMac(macPath))
+		AskMac(*processID, MacRequest::Show);
+	else
 	{
-		SDL_GL_DestroyContext(glContext_);
-		glContext_ = nullptr;
+		const std::string &userDir = GetLaunchConfig().userDir;
+		const std::vector<std::string> options = {"--userdir=" + userDir};
+		starting_.push_back(StartingMac::start(macPath, userDir.empty() ? std::vector<std::string>{} : options));
 	}
-	if (window_)
-	{
-		SDL_DestroyWindow(window_);
-		window_ = nullptr;
-	}
+}
 
-	/* Now do the full machine init (ROM, RAM, devices, window) */
-	if (!shell_->initMachine())
+void ImGuiBackend::pollOtherMacs()
+{
+	static constexpr uint64_t kPeriodMs = 200;
+	if (SDL_GetTicks() - lastRequestTick_ < kPeriodMs) return;
+	lastRequestTick_ = SDL_GetTicks();
+
+	const MacRequest request = TakeMacRequest();
+	if (request != MacRequest::None) comeToFront();
+	if (request == MacRequest::Edit && canEditMac()) editMac();
+
+	std::string problem;
+	std::erase_if(starting_,
+				  [&](StartingMac &mac)
+				  {
+					  const auto state = mac.poll();
+					  if (state == StartingMac::State::Runs) AskMac(mac.processID(), MacRequest::Show);
+					  if (state == StartingMac::State::Failed) problem = mac.problem();
+					  return state != StartingMac::State::Starting;
+				  });
+	if (!problem.empty()) showMessageBox("Cannot start", problem.c_str());
+}
+
+void ImGuiBackend::comeToFront()
+{
+	if (UiScript::get().isActive())
 	{
-		fprintf(stderr, "Rig init failed for %s\n", ModelToString(config.model));
-		g_requestMacOff = true;
+		printf("shown\n");
 		return;
 	}
-
-	uiState_ = UIState::Windowed;
+	if (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(window_);
+	SDL_ShowWindow(window_);
+	SDL_RaiseWindow(window_);
 }
 
-/* ── Launcher ────────────────────────────────────────── */
-
-void ImGuiBackend::drawLauncher()
+void ImGuiBackend::followScript()
 {
-	launcher_.draw();
-	const MacFileEntry *selected = launcher_.selectedMac();
-	if (selected && shell_)
-	{
-		bootFromLauncher(*selected);
-	}
+	UiScript &script = UiScript::get();
+	if (!panel_.isOpen()) script.nextFrame(); // the panel does it, for its own window
+	if (script.wantsQuit()) g_requestMacOff = true;
+	const std::string action = script.takeAction();
+	if (action == "keep") executeAction(UIAction::KeepTemplate);
+	if (action == "restart") executeAction(UIAction::Reboot);
+	if (action == "panel") executeAction(UIAction::EditMac);
+	if (action == "overlay") overlayMode_ = OverlayMode::Sticky;
 }
 
-void ImGuiBackend::bootFromLauncher(const MacFileEntry &entry)
+/* Each Mac is a process, so it has its own icon there */
+void ImGuiBackend::showPictureInDock()
 {
-	LaunchConfig lc =
-		LaunchConfigFromMacEntry(entry, launcherDataDir_, GetLaunchConfig().discardDisks);
-	pendingBoot_ = true;
-	pendingBootConfig_ = lc;
+	MacFileEntry entry;
+	std::string error;
+	const std::string &path = GetLaunchConfig().macFilePath;
+	if (path.empty() || !ParseMacFile(path, entry, error)) return;
+	ValidateMacEntry(entry, DataDir());
+	constexpr int kSize = 256;
+	Pixels picture = PictureOf(entry, kSize, 2);
+	SDL_Surface *icon = SDL_CreateSurfaceFrom(kSize, kSize, SDL_PIXELFORMAT_RGBA32,
+											  picture.rgba.data(), kSize * 4);
+	if (!icon) return;
+	SDL_SetWindowIcon(window_, icon);
+	SDL_DestroySurface(icon);
 }
 
-bool ImGuiBackend::createLauncher(std::vector<MacFileEntry> entries)
+void ImGuiBackend::keepTemplate()
 {
-	launcherDataDir_ = DataDir();
+	overlayMode_ = OverlayMode::Hidden;
+	const auto kept = KeepTemplate();
+	if (!kept) return showMessageBox("Keep this Mac", kept.error().c_str());
+	const std::string name = std::filesystem::path(*kept).stem().string();
+	shell_->setTitle(name);
+	showPictureInDock();
+	showMessageBox("Keep this Mac", ("It is now one of your Macs, \"" + name +
+									 "\". What it writes to its disks is kept.")
+										.c_str());
+}
 
-	/* Create the Launcher window */
-	Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-	window_ = SDL_CreateWindow("maxivmac", 700, 500, flags);
-	if (!window_)
+/* ── The edit panel ──────────────────────────────────── */
+
+bool ImGuiBackend::canEditMac() const
+{
+	return !GetLaunchConfig().macFilePath.empty() && !IsTryingTemplate();
+}
+
+/* It shows the Mac as it is now: saving also saves what was changed in the overlay */
+void ImGuiBackend::editMac()
+{
+	overlayMode_ = OverlayMode::Hidden;
+	const LaunchConfig &launch = GetLaunchConfig();
+	MacFileEntry entry;
+	std::string problem;
+	if (!ParseMacFile(launch.macFilePath, entry, problem)) return showMessageBox("Edit", problem.c_str());
+	if (uiState_ == UIState::Fullscreen) enterWindowed(); // the panel would be behind it
+
+	MachineEdit edit(std::move(entry));
+	if (g_speed != edit.speed()) edit.setSpeed(g_speed);
+	for (size_t i = 0; i < edit.entry().drives.size() && !launch.discardDisks; i++)
+		for (const MountedDisk &disk : MountedDisks())
+			if (disk.path == edit.fullPath(edit.entry().drives[i].image)) edit.setDriveKeepsChanges(i, disk.keepsChanges);
+	problem = panel_.open(std::move(edit));
+	if (!problem.empty()) showMessageBox("Edit", problem.c_str());
+}
+
+/* What can change while the Mac runs: its speed, its disks, and whether it keeps their changes.
+   The rest waits until it is started again. */
+void ImGuiBackend::applyNow(const RunningPanel::Saved &saved)
+{
+	const auto speedOf = [](const MacFileEntry &entry) { return entry.speed.value_or(EmulatorConfig{}.speed); };
+	if (speedOf(saved.after) != speedOf(saved.before)) g_speed = speedOf(saved.after);
+
+	MacFileEntry done = saved.after;
+	for (MacDrive &drive : done.drives)
 	{
-		fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
-		return false;
+		const std::string path = ResolveMacPath(DataDir(), drive.image, done.folder);
+		const auto mounted = MountedDisks();
+		const auto disk = std::ranges::find(mounted, path, &MountedDisk::path);
+		const auto before = std::ranges::find(saved.before.drives, drive.image, &MacDrive::image);
+		const bool isNew = before == saved.before.drives.end();
+		if (isNew && disk == mounted.end())
+		{
+			if (!drive.keepChanges) SetDiscardDisk(path);
+			shell_->insertDiskOrRom(path.c_str(), false);
+			continue;
+		}
+		/* Only what was changed in the panel: --discard-disks isn't in the file */
+		const bool isChanged = isNew || before->keepChanges != drive.keepChanges;
+		const bool isMounted = disk != mounted.end(); // or the Mac ejected it
+		if (!isChanged || !isMounted || disk->keepsChanges == drive.keepChanges) continue;
+		if (!keepChanges(disk->driveNo, drive.keepChanges)) drive.keepChanges = !drive.keepChanges;
 	}
-	glContext_ = SDL_GL_CreateContext(window_);
-	if (!glContext_)
-	{
-		fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
-		return false;
-	}
-	SDL_GL_MakeCurrent(window_, glContext_);
-	SDL_GL_SetSwapInterval(1);
-
-	IMGUI_CHECKVERSION();
-	ImGui::CreateContext();
-	ImGuiIO &io = ImGui::GetIO();
-	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-	io.ConfigWindowsMoveFromTitleBarOnly = true;
-#if defined(__APPLE__)
-	/* Disable ImGui's built-in Ctrl+Left-click → Right-click conversion.
-	   We use Ctrl as the overlay activation key, so Ctrl+Click must reach
-	   overlay buttons as a plain left-click. */
-	io.ConfigMacOSXBehaviors = false;
-#endif
-	ImGui::StyleColorsDark();
-
-	ImGui_ImplSDL3_InitForOpenGL(window_, glContext_);
-	ImGui_ImplOpenGL3_Init("#version 150");
-
-	launcher_.init(std::move(entries));
-	launcher_.loadTextures();
-
-	return true;
+	/* After a refusal, or Cancel, the file must not say otherwise */
+	if (done.drives == saved.after.drives) return;
+	if (const std::string problem = WriteMacFile(saved.after, done); !problem.empty())
+		showMessageBox("Edit", problem.c_str());
 }
 
 /* ── State transitions ───────────────────────────────── */
@@ -788,6 +804,11 @@ PlatformEvent ImGuiBackend::translateSdlEvent(SDL_Event &event)
 			pEvt.wheelY = event.wheel.y;
 			break;
 		case SDL_EVENT_DROP_FILE:
+			if (event.drop.data && IsMachinePath(event.drop.data))
+			{
+				startDroppedMac(event.drop.data);
+				break;
+			}
 			pEvt.type = PlatformEvent::Type::FileDrop;
 			pEvt.filePath = event.drop.data;
 			break;
@@ -916,10 +937,16 @@ void ImGuiBackend::executeAction(UIAction action)
 			overlayMode_ = OverlayMode::Hidden;
 			break;
 		case UIAction::PowerOff:
-			g_requestMacOff = true;
+			g_requestMacOff = panel_.canClose();
 			break;
 		case UIAction::Interrupt:
 			g_wantMacInterrupt = true;
+			break;
+		case UIAction::EditMac:
+			pendingEdit_ = canEditMac(); // after the frame, as it opens a window
+			break;
+		case UIAction::KeepTemplate:
+			pendingKeepTemplate_ = true; // after the frame, as it opens a box
 			break;
 		default:
 			break;
@@ -1006,7 +1033,10 @@ void ImGuiBackend::saveIconSnapshot()
 	auto png = buildScreenshotPng(
 		reinterpret_cast<const uint32_t *>(shell_->getFramebuffer()), emuTexW_, emuTexH_);
 	if (SaveSnapshot(GetLaunchConfig().macFilePath, png))
+	{
 		overlay_.flash("Screen saved as the launcher icon", 2000);
+		showPictureInDock();
+	}
 	else
 		overlay_.flash("Could not save the launcher icon", 3000);
 }
@@ -1015,7 +1045,10 @@ void ImGuiBackend::removeIconSnapshot()
 {
 	if (GetLaunchConfig().macFilePath.empty()) return;
 	if (RemoveSnapshot(GetLaunchConfig().macFilePath))
+	{
 		overlay_.flash("Launcher icon reset", 2000);
+		showPictureInDock();
+	}
 }
 
 struct ScreenshotSaveContext
@@ -1230,6 +1263,8 @@ bool ImGuiBackend::createWindow(const char *title, int width, int height, bool f
 
 	Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE;
 	if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
+	const bool isScripted = UiScript::get().isActive();
+	if (isScripted) flags |= SDL_WINDOW_HIDDEN;
 
 	window_ = SDL_CreateWindow(title, winW, winH, flags);
 	if (!window_)
@@ -1245,7 +1280,7 @@ bool ImGuiBackend::createWindow(const char *title, int width, int height, bool f
 		return false;
 	}
 	SDL_GL_MakeCurrent(window_, glContext_);
-	SDL_GL_SetSwapInterval(1);
+	SDL_GL_SetSwapInterval(isScripted ? 0 : 1); // nothing shows a hidden window
 
 	/* Initialize ImGui */
 	IMGUI_CHECKVERSION();
@@ -1290,6 +1325,7 @@ bool ImGuiBackend::createWindow(const char *title, int width, int height, bool f
 		overlay_.setToolDiskIcon(loadPngTexture(iconPath.c_str()));
 	}
 
+	showPictureInDock();
 	return true;
 }
 
@@ -1317,6 +1353,11 @@ bool ImGuiBackend::recreateWindow(const char *title, int width, int height, bool
 {
 	destroyWindow();
 	return createWindow(title, width, height, fullscreen);
+}
+
+void ImGuiBackend::setWindowTitle(const char *title)
+{
+	SDL_SetWindowTitle(window_, title);
 }
 
 void ImGuiBackend::getWindowSize(int *w, int *h)
@@ -1362,19 +1403,11 @@ void ImGuiBackend::clearScreen()
 
 void ImGuiBackend::showCursor()
 {
-	if (cursorHidden_)
-	{
-		SDL_ShowCursor();
-		cursorHidden_ = false;
-	}
+	if (!SDL_CursorVisible()) SDL_ShowCursor();
 }
 void ImGuiBackend::hideCursor()
 {
-	if (!cursorHidden_)
-	{
-		SDL_HideCursor();
-		cursorHidden_ = true;
-	}
+	if (SDL_CursorVisible()) SDL_HideCursor(); // the panel may have shown it
 }
 
 void ImGuiBackend::setMouseGrab(bool grab)
@@ -1421,21 +1454,12 @@ void ImGuiBackend::restoreKeyRepeat()
 
 void ImGuiBackend::showMessageBox(const char *title, const char *message)
 {
-	SDL_ShowSimpleMessageBox(0, title, message, window_);
+	ShowBox(window_, title, message);
 }
 
 bool ImGuiBackend::confirm(const char *title, const char *message, const char *action)
 {
-	constexpr int kCancel = 0, kAction = 1;
-	const SDL_MessageBoxButtonData buttons[] = {
-		{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCancel,
-		 "Cancel"},
-		{0, kAction, action},
-	};
-	const SDL_MessageBoxData box = {
-		SDL_MESSAGEBOX_WARNING, window_, title, message, SDL_arraysize(buttons), buttons, nullptr};
-	int chosen = kCancel;
-	return SDL_ShowMessageBox(&box, &chosen) && chosen == kAction;
+	return AskBox(window_, title, message, action);
 }
 
 bool ImGuiBackend::getDisplayBounds(PlatformDisplayBounds *bounds)

@@ -219,6 +219,11 @@ fail() {
 
 expect_rc() { [ "$RC" = "$1" ] || fail "exit status $RC, expected $1"; }
 expect_out() { grep -q "$1" "${2:-$T/out.txt}" || fail "output lacks: $1"; }
+# near VALUE WANTED MARGIN WHAT
+near() {
+	[ -n "$1" ] && [ $(($1 - $2)) -ge -"$3" ] && [ $(($1 - $2)) -le "$3" ] ||
+		fail "$4 is '$1', expected $2 (+/- $3)"
+}
 expect_file() { [ -f "$1" ] || fail "missing file: $1"; }
 expect_no_file() { [ ! -e "$1" ] || fail "unexpected file: $1"; }
 cow_files() { find "$T/home" -name '*.cow'; }
@@ -767,12 +772,6 @@ run set_unthrottled t_set_unthrottled
 
 # time_field FILE FIELD LINE: a value of the LINE-th "info time" of the script
 time_field() { sed -n "s/.*$2=\([0-9]*\).*/\1/p" "$1" | sed -n "$3p"; }
-
-# near VALUE WANTED MARGIN WHAT
-near() {
-	[ -n "$1" ] && [ $(($1 - $2)) -ge -"$3" ] && [ $(($1 - $2)) -le "$3" ] ||
-		fail "$4 is '$1', expected $2 (+/- $3)"
-}
 
 t_info_time() {
 	begin info_time time
@@ -1484,7 +1483,7 @@ t_discard_change() {
 }
 run discard_change t_discard_change
 
-# An installed maxivmac: the disk that comes with it is used directly
+# An installed maxivmac: the disk that comes with it is never written
 t_discard_shipped() {
 	begin discard_shipped short no-disk
 	mkdir -p "$T/data/disks"
@@ -1494,7 +1493,7 @@ t_discard_shipped() {
 	printf '{"model": "Plus", "drives": [{"image": "@disks/disk.hfs"}]}\n' >"$T/x.mac"
 	echo 'wait text "Trash" 120s
 guest disk keep 0 on' >"$T/keep.dbg"
-	(cd "$T/cwd" && "$EMU" --headless --silent --discard-disks --datadir="$T/data" \
+	(cd "$T/cwd" && "$EMU" --headless --silent --datadir="$T/data" \
 		--dbg-script="$T/keep.dbg" "$T/x.mac" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 1
@@ -1504,6 +1503,51 @@ guest disk keep 0 on' >"$T/keep.dbg"
 	end
 }
 run discard_shipped t_discard_shipped
+
+# A template is a folder with its disk inside.  What the Mac writes is kept while it runs.
+t_template() {
+	begin template short no-disk
+	mkdir -p "$T/data/templates/Try me.mac/disks"
+	cp -R "$DIR/data/debug" "$DIR/data/roms" "$T/data/"
+	cp "$DISK" "$T/data/templates/Try me.mac/disks/disk.hfs"
+	printf '{"model": "Plus", "drives": [{"image": "disks/disk.hfs"}]}\n' \
+		>"$T/data/templates/Try me.mac/machine.json"
+	echo 'wait text "Trash" 120s
+guest disk list' >"$T/try.dbg"
+	(cd "$T/cwd" && "$EMU" --headless --silent --datadir="$T/data" \
+		--dbg-script="$T/try.dbg" "$T/data/templates/Try me.mac/" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	expect_out '^drive 0: disk.hfs, changes discarded'
+	expect_untouched "$T/data/templates/Try me.mac/disks/disk.hfs"
+	end
+}
+run template t_template
+
+# A machine is only on once, and a template as often as the user wants
+t_machine_twice() {
+	begin machine_twice short no-disk
+	mkdir -p "$T/My Mac.mac"
+	printf '{"model": "Plus"}\n' >"$T/My Mac.mac/machine.json"
+	echo 'wait text "never" 600s' >"$T/first.dbg"
+	echo 'exit 0' >"$T/second.dbg"
+	"$EMU" --headless --silent --time-limit=8 --dbg-script="$T/first.dbg" "$T/My Mac.mac" \
+		</dev/null >"$T/first.txt" 2>&1 &
+	first=$!
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		[ -n "$(find "$T/home" -name '*.lock')" ] || sleep 0.3
+	done
+	"$EMU" --headless --silent --dbg-script="$T/second.dbg" "$T/My Mac.mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 3
+	expect_out '^"My Mac" is already on.'
+	wait $first
+	"$EMU" --headless --silent --dbg-script="$T/second.dbg" "$T/My Mac.mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	end
+}
+run machine_twice t_machine_twice
 
 # ── SCSI hard disks (#55) ──────────────────────────────────────────────
 
@@ -1531,6 +1575,28 @@ t_scsi_restart() {
 	expect_no_changes
 	end
 }
+# The same from a .mac file, that says not to keep the changes: they last until the end
+t_mac_scsi() {
+	begin mac_scsi scsi_restart no-disk
+	cp "$WORK/6.0.8.img" "$T/disk.img"
+	mkdir -p "$T/My Plus.mac"
+	printf '{"model": "Plus", "scsi": {"6": {"type": "disk", "image": "../disk.img", "keepChanges": false},
+		"4": {"type": "daynaport"}, "3": {"type": "cdrom"}},
+		"network": {"forwardedPorts": [{"host": 28080, "guest": "10.0.2.15:80"}]}}\n' \
+		>"$T/My Plus.mac/machine.json"
+	sed "s/PICTURE/Screen 0/" "$SCRIPTS/scsi_restart.dbg" >"$T/scsi_restart.dbg"
+	"$EMU" --headless --silent --unthrottled --userdir="$T/user" --dbg-script="$T/scsi_restart.dbg" \
+		"$T/My Plus.mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out 'text match "Screen 0"'
+	cmp -s "$WORK/6.0.8.img" "$T/disk.img" || fail "the image changed"
+	[ -d "$T/user/running" ] || fail "--userdir isn't used"
+	[ ! -e "$T/home/Library" ] || fail "something is in the user's own folder"
+	end
+}
+run mac_scsi t_mac_scsi
+
 for model in MacPlus MacSE Classic; do
 	run scsi-$model-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart $model 'Screen 0' ''
 	run scsi-$model-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart $model 'Picture 1' ''
@@ -1621,7 +1687,7 @@ t_daynaport() {
 run daynaport t_daynaport
 
 disk="--scsi0=$WORK/6.0.8.img"
-run scsi_no_scsi t_no_start 3 "scsi0 can't be used: Mac512Ke has no SCSI" "--model=Mac512Ke $disk"
+run scsi_no_scsi t_no_start 3 "SCSI device 0 can't be used: Mac512Ke has no SCSI" "--model=Mac512Ke $disk"
 run scsi_id t_no_start 2 "to --scsi6=PATH, .* not '--scsi7=x'" \
 	"--model=MacPlus --scsi7=x"
 run scsi_two_same_id t_no_start 2 "two devices for --scsi0" "--model=MacPlus $disk $disk"
@@ -1744,7 +1810,7 @@ t_scsi_cd_checkpoint() {
 not_on_windows 'no checkpoints' scsi_cd_checkpoint t_scsi_cd_checkpoint
 not_on_windows 'no checkpoints' scsi_cd_checkpoint-MacII on MacII t_scsi_cd_checkpoint
 
-run scsi_cd_no_scsi t_no_start 3 "scsi3 can't be used: Mac512Ke has no SCSI" \
+run scsi_cd_no_scsi t_no_start 3 "SCSI device 3 can't be used: Mac512Ke has no SCSI" \
 	"--model=Mac512Ke --scsi3=cd:"
 run scsi_cd_missing t_no_start 3 "'nope.iso' can't be used: No such file" \
 	"--model=MacPlus --scsi3=cd:nope.iso"
@@ -1928,6 +1994,261 @@ t_record_refused() {
 	end
 }
 run record_refused t_record_refused
+
+# The launcher.  Its window is never shown, but it needs a display and OpenGL.
+t_launcher() {
+	begin launcher short no-disk
+	mkdir -p "$T/user/macs/Letters.mac" "$T/user/macs/Broken.mac"
+	cp "$DISK" "$T/user/macs/Letters.mac/letters.hfs"
+	printf '{"model": "Plus", "drives": [{"image": "letters.hfs"}]}\n' >"$T/user/macs/Letters.mac/machine.json"
+	printf '{"model": "Plus"' >"$T/user/macs/Broken.mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/launcher.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		click Broken
+		wait 100
+		expect Show the file
+		absent Duplicate
+		click Letters
+		wait 100
+		expect Start
+		click Duplicate
+		wait 300
+		expect Letters 2
+		click More
+		answer yes
+		click Delete
+		wait 300
+		absent Letters 2
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out 'Move "Letters 2" to the Trash'
+	cmp -s "$T/user/trash/Letters 2.mac/letters.hfs" "$DISK" || fail "the copy has no disk"
+	end
+}
+run launcher t_launcher
+
+# The edit panel: a new Mac with a floppy to create, then a change of model
+t_panel() {
+	begin panel short no-disk
+	mkdir -p "$T/user/macs"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		click New Mac
+		wait 100
+		click An empty Mac
+		wait 100
+		click Name
+		wait 100
+		type Letters
+		wait 100
+		key Enter
+		click Add a disk
+		wait 100
+		click New empty floppy
+		wait 100
+		expect Floppy.img
+		click Add a SCSI device
+		wait 100
+		click CD-ROM drive
+		wait 100
+		key Escape
+		click Create
+		wait 300
+		expect Letters
+		click Edit
+		wait 100
+		click Mac
+		wait 100
+		click Macintosh 512Ke
+		wait 100
+		key Escape
+		absent SCSI 3
+		click Save
+		wait 300
+		click New Mac
+		wait 100
+		click An empty Mac
+		wait 100
+		click Cancel
+		wait 100
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '"model": "512Ke"' "$T/user/macs/Letters.mac/machine.json"
+	expect_file "$T/user/macs/Letters.mac/disks/Floppy.img"
+	! grep -q scsi "$T/user/macs/Letters.mac/machine.json" || fail "a 512Ke has SCSI devices"
+	[ "$(ls "$T/user/macs")" = Letters.mac ] || fail "Cancel left a machine"
+	end
+}
+run panel t_panel
+
+# With the mouse of ImGui: a popup that another one opens doesn't take the same click
+t_panel_mouse() {
+	begin panel_mouse short no-disk
+	mac="$T/user/macs/A.mac"
+	mkdir -p "$mac"
+	echo '{"model": "Plus"}' >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_mouse.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		pointer
+		click Edit
+		wait 200
+		click Monitor
+		wait 200
+		click Another size…
+		wait 200
+		click Width
+		wait 200
+		type 800
+		click Height
+		wait 200
+		type 600
+		click Use this size
+		wait 200
+		absent Use this size
+		click Add a SCSI device
+		wait 200
+		click New empty hard disk…
+		wait 200
+		click 160 MB
+		wait 200
+		key Escape
+		wait 200
+		click Network
+		wait 200
+		click SLIP
+		wait 200
+		click Forward a port…
+		wait 200
+		click Port of this computer
+		wait 200
+		type 8080
+		click leads to port of the Mac
+		wait 200
+		type 80
+		click Forward it
+		wait 200
+		key Escape
+		wait 200
+		click Save
+		wait 300
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '"width": 800, "height": 600' "$mac/machine.json"
+	expect_out '"host": 8080' "$mac/machine.json"
+	expect_out '"6": { "type": "disk"' "$mac/machine.json"
+	size=$(wc -c <"$mac/disks/Hard disk.img" | tr -d ' ')
+	[ "$size" = 167772160 ] || fail "the hard disk has $size bytes"
+	end
+}
+run panel_mouse t_panel_mouse
+
+# --discard-disks isn't in the file: saving the speed doesn't change what is kept
+t_panel_discard() {
+	begin panel_discard short
+	mac="$T/user/macs/My Mac.mac"
+	mkdir -p "$mac"
+	printf '{"model": "Plus", "drives": [{"image": "%s"}]}\n' "$IMAGE" >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_discard.skipped"
+		return
+	fi
+	printf '%s\n' 'wait 1000' 'action panel' 'wait 300' 'click Speed' 'wait 100' 'click 32×' 'key Escape' \
+		'click Save' 'wait 100000' >"$T/ui.txt"
+	printf 'wait text "Special" 300s\nwait for 60s\nexit 0\n' >"$T/s.dbg"
+	"$EMU" --silent --discard-disks --userdir="$T/user" --ui-script="$T/ui.txt" --dbg-script="$T/s.dbg" \
+		--time-limit=60 "$mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '"speed": "32x"' "$mac/machine.json"
+	expect_untouched
+	end
+}
+run panel_discard t_panel_discard
+
+# Cancel in the question: this run keeps the changes, so the file must say so
+t_panel_cancel() {
+	begin panel_cancel short
+	mac="$T/user/macs/My Mac.mac"
+	mkdir -p "$mac"
+	printf '{"model": "Plus", "drives": [{"image": "%s"}]}\n' "$IMAGE" >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_cancel.skipped"
+		return
+	fi
+	printf '%s\n' 'wait 1000' 'action panel' 'wait 300' 'click disk.hfs' 'wait 100' \
+		'click Keep what the Mac writes' 'key Escape' 'answer no' 'click Save' 'wait 1000' 'quit' >"$T/ui.txt"
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" "$mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out "question: Discard the changes"
+	! grep -q '"keepChanges": false' "$mac/machine.json" || fail "the file says that changes are lost"
+	end
+}
+run panel_cancel t_panel_cancel
+
+# The panel of a Mac that is on: the floppy it creates is inserted at once
+t_panel_running() {
+	begin panel_running short
+	mac="$T/user/macs/My Mac.mac"
+	mkdir -p "$mac"
+	mv "$T/cwd/disk.hfs" "$mac/system.hfs"
+	printf '{"model": "Plus", "drives": [{"image": "system.hfs"}]}\n' >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_running.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		wait 1000
+		action panel
+		wait 300
+		click Add a disk
+		wait 100
+		click New empty floppy
+		wait 100
+		click Speed
+		wait 100
+		click 32×
+		key Escape
+		click Save
+		wait 100000
+	EOF
+	printf 'wait text "Do you want" 300s\nexit 0\n' >"$T/s.dbg"
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" --dbg-script="$T/s.dbg" --time-limit=60 "$mac" \
+		</dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '"speed": "32x"' "$mac/machine.json"
+	expect_file "$mac/disks/Floppy.img"
+	end
+}
+run panel_running t_panel_running
 
 # ── Report ─────────────────────────────────────────────────────────────
 

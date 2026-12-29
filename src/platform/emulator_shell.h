@@ -12,6 +12,7 @@
 #include "platform/platform_backend.h"
 #include "platform/display_state.h"
 #include <cstdint>
+#include <string>
 
 class EmulatorShell
 {
@@ -43,6 +44,9 @@ public:
 
 	void shutdown();
 
+	// The name in the title of the window, from now on
+	void setTitle(const std::string &title);
+
 	/* --- Event dispatch (from backend) --- */
 	void dispatchEvent(const PlatformEvent &evt);
 
@@ -56,6 +60,8 @@ public:
 
 	/* --- Query --- */
 	bool shouldQuit() const;
+	// The edit panel of this Mac is no reason to stop it, as another program can be
+	void setPanelInFront(bool isInFront) { isPanelInFront_ = isInFront; }
 	bool isSpeedStopped() const;
 
 	/* --- Framebuffer --- */
@@ -117,6 +123,7 @@ private:
 
 	/* --- Background/speed state --- */
 	bool backgroundFlag_ = false;
+	bool isPanelInFront_ = false;
 	bool trueBackgroundFlag_ = false;
 	bool curSpeedStopped_ = true;
 
@@ -150,7 +157,7 @@ private:
 
 	/* --- Command line / paths --- */
 	char *d_arg_ = nullptr;
-	char *n_arg_ = nullptr;
+	std::string title_;
 	char *pref_dir_ = nullptr;
 	char *romPath_ = nullptr;
 	char *appParent_ = nullptr;

@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <memory>
 #include <span>
@@ -17,6 +18,9 @@
 #include <vector>
 
 #include "storage/cow_file.h"
+#include "storage/host_file.h"
+
+struct MovedDisks;
 
 class DiskImage
 {
@@ -82,6 +86,7 @@ private:
 	friend void PrepareDisksForCheckpoint();
 	friend void DropDisksAfterCheckpoint(size_t checkpoint);
 	friend bool IsDiskMounted(const std::string &path);
+	friend MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to);
 };
 
 // Why the path can't be a disk image, or an empty string
@@ -90,6 +95,23 @@ std::string WhyNotADiskFile(const std::string &path);
 // file and that is fine.
 bool IsDiskFile(const std::string &path, bool silentIfMissing);
 bool IsDiskMounted(const std::string &path);
+
+// "to" is a copy of the folder "from", whose disks come with maxivmac and never change.
+// What the Mac wrote to them, and what it will write, goes to those of the copy, and keeps
+// going there after a restart.
+struct MovedDisks
+{
+	std::string problem; // for the user, or empty
+	bool isAnyMoved = false;
+};
+MovedDisks MoveDisksToCopy(const std::string &from, const std::string &to);
+
+// After a crash, or while a Mac is on.  Another folder with this name would get in their way.
+bool AreChangesLeftFor(const std::string &folder);
+
+// Before the file of a disk is copied or moved: adds what a crash left for it.  Nobody
+// can write to it while the result is open.  The error is a sentence for the user.
+std::expected<storage::HostFile, std::string> SettleDisk(const std::string &path);
 
 // Every way out calls it.  The disks can't be used after it.
 void FlushAllDisks();
@@ -111,6 +133,8 @@ void DropDisksAfterCheckpoint(size_t checkpoint);
 // Every disk opened from now on is in discard mode: what the Mac writes to it is lost
 // when this Mac is closed, and its image never changes.
 void SetDiscardDisks(bool discard);
+// The same for one disk, before it is opened, until setKeepsChanges(true)
+void SetDiscardDisk(const std::string &path);
 
 // Why disk images could not be opened or made since the last call, for the user.
 // Empty if there was no problem.

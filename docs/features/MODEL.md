@@ -39,20 +39,43 @@ A bootable configuration that references a Model and adds everything
 needed to boot: disk image(s), optional RAM/screen overrides, shared
 drive(s), serial port configuration.
 
-Macintosh definitions live as `.mac` files in the `data/macs/`
-directory, in JSON.
+A Macintosh is a folder whose name ends with `.mac`, with a
+`machine.json` and what belongs to it. A plain `.mac` file with the
+same JSON works too.
 
-The Launcher scans `data/macs/`, parses each `.mac` file, validates
+The Launcher scans the places below, parses each `.mac`, validates
 that the referenced ROM and disk(s) exist, and presents every
-Macintosh as a card.  Valid Macintoshes are clickable.  Invalid ones
-(missing ROM, missing disk) are greyed out with a reason shown so
-the user understands why they can't boot.
+Macintosh on a shelf.  Those that can't boot (missing ROM, missing
+disk) can't be started, and their card gives the reason.
+
+---
+
+## Machine Folders
+
+```
+My Mac II.mac/
+├── machine.json     what the machine is
+├── icon.png         its picture in the Launcher, if you chose one
+├── state.json       what maxivmac noted: the System version it saw last
+└── disks/           the disks that belong to it
+```
+
+The name of the folder is the name of the machine.
+
+| Where | What |
+|---|---|
+| `macs/` in the user's data folder (`~/Library/Application Support/maxivmac` on macOS) | The user's machines |
+| `data/templates/`, from `dist/templates/` | Templates, which come with maxivmac. **They never change:** what the Mac writes is lost when it is closed. In a development build, they are in `bld/<preset>/templates` |
+| `data/macs/` | Plain files for development, not installed |
+
+The same goes for every other disk of an installed app: it is never written. The code is in
+`src/config/machine_folder.cpp`, and the plan in [MACHINES.md](../specs/MACHINES.md).
 
 ---
 
 ## `.mac` File Format
 
-A `.mac` file is JSON. Only `model` is required:
+A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 
 ```json
 {
@@ -64,8 +87,16 @@ A `.mac` file is JSON. Only `model` is required:
   "screen": { "width": 640, "height": 480, "colors": 256 },
   "drives": [
     { "image": "@disks/macii-7.hfs" },
-    { "image": "/Users/me/Disks/Games.hfs" }
+    { "image": "/Users/me/Disks/Games.hfs", "keepChanges": false }
   ],
+  "scsi": {
+    "3": { "type": "cdrom", "image": "/Users/me/Disks/MacTest.iso" },
+    "6": { "type": "disk", "image": "disks/big.img" }
+  },
+  "network": {
+    "ethernet": true,
+    "forwardedPorts": [ { "host": 8080, "guest": "10.0.2.15:80" } ]
+  },
   "sharedFolders": ["@shared/shared"],
   "modemPort": "slip"
 }
@@ -74,31 +105,30 @@ A `.mac` file is JSON. Only `model` is required:
 | Field | Description |
 |---|---|
 | `format` | Version of the format, `1`. A file with another number is refused |
-| `name` | Label of the Launcher card. Default: the name of the file, without `.mac` |
+| `name` | Name of the machine, for a plain file only. Default: the name of the file, without `.mac` |
 | `description` | Longer text, for the user |
 | `notes` | Never used by maxivmac. JSON has no comments, so they go here |
-| `active` | `false` hides the Macintosh from the Launcher. Default: `true` |
-| `page` | Launcher page that groups cards. Default: `main` |
 | `model` | Identifier of a `MacModel` (`Plus`, `II`, `SE`, etc.) |
 | `memory` | Such as `"4M"`. Whole megabytes only, so a 2.5 MB Plus is not possible yet. Default: from the Model |
 | `screen` | `width`, `height` and `colors`, all three: 2, 4, 16, 256, 32768 or 16777216 colors. Default: from the Model. A Mac II can't have more colors than its video card. From the 128K to the Classic, the width must be a multiple of 16 |
-| `drives` | The disks, each with its `image`. The first is the startup disk. Without any, the Mac asks for a disk |
+| `drives` | The disks, each with its `image`. The first is the startup disk. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true` |
+| `scsi` | The devices, by ID, `"0"` to `"6"`. The `type` is `disk`, with an `image` and `keepChanges`, `cdrom`, with an `image` or none for an empty drive, or `daynaport`, an Ethernet card. See [SCSI.md](SCSI.md) |
+| `network` | `ethernet`: `true` for the network of maxivmac's own driver. `forwardedPorts`: each `host` port, such as `8080`, leads to a `guest` address and port. `"0.0.0.0:8080"` opens it to the whole network. `"protocol": "udp"` is possible. See [ETHERNET.md](ETHERNET.md) |
 | `sharedFolders` | Folders of the host, mounted as shared drives |
 | `modemPort` | What is on the modem port, as with `--serial-a` (e.g. `slip`) |
 | `speed` | `"1x"` to `"32x"`, or `"max"`. Default: `"16x"` |
 | `overlayKey` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option` or `right-command`. See [UI.md](UI.md#overlay-key) |
 | `case` | Look of the machine in the Launcher only. See [machine_icons](../machine_icons/README.md) |
 
-**Paths** that start with `@` are in the `data/` folder. Others are used as they are, so a relative one starts from
-the current directory. On Windows, write them with `/`, or double each `\`.
+**Paths** that start with `@` are in the `data/` folder. A relative one starts from the machine's folder, or from the
+current directory for a plain file. On Windows, write them with `/`, or double each `\`.
 
 **Unknown fields** are ignored, with a warning. A wrong value is an error that names the field, such as
-`screen.colors`. `keepChanges` in a drive is reserved: `false` is refused until it works, as ignoring it
-would write to the image.
+`screen.colors`.
 
-**Not there yet:** SCSI devices, the other network adapters, and forwarded ports. They are only on the command line.
+**When maxivmac writes the file,** it only changes what you changed: the order, the notes and the unknown fields stay.
 
-The code is `src/config/mac_file.cpp`, with [JSON for Modern C++](https://github.com/nlohmann/json) in
+The code is `src/config/mac_file.cpp` and `mac_file_write.cpp`, with [JSON for Modern C++](https://github.com/nlohmann/json) in
 `libs/nlohmann/`.
 
 
@@ -135,16 +165,16 @@ At startup (or when the Launcher is displayed), the app:
 
 1. Checks that `data/roms/<romFile>` exists.
 2. Computes its MD5 and compares against the Model's expected hash.
-3. ROM missing → Macintoshes using that Model are greyed out
+3. ROM missing → Macintoshes using that Model can't be started
    ("ROM missing").
-4. ROM wrong checksum → Macintoshes using that Model are greyed out
+4. ROM wrong checksum → Macintoshes using that Model can't be started
    ("ROM checksum mismatch").
 
 ### Disk Validation
 
 Each `.mac` file may reference disk filenames.  The app checks that
 each referenced file exists in `data/disks/`.  Any missing disk →
-that Macintosh is greyed out in the Launcher with a reason shown.
+that Macintosh can't be started, and its card gives the reason.
 A `.mac` file with zero disks is valid — the Mac boots to the
 "insert disk" screen and the user can drag-and-drop a disk image.
 
@@ -167,12 +197,12 @@ IIx needs 68030 emulation.
 
 ### Bundled Macintoshes
 
-Two `.mac` files ship with the binary:
+Two templates ship with the binary:
 
-| File | Name | Model | Disk | Notes |
-|------|------|-------|------|-------|
-| `plus-608.mac` | Mac Plus · System 6 | Plus | `@disks/6.0.8.hfs` | Classic compact Mac |
-| `macii-71.mac` | Mac II · System 7 | II | `@disks/7.1.hfs` | Color |
+| Template | Model | Disk | Notes |
+|------|-------|------|-------|
+| `System 6.mac` | Plus | `6.0.8.hfs` | Classic compact Mac |
+| `System 7.mac` | II | `7.1.hfs` | Color |
 
 ### Bundled Assets
 
@@ -190,10 +220,10 @@ Everything is bundled in the distribution archive.  Download → unzip
 ## Boot Flow
 
 ```
-Launch (no args) → scan data/macs/*.mac
+Launch (no args) → scan the machines and the templates
                   → validate ROM + disks for each
-                  → Launcher shows Macintoshes as cards
-                  → user clicks card
+                  → Launcher shows them on shelves
+                  → user clicks Start: a new process, with this .mac
                   → build MachineConfig from Model
                   → apply .mac overrides (ram, screen)
                   → attach disks, shared drives, serial

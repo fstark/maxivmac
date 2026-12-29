@@ -23,6 +23,7 @@ public:
 	bool createWindow(const char *, int, int, bool) override { return true; }
 	void destroyWindow() override {}
 	bool recreateWindow(const char *, int, int, bool) override { return true; }
+	void setWindowTitle(const char *) override {}
 	void getWindowSize(int *w, int *h) override
 	{
 		*w = 0;

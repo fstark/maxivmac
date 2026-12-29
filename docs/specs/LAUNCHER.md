@@ -1,81 +1,87 @@
 # Launcher
 
-The Launcher is displayed when the application starts with no `--model` argument and no
-`.mac` file path.  No emulation is running.  The user picks a pre-configured machine from
-the available `.mac` files to boot.
+The Launcher is displayed when the application starts with no `--model` argument and no `.mac`
+path.  It shows your Macs and the templates, starts them, and stays open while they run.  For the
+reasons behind the design, see [MACHINES.md](MACHINES.md).
+
+![The launcher](../features/machines/launcher.png)
 
 ---
 
 ## Window
 
-- Fixed 700×500 px, not resizable.
-- Light gray background (rgb 0.78, 0.78, 0.78 — roughly 50% gray, evoking Mac boot screen).
-- Centered "maxivmac" title in black, with a separator rule below.
-- Version string in the bottom-right corner (gray text).
+900×664, in two parts:
+
+- **The shelves**, on the left: **My Macs**, then **Templates**, in rows of four.  They scroll when
+  they don't fit.  **New Mac**, a dashed box, is after your last Mac.
+- **The card** of the selected Mac, on the right.
+
+The Mac that you used last is selected.
+
+| Shelf | Where it looks |
+|---|---|
+| My Macs | `macs/` in the user data folder, and the plain `.mac` files of `data/macs/` |
+| Templates | `templates/` in the data folder |
 
 ---
 
-## Card Grid
+## Shelves
 
-`.mac` files are loaded from `data/macs/` at startup.
-
-- 4-column grid (falls back to 3 columns if the available width per card drops below 120 px).
-- Cards are 167 px tall (96 px icon + text), 16 px gap between cards, centered in the window.
-- Each card shows:
-  - A 96×96 px icon: a picture of the machine generated from the `.mac` file (its case,
-    its monitor and its screen), see [machine_icons](../machine_icons/README.md).
-  - Machine name below the icon.
-
-**Valid card** (ROM and all disk images present and found on disk):
-- Full opacity.
-- White highlight overlay on hover.
-- Single click → boot immediately.
-
-**Invalid card** (ROM or a required disk image missing):
-- 35% opacity.
-- On hover: tooltip showing the validation error string from the `.mac` file.
-- Not clickable.
-
-**Info button (ⓘ):** appears in the top-right corner of a card on hover.  Opens the info
-popup for that machine.
-
-**Empty state:** if `data/macs/` contains no `.mac` files (or the directory does not
-exist), the card area shows:
-> No .mac files found in data/macs/
+Each Mac shows its picture (see [machine_icons](../machine_icons/README.md)), its name, and its
+model.  Instead of the model, a green dot and **On** if it is running, or **Can't be read** if there
+is a mistake in its file.
 
 ---
 
-## Info Popup
+## Card
 
-- Opened by clicking the ⓘ button on any card.
-- Shows machine details from the `.mac` file.
-- Dismissed by clicking outside the popup.
+| | One of your Macs | Template |
+|---|---|---|
+| Main button | **Start**, or **Show** if it is on | **Try it** |
+| Others | **Edit**, **Duplicate**, **More** | **Make it mine** |
+| Lines | Screen, disks with their capacity, SCSI devices, shared folders | The same |
+| Bottom | When it was last used | What you do in it is forgotten |
+
+- **Edit** opens the [edit panel](../features/EDIT_PANEL.md), and so does **New Mac**. If the Mac is on, its own
+  process opens it.
+- **Start** is gray if the ROM or an image is missing, and the card says which one.
+- If a Mac couldn't start, the card gives the reason.
+- **More** has **Show in Finder** and **Delete**, which asks first and moves the folder to the Trash.
+  Images outside the folder are never deleted.
+- A Mac that is on can't be duplicated or deleted.
+- If the file can't be read, **Show the file** opens it in a text editor.
 
 ---
 
-## Boot Sequence
+## Keyboard and mouse
 
-1. User clicks a valid card.
-2. The launcher window, GL context, and ImGui context are destroyed.
-3. `initMachine()` creates the emulator window at 2× the guest resolution (or 1× if 2× does
-   not fit the display), loads the ROM and disk images, and starts the emulator.
-4. UI transitions to Windowed state.  See [features/UI.md](../features/UI.md).
+| Action | Effect |
+|---|---|
+| Click | Selects a Mac |
+| Double-click, or Return | Starts it, or shows it if it is on |
+| Arrows | Select the next Mac |
 
 ---
 
-## No In-Launcher Configuration
+## Starting a Mac
 
-There is no per-machine configuration UI.  RAM size, disk images, ROM path, and initial
-speed are all specified in the `.mac` file.  To change a configuration, edit the `.mac`
-file directly.
+Each Mac is a separate process, which gets the options that the Launcher was started with.  You can
+start several, and try a template several times at once, but a Mac of yours only runs once.  Closing
+the Launcher leaves the Macs running.
 
 ---
 
 ## Bypassing the Launcher
 
-The launcher is skipped in two cases:
-
 | Invocation | Behaviour |
 |------------|-----------|
-| `maxivmac path/to/file.mac` | Parsed and validated; boots directly to Windowed state |
-| `maxivmac --model <name>` | Legacy CLI flag; uses global config; boots directly to Windowed state |
+| `maxivmac "My Mac.mac"` | Starts this machine, a folder or a plain file |
+| `maxivmac --model <name>` | Starts a Mac described by the options |
+
+---
+
+## Tests
+
+`--ui-script=FILE` drives the window without showing it.  The commands are described in
+[ui_script.h](../../src/platform/ui_script.h), and `test/run_script_tests.sh` has an example, `launcher`.
+In a scripted run, deleted machines go to `trash/` in the user data folder, not to your Trash.

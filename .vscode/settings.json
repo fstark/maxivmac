@@ -4,5 +4,8 @@
     },
     "files.associations": {
         "*.h.in": "plaintext"
+    },
+    "chat.tools.terminal.autoApprove": {
+        "cmake": true
     }
 }
