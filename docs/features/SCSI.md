@@ -126,7 +126,7 @@ starts. With the two swapped, it restarts forever. In the log of the ZuluSCSI, e
 same place: Silverlining's driver has run, the Plus reads the 9,728 bytes of Apple's, and never takes the status of
 that read. The case of a CD and a hard disk wasn't tried on a real one.
 
-For a Plus, `zuluscsi.ini` needs `System = "MacPlus"`. With `"Mac"`, ours read one block and didn't start.
+To use our disks on a real Mac, see the [ZuluSCSI cheat sheet](ZULUSCSI.md).
 
 ### The wait for a hard disk at ID 0
 
