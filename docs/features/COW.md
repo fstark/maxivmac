@@ -66,10 +66,12 @@ later and those made by the Mac included. It wins over the `.mac` file.
 | The emulator quits, Mac still running | Flush, as if the plug was pulled | Discard |
 | The emulator crashes or is killed | Flush at the next mount | Delete at the next start |
 
-**Pulling the plug can break a disk,** as on a real Mac. The first time that the Control Panel of 6.0.8 opens, it adds to
-the System file, and the Mac keeps its new length in memory until it shuts down. Quit before that, and the disk shows a
-"?" on every model. After one proper Shut Down, it doesn't happen again. Seen with `extras/disks/6.0.8.hfs` on a Plus: all
-the blocks that the Mac wrote were in the image.
+**Pulling the plug can break a disk,** as on a real Mac. The Control Panel of System 6 keeps a copy of the icons and names
+on its left side in the System file: the `'clst'` resource, 270 bytes for each control panel. When it opens for the first
+time, or after one was added, the copy grows, and so does the System file. The Mac writes the new content at once, with
+the index of the resources at its end, but keeps the new length of the file in memory until it shuts down. Quit before
+that, and the directory still has the old length: the end of the index is out of reach, and the disk shows a "?" on every
+model. Seen with `extras/disks/6.0.8.hfs`, on a Plus and a Mac II. All the blocks that the Mac wrote were in the image.
 
 **Restart:** a Mac ejects all its disks to restart, and `PutBackEjectedDisks()`
 puts the hard disks back. An eject alone therefore can't mean "discard".
