@@ -385,6 +385,17 @@ NuBus super-slot 9:   Max 6 MB mapped (ROM at 0xF9F00000)
   0xF9F00000  Slot declaration ROM (cannot be used for VRAM)
 ```
 
+The same banks are also at `0xF9000000`–`0xF95FFFFF`. That is where a real card has its memory: in 24-bit mode, the Mac
+turns `$9x xxxx` into `$F90x xxxx` (*Designing Cards and Drivers for the Macintosh Family*, 3rd edition, table 7-2,
+page 134), and the offset in the card's ROM, `MinorBaseOS`, counts from `$F900 0000` (page 170).
+
+| Who | Address of the screen |
+|---|---|
+| The ROM of the Mac II | `$F9900000`, always (`SFindDevBase`, at `$408040FC` in the FDHD one) |
+| MODE32, in 32-bit mode | It compares the end of the card's ROM with what is 15 MB lower. If that is the same, the card ignores the bits 20 to 23 of the address, and it is `$F9900000`. If not, as here, it is `$F9000000` |
+
+Without the second address, the Mac ran with MODE32, but the screen stayed gray.
+
 **VRAM cap:**  The video card caps VRAM at **6 MB**, matching the
 32-bit address space limit.  This is safe because depths ≥ 16 bpp
 (which are the only modes that could need >4 MB) require 32-Bit

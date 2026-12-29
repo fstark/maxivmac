@@ -1662,6 +1662,17 @@ t_system6_colors() {
 }
 run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
 
+t_video_address() {
+	begin "video_address-$1" video_address
+	emu "$1" video_address
+	expect_rc 0
+	expect_out 'CB2: 01'
+	expect_out 'F9000004: 12345678'
+	expect_out 'F9900004: 9ABCDEF0'
+	end
+}
+for model in MacII MacIIFDHD; do run video_address-$model t_video_address $model; done
+
 # The same tests as for the .Sony disks: every sector is there, or none
 run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed
 run scsi_exit-exit with_scsi "$WORK/6.0.8.img" t_disk_exit 7 'exit 7\n' ''

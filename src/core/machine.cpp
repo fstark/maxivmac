@@ -36,6 +36,7 @@
 #include "cpu/cpu.h"
 #include "core/rig.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 /*
@@ -1238,29 +1239,22 @@ static void SetUp_address32()
 	r.Access = kATTA_readreadymask;
 	AddToATTList(&r);
 
-	r.cmpmask = ~0x000FFFFF;
-	r.cmpvalu = 0xF9900000;
-	r.usemask = 0x000FFFFF & (cfg.vidMemSize - 1);
-	r.usebase = g_vidMem;
-	r.Access = kATTA_readwritereadymask;
-	AddToATTList(&r);
-	/* Map additional 1 MB banks for VRAM > 1 MB.
-	   NuBus super-slot 9 spans 0xF9000000–0xF9FFFFFF;
-	   ROM occupies 0xF9F00000, so VRAM can use up to
-	   0xF9000000–0xF9EFFFFF (15 banks from 0xF9900000). */
+	/* The card's memory, in banks of 1 MB, at both addresses that the Slot Manager can give:
+	   0xF9900000 from the ROM of the Mac II, as it is also valid in 24-bit mode, and 0xF9000000
+	   when it is 32-bit clean (MODE32).  The declaration ROM is at 0xF9F00000. */
 	{
-		uint32_t banks = (cfg.vidMemSize + 0x000FFFFF) >> 20;
-		if (banks > 15) banks = 15; /* cap at super-slot boundary */
-		for (uint32_t b = 1; b < banks; b++)
-		{
-			r.cmpmask = ~0x000FFFFF;
-			r.cmpvalu = 0xF9900000 + (b << 20);
-			if (r.cmpvalu >= 0xF9F00000) break; /* don't overwrite ROM */
-			r.usemask = 0x000FFFFF & (cfg.vidMemSize - 1);
-			r.usebase = g_vidMem + (b << 20);
-			r.Access = kATTA_readwritereadymask;
-			AddToATTList(&r);
-		}
+		constexpr uint32_t kBank = 0x00100000;
+		uint32_t banks = std::clamp<uint32_t>((cfg.vidMemSize + kBank - 1) / kBank, 1, 6);
+		for (uint32_t base : {0xF9900000u, 0xF9000000u})
+			for (uint32_t b = 0; b < banks; b++)
+			{
+				r.cmpmask = ~(kBank - 1);
+				r.cmpvalu = base + b * kBank;
+				r.usemask = (kBank - 1) & (cfg.vidMemSize - 1);
+				r.usebase = g_vidMem + b * kBank;
+				r.Access = kATTA_readwritereadymask;
+				AddToATTList(&r);
+			}
 	}
 
 	SetUp_io();

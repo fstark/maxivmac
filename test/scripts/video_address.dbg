@@ -1,0 +1,14 @@
+# The Mac II's ROM starts in 32-bit mode ($CB2) to test the memory. The card's memory is then at $F9000000, and
+# also at $F9900000, the address that the ROM gives to it.
+break $40800BB0
+commands
+x/1bx $CB2
+set *$F9900004.l = $12345678
+x/1lx $F9000004
+set *$F9000004.l = $9ABCDEF0
+x/1lx $F9900004
+delete
+continue
+end
+wait for 10s
+exit 0
