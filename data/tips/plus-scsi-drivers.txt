@@ -3,13 +3,13 @@ roms: MacPlus
 roms-ok: Mac128K Mac512Ke MacSE SEFDHD Classic MacII MacIIFDHD
 when: several-scsi-disks
 
-A Macintosh Plus can crash when it starts, with a black screen, if it has several hard disks, or a
-hard disk and a CD.
+A Macintosh Plus can crash when it starts, if it has several hard disks, or a hard disk and a CD.
+The screen goes black, the Mac beeps and starts again, without end.
 
 To avoid it, give the highest ID to a hard disk that was formatted with Apple HD SC Setup.
 
 Each disk contains its own driver, a small program that the Mac loads when it starts, from ID 6
 down to 0. A Plus has little memory for them, and doesn't check that the next one fits. The driver
-from Apple HD SC Setup have code that makes room for the others.
+from Apple HD SC Setup makes room for the others.
 
-We saw this in maxivmac, which does nothing to prevent it. We haven't checked it on a real Plus yet.
+A Plus in maxivmac crashes in the same way, but it stops instead of starting again.

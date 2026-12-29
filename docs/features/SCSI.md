@@ -120,8 +120,13 @@ doesn't check (`$407DAA`), and it loads the driver at address 0, over the vector
 The one for the CD-ROM enlarges the heap too, but it first makes the ROM load the drivers of the
 other disks. The SE's ROM has the check, and a larger heap.
 
-We think that a real Plus does the same, but it isn't tested yet
-([#100](https://github.com/fstark/maxivmac/issues/100)).
+A real Plus does the same (tested on 2026-12-29 with a ZuluSCSI Pico, for
+[#100](https://github.com/fstark/maxivmac/issues/100)). With Apple's driver at ID 5 and Silverlining's at ID 0, it
+starts. With the two swapped, it restarts forever. In the log of the ZuluSCSI, each of the three starts ends in the
+same place: Silverlining's driver has run, the Plus reads the 9,728 bytes of Apple's, and never takes the status of
+that read. The case of a CD and a hard disk wasn't tried on a real one.
+
+For a Plus, `zuluscsi.ini` needs `System = "MacPlus"`. With `"Mac"`, ours read one block and didn't start.
 
 ### The wait for a hard disk at ID 0
 
