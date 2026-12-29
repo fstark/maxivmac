@@ -270,15 +270,7 @@ Rect MachinePanel::scsiRect(int id) const
 
 void MachinePanel::drawScsi(Ui &ui)
 {
-	if (!edit_.hasDevices())
-	{
-		if (!edit_.hasScsi()) return;
-		const Rect add{kScsiX, kScsiY, kScsiWidth, kDeviceHeight};
-		ui.dashes(add, 6, kDashes);
-		ui.text(add.x, add.y + 19, "Add a SCSI device…", Font::Body, kInk, add.w, Align::Center);
-		thing(ui, "Add a SCSI device…", add, 6, "add device", MachineEdit::kDiskId);
-		return;
-	}
+	if (!edit_.hasScsi()) return;
 	ui.text(kScsiX, 96, "SCSI", Font::BodyBold, kInk, kScsiWidth, Align::Right);
 	for (int id = 6; id >= 0; id--)
 	{
@@ -467,7 +459,7 @@ void MachinePanel::drop(Ui &ui, const std::string &path, float x, float y)
 	}
 	if (info.type == SDL_PATHTYPE_DIRECTORY) return say(ui, edit_.addFolder(path));
 	const bool isCd = edit_.look(path).kind == storage::ImageKind::Cdrom;
-	for (int id = 0; edit_.hasDevices() && id <= 6; id++)
+	for (int id = 0; edit_.hasScsi() && id <= 6; id++)
 	{
 		if (!scsiRect(id).contains({x, y})) continue;
 		const auto &device = edit_.entry().scsi[id];

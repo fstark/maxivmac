@@ -129,8 +129,7 @@ starts it, but stays, to change it again after a try.
   on the PRAM once we save it. A wrong guess is worse than none.
 - **Open: ejected floppies.** A Mac ejects those it can't start from, and all of them when it restarts. What the user
   should see, and get back, needs its own design.
-- **Without any SCSI device,** the desk only shows "Add a SCSI device". With one, it shows all the IDs, from 6 to 0, as the
-  Mac's own SCSI tools do.
+- **The SCSI list is always there,** even without any device: all the IDs, from 6 to 0, as in the Mac's own SCSI tools.
 - **Macs without SCSI** don't show it at all.
 - **New devices get a free ID:** 6 and down for a hard disk, 3 for a CD-ROM drive, 4 for a network card.
 - **One warning is needed.** A Plus can

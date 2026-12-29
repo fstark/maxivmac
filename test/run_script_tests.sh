@@ -2091,7 +2091,7 @@ t_panel() {
 		click New empty floppy
 		wait 100
 		expect Floppy.img
-		click Add a SCSI device…
+		click SCSI 3
 		wait 100
 		click CD-ROM drive
 		wait 100
@@ -2161,7 +2161,7 @@ t_panel_mouse() {
 		click Use this size
 		wait 200
 		absent Use this size
-		click Add a SCSI device…
+		click SCSI 6
 		wait 200
 		click New empty hard disk…
 		wait 200
@@ -2313,7 +2313,7 @@ t_panel_start() {
 		wait 100
 		key Escape
 		wait 100
-		click Add a SCSI device…
+		click SCSI 6
 		wait 100
 		click New empty hard disk…
 		wait 100
