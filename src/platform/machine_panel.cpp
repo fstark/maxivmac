@@ -294,17 +294,21 @@ void MachinePanel::drawDevice(Ui &ui, int id, const Rect &rect)
 										  : "No disc";
 	ImDrawList *draw = ui.draw();
 	Box(draw, rect, kCase, kInk, 6);
-	const float slot = device.type == Type::Disk ? 34 : device.type == Type::Cdrom ? 62 : 14;
 	const float middle = rect.y + rect.h / 2;
-	Fill(draw, {rect.right() - 32 - slot, middle - 3.5f, slot, 7}, kSlot, 1);
+	if (device.type == Type::Disk)
+		DrawHardDiskIcon(draw, rect.x + 40, middle - 14);
+	else if (device.type == Type::Cdrom)
+		DrawDiscIcon(draw, rect.x + 40, middle - 14);
+	else
+		DrawNetworkIcon(draw, rect.x + 36, middle - kIconSize / 2, true);
 	const bool hasWarning = hasImage && (!edit_.scsiWarning().empty() || edit_.look(device.image).size == 0);
 	draw->AddCircleFilled({rect.right() - 17, middle}, 3, hasWarning ? Rgb(0xd98a1f) : kLed);
 	ui.text(rect.x + 13, rect.y + 18, std::to_string(id), Font::LabelBold, kInk);
 	const bool isDisk = device.type == Type::Disk;
-	const float badgeX = rect.right() - 32 - slot - 12 - kBadgeWidth;
-	const float textWidth = isDisk ? badgeX - rect.x - 48 : rect.w - 40 - 44 - slot;
-	ui.text(rect.x + 40, rect.y + 9, DeviceTitle(device.type), Font::BodyBold, kInk, textWidth);
-	ui.text(rect.x + 40, rect.y + 28, detail, Font::Small, kQuiet, textWidth);
+	const float textX = rect.x + 82, badgeX = rect.right() - 32 - kBadgeWidth;
+	const float textWidth = (isDisk ? badgeX : rect.right() - 24) - textX - 8;
+	ui.text(textX, rect.y + 9, DeviceTitle(device.type), Font::BodyBold, kInk, textWidth);
+	ui.text(textX, rect.y + 28, detail, Font::Small, kQuiet, textWidth);
 	const bool isOverBadge = isDisk && drawKeepBadge(ui, ImageName(device.image), badgeX, middle - kBadgeHeight / 2, device.keepChanges,
 													 [&](bool keeps) { return edit_.setScsiKeepsChanges(id, keeps); });
 	if (!isOverBadge) thing(ui, ("SCSI " + std::to_string(id)).c_str(), rect, 6, "device", id);

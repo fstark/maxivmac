@@ -82,16 +82,45 @@ void DrawFloppyIcon(ImDrawList *draw, float x, float y)
 	draw->AddPolyline(outline, kPoints, kInk, ImDrawFlags_Closed, kStroke);
 }
 
-/* 28 × 28: the box of a disk of the time */
+/* 28 × 28: open, with its platter, and the arm with the head */
 void DrawHardDiskIcon(ImDrawList *draw, float x, float y)
 {
-	draw->AddRectFilled({x + 4, y + 21}, {x + 24, y + 24}, kInk);
-	draw->AddRectFilled({x, y + 6}, {x + 28, y + 22}, Rgb(0xf4f1e8), 2.5f);
-	draw->AddRectFilled({x + 1, y + 15}, {x + 27, y + 21}, kCaseLow);
-	draw->AddRect({x, y + 6}, {x + 28, y + 22}, kInk, 2.5f, 0, kStroke);
-	draw->AddLine({x, y + 15}, {x + 28, y + 15}, kInk, 1.2f);
-	draw->AddRectFilled({x + 4, y + 9.5f}, {x + 16, y + 11.5f}, kSlot);
-	draw->AddCircleFilled({x + 23.5f, y + 10.5f}, 1.6f, kLed);
+	const ImVec2 from{x + 1.5f, y + 0.5f}, to{x + 26.5f, y + 27.5f}, platter{x + 13, y + 12}, pivot{x + 21.5f, y + 22.5f},
+		head{x + 11, y + 16.5f};
+	draw->AddRectFilled(from, to, Rgb(0xa9b3bd), 3);
+	draw->AddRect(from, to, kInk, 3, 0, kStroke);
+	draw->AddCircleFilled(platter, 9.5f, Rgb(0xf7f7f4), 32);
+	draw->AddCircle(platter, 6.3f, Rgb(0xc9ced3), 32, 1);
+	draw->AddCircle(platter, 9.5f, kInk, 32, 1.3f);
+	draw->AddCircleFilled(platter, 2.2f, kInk);
+	draw->AddLine(pivot, head, kInk, 2.2f);
+	draw->AddCircleFilled(head, 1.7f, kInk);
+	draw->AddCircleFilled(pivot, 3.2f, Rgb(0xf7f7f4));
+	draw->AddCircle(pivot, 3.2f, kInk, 0, 1.4f);
+}
+
+/* 28 × 28: with the light on two sides */
+void DrawDiscIcon(ImDrawList *draw, float x, float y)
+{
+	const ImVec2 center{x + 14, y + 14};
+	constexpr float kRadius = 13, kPi = 3.14159265f;
+	draw->AddCircleFilled(center, kRadius, Rgb(0xe9ecef), 40);
+	const auto shine = [&](float from, float to, ImU32 color)
+	{
+		for (const float side : {0.0f, kPi})
+		{
+			draw->PathLineTo(center);
+			draw->PathArcTo(center, kRadius - 0.5f, side + from, side + to, 10);
+			draw->PathFillConvex(color);
+		}
+	};
+	shine(-1.15f, -0.85f, Rgb(0xb9d9f2));
+	shine(-0.85f, -0.55f, Rgb(0xc9ecc9));
+	shine(-0.55f, -0.25f, Rgb(0xf6d3dc));
+	draw->AddCircle(center, kRadius, kInk, 40, kStroke);
+	draw->AddCircleFilled(center, 4.6f, Rgb(0xf7f7f4), 24);
+	draw->AddCircle(center, 4.6f, Rgb(0x9aa0a6), 24, 1);
+	draw->AddCircleFilled(center, 2.2f, kInk);
 }
 
 void DrawKeepBadge(Ui &ui, float x, float y, bool keepsChanges, bool isOver)

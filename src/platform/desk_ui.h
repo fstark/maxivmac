@@ -35,7 +35,7 @@ constexpr ImU32 Rgb(uint32_t rgb, uint8_t alpha = 255)
 inline constexpr ImU32 kDesk = Rgb(0xc89f68), kCream = Rgb(0xf3ead8), kInk = Rgb(0x2a2016),
 					   kQuiet = Rgb(0x5b4a33), kShelf = Rgb(0xa87f49), kDisk = Rgb(0x2f3e57),
 					   kDiskQuiet = Rgb(0xd5deec), kCase = Rgb(0xe4e0d3), kCaseLow = Rgb(0xcbc6b7),
-					   kCaseLine = Rgb(0x8d897c), kDark = Rgb(0x2b2b2a), kSlot = Rgb(0x4a4842),
+					   kCaseLine = Rgb(0x8d897c), kDark = Rgb(0x2b2b2a),
 					   kLine = Rgb(0x7a5c36), kDashes = Rgb(0x6b4e2a), kRing = Rgb(0x1f5fd0),
 					   kPopup = Rgb(0xfffdf8), kNote = Rgb(0xf3dfb4), kLed = Rgb(0x4d9a52),
 					   kWhite = Rgb(0xffffff), kProblem = Rgb(0xa3281c);

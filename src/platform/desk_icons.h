@@ -19,6 +19,7 @@ void DrawFolderIcon(ImDrawList *draw, float x, float y, bool isUsed);
 void DrawSpeedIcon(ImDrawList *draw, float x, float y, float part);
 void DrawFloppyIcon(ImDrawList *draw, float x, float y);
 void DrawHardDiskIcon(ImDrawList *draw, float x, float y);
+void DrawDiscIcon(ImDrawList *draw, float x, float y);
 
 /* If what the Mac writes to a disk is still there the next time */
 inline constexpr float kBadgeWidth = 66, kBadgeHeight = 17;
