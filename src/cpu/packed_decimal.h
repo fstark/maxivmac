@@ -1,6 +1,6 @@
 /*
 	The packed decimal format of the 68881: 17 digits and an exponent of 3, in 12
-	bytes.  See macdocs/hardware/mc68881, 3.6 and FMOVE (4-64 to 4-67).
+	bytes.  See its manual in maxivmac-docs, 3.6 and FMOVE (4-64 to 4-67).
 
 	The arithmetic is exact, and each result is rounded once.  Where the manual
 	says nothing, this does like Motorola's own code for the 68040, which has no

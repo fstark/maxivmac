@@ -217,7 +217,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | CPU-7 | 68020 `MOVEM` with predecrement stored the wrong value for its own address register. | **Done** (#114). Wrong value in memory | R | S |
 | CPU-8 | `MOVEC` with an unknown register, and format-2 frames, stacked a wrong address. | **Done** (#115). CPU detection code could fail | R | S |
 | CPU-9 | **No bus errors.** Unmapped reads return 0. Address errors are **done** (#48): odd accesses crash on the 68000, odd jumps on every model | Buggy guest software appears to work. The address errors found two such bugs in our own code, in the disk driver and the INIT | C | M |
-| ~~CPU-10~~ | ~~**FPU gaps** (`fpu_emdev.h`): no exceptions, no packed decimal, `FSAVE`/`FRESTORE` accept two addressing modes each, 68040 opcodes are accepted.~~ Done; the few differences left are in `macdocs/hardware/mc68881/README.md`. | Wrong results or F-line exceptions | C | M |
+| ~~CPU-10~~ | ~~**FPU gaps** (`fpu_emdev.h`): no exceptions, no packed decimal, `FSAVE`/`FRESTORE` accept two addressing modes each, 68040 opcodes are accepted.~~ Done; the few differences left are in [FPU.md](features/FPU.md). | Wrong results or F-line exceptions | C | M |
 | CPU-11 | **The Mac II uses the times of a 68000**, with no instruction cache. The errors in `LEA`, `PEA`, `MULU` and `MULS` are done (#118). | Timing | C | L |
 
 ### 4.3 Devices and machine
@@ -256,7 +256,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | ADB | Fair | Keyboard LEDs, extended keyboard |
 | ASC | Partial | Scaling, reset, stereo |
 | RTC and PRAM | Good | |
-| FPU | Good | No busy frame, see `macdocs/hardware/mc68881/README.md` |
+| FPU | Good | No busy frame, see [FPU.md](features/FPU.md) |
 | PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
 | SCSI | Partial | CD audio, network card, scanner: see [SCSI.md](features/SCSI.md) |
 | IWM | Stub | Real floppy I/O, copy-protected disks |

@@ -12,17 +12,26 @@ For the highest-traffic content, pre-extracted markdown files are available in `
 - [TRAP_TABLE.md](ref/TRAP_TABLE.md) — System trap number → routine name mapping
 - [GLOBAL_VARS.md](ref/GLOBAL_VARS.md) — Low-memory global variable addresses
 
-## Chips
+## Hardware
 
-- [m68000-family](hardware/m68000-family/README.md) — What each instruction does, from the 68000 to the 68040, FPU and MMU included
-- [mc68000](hardware/mc68000/README.md) — The CPU of the 128K to the Classic: exceptions, bus, execution times
-- [mc68020](hardware/mc68020/README.md) — The CPU of the Mac II: exceptions, cache, coprocessors, execution times
-- [mc68030](hardware/mc68030/README.md) — The CPU of the IIx, IIcx and SE/30, not emulated yet: MMU, caches, exceptions
-- [mc68881](hardware/mc68881/README.md) — The FPU of the Mac II: Motorola's user's manual, with its text and an index
-- [designing-cards](https://github.com/fstark/maxivmac-docs/blob/master/hardware/designing-cards/README.md) — In the
-  `maxivmac-docs` repo: Apple's book on NuBus cards, with addresses, declaration ROM and video drivers
-- [w65c22](hardware/w65c22/w65c22.txt) — The VIA: data sheet
-- [applecd-sc](hardware/applecd-sc/README.md) — Apple's first CD-ROM drive: what its firmware answers
+These are in the [maxivmac-docs](https://github.com/fstark/maxivmac-docs) repo, normally checked out next to this one, in its
+`hardware` folder. Each has its text, and a README that says where things are.
+
+- [m68000-family](https://github.com/fstark/maxivmac-docs/blob/master/hardware/m68000-family/README.md) — What each instruction does, from the 68000 to the 68040, FPU and MMU included
+- [mc68000](https://github.com/fstark/maxivmac-docs/blob/master/hardware/mc68000/README.md) — The CPU of the 128K to the Classic: exceptions, bus, execution times
+- [mc68020](https://github.com/fstark/maxivmac-docs/blob/master/hardware/mc68020/README.md) — The CPU of the Mac II: exceptions, cache, coprocessors, execution times
+- [mc68030](https://github.com/fstark/maxivmac-docs/blob/master/hardware/mc68030/README.md) — The CPU of the IIx, IIcx and SE/30, not emulated yet: MMU, caches, exceptions
+- [mc68881](https://github.com/fstark/maxivmac-docs/blob/master/hardware/mc68881/README.md) — The FPU of the Mac II: Motorola's user's manual, with its text and an index
+- [designing-cards](https://github.com/fstark/maxivmac-docs/blob/master/hardware/designing-cards/README.md) — Apple's book on NuBus cards, with addresses, declaration ROM and video drivers
+- [w65c22](https://github.com/fstark/maxivmac-docs/blob/master/hardware/w65c22/README.md) — The VIA: data sheet
+- [applecd-sc](https://github.com/fstark/maxivmac-docs/blob/master/hardware/applecd-sc/README.md) — Apple's first CD-ROM drive: what its firmware answers
+
+## Software
+
+Also in `maxivmac-docs`, in its `software` folder:
+
+- [multifinder](https://github.com/fstark/maxivmac-docs/blob/master/software/multifinder/README.md) — How applications share the Mac before System 7: events, memory, background tasks
+- [mactcp](https://github.com/fstark/maxivmac-docs/blob/master/software/mactcp/README.md) — The driver for TCP/IP: UDP, TCP, names
 
 ## Cross-Reference
 
