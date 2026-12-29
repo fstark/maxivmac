@@ -630,6 +630,7 @@ add_executable(cpu_tests
     test/test_main.cpp
     test/test_cpu.cpp
     test/test_packed_decimal.cpp
+    src/cpu/disasm.cpp
     src/cpu/m68k.cpp
     src/cpu/m68k_tables.cpp
     src/cpu/packed_decimal.cpp
