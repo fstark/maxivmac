@@ -265,3 +265,4 @@ a larger change before you start on it.
   [docs/features/SCRIPTING.md](docs/features/SCRIPTING.md) — the debugger and its scripts
 - [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) — where the project is going
 - [maxivmac-disks](https://github.com/fstark/maxivmac-disks) — System disks and original floppies
+- [maxivmac-docs](https://github.com/fstark/maxivmac-docs) — books and manuals on the classic Macs

@@ -19,6 +19,8 @@ For the highest-traffic content, pre-extracted markdown files are available in `
 - [mc68020](hardware/mc68020/README.md) — The CPU of the Mac II: exceptions, cache, coprocessors, execution times
 - [mc68030](hardware/mc68030/README.md) — The CPU of the IIx, IIcx and SE/30, not emulated yet: MMU, caches, exceptions
 - [mc68881](hardware/mc68881/README.md) — The FPU of the Mac II: Motorola's user's manual, with its text and an index
+- [designing-cards](https://github.com/fstark/maxivmac-docs/blob/master/hardware/designing-cards/README.md) — In the
+  `maxivmac-docs` repo: Apple's book on NuBus cards, with addresses, declaration ROM and video drivers
 - [w65c22](hardware/w65c22/w65c22.txt) — The VIA: data sheet
 - [applecd-sc](hardware/applecd-sc/README.md) — Apple's first CD-ROM drive: what its firmware answers
 
