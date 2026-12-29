@@ -12,6 +12,10 @@
 # a fresh copy of extras/disks/6.0.8.hfs (System 6.0.8).  Needs the ROMs in
 # data/roms/.  On Windows it needs the shell of MSYS2, and skips the tests of what
 # the emulator can't do there.
+#
+# A test that starts a Mac twice from the same disk must choose Shut Down in between, unless a
+# power cut is what it tests.  Quitting is one: the lengths of open files are still in the Mac's
+# memory, and a System file that is cut short no longer starts.  See docs/features/COW.md.
 
 set -u
 
@@ -1590,7 +1594,7 @@ t_battery() {
 	play "$T/Mine.mac" battery out &
 	play "$T/data/templates/Try me.mac" battery try &
 	wait
-	for output in out try plain; do expect_out '^Exiting with code 0' "$T/$output.txt"; done
+	for output in out try plain; do expect_out 'power-off detected' "$T/$output.txt"; done
 	expect_file "$T/Mine.mac/pram-II.bin"
 	play "$T/Mine.mac" volume after &
 	play "$T/data/templates/Try me.mac" volume again &

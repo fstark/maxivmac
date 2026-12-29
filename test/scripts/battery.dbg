@@ -14,4 +14,6 @@ guest key command-o
 wait for 40s
 guest drag 138 108 138 167
 wait for 10s
-exit 0
+# The next run starts from the same disk
+guest menu "Special" "Shut Down"
+wait off
