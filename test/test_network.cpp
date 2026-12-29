@@ -225,6 +225,9 @@ TEST_CASE("SLIP: a packet from the Mac goes to the gateway, and one for the Mac 
 	rig.network.send(*rig.gateway, answer);
 	Bytes expected, got;
 	slip::encode(packet.data(), packet.size(), expected);
+	slip.poll();
+	CHECK_FALSE(slip.rxReady()); // too soon for MacTCP
+	slip.poll();
 	while (slip.rxReady())
 		got.push_back(slip.rxByte());
 	CHECK(got == expected);

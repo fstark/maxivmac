@@ -16,8 +16,8 @@ no emulated card: its driver, `.ENET0`, exchanges whole frames with maxivmac.
 The host is 10.0.2.2 and the name server 10.0.2.3, as with `--serial-a=slip`.
 `--net-redir` works too. `--diag=net` shows the frames.
 
-Tested with MacTCP 2.0.6 and System 7.0.1, on the Mac II (ping, UDP, Netscape 2.01)
-and the Plus (ping, UDP).
+Tested with MacTCP 2.0.6, on the Mac II with 7.0.1 and 7.1 (ping, UDP, Netscape 2.01)
+and the Plus with 7.0.1 and 6.0.8 (ping, UDP).
 
 ## Build
 
@@ -40,7 +40,7 @@ calls a handler. QuickDraw switches a Mac II from 24 to 32-bit addresses while i
 draws, and MacTCP's handler address has flags in its top byte: called in that mode,
 it crashes. `NetSpeed` doesn't draw and never showed it; Netscape did, in half the runs.
 
-**Delay.** A frame takes 1 to 2 ms to arrive. With no delay, the answer to a ping
+**Delay.** A frame takes 5 to 6 ms to arrive. With no delay, the answer to a ping
 comes before the end of the call that sent it, and MacTCP misses it.
 
 ## Not like a real card
