@@ -67,7 +67,7 @@ TEST_CASE("tips: the wait for a hard disk at ID 0")
 	{
 		CAPTURE(model);
 		const std::string start = std::string(R"({ "model": ")") + model + R"(", "scsi": { )";
-		CHECK(TitlesFor(start + R"("5": )" + disk + " } }") == Titles{"System"});
+		CHECK(TitlesFor(start + R"("5": )" + disk + " } }") == Titles{"Your"});
 		CHECK(TitlesFor(start + R"("5": )" + disk + R"(, "0": )" + disk + " } }").empty());
 		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + R"(" })").empty());
 	}
@@ -77,7 +77,7 @@ TEST_CASE("tips: the wait for a hard disk at ID 0")
 TEST_CASE("tips: several SCSI disks on a Plus, and a CD")
 {
 	const std::string disks = R"("scsi": { "6": { "type": "disk", "image": "a.img" }, "3": { "type": "cdrom", "image": "b.iso" } } })";
-	CHECK(TitlesFor(R"({ "model": "Plus", )" + disks) == Titles{"A Plus", "Old"});
-	CHECK(TitlesFor(R"({ "model": "SE", )" + disks) == Titles{"System", "Old"});
-	CHECK(TitlesFor(R"({ "model": "Plus", "scsi": { "3": { "type": "cdrom" } } })") == Titles{"Old"});
+	CHECK(TitlesFor(R"({ "model": "Plus", )" + disks) == Titles{"Several", "Some"});
+	CHECK(TitlesFor(R"({ "model": "SE", )" + disks) == Titles{"Your", "Some"});
+	CHECK(TitlesFor(R"({ "model": "Plus", "scsi": { "3": { "type": "cdrom" } } })") == Titles{"Some"});
 }

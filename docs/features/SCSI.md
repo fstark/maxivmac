@@ -125,8 +125,8 @@ We think that a real Plus does the same, but it isn't tested yet
 
 ### The wait for a hard disk at ID 0
 
-On these Macs, choosing a disk in the **Startup Disk** of System 7.5, then restarting, leaves the screen gray for a
-while. The Mac then starts from the disk that was chosen.
+ID 0 is for the internal hard disk. When it starts, a Mac waits for the driver of that disk, with a gray screen, then
+starts from another one.
 
 | | Wait | In the ROM |
 |---|---|---|
@@ -134,15 +134,29 @@ while. The Mac then starts from the disk that was chosen.
 | Mac II, II FDHD | 20 s | `$408015EA` |
 | Plus | None | |
 
-The ROM waits for the driver of the internal hard disk, at ID 0. It doesn't if there is one, or if bit 7 of
-`_InternalWait` (`$A07F`, with 2 in A0) is set. That bit is in the PRAM, at `$01`. It is set in the PRAM that we start with,
-the Startup Disk of 7.5 clears it, and that of 7.1 leaves it. We don't save the PRAM, so closing the Mac sets it again.
-**Once we save it, this wait would come at each start.**
+**It waits once.** At the end, the ROM sets bit 7 of byte `$01` of the PRAM, and doesn't wait while it is set.
 
-All five were measured, with a disk at ID 6. At ID 0, an SE and a Mac II don't wait. We haven't tried a real Mac.
+| The bit is clear | |
+|---|---|
+| After a choice in the **Startup Disk** of System 7.5, and a restart | Measured on the five. The restart after that doesn't wait. The Startup Disk of 7.1 doesn't change the bit |
+| When the PRAM is blank: a dead battery, or a reset | Read in the ROM: `$40A16E` on an SE, `$4080DC4C` on a Mac II |
 
-**Not waiting is our choice, from Mini vMac.** When the PRAM is blank, the ROM of the Mac II clears that byte (`$4080DC4C`), and
-makes ID 0 the startup disk. So a real one without a disk there should wait at each start.
+With a hard disk at ID 0, an SE and a Mac II don't wait.
+
+**In maxivmac,** the bit is set in the PRAM that we start with, which comes from Mini vMac: as in a Mac that has already
+waited. We don't save the PRAM, so this is so each time a Mac is started.
+
+`_InternalWait` (`$A07F`) reads and changes that byte. Apple only documents its first two selectors, in
+[Inside Macintosh](https://developer.apple.com/legacy/library/documentation/mac/pdf/Operating_System_Utilities/Start_Mgr.pdf),
+page 9-27.
+
+| In A0 | |
+|---|---|
+| 0, 1 | `GetTimeout` and `SetTimeout`: the seconds, in the low 5 bits. 0 is the default |
+| 2, 3 | Read and write the high 3 bits |
+| 4, 5 | Set and clear bit 7 |
+
+We haven't tried any of this on a real Mac.
 
 ### An Ethernet card
 

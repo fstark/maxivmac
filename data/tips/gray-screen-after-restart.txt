@@ -1,8 +1,15 @@
-title: System 7.5 wants a hard disk at SCSI ID 0
+title: Your Mac waits for its internal hard disk
 roms: MacSE SEFDHD Classic MacII MacIIFDHD
 when: hard-disk no-hard-disk-at-0
 
-After you choose a disk in the Startup Disk control panel, restarting shows a gray screen for 15
-seconds, or 20 on a Mac II. Your Mac isn't frozen: it is looking for a hard disk at ID 0.
+SCSI ID 0 is for the internal hard disk. If there is none, the Mac waits for it with a gray screen,
+for 15 seconds on an SE or a Classic, and 20 on a Mac II. It isn't frozen: it then starts from
+another disk.
 
-Give ID 0 to one of your hard disks, and the wait is gone.
+To avoid the wait, keep a hard disk at ID 0.
+
+The Mac only waits once, and remembers it. It forgets when you choose a disk in the Startup Disk
+control panel of System 7.5, when you reset its PRAM, or when its battery is dead.
+
+In maxivmac, a Mac starts as if it had already waited. You only see the gray screen if you restart
+after using Startup Disk.
