@@ -171,6 +171,6 @@ TEST_CASE("A plain file, for a folder")
 	CHECK(back.name == "test"); // of its path
 	CHECK(back.drives[0].image == (std::filesystem::current_path() / "a.hfs").string());
 	CHECK(back.drives[1].image == "@b.hfs");
-	// On Windows, it gets the letter of the current drive
-	CHECK(back.sharedDirs[0] == std::filesystem::absolute("/c").string());
+	// On Windows, it gets the letter of the current drive, and backslashes
+	CHECK(back.sharedDirs[0] == std::filesystem::absolute("/c").lexically_normal().string());
 }

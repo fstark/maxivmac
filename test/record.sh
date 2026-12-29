@@ -15,10 +15,9 @@ ROMS="$DIR/data/roms"
 DISK_SRC="$DIR/extras/disks/6.0.8.hfs"
 TESTDIR="$DIR/test"
 DISK_TMP="$TESTDIR/.608_record.hfs"
-# Not the user's own data folder: disk changes go there during a run
+# maxivmac's data folder, instead of the user's own: disk changes go there during a run
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-record.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-export HOME="$WORK" XDG_DATA_HOME="$WORK" APPDATA="$WORK"
 
 # ── Models to record ──────────────────────────────────
 # Add new models here as they become bootable.
@@ -56,7 +55,7 @@ for MODEL in $MODELS; do
     cp "$DISK_SRC" "$DISK_TMP"
 
     printf "Recording %-14s → %s ... " "$MODEL" "$GOLDEN"
-    "$EMU" --model="$MODEL" --rom="$ROM_PATH" \
+    "$EMU" --userdir="$WORK" --model="$MODEL" --rom="$ROM_PATH" \
            --record="$GOLDEN" "$DISK_TMP" 2>&1 \
     | grep -E "^StateRecorder: recorded" || true
 done

@@ -15,16 +15,18 @@ INIT="maxivmac INIT"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-clipboard.XXXXXX")"
 if [ "${KEEP:-0}" = 1 ]; then echo "Work directory: $WORK"; else trap 'rm -rf "$WORK"' EXIT; fi
 
-# A test disk with the INIT.  hfsutils keeps its state in $HOME.
+# hfsutils keeps its state in $HOME: only its own processes get another one
+hfs() { HOME="$WORK" "$@"; }
+
+# A test disk with the INIT.
 cp "$INIT_DIR/$INIT" "$INIT_DIR/._$INIT" "$WORK/"
 cp "$TESTS/608.hfs" "$WORK/608.hfs"
 (
 	cd "$WORK"
-	export HOME="$WORK"
 	"$ROOT/bld/macos/ad2bin" "$INIT" >/dev/null
-	hmount 608.hfs >/dev/null
-	hcopy -m "$INIT.bin" ":System Folder:$INIT"
-	humount
+	hfs hmount 608.hfs >/dev/null
+	hfs hcopy -m "$INIT.bin" ":System Folder:$INIT"
+	hfs humount
 )
 
 # start NAME MODEL SCRIPT SED: run a script in the background, in $WORK/NAME
@@ -32,7 +34,7 @@ start() {
 	mkdir "$WORK/$1"
 	cp "$WORK/608.hfs" "$TESTS/clip-a.png" "$TESTS/clip-b.png" "$WORK/$1/"
 	sed "$4" "$TESTS/$3.dbg" >"$WORK/$1/run.dbg"
-	(cd "$WORK/$1" && "$ROOT/bld/macos/maxivmac" --headless --silent --diag=CLIP \
+	(cd "$WORK/$1" && "$ROOT/bld/macos/maxivmac" --userdir=user --headless --silent --diag=CLIP \
 		--datadir="$ROOT/data" --model="$2" --dbg-script=run.dbg 608.hfs \
 		</dev/null >out.txt 2>&1) &
 }

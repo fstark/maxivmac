@@ -18,16 +18,18 @@ INIT="maxivmac INIT"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-screen.XXXXXX")"
 if [ "${KEEP:-0}" = 1 ]; then echo "Work directory: $WORK"; else trap 'rm -rf "$WORK"' EXIT; fi
 
-# Test disks with the INIT.  hfsutils keeps its state in $HOME.
+# hfsutils keeps its state in $HOME: only its own processes get another one
+hfs() { HOME="$WORK" "$@"; }
+
+# Test disks with the INIT.
 cp "$INIT_DIR/$INIT" "$INIT_DIR/._$INIT" "$TESTS/608.hfs" "$TESTS/701.hfs" "$WORK/"
 (
 	cd "$WORK"
-	export HOME="$WORK"
 	"$ROOT/bld/macos/ad2bin" "$INIT" >/dev/null
 	for disk in 608 701; do
-		hmount $disk.hfs >/dev/null
-		hcopy -m "$INIT.bin" ":System Folder:$INIT"
-		humount
+		hfs hmount $disk.hfs >/dev/null
+		hfs hcopy -m "$INIT.bin" ":System Folder:$INIT"
+		hfs humount
 	done
 )
 
@@ -45,7 +47,7 @@ wait text "Special"\
 wait for 64s'
 	fi
 	sed "s/%%NO%%/$4/; s/%%MULTIFINDER%%/$mf/" "$TESTS/screen.dbg" >"$dir/run.dbg"
-	(cd "$dir" && "$ROOT/bld/macos/maxivmac" --headless --silent --datadir="$ROOT/data" \
+	(cd "$dir" && "$ROOT/bld/macos/maxivmac" --userdir=user --headless --silent --datadir="$ROOT/data" \
 		--model="$2" --dbg-script=run.dbg disk.hfs </dev/null >out.txt 2>&1) &
 }
 for m in MacPlus MacII; do

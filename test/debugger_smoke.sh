@@ -21,6 +21,21 @@ if [ -z "$ROM" ]; then
     exit 0
 fi
 
+SERVER_PID=""
+cleanup() {
+    [ -n "${SOCK:-}" ] && rm -f "$SOCK"
+    # It writes to its disk before it ends
+    [ -n "$SERVER_PID" ] && kill $SERVER_PID 2>/dev/null && wait $SERVER_PID 2>/dev/null || true
+    [ -n "${DISK_TMP:-}" ] && rm -f "$DISK_TMP"
+    [ -n "${SERVER_DIR:-}" ] && rm -rf "$SERVER_DIR"
+    return 0
+}
+trap cleanup EXIT
+
+# For the files of the tests, and maxivmac's data folder instead of the user's own
+SERVER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-smoke.XXXXXX")"
+USERDIR="--userdir=$SERVER_DIR/user"
+
 PASS=0
 FAIL=0
 
@@ -29,7 +44,7 @@ check() {
     local input="$2"
     local pattern="$3"
 
-    output=$(printf '%s\n' "$input" | $MAXIVMAC --debugger --headless --model="$MODEL" --rom "$ROM" 2>/dev/null || true)
+    output=$(printf '%s\n' "$input" | $MAXIVMAC "$USERDIR" --debugger --headless --model="$MODEL" --rom "$ROM" 2>/dev/null || true)
     if echo "$output" | grep -qF -- "$pattern"; then
         echo "  PASS: $desc"
         PASS=$((PASS + 1))
@@ -181,7 +196,7 @@ check "info reg PC" "info reg
 quit" "PC=$START"
 
 # Test 31: a breakpoint shows its own address
-NEXT=$(printf 'step\nquit\n' | $MAXIVMAC --debugger --headless --model="$MODEL" --rom "$ROM" 2>/dev/null |
+NEXT=$(printf 'step\nquit\n' | $MAXIVMAC "$USERDIR" --debugger --headless --model="$MODEL" --rom "$ROM" 2>/dev/null |
     sed -n 's/^\$\([0-9A-F]*\):.*/\1/p' | tail -1)
 check "PC at a breakpoint" "break \$$NEXT
 run
@@ -201,7 +216,7 @@ expect() {
     fi
 }
 if [ "$MODEL" = MacPlus ]; then
-    SESSION=$($MAXIVMAC --debugger --headless --model=MacPlus --rom "$ROM" 2>/dev/null <<'EOF' || true
+    SESSION=$($MAXIVMAC "$USERDIR" --debugger --headless --model=MacPlus --rom "$ROM" 2>/dev/null <<'EOF' || true
 set *$600100.w = $7605
 set *($600100 + 2).l = $33FCBEEF
 set *$600106.l = $00600200
@@ -262,7 +277,7 @@ fi
 refuse() {
     local desc="$1" pattern="$2" rc=0
     shift 2
-    output=$($MAXIVMAC "$@" 2>&1 </dev/null) || rc=$?
+    output=$($MAXIVMAC "$USERDIR" "$@" 2>&1 </dev/null) || rc=$?
     if [ $rc -eq 2 ] && echo "$output" | grep -qF -- "$pattern"; then
         echo "  PASS: $desc"
         PASS=$((PASS + 1))
@@ -297,17 +312,6 @@ echo ""
 echo "Debug server tests (ROM: $ROM)"
 echo "=============================="
 
-SERVER_PID=""
-cleanup() {
-    [ -n "${SOCK:-}" ] && rm -f "$SOCK"
-    # It writes to its disk before it ends
-    [ -n "$SERVER_PID" ] && kill $SERVER_PID 2>/dev/null && wait $SERVER_PID 2>/dev/null || true
-    [ -n "${DISK_TMP:-}" ] && rm -f "$DISK_TMP"
-    [ -n "${SERVER_DIR:-}" ] && rm -rf "$SERVER_DIR"
-    return 0
-}
-trap cleanup EXIT
-
 # Find a disk image for the server tests (a copy: the emulator writes to it)
 DISK=""
 for d in extras/disks/6.0.8.hfs 608.hfs disk.hfs; do
@@ -326,10 +330,7 @@ fi
 
 # Start emulator in server mode
 # From a directory of its own: a wait that times out saves a screenshot there
-SERVER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/maxivmac-smoke.XXXXXX")"
-# Not the user's own data folder: disk changes go there during a run
-export HOME="$SERVER_DIR" XDG_DATA_HOME="$SERVER_DIR" APPDATA="$SERVER_DIR"
-(cd "$SERVER_DIR" && exec $MAXIVMAC --debugserver --headless --model="$MODEL" "$DISK") &
+(cd "$SERVER_DIR" && exec $MAXIVMAC "$USERDIR" --debugserver --headless --model="$MODEL" "$DISK") &
 SERVER_PID=$!
 
 # Wait for socket to appear
@@ -468,7 +469,7 @@ status "control characters in a string" 0 'x..y"' \
 
 # Test: SIGTERM ends a server that waits for a command.  Not this one: quit is
 # tested below.
-$MAXIVMAC --debugserver="$SERVER_DIR/term.sock" --headless --model="$MODEL" >/dev/null 2>&1 &
+$MAXIVMAC "$USERDIR" --debugserver="$SERVER_DIR/term.sock" --headless --model="$MODEL" >/dev/null 2>&1 &
 TERM_PID=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do
     [ -S "$SERVER_DIR/term.sock" ] && break
