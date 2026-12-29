@@ -336,7 +336,7 @@ are weaker than `DEBUGGER.md` claims, mainly because nothing tests them.
 | PKG-2 | No release workflow, although `CICD.md` describes one. No Windows DLL copy, and no Linux desktop file. | Add a tag-triggered release job | C | M |
 | PKG-3 | `BUILDING.md` lists MSVC, but the compiler flags are GCC-style with no condition. | Drop the claim or support it | C | S |
 | PKG-4 | **The ROM policy contradicts itself.** ROMs are committed (twice: `data/roms/`, `extras/roms/`) and installed; `ROADMAP.md` says users supply them. | **Decided: ship them.** Done: `ROADMAP.md` updated, duplicate set removed | R | S |
-| PKG-5 | The System disks in `extras/disks/` are exactly 100 MiB each, GitHub's limit for one file. | **Done:** only those that the app installs for its templates (1.1, 3.2, 6.0.8 and 7.1) stay here. The others, and the floppies, are in the `maxivmac-disks` repository | R | S |
+| PKG-5 | The System disks in `extras/disks/` are exactly 100 MiB each, GitHub's limit for one file. | **Done:** only those that the app installs for its templates (1.1, 2.0, 3.2, 6.0.8 and 7.1) stay here. The others, and the floppies, are in the `maxivmac-disks` repository | R | S |
 | PKG-6 | Leftovers: `foo/`, eight `debug_*.dbg` at the root, `src/resources/`, unbuilt sources (`imgui_main.cpp`, `headless_main.cpp`, `null_keyboard.cpp`), and scripts that need the absent `reference/` folder. | **Done**, except the scripts that need `reference/` | R | S |
 
 ---
@@ -365,8 +365,7 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | Real floppy emulation | Copy-protected disks | Real IWM | L |
 | Gamepad, multi-monitor choice, accessibility | Comfort | | M |
 
-**Models:** the original 512K (64 KB ROM) is missing, because RAM sizes are whole
-megabytes.
+**Models:** ~~the original 512K (64 KB ROM) is missing~~. **Done.**
 
 ---
 

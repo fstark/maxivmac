@@ -184,7 +184,7 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 
 | Flag | Description |
 |------|-------------|
-| `--model=MODEL` | `MacPlus` `MacSE` `MacII` `Classic` `PB100` `Mac128K` `Mac512Ke` …  Without it, or a `.mac` file, the launcher opens |
+| `--model=MODEL` | `MacPlus` `MacSE` `MacII` `Classic` `PB100` `Mac128K` `Mac512K` `Mac512Ke` …  Without it, or a `.mac` file, the launcher opens |
 | `--rom=PATH` | ROM file (auto-detected from model name if omitted) |
 | `--romdir=DIR` | Additional directory to search for ROMs |
 | `--datadir=DIR` | maxivmac `data/` directory (default: found next to the executable) |

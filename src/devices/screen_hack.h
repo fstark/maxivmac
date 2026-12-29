@@ -22,7 +22,7 @@ static void ApplyScreenHack(uint8_t *pto)
 	const uint32_t kVidMem_Base =
 		(g_rig->config().model == MacModel::PB100) ? 0x00FA0000u : 0x00540000u;
 
-	if (g_rig->config().model <= MacModel::Mac128K)
+	if (g_rig->config().model <= MacModel::Mac512K)
 	{
 		do_put_mem_long(112 + g_rom, kVidMem_Base);
 		do_put_mem_long(260 + g_rom, kVidMem_Base);

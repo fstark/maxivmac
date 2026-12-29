@@ -143,6 +143,7 @@ static VIAConfig MakeVIA1ConfigFor(MacModel model)
 	switch (model)
 	{
 		case MacModel::Mac128K:
+		case MacModel::Mac512K:
 		case MacModel::Mac512Ke:
 		case MacModel::Plus:
 			return MakeVIA1Config_Plus();

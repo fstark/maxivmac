@@ -283,7 +283,7 @@ t_large_screen() {
 	[ "$errors" = 1 ] || fail "$errors address errors, expected only the jump"
 	end
 }
-for model in Mac128K MacPlus MacSE; do
+for model in Mac128K Mac512K MacPlus MacSE; do
 	for width in 720 736; do
 		run large_screen-$model-$width t_large_screen $model $width
 	done
@@ -1558,7 +1558,7 @@ guest disk list' >"$T/try.dbg"
 # expect_same_disk FILE: it is still the one of extras/disks
 expect_same_disk() { cmp -s "$1" "$DIR/extras/disks/$(basename "$1")" || fail "$1 was changed"; }
 
-for template in "128K 1.1.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "SE 6.0.8.hfs" "SE FDHD 6.0.8.hfs" \
+for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "SE 6.0.8.hfs" "SE FDHD 6.0.8.hfs" \
 	"Classic 6.0.8.hfs" "II 7.1.hfs" "II FDHD 7.1.hfs"; do
 	name="${template% *}"
 	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \

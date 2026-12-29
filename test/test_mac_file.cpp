@@ -253,7 +253,7 @@ TEST_CASE("ScanMacDirectory: scans dist/templates")
 		REQUIRE(e.drives.size() == 1);
 		CHECK(fs::exists("extras/" + e.drives[0].image));
 	}
-	CHECK(models.size() == 8); // all but the PowerBook 100, that doesn't start
+	CHECK(models.size() == 9); // all but the PowerBook 100, that doesn't start
 }
 
 TEST_CASE("ValidateMacEntry: ROM present")

@@ -7,18 +7,6 @@
 */
 #pragma once
 
-/* --- Mac model IDs --- */
-
-#define kEmMd_128K 2
-#define kEmMd_512Ke 3
-#define kEmMd_Plus 5
-#define kEmMd_SE 6
-#define kEmMd_SEFDHD 7
-#define kEmMd_Classic 8
-#define kEmMd_PB100 9
-#define kEmMd_II 10
-#define kEmMd_IIFDHD 11
-
 #define RAMSafetyMarginFudge 4
 
 /* --- Memory globals --- */

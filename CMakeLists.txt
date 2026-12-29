@@ -256,7 +256,7 @@ add_executable(maxivmac ${MINIVMAC_SOURCES})
 
 # The templates of the launcher, and the disks that they share, from extras/disks (also listed
 # in .gitattributes).  A development build finds them beside the executable.
-set(MAXIVMAC_TEMPLATE_DISKS 1.1.dsk 3.2.dsk 6.0.8.hfs 7.1.hfs)
+set(MAXIVMAC_TEMPLATE_DISKS 1.1.dsk 2.0.dsk 3.2.dsk 6.0.8.hfs 7.1.hfs)
 file(GLOB MAXIVMAC_TEMPLATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/dist/templates/*/*")
 add_custom_command(
     OUTPUT "${CMAKE_BINARY_DIR}/templates.stamp"
