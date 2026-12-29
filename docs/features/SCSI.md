@@ -344,7 +344,7 @@ the same 41 commands as ours with an AppleCD 300, and ejects the disc. As a `CDU
 #### What changes between the models
 
 The values are in the ROM of each drive: the
-[AppleCD SC](../../macdocs/hardware/applecd-sc/README.md), version 3.2i, which we have with notes on
+[AppleCD SC](https://github.com/fstark/maxivmac-docs/blob/master/hardware/applecd-sc/README.md), version 3.2i, which we have with notes on
 its code, and the
 [AppleCD 300](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/sony/cdrom/CDU561-25/), the
 same in versions 1.7w, 1.8f and 1.9a.
