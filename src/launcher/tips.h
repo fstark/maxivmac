@@ -21,7 +21,8 @@ struct Tip
 		HardDisk, // on SCSI
 		NoHardDiskAt0,
 		SeveralScsiDisks,
-		CdDrive
+		CdDrive,
+		MoreThan8MB // of memory
 	};
 
 	std::string title, text; // each paragraph is one line, with an empty line between them

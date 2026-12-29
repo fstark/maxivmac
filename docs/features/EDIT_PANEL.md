@@ -71,6 +71,7 @@ The text. An empty line starts a new paragraph.
 | `no-hard-disk-at-0` | None is at ID 0 |
 | `several-scsi-disks` | More than one SCSI disk, or a disk and a CD |
 | `cd-drive` | There is a CD-ROM drive |
+| `more-than-8-mb` | It has more than 8 MB of memory |
 
 A tip protects the user from a known problem first, and teaches something second. In this order:
 

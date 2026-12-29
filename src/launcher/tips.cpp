@@ -38,6 +38,7 @@ static bool IsTrue(Tip::Condition condition, const MacFileEntry &entry)
 		case Tip::Condition::NoHardDiskAt0: return !HasType(entry.scsi[0], Type::Disk);
 		case Tip::Condition::SeveralScsiDisks: return HasSeveralScsiDisks(entry);
 		case Tip::Condition::CdDrive: return hasAny(Type::Cdrom);
+		case Tip::Condition::MoreThan8MB: return entry.memoryKB > 8 * 1024;
 	}
 	return false;
 }
@@ -64,7 +65,8 @@ static std::optional<Tip::Condition> ConditionNamed(std::string_view name)
 	} kConditions[] = {{"hard-disk", Tip::Condition::HardDisk},
 					   {"no-hard-disk-at-0", Tip::Condition::NoHardDiskAt0},
 					   {"several-scsi-disks", Tip::Condition::SeveralScsiDisks},
-					   {"cd-drive", Tip::Condition::CdDrive}};
+					   {"cd-drive", Tip::Condition::CdDrive},
+					   {"more-than-8-mb", Tip::Condition::MoreThan8MB}};
 	for (const auto &known : kConditions)
 		if (known.name == name) return known.condition;
 	return std::nullopt;

@@ -99,3 +99,12 @@ TEST_CASE("tips: several SCSI disks on a Plus, and a CD")
 	CHECK(TitlesFor(R"({ "model": "SE", )" + disks) == Titles{"Your", "Some"});
 	CHECK(TitlesFor(R"({ "model": "Plus", "scsi": { "3": { "type": "cdrom" } } })") == Titles{"Some"});
 }
+
+TEST_CASE("tips: more than 8 MB in a Mac II")
+{
+	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "32M" })") == Titles{"A Mac"});
+	CHECK(TitlesFor(R"({ "model": "II", "memory": "12M" })") == Titles{"A Mac"});
+	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "8M" })").empty());
+	CHECK(TitlesFor(R"({ "model": "IIFDHD" })").empty());
+	CHECK(TitlesFor(R"({ "model": "Plus", "memory": "16M" })").empty());
+}
