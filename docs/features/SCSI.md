@@ -135,11 +135,14 @@ while. The Mac then starts from the disk that was chosen.
 | Plus | None | |
 
 The ROM waits for the driver of the internal hard disk, at ID 0. It doesn't if there is one, or if bit 7 of
-`_InternalWait` (`$A07F`, with 2 in A0) is set. That bit comes from the PRAM. It is set in the PRAM that we start with,
+`_InternalWait` (`$A07F`, with 2 in A0) is set. That bit is in the PRAM, at `$01`. It is set in the PRAM that we start with,
 the Startup Disk of 7.5 clears it, and that of 7.1 leaves it. We don't save the PRAM, so closing the Mac sets it again.
 **Once we save it, this wait would come at each start.**
 
 All five were measured, with a disk at ID 6. At ID 0, an SE and a Mac II don't wait. We haven't tried a real Mac.
+
+**Not waiting is our choice, from Mini vMac.** When the PRAM is blank, the ROM of the Mac II clears that byte (`$4080DC4C`), and
+makes ID 0 the startup disk. So a real one without a disk there should wait at each start.
 
 ### An Ethernet card
 
