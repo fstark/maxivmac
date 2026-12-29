@@ -199,6 +199,9 @@ The IIx was removed: its ROM file was a copy of `MacII.ROM` (now `MacIIFDHD.ROM`
 ran on the 68020 core, so it was a Mac II under another name. A real
 IIx needs 68030 emulation.
 
+Two ROMs are here for models to come, and nothing uses them yet: `MacLC.ROM` (`350EACF0`) and
+`Portable.ROM` (`96CA3846`). The original 512K needs none: its ROM is `Mac128K.ROM` (`28BA4E50`).
+
 ### Bundled Macintoshes
 
 Two templates ship with the binary:
