@@ -1,11 +1,8 @@
-title: A gray screen after a restart
+title: System 7.5 wants a hard disk at SCSI ID 0
 roms: MacSE SEFDHD Classic MacII MacIIFDHD
 when: hard-disk no-hard-disk-at-0
 
-If you choose a disk in the Startup Disk control panel of System 7.5, and restart, the screen
-stays gray for 15 seconds, or 20 on a Mac II. The Mac isn't frozen: it then starts from the disk
-that you chose.
+After you choose a disk in the Startup Disk control panel, restarting shows a gray screen for 15
+seconds, or 20 on a Mac II. Your Mac isn't frozen: it is looking for a hard disk at ID 0.
 
-Its ROM is waiting for the internal hard disk, at SCSI ID 0, and this Mac has none there.
-
-To avoid the wait, give ID 0 to one of its hard disks.
+Give ID 0 to one of your hard disks, and the wait is gone.

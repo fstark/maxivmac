@@ -1,10 +1,9 @@
-title: Starting from an old CD
+title: Old CDs want an old CD-ROM drive
 roms: MacPlus MacPlusKanji MacSE SEFDHD Classic MacII MacIIFDHD
 when: cd-drive
 
-The CD-ROM drive here is an AppleCD SC, Apple's first one, because of a bug in the ROM of this Mac.
-With a later drive, discs from before 1995 may not start it: it ejects the disc, or crashes if it
-is a Plus.
+Some CDs from before 1995 can't start a Mac from a more recent drive. The drive here is Apple's
+first one, the AppleCD SC, so you have nothing to change.
 
-A real Mac has the same bug. If you use a SCSI adapter such as a ZuluSCSI, make it pass for a Sony
-CDU-8001, the drive inside the AppleCD SC.
+Do you use a ZuluSCSI, or a similar adapter, on a real Mac? Set it up as a Sony CDU-8001, which is
+the same drive.

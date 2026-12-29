@@ -51,7 +51,7 @@ It is only there when a tip applies, so it can come and go as you change the Mac
 Each tip is a text file in `data/tips`:
 
 ```
-title: A gray screen after a restart
+title: System 7.5 wants a hard disk at SCSI ID 0
 roms: MacSE SEFDHD Classic MacII MacIIFDHD
 when: hard-disk no-hard-disk-at-0
 
@@ -70,7 +70,10 @@ The text. An empty line starts a new paragraph.
 | `several-scsi-disks` | More than one SCSI disk, or a disk and a CD |
 | `cd-drive` | There is a CD-ROM drive |
 
-A new condition is a line in `src/launcher/tips.cpp`. What we know behind each tip is in [SCSI.md](SCSI.md).
+Write for someone who only wants their Mac to work. The title says what the Mac wants, and the text what one sees, then
+what to do. How the ROM works goes in [SCSI.md](SCSI.md), not in the tip.
+
+A new condition is a line in `src/launcher/tips.cpp`.
 
 ## A Mac that is on
 

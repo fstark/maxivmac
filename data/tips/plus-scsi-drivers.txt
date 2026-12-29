@@ -1,10 +1,9 @@
-title: A crash at startup with several SCSI disks
+title: A Plus is picky about the order of its SCSI disks
 roms: MacPlus MacPlusKanji
 when: several-scsi-disks
 
-A Plus loads the driver of each SCSI disk when it starts, from ID 6 down to 0. It has little
-memory for them, and doesn't check that the next one fits. With some drivers, such as the one on a
-CD, it can crash with a black screen.
+With several hard disks, or a hard disk and a CD, a Macintosh Plus can crash when it starts, with a
+black screen.
 
-Give the highest ID to a hard disk with Apple's driver, which makes room for the others. Apple HD
-SC Setup puts that driver on the disks that it formats.
+Give the highest ID to a hard disk that was formatted with Apple HD SC Setup, and lower ones to the
+others and to the CD-ROM drive.
