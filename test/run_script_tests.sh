@@ -2,7 +2,7 @@
 # Script integration tests: boot the reference disk headless and drive the
 # emulated Mac with the .dbg scripts in test/scripts/.
 #
-# Usage:  test/run_script_tests.sh [path/to/maxivmac]
+# Usage:  test/run_script_tests.sh [path/to/maxivmac [NAME...]]   (only the tests with these names)
 #         (or EMU=path/to/maxivmac test/run_script_tests.sh)
 # Exit:   0 if every test passes.  KEEP=1 keeps the work directory.
 #
@@ -12,6 +12,10 @@
 # a fresh copy of extras/disks/6.0.8.hfs (System 6.0.8).  Needs the ROMs in
 # data/roms/.  On Windows it needs the shell of MSYS2, and skips the tests of what
 # the emulator can't do there.
+#
+# A test that starts a Mac twice from the same disk must choose Shut Down in between, unless a
+# power cut is what it tests.  Quitting is one: the lengths of open files are still in the Mac's
+# memory, and a System file that is cut short no longer starts.  See docs/features/COW.md.
 
 set -u
 
@@ -26,6 +30,8 @@ esac
 
 DIR="$(native "$(cd "$(dirname "$0")/.." && pwd)")"
 EMU="${1:-${EMU:-$DIR/bld/macos/maxivmac}}"
+[ $# -eq 0 ] || shift
+ONLY=" $* "
 DISK="$DIR/extras/disks/6.0.8.hfs"
 SCRIPTS="$DIR/test/scripts"
 
@@ -71,11 +77,17 @@ now_ms() {
 	esac
 }
 
+is_wanted() {
+	case "$ONLY" in "  " | *" $1 "*) return 0 ;; esac
+	return 1
+}
+
 # run NAME FUNCTION [args...]: start a test in the background, in its own
 # subshell, once fewer than JOBS are running.  FUNCTION calls begin and end; its
 # report goes to NAME.log, and its time to NAME.time.  NAME.done says that it ended,
 # whatever the way.
 run() {
+	is_wanted "$1" || return 0
 	name="$1"
 	shift
 	count_ended
@@ -990,6 +1002,7 @@ run no_disk_mac t_no_start 3 "The disk image '$WORK/nope.hfs' can't be opened: N
 	"--datadir=$DIR/data $WORK/no-disk.mac"
 
 run bad_option t_no_start 2 "unknown option '--bogus'" "--model=MacPlus --bogus disk.hfs"
+run bad_memory t_no_start 2 "takes a size from 128K, such as 4M or 2.5M, not 'lots'" "--model=MacPlus --ram=lots"
 run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736" \
 	"--model=MacPlus --screen=728x474x1 disk.hfs"
 printf '{"model": "Plus", "screen": {"width": 728, "height": 474, "colors": 2}}\n' >"$WORK/bad-width.mac"
@@ -1552,6 +1565,49 @@ t_machine_twice() {
 }
 run machine_twice t_machine_twice
 
+# The PRAM: a machine of the user keeps it, a template and a plain .mac file don't
+t_battery() {
+	begin battery battery no-disk
+	machine() {
+		mkdir -p "$1"
+		cp "$DIR/extras/disks/7.1.hfs" "$1/system.hfs"
+		printf '{"model": "II", "speed": "max", "drives": [{"image": "system.hfs"}]}\n' >"$1/machine.json"
+	}
+	# play MACHINE SCRIPT OUTPUT
+	play() {
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --datadir="$T/data" \
+			--dbg-script="$T/$2.dbg" "$1" </dev/null >"$T/$3.txt" 2>&1)
+	}
+	mkdir -p "$T/data/templates"
+	cp -R "$DIR/data/debug" "$DIR/data/roms" "$T/data/"
+	machine "$T/Mine.mac"
+	machine "$T/data/templates/Try me.mac"
+	machine "$T/plain"
+	sed "s|system.hfs|$T/plain/system.hfs|" "$T/plain/machine.json" >"$T/plain/plain.mac"
+	# The ROM copies the volume of the PRAM there
+	printf 'wait text "Trash" 300s\nx/1bx $260\nexit 0\n' >"$T/volume.dbg"
+
+	play "$T/Mine.mac" volume before
+	expect_out '^\$00000260: 07' "$T/before.txt"
+	expect_no_file "$T/Mine.mac/pram-II.bin" # nothing changed yet
+	play "$T/plain/plain.mac" battery plain &
+	play "$T/Mine.mac" battery out &
+	play "$T/data/templates/Try me.mac" battery try &
+	wait
+	for output in out try plain; do expect_out 'power-off detected' "$T/$output.txt"; done
+	expect_file "$T/Mine.mac/pram-II.bin"
+	play "$T/Mine.mac" volume after &
+	play "$T/data/templates/Try me.mac" volume again &
+	play "$T/plain/plain.mac" volume plain &
+	wait
+	expect_out '^\$00000260: 02' "$T/after.txt"
+	expect_out '^\$00000260: 07' "$T/again.txt"
+	expect_out '^\$00000260: 07' "$T/plain.txt"
+	[ "$(find "$T" -name '*pram*')" = "$T/Mine.mac/pram-II.bin" ] || fail "another PRAM was kept"
+	end
+}
+run battery t_battery
+
 # ── SCSI hard disks (#55) ──────────────────────────────────────────────
 
 # The images of the tests: the volumes of extras/disks, with partitions and a driver
@@ -1607,6 +1663,62 @@ done
 run scsi-MacII-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart MacII 'Screen 0' --screen=640x480x1
 run scsi-MacII-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacII 'Picture 1' ''
 run scsi-MacIIFDHD-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacIIFDHD 'Picture 1' ''
+
+# The ROM can't draw in millions of colors: it starts in 256 (mode 83), then the System goes back (85)
+t_restart_millions() {
+	begin restart_millions restart_millions
+	emu MacII restart_millions --diag=vid
+	expect_rc 0
+	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
+	[ "$modes" = "83 85 83 85 " ] || fail "the modes of the screen are $modes"
+	end
+}
+run restart_millions with_scsi "$WORK/7.1.img" t_restart_millions
+
+# t_memory MODEL SIZE KILOBYTES: the size that the Finder shows
+t_memory() {
+	begin "memory-$1-$2" memory
+	sed "s/2,560K/$3/" "$T/memory.dbg" >"$T/size.dbg"
+	emu "$1" size "--ram=$2"
+	expect_rc 0
+	end
+}
+for model in MacPlus MacSE SEFDHD Classic; do run memory-$model-2.5M t_memory $model 2.5M 2,560K; done
+# No such Mac was ever sold
+run memory-MacPlus-3M t_memory MacPlus 3M 3,072K
+run memory-MacPlus-8M t_memory MacPlus 8M 4,096K
+run memory-MacII-5M t_memory MacII 5M 5,120K
+
+t_odd_monitor() {
+	begin odd_monitor memory
+	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
+	emu MacII size --screen=1600x1200x8 --diag=vid
+	expect_rc 0
+	expect_out 'boot=1600x1200'
+	end
+}
+run odd_monitor t_odd_monitor
+
+t_system6_colors() {
+	begin system6_colors system6_colors
+	emu MacII system6_colors --diag=vid
+	expect_rc 0
+	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
+	[ "$modes" = "83 83 " ] || fail "the modes of the screen are $modes"
+	end
+}
+run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
+
+t_video_address() {
+	begin "video_address-$1" video_address
+	emu "$1" video_address
+	expect_rc 0
+	expect_out 'CB2: 01'
+	expect_out 'F9000004: 12345678'
+	expect_out 'F9900004: 9ABCDEF0'
+	end
+}
+for model in MacII MacIIFDHD; do run video_address-$model t_video_address $model; done
 
 # The same tests as for the .Sony disks: every sector is there, or none
 run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed
@@ -2013,7 +2125,7 @@ t_launcher() {
 	cat >"$T/ui.txt" <<-EOF
 		click Broken
 		wait 100
-		expect Show the file
+		expect Edit the file
 		absent Duplicate
 		click Letters
 		wait 100
@@ -2021,9 +2133,10 @@ t_launcher() {
 		click Duplicate
 		wait 300
 		expect Letters 2
-		click More
+		click Manage…
+		wait 100
 		answer yes
-		click Delete
+		click Delete…
 		wait 300
 		absent Letters 2
 	EOF
@@ -2047,7 +2160,7 @@ t_panel() {
 		return
 	fi
 	cat >"$T/ui.txt" <<-EOF
-		click New Mac
+		click New Mac…
 		wait 100
 		click An empty Mac
 		wait 100
@@ -2056,20 +2169,24 @@ t_panel() {
 		type Letters
 		wait 100
 		key Enter
-		click Add a disk
+		click Add a floppy…
 		wait 100
 		click New empty floppy
 		wait 100
 		expect Floppy.img
-		click Add a SCSI device
+		click SCSI 3
 		wait 100
 		click CD-ROM drive
+		wait 100
+		key Escape
+		wait 100
+		click Need to know…
 		wait 100
 		key Escape
 		click Create
 		wait 300
 		expect Letters
-		click Edit
+		click Manage…
 		wait 100
 		click Mac
 		wait 100
@@ -2077,9 +2194,10 @@ t_panel() {
 		wait 100
 		key Escape
 		absent SCSI 3
+		absent Need to know…
 		click Save
 		wait 300
-		click New Mac
+		click New Mac…
 		wait 100
 		click An empty Mac
 		wait 100
@@ -2111,7 +2229,7 @@ t_panel_mouse() {
 	fi
 	cat >"$T/ui.txt" <<-EOF
 		pointer
-		click Edit
+		click Manage…
 		wait 200
 		click Monitor
 		wait 200
@@ -2126,7 +2244,7 @@ t_panel_mouse() {
 		click Use this size
 		wait 200
 		absent Use this size
-		click Add a SCSI device
+		click SCSI 6
 		wait 200
 		click New empty hard disk…
 		wait 200
@@ -2230,7 +2348,7 @@ t_panel_running() {
 		wait 1000
 		action panel
 		wait 300
-		click Add a disk
+		click Add a floppy…
 		wait 100
 		click New empty floppy
 		wait 100
@@ -2251,6 +2369,99 @@ t_panel_running() {
 	end
 }
 run panel_running t_panel_running
+
+# A disk that is there twice, a size of one's own, and "Save and start", twice from the same panel
+t_panel_start() {
+	begin panel_start short no-disk
+	mac="$T/user/macs/A.mac"
+	mkdir -p "$mac"
+	cp "$DISK" "$mac/system.hfs"
+	echo '{"model": "Plus", "drives": [{"image": "system.hfs"}]}' >"$mac/machine.json"
+	# A volume of 3, that the panel resets
+	{ head -c 8 /dev/zero; printf '\003'; head -c 247 /dev/zero; } >"$mac/pram-Plus.bin"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_start.skipped"
+		return
+	fi
+	printf '%s\n' 'wait 1500' 'action panel' 'wait 500' "shot $T/mac.png" 'wait 300' 'quit' >"$T/mac.txt"
+	cat >"$T/ui.txt" <<-EOF
+		macs $T/mac.txt
+		click A
+		wait 100
+		click Manage…
+		wait 100
+		click Keep system.hfs
+		wait 100
+		drop 100 500 $mac/system.hfs
+		wait 100
+		key Escape
+		wait 100
+		click SCSI 6
+		wait 100
+		click New empty hard disk…
+		wait 100
+		click Disk size
+		wait 100
+		type 33
+		wait 100
+		click Add it
+		wait 100
+		key Escape
+		wait 100
+		expect SCSI 6
+		click Battery
+		wait 100
+		click Reset to a new Mac's settings
+		wait 100
+		expect Keep its settings
+		key Escape
+		wait 100
+		click Save and start
+		wait 1500
+		expect Show the Mac
+		absent Save and start
+		wait 3500
+		click Speed
+		wait 100
+		click 32×
+		key Escape
+		wait 100
+		click Save and start
+		wait 1500
+		expect Show the Mac
+		wait 3500
+		click Close
+		wait 200
+		expect Duplicate
+	EOF
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	[ "$(grep -c '"keepChanges": false' "$mac/machine.json")" = 2 ] || fail "the disk isn't there twice, forgetting"
+	[ "$(wc -c <"$mac/disks/Hard disk.img")" -eq $((33 * 1024 * 1024)) ] || fail "the disk doesn't have 33 MB"
+	expect_file "$T/mac.png"
+	[ ! -f "$mac/pram-Plus.bin" ] || [ "$(od -An -tu1 -j 8 -N 1 "$mac/pram-Plus.bin" | tr -d " ")" = 7 ] ||
+		fail "the battery was not reset"
+	expect_out '"speed": "32x"' "$mac/machine.json"
+	cmp -s "$mac/system.hfs" "$DISK" || fail "the disk was changed"
+	end
+}
+run panel_start t_panel_start
+
+# Twice the same disk, when one keeps the changes: the other would see its disk change
+t_disk_twice() {
+	begin disk_twice short
+	printf '{"model": "Plus", "drives": [{"image": "%s"}, {"image": "%s", "keepChanges": false}]}\n' "$IMAGE" "$IMAGE" >"$T/twice.mac"
+	"$EMU" --headless --userdir="$T/user" --time-limit=5 "$T/twice.mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	[ "$RC" -ne 0 ] || fail "it started"
+	expect_out "in this Mac twice"
+	expect_untouched
+	end
+}
+run disk_twice t_disk_twice
 
 # ── Report ─────────────────────────────────────────────────────────────
 

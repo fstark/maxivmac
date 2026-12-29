@@ -64,10 +64,13 @@ set(MINIVMAC_SOURCES
     src/core/machine_config.cpp
     src/core/model_defs.cpp
     src/core/config_loader.cpp
+    src/core/memory_size.cpp
+    src/core/saved_pram.cpp
     src/core/speed.cpp
     src/config/mac_file.cpp
     src/config/mac_file_write.cpp
     src/config/machine_folder.cpp
+    src/config/pram_file.cpp
     src/launcher/machine_picture.cpp
     src/launcher/learned_systems.cpp
     src/launcher/snapshots.cpp
@@ -76,6 +79,8 @@ set(MINIVMAC_SOURCES
     src/launcher/entry_picture.cpp
     src/launcher/machine_text.cpp
     src/launcher/machine_edit.cpp
+    src/launcher/battery.cpp
+    src/launcher/tips.cpp
     src/storage/image_kind.cpp
     src/launcher/machine_lock.cpp
     src/launcher/running_macs.cpp
@@ -222,6 +227,7 @@ set(MINIVMAC_SOURCES
     src/platform/crt_effect.cpp
     src/platform/gl_texture.cpp
     src/platform/launcher_view.cpp
+    src/platform/desk_icons.cpp
     src/platform/machine_panel.cpp
     src/platform/running_panel.cpp
     src/platform/machine_panel_popups.cpp
@@ -533,7 +539,11 @@ add_executable(tests
     test/test_mac_file_write.cpp
     test/test_machine_text.cpp
     test/test_machine_edit.cpp
+    test/test_tips.cpp
+    test/test_battery.cpp
     src/launcher/machine_edit.cpp
+    src/launcher/battery.cpp
+    src/launcher/tips.cpp
     src/storage/image_kind.cpp
     test/test_machine_picture.cpp
     src/launcher/machine_picture.cpp
@@ -544,6 +554,7 @@ add_executable(tests
     src/launcher/entry_picture.cpp
     src/launcher/machine_text.cpp
     src/config/machine_folder.cpp
+    src/config/pram_file.cpp
     src/launcher/machine_lock.cpp
     test/test_machine_folder.cpp
     test/test_picture_raster.cpp
@@ -552,7 +563,9 @@ add_executable(tests
     src/core/model_defs.cpp
     src/core/machine_config.cpp
     src/core/config_loader.cpp
+    src/core/memory_size.cpp
     src/core/speed.cpp
+    test/test_memory_size.cpp
     test/test_speed.cpp
     src/config/mac_file.cpp
     src/config/mac_file_write.cpp
@@ -685,7 +698,7 @@ else()
     install(TARGETS maxivmac RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     set(MAXIVMAC_DATA_DEST "${CMAKE_INSTALL_DATADIR}/maxivmac/data")
 endif()
-install(DIRECTORY data/debug data/defaults data/fonts data/roms data/system
+install(DIRECTORY data/debug data/defaults data/fonts data/roms data/system data/tips
     DESTINATION "${MAXIVMAC_DATA_DEST}")
 install(DIRECTORY dist/templates DESTINATION "${MAXIVMAC_DATA_DEST}")
 foreach(PAIR IN LISTS MAXIVMAC_TEMPLATE_DISKS)

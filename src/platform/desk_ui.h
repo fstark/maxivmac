@@ -35,10 +35,12 @@ constexpr ImU32 Rgb(uint32_t rgb, uint8_t alpha = 255)
 inline constexpr ImU32 kDesk = Rgb(0xc89f68), kCream = Rgb(0xf3ead8), kInk = Rgb(0x2a2016),
 					   kQuiet = Rgb(0x5b4a33), kShelf = Rgb(0xa87f49), kDisk = Rgb(0x2f3e57),
 					   kDiskQuiet = Rgb(0xd5deec), kCase = Rgb(0xe4e0d3), kCaseLow = Rgb(0xcbc6b7),
-					   kCaseLine = Rgb(0x8d897c), kDark = Rgb(0x2b2b2a), kSlot = Rgb(0x4a4842),
+					   kCaseLine = Rgb(0x8d897c), kDark = Rgb(0x2b2b2a),
 					   kLine = Rgb(0x7a5c36), kDashes = Rgb(0x6b4e2a), kRing = Rgb(0x1f5fd0),
 					   kPopup = Rgb(0xfffdf8), kNote = Rgb(0xf3dfb4), kLed = Rgb(0x4d9a52),
 					   kWhite = Rgb(0xffffff), kProblem = Rgb(0xa3281c);
+/* What one does is solid, and what is chosen is light: they must not look the same */
+inline constexpr ImU32 kAction = Rgb(0x35618f), kActionOver = Rgb(0x44739f), kChosen = Rgb(0xdbe6f1);
 
 enum class Font
 {
@@ -86,9 +88,9 @@ public:
 	/* ── What can be clicked ── */
 	Mouse area(std::string_view name, const Rect &rect);
 	bool button(std::string_view label, const Rect &rect, bool isMain = false, bool isEnabled = true);
-	bool link(std::string_view label, float x, float y); // underlined
+	bool link(std::string_view label, float x, float y, float width = 0); // underlined
 	bool checkbox(std::string_view label, float x, float y, bool isOn);
-	// One of a list: dark if it is the current one
+	// One of a list: with an outline if it is the current one
 	bool choice(std::string_view label, std::string_view note, const Rect &rect, bool isOn,
 				bool isEnabled = true, Align align = Align::Left);
 	// Returns true while it changes.  "text" is what it contains.

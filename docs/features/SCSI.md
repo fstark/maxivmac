@@ -120,8 +120,49 @@ doesn't check (`$407DAA`), and it loads the driver at address 0, over the vector
 The one for the CD-ROM enlarges the heap too, but it first makes the ROM load the drivers of the
 other disks. The SE's ROM has the check, and a larger heap.
 
-We think that a real Plus does the same, but it isn't tested yet
-([#100](https://github.com/fstark/maxivmac/issues/100)).
+A real Plus does the same (tested on 2026-12-29 with a ZuluSCSI Pico, for
+[#100](https://github.com/fstark/maxivmac/issues/100)). With Apple's driver at ID 5 and Silverlining's at ID 0, it
+starts. With the two swapped, it restarts forever. In the log of the ZuluSCSI, each of the three starts ends in the
+same place: Silverlining's driver has run, the Plus reads the 9,728 bytes of Apple's, and never takes the status of
+that read. The case of a CD and a hard disk wasn't tried on a real one.
+
+To use our disks on a real Mac, see the [ZuluSCSI cheat sheet](ZULUSCSI.md).
+
+### The wait for a hard disk at ID 0
+
+ID 0 is for the internal hard disk. When it starts, a Mac waits for the driver of that disk, with a gray screen, then
+starts from another one.
+
+| | Wait | In the ROM |
+|---|---|---|
+| SE, SE FDHD, Classic | 15 s | `$400D24` |
+| Mac II, II FDHD | 20 s | `$408015EA` |
+| Plus | None | |
+
+**It waits once.** At the end, the ROM sets bit 7 of byte `$01` of the PRAM, and doesn't wait while it is set.
+
+| The bit is clear | |
+|---|---|
+| After a choice in the **Startup Disk** of System 7.5, and a restart | Measured on the five. The restart after that doesn't wait. The Startup Disk of 7.1 doesn't change the bit |
+| When the PRAM is blank: a dead battery, or a reset | Read in the ROM: `$40A16E` on an SE, `$4080DC4C` on a Mac II |
+
+With a hard disk at ID 0, an SE and a Mac II don't wait.
+
+**In maxivmac,** the bit is set in the PRAM that we start with, which comes from Mini vMac: as in a Mac that has already
+waited. So a new Mac doesn't wait. After a choice in Startup Disk it does, once, even if
+it was closed meanwhile: see [PRAM.md](PRAM.md).
+
+`_InternalWait` (`$A07F`) reads and changes that byte. Apple only documents its first two selectors, in
+[Inside Macintosh](https://developer.apple.com/legacy/library/documentation/mac/pdf/Operating_System_Utilities/Start_Mgr.pdf),
+page 9-27.
+
+| In A0 | |
+|---|---|
+| 0, 1 | `GetTimeout` and `SetTimeout`: the seconds, in the low 5 bits. 0 is the default |
+| 2, 3 | Read and write the high 3 bits |
+| 4, 5 | Set and clear bit 7 |
+
+We haven't tried any of this on a real Mac.
 
 ### An Ethernet card
 

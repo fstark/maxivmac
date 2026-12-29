@@ -26,7 +26,7 @@ pictures of the real windows.
 My Mac II.mac/
 ├── machine.json     what the machine is
 ├── icon.png         its picture in the launcher
-├── pram.bin         its saved PRAM, later
+├── pram-II.bin      what its battery keeps, for this model
 └── disks/           the disks that belong to it
 ```
 
@@ -68,11 +68,11 @@ raw file.
 | | One of your Macs | A template |
 |---|---|---|
 | Main button | **Start**, or **Show** if it is on | **Try it** |
-| Others | Edit, Duplicate, More | Make it mine |
+| Others | Manage, Duplicate | Make it mine |
 | Below | Screen, disks and SCSI devices with their capacity, shared folders | The same, and a reminder that nothing is kept |
 
 - **When the launcher opens,** the last Mac used is selected, so Return starts it. A double-click starts any Mac.
-- **More** has Show in Finder and Delete. Delete moves the folder to the Trash.
+- **Manage** opens the edit panel, that also has Show in Finder and Delete. Delete moves the folder to the Trash.
 - **Duplicate** copies the folder, with the disks inside it.
 - **New Mac** asks which template to start from, or an empty machine, then opens the edit panel.
 - **A Mac that is on** has a green dot and "On" under its name *(proposed)*. The other screens aren't dark, as
@@ -87,41 +87,54 @@ raw file.
 
 ![The edit panel](machines/panel.png)
 
-It is in the same window as the launcher, at the same size. **Edit** moves the Mac from its shelf to the desk, and
-what is plugged into it appears around it. **Save** and **Cancel** put it back.
+It is in the same window as the launcher, at the same size. **Manage** moves the Mac from its shelf to the desk, and
+what is plugged into it appears around it. **Save** and **Cancel** put it back, and **Save and start**
+starts it, but stays, to change it again after a try.
 
 | You click | You can change |
 |---|---|
 | **The name** | The name |
-| **The monitor**, or the text about the screen | The monitor, from a list of real ones, and the number of colors. "Another size…" takes any |
+| **The monitor**, or the text about the screen | The monitor, from a list of real ones. "Another size…" takes any |
 | **The Mac**, or the text about it | The model and the memory |
-| **A disk** | Keep what the Mac writes, start from this disk, show it in the Finder, remove it |
-| **Add a disk** | An image, or a new empty one |
+| **A floppy** | Keep what the Mac writes, put it first, show it in the Finder, remove it |
+| **Add a floppy** | An image, or a new empty one |
 | **A SCSI device** | Its ID, and its own settings. The IDs already taken are grayed out |
 | **An empty SCSI ID** | What to add there: a hard disk, a new empty one, a CD-ROM drive, a network card |
+| **Need to know**, only when there is something | Nothing: it explains a surprise of this Mac. See [EDIT_PANEL.md](../features/EDIT_PANEL.md#need-to-know) |
 | **Network** | One adapter, or none, and the forwarded ports |
-| **Shared folders**, **Speed** | The folders, and the speed |
+| **Shared folders**, **Speed** | The folders, and the speed. The folders need more room than a popup, as there will be more to set for each one: this has to change |
 
 ![A monitor, a SCSI device, a change of model, and a disk](machines/panel-states.png)
 
-- **The monitors** are the sizes of our video card: 12, 13, 16, 19 and 21 inches. A Mac II with any other size starts in 640 × 480,
-  so there is no Portrait monitor, contrary to the drawing. "Another size…" is for the compact Macs.
+- **The monitors are those that existed:** 12, 13, 15 (Portrait), 16, 19 and 21 inches. "Another size…" is for the compact Macs.
 - **Hovering** highlights what can be clicked.
+- **Each monitor has one size,** as a real one, so the Mac can't leave it. A **Multiple Scan** monitor has them all: the Mac
+  chooses, and System 7.5 remembers it on the disk.
+- **The colors aren't in the panel:** the Mac chooses them in Monitors, and its disk remembers. The panel only says "up to
+  millions of colors", in the Mac's own words. The drawing above still shows the old choice.
+- **Later:** the memory and the colors of the video card.
 - **The drawing follows each change:** the monitor has the right shape, and a Plus has its own screen.
 - **Dropping an image** on the Mac puts it in a drive, and on a SCSI ID, makes it a device there. We look inside the
   image to know what it can be.
 - **Removing a disk** never deletes its file.
-- **Show the file** opens `machine.json` in a text editor.
+- **"…" ends the name of a button that opens something,** a panel, a popup or a box, before anything is done, as on the
+  original Mac. A button that acts at once has none.
+- **The battery keeps the settings of the Mac,** its PRAM, without asking, as in a real one. The panel shows those we know,
+  and doesn't change them: the Mac's control panels do. **Reset** gives back those of a new Mac. It works on a Mac that
+  can't start, because a bad setting would now come back each time. A template starts as new each time.
+- **Edit the file** opens `machine.json` in a text editor.
 
 ### Disks and SCSI
 
-- **There are 6 drives.** The first disk is the startup disk.
-- **Without any SCSI device,** the desk only shows "Add a SCSI device". With one, it shows all the IDs, from 6 to 0, as the
-  Mac's own SCSI tools do.
+- **There are 6 floppy drives.** The Mac tries them in order.
+- **The panel doesn't say which disk the Mac starts from.** That depends on what is in each partition, on the drivers, and
+  on the PRAM. A wrong guess is worse than none.
+- **Open: ejected floppies.** A Mac ejects those it can't start from, and all of them when it restarts. What the user
+  should see, and get back, needs its own design.
+- **The SCSI list is always there,** even without any device: all the IDs, from 6 to 0, as in the Mac's own SCSI tools.
 - **Macs without SCSI** don't show it at all.
 - **New devices get a free ID:** 6 and down for a hard disk, 3 for a CD-ROM drive, 4 for a network card.
-- **Two warnings are needed.** A Mac that starts from SCSI
-  [ejects a data disk in a drive](../features/SCSI.md#1-today), and a Plus can
+- **One warning is needed.** A Plus can
   [crash at startup](../features/SCSI.md#several-disks-on-a-plus) if the highest ID has a disk without Apple's
   driver.
 
@@ -144,8 +157,17 @@ otherwise.
 Changing a Mac II with 8 MB into a Plus leaves 4 MB, and no monitor. The panel does it and says so, next to the
 model. Cancel brings everything back.
 
-**A file edited by hand may ask for more,** such as a Plus with a larger memory. The panel shows it as it is, and only
-changes what the user changes. Later, a **padlock** will allow such choices in the panel too.
+**A file edited by hand may ask for more,** such as a Plus with 3 MB, or a monitor that never existed. **The emulator tries to
+run it, and never refuses it because no Mac was like that.** The panel shows it as it is, and only changes what the user
+changes. Later, a **padlock** will allow such choices in the panel too.
+
+For the padlock:
+
+- **Don't offer 8 MB in a Plus,** nor in an SE or a Classic. Their ROM is at 4 MB in the address space, so they can never
+  use more. A file can ask for it, and the Mac then has 4 MB.
+- **More than 8 MB in a Mac II needs help from the System.** Its ROM isn't 32-bit clean: with 17 MB in a II FDHD, System
+  7.1 leaves 7 MB for programs. With MODE32 7.5 and 32-bit addressing, nearly all of it is free, up to 128 MB, on 7.1 and
+  7.5.3. A tip in **Need to know** says so.
 
 ---
 
@@ -214,7 +236,7 @@ Each step is useful by itself:
 4. **The missing fields of the format:** `keepChanges`, `scsi`, `network`.
 5. **The edit panel,** first from the launcher, then in a Mac that is on.
 
-Later: saved PRAM and its reset button, the padlock, realistic speed for each disk.
+Later: changing what the battery keeps, or removing it, the padlock, realistic speed for each disk.
 
 Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISKS.md). Nothing here depends on it.
 
@@ -224,7 +246,8 @@ Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISK
 
 1. **Where are the user's machines?** *Proposed:* in `macs/`, in the user's data folder. One elsewhere can be opened with a
    double-click, but isn't on the shelf.
-2. **Which models do we offer?** *Proposed, done:* all but the PowerBook 100, which never starts. Those whose ROM is missing are gray.
+2. **Which models do we offer?** *Proposed, done:* eight, from the 128K to the Mac II FDHD. Not the PowerBook 100, which never
+   starts. Those whose ROM is missing are gray.
 3. **Which memory sizes work for each model?** **Done:** each one was started, and asked how much it has.
 
    | Model | Sizes |

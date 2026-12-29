@@ -29,6 +29,7 @@ std::string RunningPanel::open(MachineEdit edit)
 void RunningPanel::close()
 {
 	panel_.reset();
+	window_.with([this] { textures_.clear(); });
 	window_.close();
 }
 
@@ -69,7 +70,7 @@ std::optional<RunningPanel::Saved> RunningPanel::update()
 	if (std::string shot = script.takeShot(); !shot.empty()) window_.capture(std::move(shot));
 	window_.newFrame();
 	ui_.begin();
-	const MachinePanel::Result result = panel_->draw(ui_, window_.sdl());
+	const MachinePanel::Result result = panel_->draw(ui_, textures_, window_.scale(), window_.sdl());
 	ui_.end();
 	window_.endFrame();
 	if (result == MachinePanel::Result::None) return {};

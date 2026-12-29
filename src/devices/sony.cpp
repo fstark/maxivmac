@@ -679,7 +679,6 @@ static constexpr int kQType = 10;	 /* Drive Type (0 = Size Saved, 1 = Very Large
 static constexpr int kQDriveNo = 12; /* Drive Number (1 = Internal, 2 = External) */
 static constexpr int kQRefNum = 14;
 /* Driver Reference Number (-5 for .Sony, FFFB) */
-static constexpr int kQFSID = 16;	/* File System ID (0 = MacOS) */
 static constexpr int kQDrvSz = 18;	/* size, low-order word */
 static constexpr int kQDrvSz2 = 20; /* size, hi-order word */
 
@@ -741,35 +740,13 @@ static constexpr int kDriveStatus = 8;
 #define kdCtlPosition 16
 
 
-static uint32_t sony_SonyVarsPtr()
-{
-	auto m = g_rig->config().model;
-	if (m <= MacModel::Twiggy) return 0x0128;
-	return 0x0134;
-}
-#define SONY_VARS_PTR sony_SonyVarsPtr()
-
-static uint32_t sony_FirstDriveVarsOffset()
-{
-	auto m = g_rig->config().model;
-	if (m == MacModel::Twiggy) return 0x004C;
-	return 0x004A;
-}
-#define FIRST_DRIVE_VARS_OFFSET sony_FirstDriveVarsOffset()
-
-static uint32_t sony_EachDriveVarsSize()
-{
-	auto m = g_rig->config().model;
-	if (m == MacModel::Twiggy) return 0x002E;
-	return 0x0042;
-}
-#define EACH_DRIVE_VARS_SIZE sony_EachDriveVarsSize()
+#define SONY_VARS_PTR 0x0134
+#define FIRST_DRIVE_VARS_OFFSET 0x004A
+#define EACH_DRIVE_VARS_SIZE 0x0042
 
 static uint32_t sony_MinSonVarsSize()
 {
 	auto m = g_rig->config().model;
-	if (m == MacModel::Twig43) return 0x000000FA;
-	if (m == MacModel::Twiggy) return 0x000000E6;
 	if (m == MacModel::Mac128K) return 0x000000FA;
 	return 0x00000310;
 }
@@ -824,17 +801,7 @@ static tMacErr Sony_Mount(uint32_t p)
 #endif
 
 		auto mdl = g_rig->config().model;
-		if (mdl <= MacModel::Twiggy && L == 1702)
-		{
-			put_vm_byte(dvl + kTwoSideFmt, 0xFF);
-			/* Drive i Single Format */
-			put_vm_byte(dvl + kNewIntf, 0x00);
-			/* Drive i doesn't use new interface */
-			put_vm_word(dvl + kQType, 0x00); /* Drive Type */
-			put_vm_word(dvl + kDriveErrs, 0x0000);
-			/* Drive i has no errors */
-		}
-		else if ((L == 800) || (mdl > MacModel::Mac128K && L == 1600))
+		if ((L == 800) || (mdl > MacModel::Mac128K && L == 1600))
 		{
 			if (mdl <= MacModel::Mac128K)
 			{
@@ -868,11 +835,6 @@ static tMacErr Sony_Mount(uint32_t p)
 			put_vm_word(dvl + kQType, 0x01);	 /* Drive Type */
 			put_vm_word(dvl + kQDrvSz, L);
 			put_vm_word(dvl + kQDrvSz2, L >> 16);
-		}
-
-		if (g_rig->config().model <= MacModel::Twiggy)
-		{
-			put_vm_word(dvl + kQFSID, 0x00); /* kQFSID must be 0 for 4.3T */
 		}
 
 		put_vm_byte(dvl + kWriteProt, data >> 16);
@@ -967,7 +929,7 @@ static tMacErr Sony_Prime(uint32_t p)
 
 		result = tMacErr::nsDrvErr;
 	}
-	else if (g_rig->config().model >= MacModel::Twiggy && 0xA002 != (IOTrap & 0xF0FE))
+	else if (0xA002 != (IOTrap & 0xF0FE))
 	{
 #if SONY_DO_LOG
 		dbglog_WriteNote("Sony : Prime : "

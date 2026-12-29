@@ -27,7 +27,7 @@ Do you want to relive the 80s? Just boot fullscreen and do a full Ultima III run
 it mounts on the desktop — getting files onto the Mac never gets in your way.
 
 Or maybe you have maxivmac in a window next to your modern setup. Copy on the host, paste
-in the guest, text is converted, images to, with sensible defautls. Twelve Mac models wait in the launcher so you can understand how different the Plus and SE were.
+in the guest, text is converted, images to, with sensible defautls. Eight Mac models wait in the launcher so you can understand how different the Plus and SE were.
 
 If like me, you're still writing software for Mac OS 6 or 7, this is designed for you. Your modern workflow can now apply to vintage macs. Edit in VSCode, share the folder, your code appears on the Mac ready to build — encoding handled. You can git add the AppleDouble files, everything, just work. You can script the emulator for automated builds or watch decoded trap calls stream by as the program runs, set breakpoints, and catch that nasty Ptr leak. And if you are into that kind of thing, an AI assistant can help you debug — it knows the Toolbox surprisingly well.
 
@@ -65,9 +65,10 @@ maxivmac --shared ~/Documents --shared /tmp disk.img
 
 ### Dynamic Mac II video
 
-The Mac II supports resolutions up to 640×480 at depths from 1-bit
-monochrome up to 32-bit true color, switchable live from the Monitors
-control panel.  The host window resizes automatically.
+The Mac II goes from black and white to millions of colors, chosen in its
+Monitors control panel, on screens up to 1152×870.  With a Multiple Scan
+monitor and System 7.5, it also changes size while it runs, and the host
+window follows.
 
 ---
 
@@ -186,7 +187,8 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 | `--rom=PATH` | ROM file (auto-detected from model name if omitted) |
 | `--romdir=DIR` | Additional directory to search for ROMs |
 | `--datadir=DIR` | maxivmac `data/` directory (default: found next to the executable) |
-| `--ram=SIZE` | `1M` `2M` `4M` `8M` (default: model-specific) |
+| `--pram=FILE` | Keep the settings of the Mac, its PRAM, in this file. One of your Macs has its own |
+| `--ram=SIZE` | `1M` `2M` `2.5M` `4M` `8M` (default: model-specific) |
 | `--screen=WxHxD` | e.g. `512x342x1`, `640x480x8`. From the 128K to the Classic, W must be a multiple of 16 |
 | `--speed=Nx` | `1x` to `32x`, or `max` (default: `16x`) |
 | `--fullscreen` | Start in fullscreen mode |
@@ -227,11 +229,6 @@ from Mini vMac).
 - UI built with [Dear ImGui](https://github.com/ocornut/imgui) and
   [SDL3](https://libsdl.org/)
 
-
-### The Kanji (Japanese Mac Plus) model
-
-The [recently discovered](https://web.archive.org/web/20250518175439/https://www.journaldulapin.com/2025/05/17/the-lost-japanese-rom-of-the-macintosh-plus-which-isnt-lost-anymore/) Japanese Mac Plus 256K ROM, which contains built-in KanjiTalk fonts, works with `--model=MacPlusKanji` (ROM file `MacPlusKanji.ROM`).
-
 ## Source Tree
 
 ```
@@ -268,3 +265,4 @@ a larger change before you start on it.
   [docs/features/SCRIPTING.md](docs/features/SCRIPTING.md) — the debugger and its scripts
 - [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) — where the project is going
 - [maxivmac-disks](https://github.com/fstark/maxivmac-disks) — System disks and original floppies
+- [maxivmac-docs](https://github.com/fstark/maxivmac-docs) — books and manuals on the classic Macs

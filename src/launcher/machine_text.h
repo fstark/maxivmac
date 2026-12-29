@@ -25,8 +25,9 @@ struct ScreenSize
 	bool operator==(const ScreenSize &) const = default;
 };
 ScreenSize ScreenOf(const MacFileEntry &entry);
-// "640 × 480, 256 colors", or "512 × 342, black and white"
-std::string ScreenText(const ScreenSize &screen);
+bool HasMonitor(MacModel model); // a separate one, on a video card with colors
+// "640 × 480, up to millions of colors", or "512 × 342, black and white"
+std::string ScreenText(const MacFileEntry &entry);
 
 // Of a file: "1.4 MB", "100 MB", "2 GB"
 std::string CapacityText(uint64_t bytes);

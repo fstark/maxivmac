@@ -37,6 +37,10 @@ static bool UseMacFile(const LaunchConfig &lc)
 	if (!entry.romAvailable && lc.romPath.empty()) /* --rom replaces the usual one */
 		return Refuse(lc.macFilePath + ": " + entry.validationError);
 
+	/* The drives go by the image: both would forget the changes */
+	if (const std::string problem = TwiceProblem(entry, dataDir); !lc.discardDisks && !problem.empty())
+		return Refuse(problem);
+
 	/* Several can try a template at the same time */
 	if (!lc.discardDisks && !IsTemplate(entry.filePath) && !ClaimMachine(entry.filePath))
 	{

@@ -23,7 +23,7 @@
 /* Global singleton */
 
 /* All supported models (Plus through II) have XPRAM */
-#define PARAMRAMSize 256
+#define PARAMRAMSize std::tuple_size_v<Pram>
 
 #define GROUP1_BASE 0x10
 #define GROUP2_BASE 0x08
@@ -44,10 +44,19 @@ struct RTCState
 
 	/* RTC Registers */
 	uint8_t Seconds_1[4];
-	uint8_t PARAMRAM[PARAMRAMSize];
+	Pram PARAMRAM;
 };
 
 static RTCState s_rtc;
+static uint32_t s_pramChanges = 0;
+
+/* Of the Mac, or of what is emulated around it */
+static void SetPramByte(uint8_t at, uint8_t value)
+{
+	if (s_rtc.PARAMRAM[at] == value) return;
+	s_rtc.PARAMRAM[at] = value;
+	s_pramChanges++;
+}
 
 /* RTC Functions */
 
@@ -113,7 +122,7 @@ extern void DumpRTC();
 
 void DumpRTC()
 {
-	int Counter;
+	size_t Counter;
 
 	dbglog_writeln("RTC Parameter RAM");
 	for (Counter = 0; Counter < PARAMRAMSize; Counter++)
@@ -133,9 +142,41 @@ void DumpRTC()
    Initialize PRAM with model-specific defaults and
    set the clock from the host system date.
 */
+/* Where the Mac keeps the mode of the card in slot 9, for its next start */
+static constexpr int kVideoModeInPRAM = 0x48;
+static constexpr uint8_t kDeepestIndexedMode = 0x83; // 256 colors
+
+/*
+	The Mac is about to start.  Until the System has loaded 32-Bit QuickDraw, a Mac II can't draw in
+	thousands or millions of colors: it stops at a gray screen.  A real card sees to it in its
+	PrimaryInit ("Designing Cards and Drivers", 3rd edition, page 179).  Ours has none, so ask for
+	256 colors here.  The System then goes back to the mode that is saved on the disk, once
+	SecondaryInit has shown it (video.cpp).
+*/
+void RTCDevice::reset()
+{
+	if (g_rig->config().isIIFamily() && s_rtc.PARAMRAM[kVideoModeInPRAM] > kDeepestIndexedMode)
+		SetPramByte(kVideoModeInPRAM, kDeepestIndexedMode);
+}
+
+Pram CurrentPram()
+{
+	return s_rtc.PARAMRAM;
+}
+
+void SetPram(const Pram &pram)
+{
+	s_rtc.PARAMRAM = pram;
+	if (auto *rtc = g_rig->findDevice<RTCDevice>()) rtc->reset();
+}
+
+uint32_t PramChanges()
+{
+	return s_pramChanges;
+}
+
 bool RTCDevice::init()
 {
-	int Counter;
 	uint32_t secs;
 
 	s_rtc.Mode = s_rtc.ShiftData = s_rtc.Counter = 0;
@@ -150,10 +191,7 @@ bool RTCDevice::init()
 	s_rtc.Seconds_1[2] = (secs & 0xFF0000) >> 16;
 	s_rtc.Seconds_1[3] = (secs & 0xFF000000) >> 24;
 
-	for (Counter = 0; Counter < PARAMRAMSize; Counter++)
-	{
-		s_rtc.PARAMRAM[Counter] = 0;
-	}
+	s_rtc.PARAMRAM.fill(0);
 
 	s_rtc.PARAMRAM[0 + GROUP1_BASE] = 168; /* valid */
 
@@ -325,7 +363,7 @@ static uint8_t RTC_Access_PRAM_Reg(uint8_t Data, bool WriteReg, uint8_t t)
 	{
 		if (!s_rtc.WrProtect)
 		{
-			s_rtc.PARAMRAM[t] = Data;
+			SetPramByte(t, Data);
 #ifdef _RTC_Debug
 			printf("Writing Address %2x, Data %2x\n", t, Data);
 #endif

@@ -24,11 +24,12 @@ struct LaunchConfig
 	std::string romPath;
 	std::vector<std::string> diskPaths;
 	std::array<std::string, 7> scsiDevices; // --scsiN=PATH, cd:PATH or daynaport, by ID
-	uint32_t ramMB = 0;	  // 0 = use model default
+	uint32_t memoryKB = 0; // 0 = use model default
 	uint16_t screenW = 0; // 0 = use model default
 	uint16_t screenH = 0;
 	static constexpr uint8_t kScreenDepthDefault = 0xFF; // sentinel: use model default
 	uint8_t screenDepth = kScreenDepthDefault;			 // log2 bpp, or 0xFF = not specified
+	bool multipleScan = true;							 // Mac II: the card offers every size, not only this one
 	std::optional<uint8_t> speed;						 // not given: the default
 	int scale = 0;										 // 0 = use default (2)
 	uint32_t logStart = 0; // first instruction to log (0 = no logging)
@@ -45,6 +46,7 @@ struct LaunchConfig
 	std::string romDir;		  // --romdir: directory to search for ROM files
 	std::string dbglogPath;	  // --dbglog: emulator debug log file (default: none)
 	std::string userDir; // --userdir: instead of UserDataDir()
+	std::string pramPath; // --pram: where to keep the PRAM
 	std::string dataDir; // --datadir: explicit data/ directory (else resolved by ResolveDataDir)
 
 	std::vector<std::string> disksToDiscard; // "keepChanges": false in the .mac file

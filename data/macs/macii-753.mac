@@ -3,7 +3,7 @@
   "name": "Mac II · System 7",
   "description": "Color Macintosh with networking.",
   "model": "II",
-  "screen": { "width": 1024, "height": 768, "colors": 256 },
+  "screen": { "width": 1024, "height": 768, "multipleScan": true },
   "drives": [
     { "image": "@disks/ii-753.hfs" },
     { "image": "macsrc/build.hfs" }

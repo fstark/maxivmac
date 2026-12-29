@@ -3,6 +3,7 @@
 */
 
 #include "config/mac_file_write.h"
+#include "core/memory_size.h"
 #include "core/config_loader.h"
 #include "core/model_defs.h"
 #include "core/speed.h"
@@ -155,11 +156,18 @@ static Json NetworkOf(const MacFileEntry &entry, const Json &current)
 
 static Json ScreenOf(const MacFileEntry &entry, const Json &current)
 {
-	if (!entry.screenW || !entry.screenH) return {};
+	const bool hasSize = entry.screenW && entry.screenH;
+	if (!hasSize && !entry.multipleScan) return {};
 	Json screen = current.is_object() ? current : Json::object();
-	screen["width"] = entry.screenW;
-	screen["height"] = entry.screenH;
-	screen["colors"] = ColorsOfDepth(entry.screenDepth);
+	for (const char *key : {"width", "height", "colors", "multipleScan"})
+		screen.erase(key);
+	if (hasSize)
+	{
+		screen["width"] = entry.screenW;
+		screen["height"] = entry.screenH;
+	}
+	if (entry.screenDepth) screen["colors"] = ColorsOfDepth(*entry.screenDepth);
+	if (entry.multipleScan) screen["multipleScan"] = true;
 	return screen;
 }
 
@@ -168,7 +176,7 @@ static void SetAll(Json &file, const MacFileEntry &entry)
 	const auto part = [&file](const char *key) { return file.contains(key) ? file[key] : Json(); };
 	Set(file, "description", entry.description);
 	file["model"] = std::string(ModelDefFor(entry.model)->slug);
-	Set(file, "memory", entry.ramOverrideMB ? Json(std::to_string(entry.ramOverrideMB) + "M") : Json());
+	Set(file, "memory", entry.memoryKB ? Json(MemorySizeText(entry.memoryKB)) : Json());
 	Set(file, "screen", ScreenOf(entry, part("screen")));
 	Set(file, "drives", DrivesOf(entry, part("drives")));
 	Set(file, "scsi", ScsiOf(entry, part("scsi")));

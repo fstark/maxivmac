@@ -11,6 +11,7 @@
 #include "debugger/script_suspend.h"
 #include "debugger/cmd_script.h"
 #include "debugger/checkpoint.h"
+#include "core/saved_pram.h"
 #include "core/extn_extfs.h"
 #include "platform/common/disk_io.h"
 #include "debugger/cmd_util.h"
@@ -1068,6 +1069,7 @@ void Debugger::checkpoint(const std::string &name)
 	impl_->restored = true;
 	s_interrupted = 0;
 	impl_->io->write("Restored \"%s\"\n", name.c_str());
+	PramWentBack();
 }
 
 void Debugger::restoreCheckpoint(const std::string &name)

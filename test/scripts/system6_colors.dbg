@@ -1,0 +1,16 @@
+# System 6 can't draw in thousands of colors: Monitors ends at 256.
+set default-timeout 200s
+wait text "Special"
+wait for 20s
+guest drag 20 10 50 124
+wait for 30s
+# Monitors, then the line below 256, where Thousands was
+guest click 197 295
+wait for 20s
+guest click 350 158
+wait for 20s
+guest click 173 77
+wait for 10s
+guest menu "Special" "Restart"
+wait text "Special"
+exit 0

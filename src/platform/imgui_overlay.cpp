@@ -162,7 +162,7 @@ void ControlOverlay::drawPrimaryControls(UIState currentState, EmulatorShell *sh
 	float btn2W = (avail - sp) * 0.5f;
 
 	/* Row 1: Insert Disk | Screenshot */
-	if (ImGui::Button("Insert Disk (I)", ImVec2(btn2W, btnH)))
+	if (ImGui::Button("Insert Disk... (I)", ImVec2(btn2W, btnH)))
 		backend->executeAction(UIAction::InsertDisk);
 	if (!hoverHelp_ && ImGui::IsItemHovered())
 		hoverHelp_ = "Load a disk image into the emulated Mac. The volume appears on the Finder desktop, just as if you inserted a real floppy or mounted a hard disk.";
@@ -283,7 +283,7 @@ void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks, ImGuiBacke
 	}
 	else if (backend->canEditMac())
 	{
-		if (ImGui::Button("Edit this Mac...", ImVec2(ImGui::GetContentRegionAvail().x, 28)))
+		if (ImGui::Button("Manage this Mac...", ImVec2(ImGui::GetContentRegionAvail().x, 28)))
 			backend->executeAction(UIAction::EditMac);
 		if (!hoverHelp_ && ImGui::IsItemHovered())
 			hoverHelp_ = "Its disks, SCSI devices, network and speed, and the Mac itself. Some changes count at once, the others when you start it again.";

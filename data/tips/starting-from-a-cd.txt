@@ -1,0 +1,15 @@
+title: Some old CDs only start from an old drive
+roms: MacPlus MacSE SEFDHD Classic MacII MacIIFDHD
+roms-ok: Mac128K Mac512Ke PB100
+when: cd-drive
+
+Some CDs from before 1995 can't start this Mac from a later CD-ROM drive: the Mac ejects the disc,
+and a Plus crashes. They work with Apple's first drive, the AppleCD SC of 1988.
+
+With a SCSI adapter such as a ZuluSCSI, set the drive up as a Sony CDU-8001, the one inside the
+AppleCD SC.
+
+The cause is a bug in the ROM of these Macs, that Apple's software for later drives runs into. CDs
+from 1995 on avoid it.
+
+In maxivmac, the bug is emulated too, but the drive is an AppleCD SC. You have nothing to do.

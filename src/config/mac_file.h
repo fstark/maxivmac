@@ -70,10 +70,11 @@ struct MacFileEntry
 	std::optional<CaseId> caseId;
 
 	// Overrides (0 = use model default)
-	uint32_t ramOverrideMB = 0;
+	uint32_t memoryKB = 0;
 	uint16_t screenW = 0;
 	uint16_t screenH = 0;
-	uint8_t screenDepth = 0;
+	std::optional<uint8_t> screenDepth; // what the Mac starts in: the System then has its own setting
+	bool multipleScan = false;			// a monitor with every size: the Mac chooses
 	std::optional<uint8_t> speed;
 	std::optional<OverlayKey> overlayKey;
 
@@ -107,6 +108,8 @@ std::string MachineJsonPath(std::string_view macPath);
 std::vector<MacFileEntry> ScanMacDirectory(std::string_view dirPath);
 
 // Validate ROM and disk availability, and the screen, for a single entry.
+// The same image twice is only possible if nothing is written to it.  Empty if all is well.
+std::string TwiceProblem(const MacFileEntry &entry, std::string_view dataDir);
 void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir);
 
 // The number of colors of a screenDepth: 2, 4, 16, 256, 32768 or 16777216

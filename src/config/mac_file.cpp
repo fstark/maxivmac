@@ -7,6 +7,7 @@
 
 #include "config/mac_file.h"
 #include "core/config_loader.h"
+#include "core/memory_size.h"
 #include "core/model_defs.h"
 #include "core/md5.h"
 #include "core/speed.h"
@@ -58,7 +59,6 @@ bool HasScsi(MacModel model)
 {
 	switch (model)
 	{
-		case MacModel::Kanji:
 		case MacModel::Plus:
 		case MacModel::SE:
 		case MacModel::SEFDHD:
@@ -89,29 +89,6 @@ std::string MachineJsonPath(std::string_view macPath)
 	const fs::path path(WithoutSlash(macPath));
 	std::error_code ec;
 	return (fs::is_directory(path, ec) ? path / kMachineJson : path).string();
-}
-
-// Parse RAM size: "4M", "8M" etc. Returns MB or 0 on error.
-static uint32_t parseRamSpec(std::string_view val, std::string &errorOut)
-{
-	const char suffix = val.empty() ? '\0' : val.back();
-	const bool hasMB = suffix == 'M' || suffix == 'm';
-	const bool hasKB = suffix == 'K' || suffix == 'k';
-	uint32_t n = 0;
-	const char *end = val.data() + val.size() - (val.empty() ? 0 : 1);
-	const auto [last, ec] = std::from_chars(val.data(), end, n);
-	if ((!hasMB && !hasKB) || ec != std::errc{} || last != end || n == 0)
-	{
-		errorOut = "'" + std::string(val) + "' is not a memory size, such as \"4M\"";
-		return 0;
-	}
-	if (hasMB) return n;
-	if (n % 1024 != 0)
-	{
-		errorOut = "sizes with a part of a megabyte aren't supported";
-		return 0;
-	}
-	return n / 1024;
 }
 
 namespace
@@ -197,14 +174,18 @@ void ReadScreen(const Json &json, MacFileEntry &out)
 	const auto width = screen.number("width", UINT16_MAX);
 	const auto height = screen.number("height", UINT16_MAX);
 	const auto colors = screen.number("colors", 1u << 24);
-	if (!width || !height || !colors)
-		throw MacFileError{"screen: needs a width, a height and a number of colors"};
-	out.screenW = static_cast<uint16_t>(*width);
-	out.screenH = static_cast<uint16_t>(*height);
+	out.multipleScan = screen.boolean("multipleScan").value_or(false);
+	const bool isSizeOptional = out.multipleScan && !width && !height;
+	if (!isSizeOptional && (!width || !height)) throw MacFileError{"screen: needs a width and a height"};
+	out.screenW = static_cast<uint16_t>(width.value_or(0));
+	out.screenH = static_cast<uint16_t>(height.value_or(0));
 
-	const auto it = std::ranges::find(kColors, *colors);
-	if (it == kColors.end()) screen.fail("colors", "must be 2, 4, 16, 256, 32768 or 16777216");
-	out.screenDepth = static_cast<uint8_t>(it - kColors.begin());
+	if (colors)
+	{
+		const auto it = std::ranges::find(kColors, *colors);
+		if (it == kColors.end()) screen.fail("colors", "must be 2, 4, 16, 256, 32768 or 16777216");
+		out.screenDepth = static_cast<uint8_t>(it - kColors.begin());
+	}
 	screen.noteUnknown(out.unknownFields);
 }
 
@@ -300,8 +281,9 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 	std::string problem;
 	if (const auto memory = file.text("memory"))
 	{
-		out.ramOverrideMB = parseRamSpec(*memory, problem);
-		if (!problem.empty()) file.fail("memory", problem);
+		const std::optional<uint32_t> kilobytes = ParseMemorySize(*memory);
+		if (!kilobytes) file.fail("memory", "'" + *memory + "' is not a memory size from \"128K\", such as \"4M\"");
+		out.memoryKB = *kilobytes;
 	}
 	if (const Json *screen = file.find("screen")) ReadScreen(*screen, out);
 	ReadDrives(file.list("drives"), out);
@@ -438,6 +420,31 @@ static std::string md5ToHex(const uint8_t digest[16])
 	return buf;
 }
 
+std::string TwiceProblem(const MacFileEntry &entry, std::string_view dataDir)
+{
+	struct Use
+	{
+		std::string path;
+		bool isWritten;
+	};
+	std::vector<Use> uses;
+	const auto add = [&](const std::string &image, bool isWritten)
+	{
+		if (!image.empty()) uses.push_back({ResolveMacPath(dataDir, image, entry.folder), isWritten});
+	};
+	for (const MacDrive &drive : entry.drives)
+		add(drive.image, drive.keepChanges);
+	for (const auto &device : entry.scsi)
+		if (device) add(device->image, device->type == MacScsiDevice::Type::Disk && device->keepChanges);
+	std::error_code ec;
+	for (size_t i = 0; i < uses.size(); i++)
+		for (size_t j = i + 1; j < uses.size(); j++)
+			if ((uses[i].isWritten || uses[j].isWritten) && fs::equivalent(uses[i].path, uses[j].path, ec))
+				return '"' + fs::path(uses[i].path).filename().string() +
+					   "\" is in this Mac twice, so its changes can't be kept. Turn that off for both.";
+	return {};
+}
+
 void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 {
 	/* If the parser already flagged an error (e.g. unknown model),
@@ -512,6 +519,7 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 		entry.validationError = "disk missing: " + image;
 		return;
 	}
+	entry.validationError = TwiceProblem(entry, dataDir);
 }
 
 /* ── Data directory ─────────────────────────────────── */

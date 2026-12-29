@@ -1,0 +1,66 @@
+/*
+	memory_size.cpp — how much memory a Mac has, and how its two banks share it
+*/
+
+#include "core/memory_size.h"
+#include "core/model_defs.h"
+#include <bit>
+#include <charconv>
+#include <format>
+
+static constexpr uint32_t kMB = 1024;
+static constexpr uint32_t kLeastKB = 128, kMostKB = 1024 * kMB;
+
+static std::optional<uint32_t> ParseNumber(std::string_view digits)
+{
+	uint32_t number = 0;
+	const char *end = digits.data() + digits.size();
+	const auto [last, error] = std::from_chars(digits.data(), end, number);
+	if (digits.empty() || error != std::errc{} || last != end) return {};
+	return number;
+}
+
+std::optional<uint32_t> ParseMemorySize(std::string_view text)
+{
+	if (text.empty()) return {};
+	const char unit = text.back();
+	text.remove_suffix(1);
+	std::optional<uint32_t> kilobytes;
+	if (unit == 'K' || unit == 'k')
+		kilobytes = ParseNumber(text);
+	else if (unit == 'M' || unit == 'm')
+	{
+		const size_t dot = text.find('.');
+		const auto whole = ParseNumber(text.substr(0, dot));
+		std::string thousandths = dot == text.npos ? "0" : std::string(text.substr(dot + 1));
+		if (!whole || *whole > kMostKB / kMB || thousandths.empty() || thousandths.size() > 3) return {};
+		thousandths.resize(3, '0');
+		const auto part = ParseNumber(thousandths);
+		if (!part || *part * kMB % 1000 != 0) return {};
+		kilobytes = *whole * kMB + *part * kMB / 1000;
+	}
+	return kilobytes && *kilobytes >= kLeastKB && *kilobytes <= kMostKB ? kilobytes : std::nullopt;
+}
+
+std::string MemorySizeText(uint32_t kilobytes)
+{
+	const std::string inMB = std::format("{:g}M", static_cast<double>(kilobytes) / kMB);
+	return kilobytes >= kMB && ParseMemorySize(inMB) == kilobytes ? inMB : std::to_string(kilobytes) + "K";
+}
+
+void SetMemory(MachineConfig &config, uint32_t kilobytes)
+{
+	/* Address lines choose the chip, so a bank is a power of two.  What is left over is lost. */
+	const bool hasTwoEqualBanks = ModelDefFor(config.model)->ramBSize > 0 && std::has_single_bit(kilobytes);
+	const uint32_t large = hasTwoEqualBanks ? kilobytes / 2 : std::bit_floor(kilobytes);
+	const uint32_t small = std::bit_floor(kilobytes - large);
+	config.ramASize = large * 1024;
+	config.ramBSize = small >= kLeastKB ? small * 1024 : 0;
+}
+
+uint32_t CompactRamOffset(const MachineConfig &config, uint32_t address)
+{
+	address &= 0x3FFFFF;
+	const uint32_t a = config.ramASize, b = config.ramBSize;
+	return b && (address & a) ? a + (address & (b - 1)) : address & (a - 1);
+}

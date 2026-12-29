@@ -44,7 +44,7 @@ TEST_CASE("ParseMacFile: every field")
 	CHECK(e.name == "C# · \"Plus\"");
 	CHECK(e.description == "A test entry.");
 	CHECK(e.model == MacModel::Plus);
-	CHECK(e.ramOverrideMB == 4);
+	CHECK(e.memoryKB == 4096);
 	CHECK(e.speed == 8);
 	CHECK(e.caseId == CaseId::PlusPlatinum);
 	CHECK(e.overlayKey == OverlayKey::RightOption);
@@ -94,7 +94,7 @@ TEST_CASE("ParseMacFile: only the model is needed")
 	REQUIRE(ParseMacFileFromString(R"({ "model": "II" })", "some/My Mac.mac", e, err));
 	CHECK(e.name == "My Mac");
 	CHECK(e.model == MacModel::II);
-	CHECK(e.ramOverrideMB == 0);
+	CHECK(e.memoryKB == 0);
 	CHECK(e.screenW == 0);
 	CHECK_FALSE(e.speed);
 	CHECK_FALSE(e.overlayKey);
@@ -143,6 +143,33 @@ TEST_CASE("ParseMacFile: screen depths")
 	}
 }
 
+TEST_CASE("ParseMacFile: monitors")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({ "model": "II", "screen": { "width": 832, "height": 624 } })", e, err));
+	CHECK(e.screenW == 832);
+	CHECK_FALSE(e.screenDepth);
+	CHECK_FALSE(e.multipleScan);
+	CHECK_FALSE(LaunchConfigFromMacEntry(e, "/data").multipleScan);
+
+	MacFileEntry any;
+	REQUIRE(parse(R"({ "model": "II", "screen": { "multipleScan": true } })", any, err));
+	CHECK(any.multipleScan);
+	CHECK(any.screenW == 0);
+	CHECK(LaunchConfigFromMacEntry(any, "/data").multipleScan);
+}
+
+TEST_CASE("LaunchConfigFromMacEntry: without a screen in the file, the Mac has the one of its model")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({ "model": "II" })", e, err));
+	const MachineConfig config = BuildMachineConfig(LaunchConfigFromMacEntry(e, "/data"));
+	CHECK(config.screenWidth == 640);
+	CHECK(config.screenDepth == 3); // 256 colors, not black and white
+}
+
 TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 {
 	const std::pair<const char *, const char *> cases[] = {
@@ -159,12 +186,12 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Plus", "memory": "4" })", "test.mac: memory: '4' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "M" })", "test.mac: memory: 'M' is not a memory size"},
 		{R"({ "model": "Plus", "memory": "" })", "test.mac: memory: '' is not a memory size"},
-		{R"({ "model": "Plus", "memory": "2560K" })", "test.mac: memory: sizes with a part"},
+		{R"({ "model": "Plus", "memory": "64K" })", "test.mac: memory: '64K' is not a memory size from \"128K\""},
 		{R"({ "model": "Plus", "speed": "banana" })", "test.mac: speed: 'banana' is not a speed"},
 		{R"({ "model": "Plus", "case": "SE/30" })", "test.mac: case: unknown case 'SE/30'"},
 		{R"({ "model": "Plus", "overlayKey": "x" })", "test.mac: overlayKey: unknown overlay key"},
 		{R"({ "model": "Plus", "screen": "640x480x8" })", "test.mac: screen: must be between {"},
-		{R"({ "model": "Plus", "screen": { "width": 640 } })", "test.mac: screen: needs a width"},
+		{R"({ "model": "Plus", "screen": { "width": 640 } })", "test.mac: screen: needs a width and a height"},
 		{R"({ "model": "II", "screen": { "width": 640, "height": -1, "colors": 2 } })",
 		 "test.mac: screen.height: must be a whole number"},
 		{R"({ "model": "II", "screen": { "width": 640, "height": 480, "colors": 8 } })",
@@ -408,7 +435,7 @@ TEST_CASE("LaunchConfigFromMacEntry: basic conversion")
 	e.drives = {{"@disks/boot.hfs"}};
 	e.sharedDirs = {"@shared/"};
 	e.serialA = "slip";
-	e.ramOverrideMB = 8;
+	e.memoryKB = 8192;
 	e.screenW = 800;
 	e.screenH = 600;
 	e.screenDepth = 3;
@@ -417,7 +444,7 @@ TEST_CASE("LaunchConfigFromMacEntry: basic conversion")
 	CHECK(lc.model == MacModel::Plus);
 	CHECK(lc.modelExplicit == true);
 	CHECK(lc.romPath == "/data/roms/MacPlus.ROM");
-	CHECK(lc.ramMB == 8);
+	CHECK(lc.memoryKB == 8192);
 	CHECK(lc.screenW == 800);
 	CHECK(lc.screenH == 600);
 	CHECK(lc.screenDepth == 3);
@@ -602,4 +629,29 @@ TEST_CASE("ValidateMacEntry: a name the system can't look up is missing")
 	ValidateMacEntry(e, "data");
 	CHECK(e.romAvailable);
 	CHECK(e.validationError.starts_with("disk missing"));
+}
+
+TEST_CASE("TwiceProblem: an image that is in the Mac twice")
+{
+	const fs::path folder = fs::temp_directory_path() / "maxivmac_test_twice";
+	fs::create_directories(folder);
+	std::ofstream(folder / "a.hfs") << "a";
+	std::ofstream(folder / "b.hfs") << "b";
+	const auto problem = [&](const std::string &drives)
+	{
+		MacFileEntry entry;
+		std::string err;
+		REQUIRE(parse((R"({ "model": "SE", "drives": [)" + drives + "] }").c_str(), entry, err));
+		entry.folder = folder.string();
+		return TwiceProblem(entry, "/nonexistent");
+	};
+	const std::string a = R"({ "image": "a.hfs" })", b = R"({ "image": "b.hfs" })",
+					  forgets = R"({ "image": "a.hfs", "keepChanges": false })";
+	CHECK(problem(a + ", " + b).empty());
+	CHECK(problem(a + ", " + a).contains("twice"));
+	CHECK(problem(a + ", " + forgets).contains("twice"));
+	CHECK(problem(forgets + ", " + forgets).empty());
+	fs::remove(folder / "a.hfs");
+	fs::remove(folder / "b.hfs");
+	fs::remove(folder);
 }

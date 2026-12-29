@@ -9,11 +9,8 @@
 
 /* --- Mac model IDs --- */
 
-#define kEmMd_Twig43 0
-#define kEmMd_Twiggy 1
 #define kEmMd_128K 2
 #define kEmMd_512Ke 3
-#define kEmMd_Kanji 4
 #define kEmMd_Plus 5
 #define kEmMd_SE 6
 #define kEmMd_SEFDHD 7

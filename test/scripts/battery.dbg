@@ -1,0 +1,19 @@
+# Sets the speaker volume to 2, in the Sound control panel of 7.1 on a Mac II.
+set default-timeout 300s
+wait text "Trash"
+wait for 60s
+guest mousedown 20 10
+wait for 3s
+guest mousemove 50 124
+wait for 5s
+guest mouseup
+wait for 40s
+guest type "sound"
+wait for 5s
+guest key command-o
+wait for 40s
+guest drag 138 108 138 167
+wait for 10s
+# The next run starts from the same disk
+guest menu "Special" "Shut Down"
+wait off

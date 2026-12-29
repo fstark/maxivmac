@@ -3,7 +3,9 @@
 */
 
 #include "core/speed.h"
+#include "launcher/battery.h"
 #include "launcher/machine_text.h"
+#include "launcher/tips.h"
 #include "platform/host_shell.h"
 #include "platform/machine_panel.h"
 #include "platform/ui_script.h"
@@ -87,24 +89,25 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 	{ ui.popup(name, x, y, width, content); };
 	const auto above = [&](const char *name, float x, float y, float width, const Ui::Content &content)
 	{ ui.popup(name, x, y, width, content, Ui::Grows::Up); };
-	const auto drive = [&](size_t index) { return ImVec2{28 + static_cast<float>(index % 3) * 146, 440 + static_cast<float>(index / 3) * 62}; };
-	const ImVec2 disk = drive(static_cast<size_t>(std::max(at_, 0))), next = drive(edit_.entry().drives.size());
+	const Rect disk = driveRect(static_cast<size_t>(std::max(at_, 0))), next = driveRect(edit_.entry().drives.size());
 	static constexpr float kBottom = 586;
 	const float deviceY = at_ >= 0 && at_ <= 6 ? scsiRect(at_).y - 10 : 122;
 	popup("monitor", 440, 92, 330, [&](float x, float y, float w) { return monitorPopup(ui, x, y, w); });
 	popup("size", 440, 92, 330, [&](float x, float y, float w) { return sizePopup(ui, x, y, w); });
 	popup("mac", 440, 92, 330, [&](float x, float y, float w) { return macPopup(ui, x, y, w); });
-	above("disk", disk.x, disk.y, 320,
+	above("floppy", disk.x, disk.y - 10, 320,
 		  [&](float x, float y, float w) { return drivePopup(ui, x, y, w); });
-	above("add disk", next.x, next.y, 300, [&](float x, float y, float w) { return addDrivePopup(ui, window, x, y, w); });
+	above("add floppy", next.x, next.y - 10, 300, [&](float x, float y, float w) { return addDrivePopup(ui, window, x, y, w); });
 	popup("device", 178, deviceY, 320, [&](float x, float y, float w) { return devicePopup(ui, window, x, y, w); });
 	popup("add device", 178, deviceY, 320,
 		  [&](float x, float y, float w) { return addDevicePopup(ui, window, x, y, w); });
 	popup("new disk", 178, deviceY, 320, [&](float x, float y, float w) { return newDiskPopup(ui, x, y, w); });
 	above("network", 20, kBottom, 360, [&](float x, float y, float w) { return networkPopup(ui, x, y, w); });
 	above("port", 20, kBottom, 360, [&](float x, float y, float w) { return portPopup(ui, x, y, w); });
-	above("folders", 311, kBottom, 360, [&](float x, float y, float w) { return foldersPopup(ui, window, x, y, w); });
-	above("speed", 560, kBottom, 330, [&](float x, float y, float w) { return speedPopup(ui, x, y, w); });
+	above("folders", 231, kBottom, 480, [&](float x, float y, float w) { return foldersPopup(ui, window, x, y, w); });
+	above("speed", 442, kBottom, 330, [&](float x, float y, float w) { return speedPopup(ui, x, y, w); });
+	above("battery", 500, kBottom, 380, [&](float x, float y, float w) { return batteryPopup(ui, x, y, w); });
+	popup("tips", 432, 122, 440, [&](float x, float y, float w) { return tipsPopup(ui, x, y, w); });
 	popup("message", 270, 250, 360,
 		  [&](float x, float y, float w)
 		  {
@@ -112,6 +115,28 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 			  if (ui.button("OK", {x + w - 80, y + height, 80, 32}, true)) ui.closePopup();
 			  return height + 32;
 		  });
+}
+
+/* ── Need to know ─────────────────────────────────────── */
+
+/* The title of each one, and the text of one of them */
+float MachinePanel::tipsPopup(Ui &ui, float x, float y, float width)
+{
+	const float top = y;
+	const std::vector<const Tip *> tips = TipsFor(edit_.entry());
+	for (size_t i = 0; i < tips.size(); i++)
+	{
+		if (i > 0) y += kGap;
+		if (i != openTip_)
+		{
+			if (ui.link(tips[i]->title, x, y, width)) openTip_ = i;
+			y += ui.lineHeight(Font::Body);
+			continue;
+		}
+		y += Title(ui, x, y, width, tips[i]->title);
+		y += ui.paragraph(x, y, width, tips[i]->text, Font::Body, kInk);
+	}
+	return y - top;
 }
 
 /* ── The monitor and the Mac ──────────────────────────── */
@@ -131,10 +156,10 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	bool isListed = false;
 	for (const Monitor &monitor : Monitors(model))
 	{
-		const bool isIt = monitor.width == screen.width && monitor.height == screen.height;
+		const bool isIt = edit_.isMonitor(monitor);
 		isListed |= isIt;
-		if (ui.choice(monitor.name, SizeText(monitor.width, monitor.height), {x, y, width, kChoice}, isIt))
-			note_ = edit_.setScreenSize(monitor.width, monitor.height);
+		const std::string size = monitor.isMultipleScan ? "Every size" : SizeText(monitor.width, monitor.height);
+		if (ui.choice(monitor.name, size, {x, y, width, kChoice}, isIt)) edit_.setMonitor(monitor);
 		y += kRow;
 	}
 	if (CanHaveAnySize(model) || !isListed)
@@ -148,16 +173,13 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 		}
 		y += kRow;
 	}
-	if (DeepestScreen(model) == 0) return y - 2 - top;
+	if (!HasMonitor(model)) return y - 2 - top;
 	y += kGap - 2;
-	y += Label(ui, x, y, "Colors");
-	y += Grid(x, y, width, DeepestScreen(model) + 1u, 4,
-			  [&](size_t depth, const Rect &rect)
-			  {
-				  const std::string colors = std::to_string(ColorsOfDepth(static_cast<uint8_t>(depth)));
-				  if (ui.choice(colors, "", rect, screen.depth == depth, true, Align::Center))
-					  edit_.setScreenDepth(static_cast<uint8_t>(depth));
-			  });
+	if (edit_.entry().multipleScan)
+		y += ui.paragraph(x, y, width, "With System 7.5, you choose the size in the Mac, in its Monitors control panel. An earlier "
+									   "System stays at " + SizeText(screen.width, screen.height) + ".", Font::Label, kQuiet) + 6;
+	y += ui.paragraph(x, y, width, "You choose the colors in the Mac, in Monitors: up to 256 with System 6, and millions with "
+								   "System 7.", Font::Label, kQuiet);
 	return y - top;
 }
 
@@ -237,15 +259,17 @@ float MachinePanel::drivePopup(Ui &ui, float x, float y, float width)
 	y += Title(ui, x, y, width, ImageName(drive.image));
 	y += drawNote(ui, x, y, width, note_);
 	const std::string place = isInside ? "In this machine" : ShortPath(folder, UserFolder());
-	y += ui.paragraph(x, y, width, place + ", " + diskDetail(drive.image, true), Font::Body, kInk) + kGap;
-	if (index == 0) y += drawNote(ui, x, y, width, edit_.drivesWarning());
-	if (ui.checkbox(kKeep, x, y, drive.keepChanges)) edit_.setDriveKeepsChanges(index, !drive.keepChanges);
+	y += ui.paragraph(x, y, width, place + ", " + diskDetail(drive.image), Font::Body, kInk) + kGap;
+	if (IsFatFloppy(edit_.look(drive.image).size))
+		y += ui.paragraph(x, y, width, "A fat floppy: no real one is that large. It has no partitions, so it can't go on SCSI.", Font::Small,
+						  kQuiet) + kGap;
+	if (ui.checkbox(kKeep, x, y, drive.keepChanges)) note_ = edit_.setDriveKeepsChanges(index, !drive.keepChanges);
 	y += ui.lineHeight(Font::Body) + kGap;
 
 	Links links{ui, x, x, y, x + width};
-	if (index > 0 && links.link("Start from this disk"))
+	if (index > 0 && links.link("Put it first"))
 	{
-		edit_.startFrom(index);
+		edit_.putFirst(index);
 		at_ = 0;
 	}
 	if (!edit_.isToCreate(drive.image) && links.link(kRevealLabel) && !UiScript::get().isActive()) RevealFile(path);
@@ -260,9 +284,9 @@ float MachinePanel::drivePopup(Ui &ui, float x, float y, float width)
 float MachinePanel::addDrivePopup(Ui &ui, SDL_Window *window, float x, float y, float width)
 {
 	const float top = y;
-	y += Title(ui, x, y, width, "Add a disk");
+	y += Title(ui, x, y, width, "Add a floppy");
 	y += drawNote(ui, x, y, width, note_);
-	if (ui.choice("Disk image…", "", {x, y, width, kChoice}, false))
+	if (ui.choice("Floppy image…", "", {x, y, width, kChoice}, false))
 	{
 		ui.closePopup();
 		ask(window, Wanted::Drive);
@@ -300,7 +324,7 @@ float MachinePanel::devicePopup(Ui &ui, SDL_Window *window, float x, float y, fl
 	y += drawNote(ui, x, y, width, note_);
 	const std::string detail = !isDisk && !isCd		  ? "DaynaPORT. The Mac needs Dayna's driver."
 							   : device.image.empty() ? "No disc"
-													  : ShortPath(edit_.fullPath(device.image), UserFolder()) + ", " + diskDetail(device.image, true);
+													  : ShortPath(edit_.fullPath(device.image), UserFolder()) + ", " + diskDetail(device.image);
 	y += ui.paragraph(x, y, width, detail, Font::Body, kInk) + kGap;
 	if (!device.image.empty()) y += drawNote(ui, x, y, width, edit_.scsiWarning());
 	y += Label(ui, x, y, "SCSI ID");
@@ -315,7 +339,7 @@ float MachinePanel::devicePopup(Ui &ui, SDL_Window *window, float x, float y, fl
 			  }) + kGap;
 	if (isDisk)
 	{
-		if (ui.checkbox(kKeep, x, y, device.keepChanges)) edit_.setScsiKeepsChanges(at_, !device.keepChanges);
+		if (ui.checkbox(kKeep, x, y, device.keepChanges)) note_ = edit_.setScsiKeepsChanges(at_, !device.keepChanges);
 		y += ui.lineHeight(Font::Body) + kGap;
 	}
 
@@ -336,17 +360,14 @@ float MachinePanel::devicePopup(Ui &ui, SDL_Window *window, float x, float y, fl
 float MachinePanel::addDevicePopup(Ui &ui, SDL_Window *window, float x, float y, float width)
 {
 	const float top = y;
-	/* For the first one, no ID was chosen: each has its usual one */
-	const bool isFirst = !edit_.hasDevices();
 	const int id = at_;
-	const int cdId = isFirst ? MachineEdit::kCdromId : id, cardId = isFirst ? MachineEdit::kDaynaPortId : id;
 	const auto item = [&](const char *label)
 	{
 		const bool isClicked = ui.choice(label, "", {x, y, width, kChoice}, false);
 		y += kRow;
 		return isClicked;
 	};
-	y += Title(ui, x, y, width, isFirst ? "Add a SCSI device" : "Add at ID " + std::to_string(id));
+	y += Title(ui, x, y, width, "Add at ID " + std::to_string(id));
 	y += drawNote(ui, x, y, width, note_);
 	if (item("Hard disk image…"))
 	{
@@ -356,14 +377,14 @@ float MachinePanel::addDevicePopup(Ui &ui, SDL_Window *window, float x, float y,
 	if (!edit_.isPlainFile() && item("New empty hard disk…")) open(ui, "new disk", id);
 	if (item("CD-ROM drive"))
 	{
-		(void)edit_.addScsi(cdId, MacScsiDevice::Type::Cdrom);
-		open(ui, "device", cdId);
+		(void)edit_.addScsi(id, MacScsiDevice::Type::Cdrom);
+		open(ui, "device", id);
 	}
 	/* One adapter at a time: this one takes the place of the other */
 	if (edit_.cardId() < 0 && item("Network card"))
 	{
-		const std::string note = edit_.addCard(cardId);
-		open(ui, "device", cardId);
+		const std::string note = edit_.addCard(id);
+		open(ui, "device", id);
 		note_ = note;
 	}
 	return y - 2 - top;
@@ -371,20 +392,31 @@ float MachinePanel::addDevicePopup(Ui &ui, SDL_Window *window, float x, float y,
 
 float MachinePanel::newDiskPopup(Ui &ui, float x, float y, float width)
 {
-	static constexpr uint64_t kSizes[] = {20, 40, 80, 160, 500, 1000}; // MB
+	static constexpr int kSizes[] = {20, 40, 80, 160, 500, 1000}; // MB
 	const float top = y;
 	const int id = at_;
+	const auto add = [&](int megabytes)
+	{
+		note_ = edit_.addNewHardDisk(id, megabytes);
+		if (note_.empty()) open(ui, "device", id);
+	};
 	y += Title(ui, x, y, width, "How large?");
+	y += drawNote(ui, x, y, width, note_);
 	const std::string help = "The Mac has to format it, with Apple HD SC Setup. It only takes room on this computer once "
 							 "it is used.";
 	y += ui.paragraph(x, y, width, help, Font::Body, kInk) + kGap;
 	y += Grid(x, y, width, std::size(kSizes), 3,
 			  [&](size_t i, const Rect &rect)
 			  {
-				  if (!ui.choice(std::to_string(kSizes[i]) + " MB", "", rect, false, true, Align::Center)) return;
-				  (void)edit_.addNewHardDisk(id, kSizes[i] << 20);
-				  open(ui, "device", id);
-			  });
+				  if (ui.choice(std::to_string(kSizes[i]) + " MB", "", rect, false, true, Align::Center)) add(kSizes[i]);
+			  }) + kGap;
+	const float textY = y + 7;
+	ui.text(x, textY, "Another size", Font::Body, kInk);
+	ui.textField("Disk size", {x + 92, y, 72, 32}, diskSize_, Font::Body);
+	ui.text(x + 172, textY, "MB", Font::Body, kInk);
+	if (ui.button("Add it", {x + width - 80, y, 80, 32}, true, !diskSize_.empty())) add(NumberIn(diskSize_));
+	y += 32 + 8;
+	y += ui.paragraph(x, y, width, "Over 1000 MB, format it with the tool of System 7.5.", Font::Small, kQuiet);
 	return y - top;
 }
 
@@ -470,6 +502,15 @@ float MachinePanel::portPopup(Ui &ui, float x, float y, float width)
 
 /* ── Folders and speed ────────────────────────────────── */
 
+/* The end of a path says more than its beginning */
+static std::string EndOfPath(const Ui &ui, const std::string &path, float width)
+{
+	if (ui.widthOf(path, Font::Body) <= width) return path;
+	for (size_t slash = path.find('/', 1); slash != std::string::npos; slash = path.find('/', slash + 1))
+		if (const std::string end = "…" + path.substr(slash); ui.widthOf(end, Font::Body) <= width) return end;
+	return "…" + path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/'));
+}
+
 float MachinePanel::foldersPopup(Ui &ui, SDL_Window *window, float x, float y, float width)
 {
 	const float top = y;
@@ -480,8 +521,16 @@ float MachinePanel::foldersPopup(Ui &ui, SDL_Window *window, float x, float y, f
 	y += ui.paragraph(x, y, width, help, Font::Body, kInk) + kGap;
 	for (size_t i = 0; i < folders.size(); i++)
 	{
-		ui.text(x, y, ShortPath(edit_.fullPath(folders[i]), UserFolder()), Font::Body, kInk, width - 60);
-		if (ui.link("Remove", x + width - ui.widthOf("Remove", Font::Body), y))
+		const std::string path = edit_.fullPath(folders[i]);
+		const float removeX = x + width - ui.widthOf("Remove", Font::Body);
+		const float openX = removeX - 18 - ui.widthOf(kOpenFolderLabel, Font::Body);
+		ui.text(x, y, EndOfPath(ui, ShortPath(path, UserFolder()), openX - 14 - x), Font::Body, kInk);
+		std::error_code ec;
+		if (!std::filesystem::is_directory(path, ec))
+			ui.text(openX, y, "Missing", Font::Body, kProblem);
+		else if (ui.link(kOpenFolderLabel, openX, y) && !UiScript::get().isActive())
+			OpenFolder(path);
+		if (ui.link("Remove", removeX, y))
 		{
 			edit_.removeFolder(i);
 			break;
@@ -504,4 +553,45 @@ float MachinePanel::speedPopup(Ui &ui, float x, float y, float width)
 				  if (ui.choice(name, "", rect, edit_.speed() == speed, true, Align::Center)) edit_.setSpeed(speed);
 			  });
 	return y - top;
+}
+
+float MachinePanel::batteryPopup(Ui &ui, float x, float y, float width)
+{
+	const float top = y;
+	const auto say = [&](const char *text) { y += ui.paragraph(x, y, width, text, Font::Body, kInk) + kGap; };
+	y += Title(ui, x, y, width, "Settings kept by the battery");
+	y += drawNote(ui, x, y, width, note_);
+	if (edit_.isPlainFile())
+	{
+		say("A plain .mac file has no place for them: this Mac starts as a new one each time.");
+		return y - kGap - top;
+	}
+	const std::optional<Pram> pram = edit_.pram();
+	if (edit_.isBatteryReset())
+	{
+		say("Once you save, this Mac will have the settings of a new one.");
+		if (ui.link("Keep its settings", x, y)) edit_.resetBattery(false);
+		return y + ui.lineHeight(Font::Body) + 2 - top;
+	}
+	if (!pram)
+	{
+		say("They are those of a new Mac. What you change in its control panels, such as the startup disk, is kept "
+			"here, even when the Mac is off. Apple calls it the PRAM.");
+		return y - kGap - top;
+	}
+	say("The Mac keeps them when it is off, in its PRAM. You change them in its control panels. These are some of them:");
+	for (const BatterySetting &setting : BatterySettings(edit_.entry().model, *pram))
+	{
+		ui.text(x, y, setting.name, Font::Body, kQuiet);
+		ui.text(x + 190, y, setting.value, Font::BodyBold, kInk, width - 190);
+		y += 23;
+	}
+	y += 8;
+	if (isOn_ || isRunning_ || isStarting_)
+	{
+		say("To reset them, shut the Mac down first.");
+		return y - kGap - top;
+	}
+	if (ui.link("Reset to a new Mac's settings", x, y)) edit_.resetBattery(true);
+	return y + ui.lineHeight(Font::Body) + 2 - top;
 }

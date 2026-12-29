@@ -142,8 +142,8 @@ void LauncherApp::handle(const LauncherRequest &request)
 		case Edit: return edit(request.path);
 		case ShowFile: return showFile(request.path);
 		case Copy: return copy(request.path);
-		case Reveal:
-			if (!UiScript::get().isActive()) RevealFile(request.path);
+		case LauncherRequest::Kind::OpenFolder:
+			if (!UiScript::get().isActive()) ::OpenFolder(request.path);
 			return;
 		case Delete: return remove(request.path);
 		case NewFrom:
@@ -179,6 +179,7 @@ void LauncherApp::pollStarting()
 					  if (!mac.problem().empty())
 					  {
 						  problems_[mac.macPath()] = mac.problem();
+						  if (panel_ && panel_->edit().entry().filePath == mac.macPath()) panel_->tell(ui_, mac.problem());
 						  view_.select(mac.macPath());
 						  /* A double-click on one that has no card */
 						  if (!find(mac.macPath())) explain(mac.problem());
@@ -220,15 +221,30 @@ void LauncherApp::closePanel()
 
 void LauncherApp::drawPanel()
 {
-	switch (panel_->draw(ui_, window_.sdl()))
+	const std::string before = panel_->edit().entry().filePath;
+	const ShelfMachine *machine = panel_->edit().isNew() ? nullptr : find(before);
+	panel_->setMacState(machine && machine->isOn, machine && machine->isStarting);
+	const MachinePanel::Result result = panel_->draw(ui_, textures_, window_.scale(), window_.sdl());
+	if (result == MachinePanel::Result::None) return;
+	if (result == MachinePanel::Result::Cancelled) return closePanel();
+	if (result == MachinePanel::Result::ShowMac) return startOrShow(before);
+	if (result == MachinePanel::Result::Delete)
 	{
-		case MachinePanel::Result::None: return;
-		case MachinePanel::Result::Cancelled: return closePanel();
-		case MachinePanel::Result::Saved:
-			problems_.erase(panel_->savedPath());
-			view_.select(panel_->savedPath());
-			return closePanel();
+		remove(before);
+		if (!find(before)) closePanel();
+		return;
 	}
+	const std::string path = panel_->savedPath();
+	problems_.erase(path);
+	view_.select(path);
+	closePanel();
+	if (result == MachinePanel::Result::Saved) return;
+
+	/* It stays, to change the Mac again after a try */
+	edit(path);
+	startOrShow(path);
+	const ShelfMachine *saved = find(path);
+	if (panel_ && saved) panel_->tell(ui_, saved->problem);
 }
 
 /* The file may have been changed in a text editor.  What the user changed here wins. */

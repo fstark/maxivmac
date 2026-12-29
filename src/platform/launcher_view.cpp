@@ -4,10 +4,12 @@
 
 #include "platform/launcher_view.h"
 #include "launcher/machine_text.h"
+#include "platform/desk_icons.h"
 #include "platform/host_shell.h"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 
 using namespace desk;
@@ -123,18 +125,17 @@ void LauncherView::drawMachine(Frame &frame, const ShelfMachine &machine, float 
 	const Mouse mouse = place.right() <= kShelvesWidth ? ui.area(entry.name, place) : Mouse{};
 	const bool isSelected = entry.filePath == selected_;
 	const float top = floor + 15;
+	/* In the cream of the card, which is about this Mac */
 	if (isSelected || mouse.isOver)
-		ui.draw()->AddRectFilled({x, top}, {x + kItemWidth, top + 42}, isSelected ? kInk : Rgb(0x7a5c36, 60), 6);
+		ui.draw()->AddRectFilled({x, place.y - 6}, {x + kItemWidth, top + 44}, Rgb(0xf3ead8, isSelected ? 190 : 70), 8);
 
 	frame.picture(entry, x + (kItemWidth - pictureSize) / 2, floor, pictureSize);
-	const ImU32 color = isSelected ? kWhite : kInk;
-	const ImU32 quiet = isSelected ? kDiskQuiet : kInk;
-	ui.text(x + 5, top + 3, entry.name, Font::BodyBold, color, kItemWidth - 10, Align::Center);
+	ui.text(x + 5, top + 3, entry.name, Font::BodyBold, kInk, kItemWidth - 10, Align::Center);
 	const char *const status = machine.isOn ? "On" : machine.isStarting ? "Starting…" : nullptr;
 	const std::string_view line = status ? status : machine.isReadable() ? ModelTitle(entry.model) : "Can't be read";
-	const float width = ui.text(x + 5, top + 21, line, Font::Small, quiet, kItemWidth - 10, Align::Center);
+	const float width = ui.text(x + 5, top + 21, line, Font::Small, kInk, kItemWidth - 10, Align::Center);
 	if (machine.isOn)
-		ui.draw()->AddCircleFilled({x + (kItemWidth - width) / 2 - 8, top + 30}, 4, isSelected ? Rgb(0x6fd17a) : kLed);
+		ui.draw()->AddCircleFilled({x + (kItemWidth - width) / 2 - 8, top + 30}, 4, kLed);
 
 	if (mouse.isClicked) selected_ = entry.filePath;
 	if (mouse.isDoubleClicked) frame.ask(Kind::Start, entry.filePath);
@@ -144,12 +145,12 @@ void LauncherView::drawNewMac(Frame &frame, float x, float floor)
 {
 	Ui &ui = frame.ui;
 	const Rect box{x + 18, floor - 104, 86, 104};
-	const Mouse mouse = ui.area("New Mac", {x, box.y, kItemWidth, box.h + 58});
+	const Mouse mouse = ui.area("New Mac…", {x, box.y, kItemWidth, box.h + 58});
 	if (mouse.isOver)
 		ui.draw()->AddRectFilled({box.x, box.y}, {box.right(), box.bottom()}, Rgb(0x7a5c36, 40), 8);
 	ui.dashes(box, 8, kDashes);
 	ui.plus(box.x + box.w / 2, box.y + box.h / 2, 18);
-	ui.text(x, floor + 18, "New Mac", Font::BodyBold, kInk, kItemWidth, Align::Center);
+	ui.text(x, floor + 18, "New Mac…", Font::BodyBold, kInk, kItemWidth, Align::Center);
 	if (mouse.isClicked) ui.openPopup("new");
 }
 
@@ -207,18 +208,15 @@ void LauncherView::drawButtons(Frame &frame, const ShelfMachine &machine, float 
 		if (ui.button("Make it mine", {x, y, width, 34}, false, machine.isReadable())) frame.ask(Kind::Copy, path);
 		return;
 	}
+	const float half = (width - 8) / 2;
 	if (!machine.isReadable())
 	{
-		const float half = (width - 8) / 2;
-		if (ui.button("Show the file", {x, y, half, 34})) frame.ask(Kind::ShowFile, path);
-		if (ui.button("More", {x + half + 8, y, half, 34})) ui.openPopup("more");
+		if (ui.button("Edit the file", {x, y, half, 34})) frame.ask(Kind::ShowFile, path);
+		if (ui.button("Delete…", {x + half + 8, y, half, 34})) frame.ask(Kind::Delete, path);
 		return;
 	}
-	const float third = (width - 16) / 3;
-	if (ui.button("Edit", {x, y, third, 34})) frame.ask(Kind::Edit, path);
-	if (ui.button("Duplicate", {x + third + 8, y, third, 34}, false, !machine.isOn))
-		frame.ask(Kind::Copy, path);
-	if (ui.button("More", {x + 2 * (third + 8), y, third, 34})) ui.openPopup("more");
+	if (ui.button("Manage…", {x, y, half, 34})) frame.ask(Kind::Edit, path);
+	if (ui.button("Duplicate", {x + half + 8, y, half, 34}, false, !machine.isOn)) frame.ask(Kind::Copy, path);
 }
 
 float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
@@ -230,24 +228,28 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 	const float lowest = kHeight - (machine.isTemplate ? 90 : 50);
 	const float line = ui.lineHeight(Font::Body) + 1;
 	bool isCut = false;
-	const auto row = [&](std::string_view title, const std::string &value, const std::string &capacity)
+	const auto row = [&](std::string_view title, const std::string &value, const std::string &capacity, bool forgets = false)
 	{
 		/* What doesn't fit is in the panel */
 		if (isCut) return;
 		isCut = y + 2 * line > lowest;
 		ui.text(x, y, title, Font::Body, kQuiet);
-		const float capacityWidth = capacity.empty() || isCut ? 0 : ui.widthOf(capacity, Font::Body) + 8;
+		const float textWidth = capacity.empty() || isCut ? 0 : ui.widthOf(capacity, Font::Body) + 8;
+		const bool hasBadge = forgets && !isCut;
+		if (hasBadge) DrawKeepBadge(ui, right - textWidth - kBadgeWidth, y - 1, false);
+		const float capacityWidth = textWidth + (hasBadge ? kBadgeWidth + 8 : 0);
 		ui.text(x + kValue, y, isCut ? "…" : value, Font::Body, kInk, right - x - kValue - capacityWidth);
-		if (capacityWidth > 0) ui.text(x, y, capacity, Font::Body, kQuiet, right - x, Align::Right);
+		if (textWidth > 0) ui.text(x, y, capacity, Font::Body, kQuiet, right - x, Align::Right);
 		y += line;
 	};
 	const auto gap = [&] { y += 8; };
 
-	row("Screen", ScreenText(ScreenOf(entry)), "");
+	row("Screen", ScreenText(entry), "");
 	gap();
 	for (const MacDrive &drive : entry.drives)
-		row(&drive == &entry.drives.front() ? "Disks" : "", ImageName(drive.image), CapacityOf(entry, drive.image));
-	if (entry.drives.empty()) row("Disks", "None", "");
+		row(&drive == &entry.drives.front() ? "Floppies" : "", ImageName(drive.image), CapacityOf(entry, drive.image),
+			!drive.keepChanges && !machine.isTemplate); // a template says it once, below
+	if (entry.drives.empty()) row("Floppies", "None", "");
 	gap();
 	bool isFirst = true;
 	for (int id = 6; id >= 0; id--)
@@ -257,13 +259,26 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 		const bool isCard = device.type == MacScsiDevice::Type::DaynaPort;
 		const std::string what = isCard ? "Network card" : device.image.empty() ? "CD-ROM drive" : ImageName(device.image);
 		row(isFirst ? "SCSI" : "", std::to_string(id) + "   " + what,
-			device.image.empty() ? "" : CapacityOf(entry, device.image));
+			device.image.empty() ? "" : CapacityOf(entry, device.image),
+			device.type == MacScsiDevice::Type::Disk && !device.keepChanges && !machine.isTemplate);
 		isFirst = false;
 	}
 	if (!isFirst) gap();
 	if (entry.ethernet || entry.serialA == "slip") row("Network", entry.ethernet ? "Ethernet" : "SLIP", "");
 	for (const std::string &folder : entry.sharedDirs)
-		row(&folder == &entry.sharedDirs.front() ? "Shared" : "", ImageName(folder.ends_with('/') ? folder.substr(0, folder.size() - 1) : folder), "");
+	{
+		const float rowY = y;
+		row(&folder == &entry.sharedDirs.front() ? "Shared" : "", "", "");
+		if (isCut) break;
+		const std::string name = ImageName(folder.ends_with('/') ? folder.substr(0, folder.size() - 1) : folder);
+		const std::string path = ResolveMacPath(DataDir(), folder, entry.folder);
+		std::error_code ec;
+		if (!std::filesystem::is_directory(path, ec))
+			ui.text(x + kValue, rowY, name + ", missing", Font::Body, kProblem, right - x - kValue);
+		else if (ui.link(name, x + kValue, rowY, right - x - kValue))
+			frame.ask(Kind::OpenFolder, path);
+		y += 3; // room for the line under it
+	}
 	if (entry.folder.empty()) row("File", ImageName(entry.filePath), "");
 	return y;
 }
@@ -274,23 +289,6 @@ void LauncherView::drawPopups(Frame &frame)
 {
 	Ui &ui = frame.ui;
 	static constexpr float kRow = 34;
-	ui.popup("more", kWidth - 26 - 180, 366, 180,
-			 [&](float x, float y, float width)
-			 {
-				 const auto item = [&](const char *label, Kind kind, bool isEnabled)
-				 {
-					 if (ui.choice(label, "", {x, y, width, 32}, false, isEnabled))
-					 {
-						 frame.ask(kind, selected_);
-						 ui.closePopup();
-					 }
-					 y += kRow;
-				 };
-				 const ShelfMachine *machine = frame.find(selected_);
-				 item(kRevealLabel, Kind::Reveal, true);
-				 item("Delete", Kind::Delete, machine && !machine->isOn);
-				 return 2 * kRow - 2;
-			 });
 	ui.popup("new", 150, 120, 320,
 			 [&](float x, float y, float width)
 			 {

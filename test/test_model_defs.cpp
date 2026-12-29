@@ -8,17 +8,16 @@
 #include "core/model_defs.h"
 #include "core/config_loader.h"
 
-TEST_CASE("ModelDef table has 12 entries")
+TEST_CASE("ModelDef table has 9 entries")
 {
-	CHECK(kModelDefs.size() == 12);
+	CHECK(kModelDefs.size() == 9);
 }
 
 TEST_CASE("ModelDef table covers all MacModel values")
 {
 	constexpr MacModel allModels[] = {
-		MacModel::Twig43,  MacModel::Twiggy, MacModel::Mac128K, MacModel::Mac512Ke,
-		MacModel::Kanji,   MacModel::Plus,	 MacModel::SE,		MacModel::SEFDHD,
-		MacModel::Classic, MacModel::PB100,	 MacModel::II,		MacModel::IIFDHD,
+		MacModel::Mac128K, MacModel::Mac512Ke, MacModel::Plus,	MacModel::SE,	  MacModel::SEFDHD,
+		MacModel::Classic, MacModel::PB100,	   MacModel::II,	MacModel::IIFDHD,
 	};
 	for (auto m : allModels)
 	{
@@ -109,8 +108,7 @@ TEST_CASE("ModelDefForSlug returns nullptr for unknown")
 TEST_CASE("ModelDefForSlug finds all models by slug")
 {
 	const char *slugs[] = {
-		"Twig43", "Twiggy", "128K",	   "512Ke", "Kanji", "Plus",
-		"SE",	  "SEFDHD", "Classic", "PB100", "II",	  "IIFDHD",
+		"128K", "512Ke", "Plus", "SE", "SEFDHD", "Classic", "PB100", "II", "IIFDHD",
 	};
 	for (const char *s : slugs)
 	{
@@ -143,23 +141,21 @@ TEST_CASE("ParseModelName accepts legacy aliases")
 	CHECK(m == MacModel::Mac128K);
 	CHECK(ParseModelName("powerbook100", m));
 	CHECK(m == MacModel::PB100);
-	CHECK(ParseModelName("kanji", m));
-	CHECK(m == MacModel::Kanji);
 }
 
 TEST_CASE("ParseModelName rejects unknown")
 {
 	MacModel m;
 	CHECK_FALSE(ParseModelName("Amiga", m));
+	CHECK_FALSE(ParseModelName("Twiggy", m)); // removed
 	CHECK_FALSE(ParseModelName("", m));
 }
 
 TEST_CASE("ModelToString round-trips")
 {
 	constexpr MacModel allModels[] = {
-		MacModel::Twig43,  MacModel::Twiggy, MacModel::Mac128K, MacModel::Mac512Ke,
-		MacModel::Kanji,   MacModel::Plus,	 MacModel::SE,		MacModel::SEFDHD,
-		MacModel::Classic, MacModel::PB100,	 MacModel::II,		MacModel::IIFDHD,
+		MacModel::Mac128K, MacModel::Mac512Ke, MacModel::Plus,	MacModel::SE,	  MacModel::SEFDHD,
+		MacModel::Classic, MacModel::PB100,	   MacModel::II,	MacModel::IIFDHD,
 	};
 	for (auto m : allModels)
 	{

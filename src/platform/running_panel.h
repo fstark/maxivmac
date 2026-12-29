@@ -37,6 +37,7 @@ public:
 private:
 	DeskWindow window_;
 	desk::Ui ui_;
+	MachineTextures textures_;
 	std::optional<MachinePanel> panel_;
 	MacFileEntry before_;
 	uint64_t lastFrame_ = 0;

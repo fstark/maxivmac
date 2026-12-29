@@ -71,8 +71,7 @@ static bool IsNamedAsCd(const fs::path &path)
 
 ImageInfo LookAtImage(const fs::path &path)
 {
-	static constexpr uint32_t kDriverDescriptor = 0x4552, kHfs = 0x4244, kMfs = 0xD2D7,
-							  kBootBlocks = 0x4C4B;
+	static constexpr uint32_t kDriverDescriptor = 0x4552, kHfs = 0x4244, kMfs = 0xD2D7;
 	static constexpr std::array<uint64_t, 3> kFloppies = {409600, 819200, 1474560};
 	ImageInfo info;
 	std::error_code ec;
@@ -92,13 +91,13 @@ ImageInfo LookAtImage(const fs::path &path)
 	const uint32_t volume = WordAt(start, 2 * kBlock);
 	const bool isVolume = volume == kHfs || volume == kMfs;
 	const bool isBlank = !start.empty() && std::ranges::all_of(start, [](uint8_t b) { return b == 0; });
-	info.canStart = isVolume && WordAt(start, 0) == kBootBlocks;
+	const bool isPartitioned = WordAt(start, 0) == kDriverDescriptor;
 	info.canWrite = CanWrite(path);
 	if (IsRawCd(start))
 		info.kind = ImageKind::RawCdrom;
-	else if (IsIso9660(in) || ((isVolume || WordAt(start, 0) == kDriverDescriptor) && IsNamedAsCd(path)))
+	else if (IsIso9660(in) || ((isVolume || isPartitioned) && IsNamedAsCd(path)))
 		info.kind = ImageKind::Cdrom;
-	else if (WordAt(start, 0) == kDriverDescriptor)
+	else if (isPartitioned)
 		info.kind = ImageKind::HardDisk;
 	else if (isVolume)
 		info.kind = ImageKind::Volume;

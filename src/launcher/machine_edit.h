@@ -11,12 +11,14 @@
 #pragma once
 
 #include "config/mac_file.h"
+#include "core/pram.h"
 #include "launcher/machine_text.h"
 #include "storage/image_kind.h"
 
 #include <cstdint>
 #include <expected>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -34,11 +36,10 @@ struct Monitor
 {
 	const char *name;
 	uint16_t width, height;
+	bool isMultipleScan = false; // every size: the Mac chooses
 };
 std::span<const Monitor> Monitors(MacModel model);
-bool HasMonitor(MacModel model);	   // a separate one, with colors
-bool CanHaveAnySize(MacModel model);   // of screen
-uint8_t DeepestScreen(MacModel model); // log2 of the bits per pixel
+bool CanHaveAnySize(MacModel model); // of screen
 
 enum class NetworkChoice
 {
@@ -50,6 +51,12 @@ enum class NetworkChoice
 };
 
 /* ── The machine that is edited ───────────────────────── */
+
+// A volume that is too large for a real floppy, although only the floppy drives take it
+constexpr bool IsFatFloppy(uint64_t size)
+{
+	return size > 1'500'000;
+}
 
 class MachineEdit
 {
@@ -73,7 +80,8 @@ public:
 	std::string setModel(MacModel model);
 	void setMemory(uint32_t kilobytes);
 	std::string setScreenSize(uint16_t width, uint16_t height);
-	void setScreenDepth(uint8_t depth);
+	void setMonitor(const Monitor &monitor); // one of Monitors()
+	bool isMonitor(const Monitor &monitor) const;
 	void setSpeed(uint8_t speed);
 	uint8_t speed() const;
 
@@ -84,19 +92,20 @@ public:
 	// It is created by save(), in the folder of the machine
 	std::string addNewFloppy(uint64_t size);
 	void removeDrive(size_t index);
-	void startFrom(size_t index); // the first one is the startup disk
-	void setDriveKeepsChanges(size_t index, bool keeps) { entry_.drives.at(index).keepChanges = keeps; }
+	void putFirst(size_t index); // the Mac tries them in order
+	std::string setDriveKeepsChanges(size_t index, bool keeps);
 
 	/* ── SCSI ── */
 	bool hasScsi() const { return HasScsi(entry_.model); }
 	bool hasDevices() const;
 	int freeId(int wanted) const; // -1 if there is none
 	std::string addScsi(int id, MacScsiDevice::Type type, const std::string &path = {});
-	std::string addNewHardDisk(int id, uint64_t size);
+	static constexpr int kLeastDiskMB = 5, kMostDiskMB = 2000;
+	std::string addNewHardDisk(int id, int megabytes);
 	std::string setDisc(int id, const std::string &path);
 	void moveScsi(int from, int to);
 	void removeScsi(int id);
-	void setScsiKeepsChanges(int id, bool keeps) { entry_.scsi.at(id)->keepChanges = keeps; }
+	std::string setScsiKeepsChanges(int id, bool keeps);
 
 	/* ── Network and folders ── */
 	NetworkChoice network() const;
@@ -107,6 +116,13 @@ public:
 	std::string addFolder(const std::string &path);
 	void removeFolder(size_t index);
 
+	/* ── Battery ── */
+	// What it keeps, if a setting was ever changed in this Mac
+	std::optional<Pram> pram() const;
+	// The Mac will start as a new one, once it is saved
+	void resetBattery(bool isReset) { isBatteryReset_ = isReset; }
+	bool isBatteryReset() const { return isBatteryReset_; }
+
 	/* ── Images ── */
 	storage::ImageInfo look(const std::string &image) const; // also of one to create
 	bool isToCreate(const std::string &image) const { return newImages_.contains(image); }
@@ -115,7 +131,6 @@ public:
 	std::string addCard(int id);
 	// What may surprise with these disks, or nothing
 	std::string scsiWarning() const;
-	std::string drivesWarning() const;
 
 	// Creates, renames and writes.  Returns the path of the machine, or the problem.
 	std::expected<std::string, std::string> save();
@@ -129,16 +144,19 @@ private:
 	};
 	MachineEdit() = default;
 	std::string portable(const std::string &path) const; // as it is written in the file
-	bool isUsed(const std::string &path) const;
+	int usesOf(const std::string &path) const;
+	std::string whyNotTwice(const std::string &path) const;
 	std::string nameNewImage(const std::string &base) const;
 	std::string createImages(const std::string &folder) const;
 	std::string whyNotInADrive(const std::string &path) const;
 	std::string whyNotADisc(const std::string &path) const;
 	std::string whyNotAtId(int id) const;
+	std::string removePram() const;
 
 	Origin origin_ = Origin::Existing;
 	MacFileEntry original_, entry_;
 	std::string originalName_;
+	bool isBatteryReset_ = false;
 	std::map<std::string, uint64_t> newImages_; // their sizes
 	mutable std::map<std::string, storage::ImageInfo> looked_;
 };

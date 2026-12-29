@@ -51,13 +51,13 @@ The weak points are elsewhere:
 | 6 | Wrong CPU results: X flag after shifts, `BFFFO`, `CMP2`/`CHK2`, `STOP` | R | S-M | [CPU-1](#42-cpu-and-fpu) to CPU-4 (done) |
 | 7 | The guest Control key is unreachable, and a right-click types "a" | C | S | UI-2 |
 | 8 | Restart resets only some devices | C | M | [DEV-1](#43-devices-and-machine) |
-| 9 | The clock always starts on 14 March 1990, and PRAM is never saved | C | S-M | DEV-2, DEV-3 |
+| 9 | ~~The clock always starts on 14 March 1990, and PRAM is never saved~~ done | C | S-M | DEV-2, DEV-3 |
 | 10 | Mac II sound uses 8-bit constants in a 16-bit stream | C | S | DEV-4 |
 | 11 | The debugger shows a PC 2 bytes too high at every stop | R | S | [DBG-1](#45-debugger-and-scripting) |
 | 12 | Startup and disk errors go only to stderr, so a Finder launch just exits | C | M | UI-3 |
 
 Most of these are small. Phases 0 and 1 of the [roadmap](#9-roadmap) cover
-eleven of the twelve; saving PRAM (part of 9) is in phase 3.
+the twelve.
 
 ---
 
@@ -226,7 +226,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 |----|---------|-----|:---:|:----:|
 | DEV-1 | **Restart is partial.** Only IWM, SCC, SCSI, the VIAs and Sony are reset (`src/core/main.cpp:58`). ASC, ADB, video, RTC and mouse keep old state. `Rig::reset()` exists but nothing calls it. | Reboot never worked on the Mac II, because the memory layout lines kept their old value; that and the keyboard are fixed. Route both reset paths through `Rig` | C | M |
 | DEV-2 | **The clock always starts on 14 March 1990** (`tick_timer.cpp:176`) and gains about 3.5 minutes a day, counting 60 ticks per second instead of 60.147. | **Done.** Host time by default, in the host's time zone; the fixed date is kept for record, verify, traces and scripts. After a pause the guest catches up at 60 times normal speed | C | S |
-| DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | One PRAM file per machine | C | S-M |
+| DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | **Done.** One PRAM file per machine: see [PRAM.md](features/PRAM.md) | C | S-M |
 | DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). Mini vMac's setup defaults to 8-bit samples, for which these constants are right; this project uses 16-bit (`-sss 4`), so sound can have worked in stock Mini vMac. | **Done**, and listened to. The wavetable needed `v << 8`: each voice is stored at a quarter of the range. The ROM fades the startup sound with a CPU loop, so it now plays at 1x whatever the speed. Left: the Mac turns the chip off up to 10 ms before the end of some alerts; the emulator fades out instead of clicking | C | S |
 | DEV-5 | **Restart ejects every disk**, so a reboot from the UI comes back with none (`main.cpp:77`). | **Done.** The disks stay in. The Finder's own Restart also ejects them, through the driver, so the hard disks go back in when the machine resets (floppies only if there is nothing else, as on a real Mac) | C | S |
 | DEV-6 | **DiskCopy 4.2 checksums go stale on quit:** shutdown skips the update (`disk_io.cpp:168`). A stale offset can also overwrite 8 bytes in the boot blocks of a raw image that was inserted but never mounted (`sony.cpp:589`). | **Done.** The checksums are corrected at every [flush](features/COW.md), also after a crash, and the driver doesn't write them any more | C | S |
@@ -240,7 +240,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-14 | **The PowerBook 100 never boots.** The ROM loops forever at `$905402`, waiting for ADB start-up to finish (the Mac SE ROM has the same code, see section 8); `pmu.cpp` has no ADB command. Past that, it would have no disk: the `.Sony` patch is skipped for this model (`rom.cpp:441`), and IWM and SCSI are stubs. *Inherited.* | Hide the model. To support it: PMU ADB commands, then a `.Sony` patch for its ROM | R | S to hide, L to support |
 | DEV-15 | **`MacII.ROM` was the ROM of the later Mac II.** Its checksum is `97221136`: the Mac II with the FDHD upgrade, the IIx, the IIcx and the SE/30. The reference setup accepts it for the II, but its first choice is `9779D2C4`, the second ROM of the 800K Mac II. | **Done.** `MacII.ROM` is now `9779D2C4`. The other one is `MacIIFDHD.ROM`, for the new `MacIIFDHD` model, and [#16](https://github.com/fstark/maxivmac/issues/16) needs it | R | S |
 | DEV-16 | SE FDHD: the ROM's own disk driver answers status calls 6 (format list) and 10 (MFM status). The replacement returns `statusErr` for both (`sony.cpp:1391`). | Answer both calls | C | S |
-| DEV-17 | Mac II, System 6 without 32-Bit QuickDraw: Monitors offers "Thousands", and choosing it garbles the screen and hangs the Mac. | Plain System 6 stops at 256 colours: direct colour came with 32-Bit QuickDraw (1989), which is built into System 7. Low priority; find out whether a real card hid these modes | C | S |
+| DEV-17 | Mac II, System 6 without 32-Bit QuickDraw: Monitors offers "Thousands", and choosing it garbles the screen and hangs the Mac. | Plain System 6 stops at 256 colours: direct colour came with 32-Bit QuickDraw (1989), which is built into System 7. **Done.** Our card now hides these modes until 32-Bit QuickDraw is there, as a real one: see [VIDEO.md](features/VIDEO.md#who-chooses-the-colours-and-the-size) | C | S |
 | DEV-18 | **The delays the ROM measures at startup were wrong above 1x:** on the Mac II from 8x (so at the default 16x), on the SE and Classic at 32x. The VIA timer stood still during the extra cycles, so the count behind `TimeDBRA` wrapped. SCSI timeouts were over 100 times too long, and the SE took 10 s to boot at 32x instead of 1 s. | **Done.** Timer 2 keeps running until the ROM turns on the 60 Hz interrupt | R | S |
 | DEV-19 | **Above 1x, a program that timed a loop could find 0** ([#90](https://github.com/fstark/maxivmac/issues/90)). The VIA timers stood still during the extra CPU time. AppleTalk 58 divides by the result, so an SE or a Mac II stopped with "divide by zero" when AppleTalk started. | **Done.** The timers run through the whole tick, slowed down by the speed | R | S |
 
@@ -255,7 +255,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | SCC | Fair | Baud rate, modem lines, status interrupts, LocalTalk |
 | ADB | Fair | Keyboard LEDs, extended keyboard |
 | ASC | Partial | Scaling, reset, stereo |
-| RTC and PRAM | Partial | Persistence, real time |
+| RTC and PRAM | Good | |
 | FPU | Good | No busy frame, see `macdocs/hardware/mc68881/README.md` |
 | PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
 | SCSI | Partial | CD audio, network card, scanner: see [SCSI.md](features/SCSI.md) |
@@ -276,7 +276,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | UI-6 | The mouse button sticks if released outside the guest image (`imgui_backend.cpp:637, 743`). | **Done.** The release is always forwarded | C | S |
 | UI-7 | `speed =` in a `.mac` file is ignored when started from the launcher: it is applied before the machine is chosen (`emulator_shell.cpp:201`). | **Done.** Applied when the machine is chosen | C | S |
 | UI-8 | `--fullscreen`, `--scale` and the "Slow" background mode do nothing. "Slow" once dropped the Mac to 1x when idle, measured in emulated time; it was removed with the wall-clock check but can come back without it. Its counters (`main.cpp:396-410, 453-458`) and `model_defs.h` fields are now unused. | Implement or remove | C | S |
-| UI-9 | **Bad options are accepted.** `--ram=3M` and `--screen=640x480` give broken setups (`config_loader.cpp`). | Make them errors, as is now done for an unknown `--model` and `--speed` | C | S |
+| UI-9 | **Bad options are accepted.** `--ram=3M` and `--screen=640x480` give broken setups (`config_loader.cpp`). | **Done for `--ram`:** any size works, and what isn't a size is an error. Make `--screen=640x480` an error too, as is now done for an unknown `--model` and `--speed` | C | S |
 | UI-10 | File dialog results are handled in SDL's callback, which may be on another thread (`imgui_backend.cpp:1045`). | Post an event to the main loop | S | S |
 | UI-11 | The audio ring buffer is shared between threads with `volatile` (`sdl_sound.cpp:51`), and holds about 184 ms before playing. | Atomic single-producer queue | C | M |
 | UI-12 | Large machine lists were cut off, and the launcher was mouse-only. | **Done.** The shelves scroll, and the arrows and Return work | C | S |
@@ -348,7 +348,7 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | Feature | Why it matters | Depends on | Size |
 |---------|----------------|------------|:----:|
 | In-app error messages (toasts) | Users can't see why something failed | | M |
-| Host clock and saved PRAM | Correct dates; settings that survive | | S-M |
+| ~~Host clock and saved PRAM~~ done | Correct dates; settings that survive | | S-M |
 | Working Mac II sound, volume and mute | Listed as missing in `ROADMAP.md` | DEV-4 | S-M |
 | Create, edit and reset machines from the launcher ([#20](https://github.com/fstark/maxivmac/issues/20), [#22](https://github.com/fstark/maxivmac/issues/22), [#23](https://github.com/fstark/maxivmac/issues/23)) | The app can't be configured without a text editor | User machine folder ([#27](https://github.com/fstark/maxivmac/issues/27)) | M-L |
 | Return to the launcher | Switching machines means restarting the app | Full reset and teardown | M |
@@ -452,8 +452,7 @@ and `HFS_TRAPS.md`.
 
 Reverse-engineered, commented source that rebuilds seven ROMs bit for bit. Five of
 our files match by MD5: `Mac128K` (its 512K version), `Mac512Ke`, `MacPlus`, `MacSE`
-and `SEFDHD`. The first half of `MacPlusKanji` is its Plus v2. It does not cover
-the Twiggies, Classic, PowerBook 100 or Mac II.
+and `SEFDHD`. It does not cover the Classic, PowerBook 100 or Mac II.
 
 - **ROM symbols for the debugger:** `maps/*.lst.txt` lists every label and offset.
 - **What the ROM expects** from the VIA, SCC, IWM, SCSI, RTC and ADB, as a basis for
@@ -551,7 +550,7 @@ platform.
 
 ### Phase 3: A complete everyday Mac
 
-- [ ] Saved PRAM and settings (DEV-3, UI-13)
+- [ ] Saved settings (UI-13). ~~PRAM (DEV-3)~~ done
 - [x] ~~User machines, then the launcher's create, edit and reset (#27, #20, #22, #23)~~ done
 - [x] ~~Return to the launcher~~ done: it stays open, and each Mac is its own process
 - [ ] Shared drive: new catalog and fork buffers, several drives, restart,

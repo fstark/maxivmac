@@ -16,6 +16,7 @@ public:
 
 	bool init();
 	uint16_t vidReset(); // returns mode value (128)
+	void macWillStart(); // hides the modes that its ROM can't draw in
 	void update();
 	void extnVideoAccess(uint32_t p);
 };

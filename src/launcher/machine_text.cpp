@@ -18,11 +18,8 @@ std::string_view ModelTitle(MacModel model)
 {
 	switch (model)
 	{
-		case MacModel::Twig43: return "Twiggy prototype, ROM 4.3";
-		case MacModel::Twiggy: return "Twiggy prototype";
 		case MacModel::Mac128K: return "Macintosh 128K";
 		case MacModel::Mac512Ke: return "Macintosh 512Ke";
-		case MacModel::Kanji: return "Macintosh Plus, Kanji";
 		case MacModel::Plus: return "Macintosh Plus";
 		case MacModel::SE: return "Macintosh SE";
 		case MacModel::SEFDHD: return "Macintosh SE FDHD";
@@ -36,7 +33,7 @@ std::string_view ModelTitle(MacModel model)
 
 uint32_t MemoryKB(const MacFileEntry &entry)
 {
-	if (entry.ramOverrideMB) return entry.ramOverrideMB * 1024;
+	if (entry.memoryKB) return entry.memoryKB;
 	const ModelDef *def = ModelDefFor(entry.model);
 	return (def->ramASize + def->ramBSize) / 1024;
 }
@@ -49,17 +46,24 @@ std::string MemoryText(uint32_t kilobytes)
 
 ScreenSize ScreenOf(const MacFileEntry &entry)
 {
-	if (entry.screenW && entry.screenH) return {entry.screenW, entry.screenH, entry.screenDepth};
-	const ModelDef *def = ModelDefFor(entry.model);
-	return {def->screen.width, def->screen.height, def->screen.depth};
+	const ScreenDef &original = ModelDefFor(entry.model)->screen;
+	const uint8_t depth = entry.screenDepth.value_or(original.depth);
+	if (entry.screenW && entry.screenH) return {entry.screenW, entry.screenH, depth};
+	return {original.width, original.height, depth};
 }
 
-std::string ScreenText(const ScreenSize &screen)
+bool HasMonitor(MacModel model)
 {
-	const std::string size = std::format("{} × {}, ", screen.width, screen.height);
-	if (screen.depth == 0) return size + "black and white";
-	if (screen.depth >= 4) return size + (screen.depth == 4 ? "thousands of colors" : "millions of colors");
-	return size + std::format("{} colors", ColorsOfDepth(screen.depth));
+	return ModelDefFor(model)->screen.depth > 0;
+}
+
+std::string ScreenText(const MacFileEntry &entry)
+{
+	const ScreenSize screen = ScreenOf(entry);
+	const std::string size =
+		entry.multipleScan && HasMonitor(entry.model) ? "Multiple Scan" : std::format("{} × {}", screen.width, screen.height);
+	/* Which colors it shows is up to the Mac: they are chosen there, in Monitors */
+	return size + (HasMonitor(entry.model) ? ", up to millions of colors" : ", black and white");
 }
 
 /* ── Capacity ─────────────────────────────────────────── */

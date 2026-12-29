@@ -12,7 +12,7 @@ host display, across all supported models.
 
 ## 2. Framebuffer sources
 
-### 2.1 Compact Macs (128K, 512K, 512Ke, Plus, Kanji)
+### 2.1 Compact Macs (128K, 512K, 512Ke, Plus)
 
 * **Location:** top of main RAM, at `ramSize - 0x5900`
 * **Format:** 1 bpp monochrome, 512×342, MSB-first
@@ -234,7 +234,7 @@ pixel size, component count/size, and device type (CLUT vs direct).
 | 8 | GetGamma | stub (returns statusErr) |
 | 9 | GetDefaultMode | ✅ returns preferred depth |
 | 10 | GetCurrentMode | ✅ mode, displayModeID, page, base |
-| 12 | GetConnection | ✅ kVGAConnect, kAllModes |
+| 12 | GetConnection | ✅ kFixedModeCRTConnect with one size, kMultiModeCRT3Connect (Multiple Scan) with several |
 | 13 | GetModeTiming | ✅ timing format + valid/safe/default flags |
 | 14 | GetModeBaseAddress | ✅ VidBaseAddr |
 | 16 | GetPreferredConfiguration | ✅ preferred mode + displayModeID |
@@ -293,7 +293,7 @@ protocol.  Two mechanisms are supported:
 
 **Resolution table:**  Six classic resolutions (512×342 through
 1152×870) plus up to two host-derived resolutions (matching the host
-display), built at init by `buildResolutionTable()`.
+display), and the one asked for if it is another, built at init by `buildResolutionTable()`.
 
 **DM2 protocol:**  The driver implements `GetNextResolution` (status
 csCode 17), `GetVideoParameters` (csCode 18), `GetModeTiming`
@@ -332,11 +332,9 @@ one.  Other widths are refused.
 **Mac II family:**  `--screen` sets the **boot resolution and depth**.
 The boot depth is capped at 8 bpp (depth 3) even if a higher depth is
 specified, because direct-colour modes require 32-Bit QuickDraw to be
-fully initialised.  The boot resolution must match one of the entries
-in the resolution table (the six classic resolutions plus any
-host-derived ones); if the requested resolution is not in the table,
-boot **falls back to 640×480** — exotic resolutions are not added to
-the table dynamically.
+fully initialised.  A size that is not in the resolution table is added to it,
+so a monitor that never existed works too.  Only one that needs more than
+6 MB in black and white falls back to 640×480.
 
 The Mac II boots into the `--screen` resolution and remains there
 until a resolution change is triggered.  Three mechanisms can change
@@ -351,11 +349,8 @@ the active resolution:
    preference → `SwitchMode` → resolution changes.
 2. **PRAM preference (partially implemented):** `vidReset()` checks
    `s_preferredDisplayModeID` and can switch resolution before the
-   desktop appears.  However, because maxivmac does not persist PRAM
-   across sessions, this value always starts at -1 (= boot
-   resolution).  If PRAM persistence were implemented, the Mac II
-   would boot directly into the saved resolution without needing the
-   DM2 disk-preference path.
+   desktop appears.  It isn't in the PRAM, and always starts at -1
+   (= boot resolution).
 3. **User action:** The user switches resolution via Monitors CP →
    Options during the current session.
 
@@ -386,6 +381,17 @@ NuBus super-slot 9:   Max 6 MB mapped (ROM at 0xF9F00000)
   0xF9E00000  VRAM bank 6         (if vidMemSize ≥ 6 MB)
   0xF9F00000  Slot declaration ROM (cannot be used for VRAM)
 ```
+
+The same banks are also at `0xF9000000`–`0xF95FFFFF`. That is where a real card has its memory: in 24-bit mode, the Mac
+turns `$9x xxxx` into `$F90x xxxx` (*Designing Cards and Drivers for the Macintosh Family*, 3rd edition, table 7-2,
+page 134), and the offset in the card's ROM, `MinorBaseOS`, counts from `$F900 0000` (page 170).
+
+| Who | Address of the screen |
+|---|---|
+| The ROM of the Mac II | `$F9900000`, always (`SFindDevBase`, at `$408040FC` in the FDHD one) |
+| MODE32, in 32-bit mode | It compares the end of the card's ROM with what is 15 MB lower. If that is the same, the card ignores the bits 20 to 23 of the address, and it is `$F9900000`. If not, as here, it is `$F9000000` |
+
+Without the second address, the Mac ran with MODE32, but the screen stayed gray.
 
 **VRAM cap:**  The video card caps VRAM at **6 MB**, matching the
 32-bit address space limit.  This is safe because depths ≥ 16 bpp
@@ -462,23 +468,52 @@ matching `GL_BGRA + UNSIGNED_INT_8_8_8_8_REV`.
 
 ## 9. Limitations
 
+### Who chooses the colours and the size
+
+Measured on a Mac II with 7.1 and 7.5.3, on 2026-12-29:
+
+| When | The colours | The size |
+|---|---|---|
+| The ROM starts | PRAM byte `$48` (VendorUse1 of slot 9), which Monitors sets. A new Mac starts at the depth of the machine, 256 at most | The machine |
+| 7.1 has loaded | The disk: the `'scrn'` resource of the System file, if the size is still the same | The machine |
+| 7.5.3 has loaded | The disk | The disk: its Display Manager switches back to the last size, whatever the machine says |
+
+So the depth of the machine only counts until the System finds its own setting on the disk.
+
+**The ROM of a Mac II can't draw in thousands or millions:** 32-Bit QuickDraw comes with the System.
+Monitors saves that mode in the PRAM all the same, and the next start stopped at a gray screen. On a
+reset, `RTCDevice::reset()` brings the mode back to 256 colours. In 7.1 and 7.5.3, the disk then restores
+the others.
+
+**The card hides the direct modes until the System can use them,** as a real one does in its declaration ROM (*Designing Cards and Drivers for the Macintosh
+Family*, 3rd edition, pages 177 to 180): PrimaryInit starts in an indexed mode, and SecondaryInit adds
+the direct ones once the System is loaded, if it finds 32-Bit QuickDraw (trap `$AB03`). Ours has no PrimaryInit:
+`VideoDevice::macWillStart()` hides the modes on each reset, by ending the list of modes in the ROM before
+them. Its SecondaryInit makes the same check, then asks the host to show them (`kCmndVideoShowDirectModes`).
+System 7 runs it. System 6 alone doesn't have it, so its Monitors ends at 256. With the extension of the same name,
+that is on the "Printing Tools" floppy of 6.0.8, it offers thousands and millions, and goes back to them after a
+restart.
+
+**The monitor decides the sizes.** With a fixed monitor (a `.mac` file without `multipleScan`), the card only
+has one, so a disk that remembers another can't leave it: 7.5.3 then starts in the size of the monitor. With
+Multiple Scan, and from the command line, the card has them all.
+
 ### L1 — Direct-colour boot requires System 7
 
 Direct-colour modes (16/32 bpp) require 32-Bit QuickDraw, available
 in System 7.0+ or System 6 with the separate 32-Bit QuickDraw INIT.
-The emulator boots at 8 bpp and lets the user switch via Monitors CP.
+The emulator boots at 8 bpp, and the System goes back to the mode saved on its disk.
 
 ### L2 — No gamma support
 
 GetGamma returns statusErr, SetGamma is a no-op stub.
 
-### L3 — PRAM not persisted
+### L3 — The resolution isn't in the PRAM
 
-PRAM is not saved across emulator sessions.  The guest's Monitors
-preference for resolution and depth survives via the System file on
-the disk image (read by Display Manager 2.0 at boot), not via PRAM.
-If PRAM persistence were implemented, the video card would boot
-directly into the saved resolution without waiting for DM2.
+The PRAM of a machine is saved, with the depth that the ROM starts in:
+see [PRAM.md](PRAM.md).  The resolution survives via the System file on
+the disk image (read by Display Manager 2.0 at boot), so the Mac
+starts in the one of the machine, then switches.
 
 ### L4 — Compact Macs are always 1 bpp
 

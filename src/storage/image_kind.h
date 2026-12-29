@@ -27,7 +27,6 @@ struct ImageInfo
 {
 	ImageKind kind = ImageKind::Unknown;
 	uint64_t size = 0;
-	bool canStart = false; // a volume with boot blocks
 	bool canWrite = true;  // the file
 };
 

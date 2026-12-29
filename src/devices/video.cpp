@@ -38,7 +38,7 @@
 #define kMaxModes 6
 
 /* Maximum number of resolutions */
-#define kMaxResolutions 8
+#define kMaxResolutions 9 /* six classic ones, two of the host, one asked for */
 
 /* NuBus slot 9 VRAM address-space cap: 6 banks × 1 MB.
    In 32-bit mode the banks span 0xF9900000–0xF9E00000;
@@ -103,6 +103,38 @@ static const uint8_t VidDrvr_contents[] = {
 	0x30, 0x1F, 0x20, 0x5F, 0x08, 0x28, 0x00, 0x09, 0x00, 0x06, 0x67, 0x02, 0x4E, 0x75, 0x20, 0x78,
 	0x08, 0xFC, 0x4E, 0xD0};
 
+/*
+	SecondaryInit: the System runs it once it is loaded, with 32-Bit QuickDraw if it has it.  Then the
+	card can show its modes with thousands and millions of colors.  System 6 doesn't run it.
+
+		MOVE.L  A0,-(SP)            the SEBlock
+		MOVE.L  #$A89F,D0           _Unimplemented
+		_GetTrapAddress ,NewTool
+		MOVE.L  A0,D1
+		MOVE.L  #$AB03,D0           32-Bit QuickDraw
+		_GetTrapAddress ,NewTool
+		CMPA.L  D1,A0
+		BEQ.S   done
+		SUBQ.W  #2,SP               call the host, as the driver does
+		MOVE.W  #7,-(SP)            kCmndVideoShowDirectModes
+		LEA     host(PC),A0
+		MOVE.L  (A0)+,-(SP)
+		MOVEA.L (A0),A0
+		MOVE.L  SP,(A0)
+		ADDQ.W  #8,SP
+	done:
+		MOVEA.L (SP)+,A0
+		MOVE.W  #1,2(A0)            seStatus: all is well
+		RTS
+	host:                           the check value, the extension, and where to call it
+*/
+static const uint8_t SecondaryInit_contents[] = {
+	0x02, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, /* sExec_2, sCPU_68020, reserved, offset to the code */
+	0x2F, 0x08, 0x20, 0x3C, 0x00, 0x00, 0xA8, 0x9F, 0xA7, 0x46, 0x22, 0x08, 0x20, 0x3C, 0x00, 0x00,
+	0xAB, 0x03, 0xA7, 0x46, 0xB1, 0xC1, 0x67, 0x12, 0x55, 0x4F, 0x3F, 0x3C, 0x00, 0x07, 0x41, 0xFA,
+	0x00, 0x14, 0x2F, 0x18, 0x20, 0x50, 0x20, 0x8F, 0x50, 0x4F, 0x20, 0x5F, 0x31, 0x7C, 0x00, 0x01,
+	0x00, 0x02, 0x4E, 0x75};
+
 static void ChecksumSlotROM()
 {
 	/* Calculate CRC */
@@ -117,6 +149,29 @@ static void ChecksumSlotROM()
 		crc = ((crc << 1) | (crc >> 31)) + *p++;
 	}
 	do_put_mem_long(p - 12, crc);
+}
+
+/* The first mode with thousands of colors, in the list of modes: where it is, or 0, and its entry.
+   While these modes are hidden, the list ends there. */
+static constexpr int kFirstDirectDepth = 4;
+static constexpr uint32_t kEndOfList = 0xFF000000;
+static size_t s_directModesROMOffset = 0;
+static uint32_t s_directModesEntry = 0;
+static bool s_areDirectModesShown = false;
+
+static void ShowDirectModes(bool isShown)
+{
+	s_areDirectModesShown = isShown;
+	if (s_directModesROMOffset == 0) return; // not enough memory for them
+	do_put_mem_long(g_vidROM + s_directModesROMOffset, isShown ? s_directModesEntry : kEndOfList);
+	do_put_mem_long(g_vidROM + g_rig->config().vidROMSize - 12, 0);
+	ChecksumSlotROM();
+	VID_LOG("thousands and millions of colors: %s", isShown ? "shown" : "hidden");
+}
+
+void VideoDevice::macWillStart()
+{
+	ShowDirectModes(false);
 }
 
 /*
@@ -210,6 +265,14 @@ static int maxDepthForResolution(uint16_t w, uint16_t h, uint32_t vidMemSize)
    If host desktop dimensions were set via Vid_SetHostDesktop(),
    append host-derived resolutions (IDs 100, 101) provided they
    differ from the classic set and fit within 15 MB VRAM. */
+static void AddResolution(uint32_t id, uint16_t width, uint16_t height)
+{
+	for (int i = 0; i < s_numResolutions; i++)
+		if (s_resolutions[i].width == width && s_resolutions[i].height == height) return;
+	if (s_numResolutions >= kMaxResolutions || VRAMForResolution(width, height, 0) > kMaxVRAM) return;
+	s_resolutions[s_numResolutions++] = {id, width, height};
+}
+
 static void buildResolutionTable()
 {
 	static const struct
@@ -293,8 +356,9 @@ bool VideoDevice::init()
 	/* Build resolution table (classic resolutions only for now) */
 	buildResolutionTable();
 
-	/* Find the boot resolution — pick the classic entry matching
-	   the configured screen size, or default to 640×480 (ID 3). */
+	/* Find the boot resolution — the entry matching the configured screen size.
+	   A monitor that never existed gets its own; 640×480 (ID 3) if it can't fit. */
+	AddResolution(102, bootWidth, bootHeight);
 	const ResolutionEntry *bootRes = nullptr;
 	int bootIndex = -1;
 	for (int i = 0; i < s_numResolutions; i++)
@@ -330,6 +394,9 @@ bool VideoDevice::init()
 		s_resolutions[bootIndex] = tmp;
 		bootRes = &s_resolutions[0];
 	}
+
+	/* A monitor with one size: the Mac can't choose another, nor go back to one it had before */
+	if (!cfg.multipleScan) s_numResolutions = 1;
 
 	s_currentWidth = bootRes->width;
 	s_currentHeight = bootRes->height;
@@ -400,6 +467,7 @@ bool VideoDevice::init()
 	auto rBoardName = w.reserve();
 	w.writeDataEntry(0x20, 0x00764D); /* BoardId: 'vM' */
 	auto rVendorInfo = w.reserve();
+	auto rSecondaryInit = w.reserve();
 	w.writeEndOfList();
 
 	w.patchOffset(rBoardType, 0x01);
@@ -410,6 +478,13 @@ bool VideoDevice::init()
 
 	w.patchOffset(rBoardName, 0x02);
 	w.writeString("maxivmac video card");
+
+	w.patchOffset(rSecondaryInit, 0x26);
+	w.writeLong(4 + sizeof(SecondaryInit_contents) + 8);
+	w.writeBytes(SecondaryInit_contents, sizeof(SecondaryInit_contents));
+	w.writeWord(kcom_callcheck);
+	w.writeWord(kExtnVideo);
+	w.writeLong(cfg.extnBlockBase);
 
 	/* --- Vendor info --- */
 	w.patchOffset(rVendorInfo, 0x24);
@@ -489,6 +564,8 @@ bool VideoDevice::init()
 			VPBlock::forMode(d, bootRes->width, bootRes->height).writeTo(w);
 		}
 		s_numVPBlocks = bootMaxDepth + 1;
+		s_directModesROMOffset = bootMaxDepth >= kFirstDirectDepth ? rModes[kFirstDirectDepth] : 0;
+		if (s_directModesROMOffset) s_directModesEntry = do_get_mem_long(g_vidROM + s_directModesROMOffset);
 	}
 
 	/* --- Pad + trailer --- */
@@ -515,7 +592,8 @@ bool VideoDevice::init()
 	w.writeByte(0x00);		 /* reserved */
 	w.writeByte(0x0F);		 /* byte lanes */
 
-	ChecksumSlotROM();
+	ShowDirectModes(false);
+	if (s_directModesROMOffset == 0) ChecksumSlotROM();
 
 	/* Initialize CLUT for the boot depth (indexed modes only) */
 	if (bootDepth > 0 && bootDepth < 4)
@@ -550,6 +628,7 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 {
 	int newDepth = modeID - 0x80;
 	if (newDepth < 0 || newDepth > 5) return tMacErr::paramErr;
+	if (newDepth >= kFirstDirectDepth && !s_areDirectModesShown) return tMacErr::paramErr;
 
 	/* Verify the current resolution fits in VRAM at this depth */
 	if (VRAMForResolution(s_currentWidth, s_currentHeight, newDepth) > g_rig->config().vidMemSize)
@@ -620,6 +699,7 @@ static constexpr int kCmndVideoSetIntEnbl = 3;
 static constexpr int kCmndVideoClearInt = 4;
 static constexpr int kCmndVideoStatus = 5;
 static constexpr int kCmndVideoControl = 6;
+static constexpr int kCmndVideoShowDirectModes = 7; // from SecondaryInit
 
 #define CNTRL_PARAM_CS_CODE 0x1A  /* control/status code [word] */
 #define CNTRL_PARAM_CS_PARAM 0x1C /* operation-defined parameters */
@@ -793,6 +873,10 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 			break;
 		case kCmndVideoClearInt:
 			g_wires.set(Wire_VBLinterrupt, 1);
+			result = tMacErr::noErr;
+			break;
+		case kCmndVideoShowDirectModes:
+			ShowDirectModes(true);
 			result = tMacErr::noErr;
 			break;
 		case kCmndVideoControl:
@@ -1148,14 +1232,15 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 				case 12: /* GetConnection */
 					dbglog_WriteNote("Video_Access kCmndVideoStatus, "
 									 "GetConnection");
-					put_vm_word(csParam + VDConnectInfo_csDisplayType, 6); /* kVGAConnect */
+					/* kFixedModeCRTConnect or kMultiModeCRT3Connect */
+					put_vm_word(csParam + VDConnectInfo_csDisplayType, s_numResolutions > 1 ? 6 : 3);
 					put_vm_byte(csParam + VDConnectInfo_csConnectTaggedType, 0);
 					put_vm_byte(csParam + VDConnectInfo_csConnectTaggedData, 0);
 					put_vm_long(csParam + VDConnectInfo_csConnectFlags,
 								0x000E); /* kAllModes | kAllFlags */
 					put_vm_long(csParam + VDConnectInfo_csDisplayComponent, 0);
 					put_vm_long(csParam + VDConnectInfo_csConnectReserved, 0);
-					VID_LOG("GetConnection → displayType=6 flags=0x000E");
+					VID_LOG("GetConnection → displayType=%d flags=0x000E", s_numResolutions > 1 ? 6 : 3);
 					result = tMacErr::noErr;
 					break;
 				case 13: /* GetModeTiming */

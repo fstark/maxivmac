@@ -59,9 +59,7 @@ TEST_CASE("image kind")
 	const Place place;
 	CHECK(LookAtImage(place.floppy).kind == ImageKind::BlankFloppy);
 	CHECK(LookAtImage(place.system).kind == ImageKind::Volume);
-	CHECK(LookAtImage(place.system).canStart);
 	CHECK(LookAtImage(place.hardDisk).kind == ImageKind::HardDisk);
-	CHECK_FALSE(LookAtImage(place.hardDisk).canStart);
 	CHECK(LookAtImage(place.blankDisk).kind == ImageKind::BlankDisk);
 	CHECK(LookAtImage(place.cd).kind == ImageKind::Cdrom);
 	CHECK(LookAtImage(place.letter).kind == ImageKind::Unknown);
@@ -84,11 +82,11 @@ TEST_CASE("machine edit: another model")
 	CHECK(ScreenOf(edit.entry()) == ScreenSize{512, 342, 0});
 	CHECK(edit.setModel(MacModel::SE).empty());
 	edit.setMemory(1024);
-	CHECK(edit.entry().ramOverrideMB == 1);
+	CHECK(edit.entry().memoryKB == 1024);
 	CHECK(edit.setModel(MacModel::II) ==
 		  "Memory is now 8 MB: this Mac can't have 1 MB. It needs a monitor: it now has a 13-inch one.");
 	/* Only what differs is in the file */
-	CHECK(edit.entry().ramOverrideMB == 0);
+	CHECK(edit.entry().memoryKB == 0);
 	CHECK(edit.entry().screenW == 0);
 }
 
@@ -98,6 +96,12 @@ TEST_CASE("machine edit: a model without SCSI")
 	CHECK(edit.network() == NetworkChoice::Card);
 	CHECK(edit.setModel(MacModel::Mac512Ke) == "Memory is now 512 KB. It has no SCSI, so its SCSI devices are gone.");
 	CHECK(edit.network() == NetworkChoice::Off);
+}
+
+TEST_CASE("machine edit: the models that are offered")
+{
+	CHECK(OfferedModels().size() == 8);
+	CHECK_FALSE(std::ranges::contains(OfferedModels(), MacModel::PB100));
 }
 
 TEST_CASE("machine edit: every choice of memory is one that a file can have")
@@ -124,6 +128,31 @@ TEST_CASE("machine edit: screen")
 	CHECK_FALSE(edit.isChanged());
 }
 
+TEST_CASE("machine edit: monitors")
+{
+	MachineEdit edit(Parsed(R"({ "model": "II" })"));
+	const std::span<const Monitor> monitors = Monitors(MacModel::II);
+	const Monitor &standard = monitors[1], &large = monitors[3], &multipleScan = monitors.back();
+	CHECK(edit.isMonitor(standard));
+	CHECK_FALSE(edit.isMonitor(multipleScan)); // it starts in the same size
+
+	edit.setMonitor(large);
+	CHECK(edit.isMonitor(large));
+	CHECK(ScreenOf(edit.entry()) == ScreenSize{832, 624, 3});
+	CHECK_FALSE(edit.entry().screenDepth); // the Mac chooses
+
+	edit.setMonitor(multipleScan);
+	CHECK(edit.isMonitor(multipleScan));
+	CHECK_FALSE(edit.isMonitor(standard));
+	CHECK(edit.setModel(MacModel::IIFDHD).empty());
+	CHECK(edit.isMonitor(multipleScan));
+	edit.setModel(MacModel::Plus);
+	CHECK_FALSE(edit.entry().multipleScan);
+
+	edit.setModel(MacModel::II);
+	CHECK(edit.isMonitor(standard));
+}
+
 TEST_CASE("machine edit: an image goes where the Mac can use it")
 {
 	const Place place;
@@ -136,14 +165,49 @@ TEST_CASE("machine edit: an image goes where the Mac can use it")
 	CHECK(edit.entry().scsi[6]->type == Type::Disk);
 	CHECK(edit.entry().scsi[5]->type == Type::Disk);
 	CHECK(edit.entry().scsi[3]->type == Type::Cdrom);
-	CHECK(edit.addImage(place.system.string()) == "\"system.hfs\" is already in this Mac.");
+	CHECK(edit.addImage(place.system.string()).starts_with("\"system.hfs\" is already in this Mac."));
 	CHECK(edit.addImage(place.letter.string()).ends_with("doesn't look like the disk of a Mac."));
 	CHECK(edit.addScsi(2, Type::Disk, place.floppy.string()).contains("no partitions"));
 	CHECK_FALSE(edit.entry().scsi[2]);
 
 	MachineEdit old(Parsed(R"({ "model": "512Ke" })"));
-	CHECK(old.addImage(place.hardDisk.string()).empty());
-	CHECK(old.entry().drives.size() == 1);
+	CHECK(old.addImage(place.hardDisk.string()).contains("This Mac has no SCSI"));
+	CHECK(old.entry().drives.empty());
+}
+
+TEST_CASE("machine edit: the same disk twice")
+{
+	const Place place;
+	MachineEdit edit(Parsed(R"({ "model": "SE" })"));
+	const std::string image = place.system.string();
+	CHECK(edit.addDrive(image).empty());
+	CHECK(edit.addDrive(image).contains("turn off"));
+	CHECK(edit.entry().drives.size() == 1);
+
+	/* Once nothing is written to it */
+	CHECK(edit.setDriveKeepsChanges(0, false).empty());
+	CHECK(edit.addDrive(image).contains("forgotten"));
+	REQUIRE(edit.entry().drives.size() == 2);
+	CHECK_FALSE(edit.entry().drives[1].keepChanges);
+	CHECK(edit.setDriveKeepsChanges(1, true).contains("twice"));
+	CHECK_FALSE(edit.entry().drives[1].keepChanges);
+	edit.removeDrive(1);
+	CHECK(edit.setDriveKeepsChanges(0, true).empty());
+	CHECK(edit.entry().drives[0].keepChanges);
+
+	/* A CD is only read */
+	CHECK(edit.addScsi(3, Type::Cdrom, place.cd.string()).empty());
+	CHECK(edit.addScsi(2, Type::Cdrom, place.cd.string()).empty());
+}
+
+TEST_CASE("machine edit: floppies and hard disks")
+{
+	const Place place;
+	MachineEdit other(Parsed(R"({ "model": "SE" })"));
+	CHECK(other.addDrive(place.hardDisk.string()).contains("Add it to a SCSI ID"));
+	CHECK(other.addScsi(1, Type::Disk, place.system.string()).contains("floppy drive"));
+	CHECK(other.entry().drives.empty());
+	CHECK_FALSE(other.hasDevices());
 }
 
 TEST_CASE("machine edit: warnings")
@@ -151,15 +215,10 @@ TEST_CASE("machine edit: warnings")
 	const Place place;
 	MachineEdit edit(Parsed(R"({ "model": "Plus" })"));
 	(void)edit.addImage(place.floppy.string());
-	CHECK(edit.drivesWarning().empty());
 	(void)edit.addImage(place.hardDisk.string());
-	CHECK(edit.drivesWarning().contains("eject"));
 	CHECK(edit.scsiWarning().empty());
 	(void)edit.addImage(place.cd.string());
 	CHECK(edit.scsiWarning().contains("highest ID"));
-	(void)edit.addImage(place.system.string());
-	edit.startFrom(1);
-	CHECK(edit.drivesWarning().empty());
 }
 
 TEST_CASE("machine edit: drives and IDs")
@@ -167,7 +226,7 @@ TEST_CASE("machine edit: drives and IDs")
 	const Place place;
 	MachineEdit edit(Parsed(R"({ "model": "II", "drives": [ { "image": "a" }, { "image": "b" }, { "image": "c" } ],
 		"scsi": { "6": { "type": "disk", "image": "d" } } })"));
-	edit.startFrom(2);
+	edit.putFirst(2);
 	CHECK(edit.entry().drives[0].image == "c");
 	CHECK(edit.entry().drives[1].image == "a");
 	edit.removeDrive(1);
@@ -178,7 +237,7 @@ TEST_CASE("machine edit: drives and IDs")
 	CHECK(edit.freeId(0) == 6);
 	while (edit.entry().drives.size() < MachineEdit::kMostDrives)
 		CHECK(edit.addNewFloppy(819200).empty());
-	CHECK(edit.addImage(place.floppy.string()).starts_with("The six drives"));
+	CHECK(edit.addImage(place.floppy.string()).starts_with("The six floppy drives"));
 }
 
 TEST_CASE("machine edit: network")
@@ -254,9 +313,12 @@ TEST_CASE("machine edit: a new machine only exists once it is saved")
 	CHECK(edit.name == "My Mac");
 	edit.name = "Letters";
 	CHECK(edit.addNewFloppy(819200).empty());
-	CHECK(edit.addNewHardDisk(6, 20 << 20).empty());
-	CHECK(edit.addNewHardDisk(5, 20 << 20).empty());
+	CHECK(edit.addNewHardDisk(6, 20).empty());
+	CHECK(edit.addNewHardDisk(5, 20).empty());
 	edit.removeScsi(5);
+	CHECK_FALSE(edit.addNewHardDisk(5, 0).empty());
+	CHECK_FALSE(edit.addNewHardDisk(5, 2001).empty());
+	CHECK_FALSE(edit.entry().scsi[5]);
 	CHECK_FALSE(fs::exists(MachinesDir()));
 
 	const auto path = edit.save();

@@ -35,6 +35,12 @@ void RevealFile(const std::string &path)
 	ShellExecuteW(nullptr, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
 }
 
+void OpenFolder(const std::string &path)
+{
+	const std::wstring folder = std::filesystem::absolute(path).wstring();
+	ShellExecuteW(nullptr, L"explore", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 void OpenInTextEditor(const std::string &path)
 {
 	const std::wstring arguments = L"\"" + std::filesystem::absolute(path).wstring() + L"\"";
@@ -109,6 +115,11 @@ static void Open(const fs::path &path)
 void RevealFile(const std::string &path)
 {
 	Open(fs::path(path).parent_path());
+}
+
+void OpenFolder(const std::string &path)
+{
+	Open(path);
 }
 
 void OpenInTextEditor(const std::string &path)

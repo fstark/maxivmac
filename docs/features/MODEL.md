@@ -57,6 +57,7 @@ My Mac II.mac/
 ├── machine.json     what the machine is
 ├── icon.png         its picture in the Launcher, if you chose one
 ├── state.json       what maxivmac noted: the System version it saw last
+├── pram-II.bin      the settings that its battery keeps, once one has changed: see PRAM.md
 └── disks/           the disks that belong to it
 ```
 
@@ -84,7 +85,7 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
   "description": "Color Macintosh with networking.",
   "model": "II",
   "memory": "8M",
-  "screen": { "width": 640, "height": 480, "colors": 256 },
+  "screen": { "width": 832, "height": 624 },
   "drives": [
     { "image": "@disks/macii-7.hfs" },
     { "image": "/Users/me/Disks/Games.hfs", "keepChanges": false }
@@ -109,9 +110,9 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 | `description` | Longer text, for the user |
 | `notes` | Never used by maxivmac. JSON has no comments, so they go here |
 | `model` | Identifier of a `MacModel` (`Plus`, `II`, `SE`, etc.) |
-| `memory` | Such as `"4M"`. Whole megabytes only, so a 2.5 MB Plus is not possible yet. Default: from the Model |
-| `screen` | `width`, `height` and `colors`, all three: 2, 4, 16, 256, 32768 or 16777216 colors. Default: from the Model. A Mac II can't have more colors than its video card. From the 128K to the Classic, the width must be a multiple of 16 |
-| `drives` | The disks, each with its `image`. The first is the startup disk. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true` |
+| `memory` | Such as `"4M"`, `"2.5M"` or `"512K"`. Default: from the Model. Any size from `"128K"` will do, even one that no Mac had. The Mac may only see a part of it: a Plus with 8 MB uses 4. The panel only offers those that existed |
+| `screen` | `width` and `height`, even of a monitor that never existed, such as 1600 × 1200 on a Mac II. Default: from the Model. From the 128K to the Classic, the width must be a multiple of 16. On a Mac II, the Mac can only use that size, unless `multipleScan` is `true`: it then chooses among all those of the card, and the width and height, now optional, are the ones it starts in. `colors` is rarely useful: it is the number of colors a Mac II starts in, 256 by default and at most, until its System finds its own setting on the disk. See [VIDEO.md](VIDEO.md#who-chooses-the-colours-and-the-size) |
+| `drives` | The disks, each with its `image`. The Mac tries them in order. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true`. The same image can be there twice only if both have `false` |
 | `scsi` | The devices, by ID, `"0"` to `"6"`. The `type` is `disk`, with an `image` and `keepChanges`, `cdrom`, with an `image` or none for an empty drive, or `daynaport`, an Ethernet card. See [SCSI.md](SCSI.md) |
 | `network` | `ethernet`: `true` for the network of maxivmac's own driver. `forwardedPorts`: each `host` port, such as `8080`, leads to a `guest` address and port. `"0.0.0.0:8080"` opens it to the whole network. `"protocol": "udp"` is possible. See [ETHERNET.md](ETHERNET.md) |
 | `sharedFolders` | Folders of the host, mounted as shared drives |
@@ -124,7 +125,7 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 current directory for a plain file. On Windows, write them with `/`, or double each `\`.
 
 **Unknown fields** are ignored, with a warning. A wrong value is an error that names the field, such as
-`screen.colors`.
+`screen.width`.
 
 **When maxivmac writes the file,** it only changes what you changed: the order, the notes and the unknown fields stay.
 
@@ -184,12 +185,15 @@ A `.mac` file with zero disks is valid — the Mac boots to the
 
 ### Models
 
-All 12 `MacModel` values have Model definitions:
-Twig43, Twiggy, Mac128K, Mac512Ke, Kanji, Plus, SE, SEFDHD,
+All 9 `MacModel` values have Model definitions:
+Mac128K, Mac512Ke, Plus, SE, SEFDHD,
 Classic, PB100, II, IIFDHD.
 
 The II FDHD is the II after Apple's SuperDrive upgrade. Only its ROM differs
 here: `MacIIFDHD.ROM` (`97221136`), where the II has `MacII.ROM` (`9779D2C4`).
+
+The Twiggy prototypes and the Japanese Plus were removed. They weren't tested, and a Japanese Mac needs more than its
+ROM, starting with its keyboard.
 
 The IIx was removed: its ROM file was a copy of `MacII.ROM` (now `MacIIFDHD.ROM`) and it
 ran on the 68020 core, so it was a Mac II under another name. A real

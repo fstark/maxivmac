@@ -23,11 +23,8 @@ Conventions:
 
 | `MacModel` | `.mac` slug | Default case | Other plausible cases (`case`) |
 |---|---|---|---|
-| `Twig43` | Twig43 | Twiggy prototype (drawn as 128K) | — |
-| `Twiggy` | Twiggy | Twiggy prototype (drawn as 128K) | — |
 | `Mac128K` | Mac128K | Macintosh 128K | 512K |
 | `Mac512Ke` | Mac512Ke | Macintosh 512Ke | 512K, 128K |
-| `Kanji` | MacPlusKanji | Macintosh Plus | Plus (platinum) |
 | `Plus` | Plus | Macintosh Plus (beige) | Plus (platinum), 512Ke |
 | `SE` | SE | Macintosh SE (dual floppy) | SE (floppy + HD) |
 | `SEFDHD` | SEFDHD | Macintosh SE FDHD | SE |
@@ -35,9 +32,6 @@ Conventions:
 | `PB100` | PB100 | PowerBook 100 | — |
 | `II` | II | Macintosh II | — |
 | `IIFDHD` | II | Macintosh II, with the FDHD upgrade | — |
-
-`Twig43` is the emulator's name for the Twiggy prototype's "4.3T" ROM. It
-is not a separate machine.
 
 There used to be an `IIx` model. It was removed because it was a Mac II
 under another name: its ROM file was byte-for-byte our Mac II ROM, and it
@@ -62,8 +56,6 @@ pixel count and the dpi, not measured.
 | Macintosh 512K | **M0001W** | 1984-09 | same as 128K | same | 7.5 kg | Beige | 1 × 400K |
 | Macintosh 512Ke | **M0001E** (M0001D/ED: "Macintosh ED" for education) | 1986-04 | same as 128K | same | 7.5 kg | Beige | 1 × 800K |
 | Macintosh Plus | **M0001A** | 1986-01 | same as 128K | same | 7.5 kg | Beige, platinum from 1987-01 | 1 × 800K |
-| Macintosh Plus, Kanji ROM | **M0001A**, same as Plus (order M2503); Japanese back-cover ID J030-1246-B *(unverified)* | 1986 | same as Plus | same | — | as Plus | as Plus |
-| Twiggy prototype | M0001 label on a surviving unit; not a product | 1983 | presumably 128K *(unverified)* | — | — | Beige *(unverified)* | 1 × 5.25" Twiggy slot |
 | Macintosh SE | **M5010** | 1987-03 | 13.6 × 9.69 × 10.9 | 34.5 × 24.6 × 27.7 | 7.7 kg | Platinum | 2 bays, one above the other; on floppy + HD units the upper slot is plugged and has a drive LED |
 | Macintosh SE FDHD | **M5011** | 1989-08 | same as SE | same | 7.7 kg | Platinum | 1 × 1.44 MB (+ HD in the other bay) |
 | Macintosh Classic | **M0420** (also M1420; which is more common is unverified) | 1990-10 | 13.2 × 9.7 × 11.2 | 33.5 × 24.6 × 28.4 | 7.3 kg | Platinum *(unverified)* | 1 × 1.44 MB |
@@ -169,6 +161,3 @@ The picture is centred in the glass. A compact Mac's 512×342 picture is
 - [Apple-History: SE](https://apple-history.com/se)
 - [Low End Mac: Mac II](https://lowendmac.com/1987/mac-ii/)
 - [Landsnail: Mac II design](https://landsnail.com/apple/local/design/mac2.html)
-- Kanji ROM: [Journal du Lapin](https://journaldulapin.com/2025/05/17/the-lost-japanese-rom-of-the-macintosh-plus-which-isnt-lost-anymore),
-  [Hackaday](https://hackaday.com/2025/05/17/the-lost-256-kb-japanese-rom-for-the-macintosh-plus-has-been-found)
-- Twiggy prototype: [MacRumors](https://www.macrumors.com/2024/10/03/rare-apple-macintosh-prototype-from-1983/)

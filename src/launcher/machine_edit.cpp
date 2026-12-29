@@ -3,11 +3,14 @@
 */
 
 #include "launcher/machine_edit.h"
+#include "launcher/machine_lock.h"
 #include "config/mac_file_write.h"
 #include "config/machine_folder.h"
+#include "config/pram_file.h"
 #include "core/config_loader.h"
 #include "core/emulator_config.h"
 #include "core/model_defs.h"
+#include "launcher/tips.h"
 
 #include <algorithm>
 #include <array>
@@ -24,8 +27,7 @@ using storage::ImageKind;
 std::span<const MacModel> OfferedModels()
 {
 	using enum MacModel;
-	static constexpr std::array kModels = {Mac128K, Mac512Ke, Plus, SE, SEFDHD, Classic,
-										   II, IIFDHD, Kanji, Twiggy, Twig43};
+	static constexpr std::array kModels = {Mac128K, Mac512Ke, Plus, SE, SEFDHD, Classic, II, IIFDHD};
 	return kModels;
 }
 
@@ -41,11 +43,10 @@ std::vector<uint32_t> MemoryChoices(MacModel model)
 	switch (model)
 	{
 		case MacModel::Mac512Ke: return {512, 1 * kMB, 2 * kMB, 4 * kMB};
-		case MacModel::Kanji:
 		case MacModel::Plus:
 		case MacModel::SE:
 		case MacModel::SEFDHD:
-		case MacModel::Classic: return {1 * kMB, 2 * kMB, 4 * kMB};
+		case MacModel::Classic: return {1 * kMB, 2 * kMB, 2 * kMB + 512, 4 * kMB};
 		/* Two equal banks, each of 1, 4, 16 or 64 MB.  The first ROM of the II stops at 4. */
 		case MacModel::II: return {2 * kMB, 8 * kMB};
 		case MacModel::IIFDHD: return {2 * kMB, 8 * kMB, 32 * kMB, 128 * kMB};
@@ -58,29 +59,21 @@ std::vector<uint32_t> MemoryChoices(MacModel model)
 	}
 }
 
-bool HasMonitor(MacModel model)
-{
-	return model == MacModel::II || model == MacModel::IIFDHD;
-}
-
 bool CanHaveAnySize(MacModel model)
 {
 	return model >= MacModel::Mac512Ke && model <= MacModel::Classic;
 }
 
-uint8_t DeepestScreen(MacModel model)
-{
-	return HasMonitor(model) ? 3 : 0;
-}
-
 std::span<const Monitor> Monitors(MacModel model)
 {
-	/* The sizes of our video card: with another one, the Mac would start in 640 × 480 */
-	static constexpr std::array<Monitor, 5> kColor = {{{"12-inch", 512, 384},
+	/* Those that existed.  A file can ask for any other size. */
+	static constexpr std::array<Monitor, 7> kColor = {{{"12-inch", 512, 384},
 													   {"13-inch", 640, 480},
+													   {"15-inch Portrait", 640, 870},
 													   {"16-inch", 832, 624},
 													   {"19-inch", 1024, 768},
-													   {"21-inch", 1152, 870}}};
+													   {"21-inch", 1152, 870},
+													   {"Multiple Scan", 640, 480, true}}};
 	static constexpr std::array<Monitor, 3> kCompact = {
 		{{"Built in", 512, 342}, {"Larger", 640, 480}, {"Fits a MacBook Pro", 736, 474}}};
 	static constexpr std::array<Monitor, 1> kPowerBook = {{{"Built in", 640, 400}}};
@@ -116,7 +109,7 @@ MachineEdit MachineEdit::empty()
 
 bool MachineEdit::isChanged() const
 {
-	return name != originalName_ ||
+	return name != originalName_ || isBatteryReset_ ||
 		   MacFileText(original_.rawContent, entry_) != MacFileText(original_.rawContent, original_);
 }
 
@@ -138,9 +131,9 @@ static std::string FitMemory(MacFileEntry &entry)
 {
 	const std::vector<uint32_t> choices = MemoryChoices(entry.model);
 	const uint32_t wanted = MemoryKB(entry);
-	if (entry.ramOverrideMB == 0 || std::ranges::contains(choices, wanted)) return {};
+	if (entry.memoryKB == 0 || std::ranges::contains(choices, wanted)) return {};
 	const bool isTooMuch = wanted > choices.back();
-	entry.ramOverrideMB = isTooMuch && choices.back() >= 1024 ? choices.back() / 1024 : 0;
+	entry.memoryKB = isTooMuch ? choices.back() : 0;
 	const std::string now = "Memory is now " + MemoryText(MemoryKB(entry));
 	return now + (isTooMuch ? ", the most this Mac can have." : ": this Mac can't have " + MemoryText(wanted) + ".");
 }
@@ -154,11 +147,16 @@ std::string MachineEdit::setModel(MacModel model)
 	entry_.model = model;
 	entry_.caseId.reset(); // it was one for the other model
 	std::string note = FitMemory(entry_);
-	if (note.empty() && entry_.ramOverrideMB == 0 && MemoryKB(entry_) != memoryBefore)
+	if (note.empty() && entry_.memoryKB == 0 && MemoryKB(entry_) != memoryBefore)
 		note = "Memory is now " + MemoryText(MemoryKB(entry_)) + ".";
 
 	const bool isSameKind = HasMonitor(before) == HasMonitor(model) && CanHaveAnySize(before) == CanHaveAnySize(model);
-	if (!isSameKind) entry_.screenW = entry_.screenH = entry_.screenDepth = 0;
+	if (!isSameKind)
+	{
+		entry_.screenW = entry_.screenH = 0;
+		entry_.screenDepth.reset();
+		entry_.multipleScan = false;
+	}
 	if (HasMonitor(before) && !HasMonitor(model))
 		note = WithSpace(note) + "It has its own screen, so the monitor is gone.";
 	else if (!HasMonitor(before) && HasMonitor(model))
@@ -171,6 +169,8 @@ std::string MachineEdit::setModel(MacModel model)
 		entry_.scsi = {};
 		note = WithSpace(note) + "It has no SCSI, so its SCSI devices are gone.";
 	}
+	if (origin_ == Origin::Existing && ReadPram(PramPathFor(entry_.filePath, before)) && !pram())
+		note = WithSpace(note) + "Its battery starts with the settings of a new Mac.";
 	return note;
 }
 
@@ -178,17 +178,29 @@ void MachineEdit::setMemory(uint32_t kilobytes)
 {
 	MacFileEntry standard;
 	standard.model = entry_.model;
-	entry_.ramOverrideMB = kilobytes == MemoryKB(standard) ? 0 : kilobytes / 1024;
+	entry_.memoryKB = kilobytes == MemoryKB(standard) ? 0 : kilobytes;
 }
 
-static void SetScreen(MacFileEntry &entry, ScreenSize screen)
+/* The original size isn't written in the file, unless something else is */
+static void SetSize(MacFileEntry &entry, uint16_t width, uint16_t height)
 {
-	MacFileEntry standard;
-	standard.model = entry.model;
-	if (screen == ScreenOf(standard)) screen = {0, 0, 0};
-	entry.screenW = screen.width;
-	entry.screenH = screen.height;
-	entry.screenDepth = screen.depth;
+	const ScreenDef &original = ModelDefFor(entry.model)->screen;
+	const bool isOriginal = width == original.width && height == original.height && !entry.screenDepth;
+	entry.screenW = isOriginal ? 0 : width;
+	entry.screenH = isOriginal ? 0 : height;
+}
+
+void MachineEdit::setMonitor(const Monitor &monitor)
+{
+	entry_.multipleScan = monitor.isMultipleScan;
+	SetSize(entry_, monitor.width, monitor.height);
+}
+
+bool MachineEdit::isMonitor(const Monitor &monitor) const
+{
+	if (monitor.isMultipleScan || entry_.multipleScan) return monitor.isMultipleScan == entry_.multipleScan;
+	const ScreenSize screen = ScreenOf(entry_);
+	return monitor.width == screen.width && monitor.height == screen.height;
 }
 
 std::string MachineEdit::setScreenSize(uint16_t width, uint16_t height)
@@ -202,15 +214,8 @@ std::string MachineEdit::setScreenSize(uint16_t width, uint16_t height)
 		return "The width must be a multiple of 16, such as " + std::to_string(below) + " or " +
 			   std::to_string(below + 16) + ".";
 	}
-	SetScreen(entry_, {width, height, ScreenOf(entry_).depth});
+	SetSize(entry_, width, height);
 	return {};
-}
-
-void MachineEdit::setScreenDepth(uint8_t depth)
-{
-	ScreenSize screen = ScreenOf(entry_);
-	screen.depth = depth;
-	SetScreen(entry_, screen);
 }
 
 uint8_t MachineEdit::speed() const
@@ -234,7 +239,7 @@ std::string MachineEdit::fullPath(const std::string &image) const
 storage::ImageInfo MachineEdit::look(const std::string &image) const
 {
 	if (const auto it = newImages_.find(image); it != newImages_.end())
-		return {ImageKind::BlankDisk, it->second, false};
+		return {ImageKind::BlankDisk, it->second};
 	const std::string path = fullPath(image);
 	const auto known = looked_.find(path);
 	if (known != looked_.end()) return known->second;
@@ -252,13 +257,14 @@ std::string MachineEdit::portable(const std::string &path) const
 	return isInside ? inFolder.generic_string() : full.string();
 }
 
-bool MachineEdit::isUsed(const std::string &path) const
+int MachineEdit::usesOf(const std::string &path) const
 {
 	std::error_code ec;
 	const auto isIt = [&](const std::string &image)
 	{ return !image.empty() && !isToCreate(image) && fs::equivalent(fullPath(image), path, ec); };
-	return std::ranges::any_of(entry_.drives, isIt, &MacDrive::image) ||
-		   std::ranges::any_of(entry_.scsi, [&](const auto &device) { return device && isIt(device->image); });
+	return static_cast<int>(
+		std::ranges::count_if(entry_.drives, isIt, &MacDrive::image) +
+		std::ranges::count_if(entry_.scsi, [&](const auto &device) { return device && isIt(device->image); }));
 }
 
 static std::string Quoted(const std::string &path)
@@ -266,17 +272,52 @@ static std::string Quoted(const std::string &path)
 	return '"' + ImageName(path) + '"';
 }
 
+/* One that is written to can't be there again: the other one would change under the Mac */
+std::string MachineEdit::whyNotTwice(const std::string &path) const
+{
+	std::error_code ec;
+	const auto keeps = [&](const auto &disk)
+	{ return disk.keepChanges && !isToCreate(disk.image) && fs::equivalent(fullPath(disk.image), path, ec); };
+	const bool isKept =
+		std::ranges::any_of(entry_.drives, keeps) ||
+		std::ranges::any_of(entry_.scsi, [&](const auto &device)
+							{ return device && device->type == MacScsiDevice::Type::Disk && keeps(*device); });
+	if (!isKept) return {};
+	return Quoted(path) + " is already in this Mac. To have it twice, turn off “Keep what the Mac writes” for it first.";
+}
+
+static std::string TwiceNote(const std::string &path)
+{
+	return Quoted(path) + " is in this Mac twice, so what the Mac writes to it is forgotten when you close it.";
+}
+
+std::string MachineEdit::setDriveKeepsChanges(size_t index, bool keeps)
+{
+	MacDrive &drive = entry_.drives.at(index);
+	if (keeps && usesOf(fullPath(drive.image)) > 1) return TwiceNote(drive.image);
+	drive.keepChanges = keeps;
+	return {};
+}
+
+std::string MachineEdit::setScsiKeepsChanges(int id, bool keeps)
+{
+	MacScsiDevice &device = *entry_.scsi.at(id);
+	if (keeps && usesOf(fullPath(device.image)) > 1) return TwiceNote(device.image);
+	device.keepChanges = keeps;
+	return {};
+}
+
 std::string MachineEdit::whyNotInADrive(const std::string &path) const
 {
-	if (isUsed(path)) return Quoted(path) + " is already in this Mac.";
-	if (entry_.drives.size() >= kMostDrives) return "The six drives of this Mac have a disk.";
+	if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
+	if (entry_.drives.size() >= kMostDrives) return "The six floppy drives of this Mac are full.";
 	if (look(path).size == 0) return Quoted(path) + " is empty, or can't be read.";
 	return {};
 }
 
 std::string MachineEdit::whyNotADisc(const std::string &path) const
 {
-	if (isUsed(path)) return Quoted(path) + " is already in this Mac.";
+	if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
 	const storage::ImageInfo disc = look(path);
 	if (disc.size == 0) return Quoted(path) + " is empty, or can't be read.";
 	if (disc.kind != ImageKind::RawCdrom) return {};
@@ -287,10 +328,14 @@ std::string MachineEdit::whyNotADisc(const std::string &path) const
 std::string MachineEdit::addDrive(const std::string &path)
 {
 	if (std::string problem = whyNotInADrive(path); !problem.empty()) return problem;
-	entry_.drives.push_back({portable(path), true});
+	if (look(path).kind == ImageKind::HardDisk)
+		return Quoted(path) + " is a hard disk, with partitions, so a floppy drive can't read it. " +
+			   (hasScsi() ? "Add it to a SCSI ID." : "This Mac has no SCSI.");
+	const bool isTwice = usesOf(path) > 0;
+	entry_.drives.push_back({portable(path), !isTwice});
 	if (look(path).kind == ImageKind::Unknown)
 		return Quoted(path) + " doesn't look like the disk of a Mac.";
-	return {};
+	return isTwice ? TwiceNote(path) : "";
 }
 
 std::string MachineEdit::addImage(const std::string &path)
@@ -316,7 +361,7 @@ void MachineEdit::removeDrive(size_t index)
 	entry_.drives.erase(entry_.drives.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
-void MachineEdit::startFrom(size_t index)
+void MachineEdit::putFirst(size_t index)
 {
 	const auto first = entry_.drives.begin();
 	std::rotate(first, first + static_cast<std::ptrdiff_t>(index), first + static_cast<std::ptrdiff_t>(index) + 1);
@@ -335,7 +380,7 @@ std::string MachineEdit::nameNewImage(const std::string &base) const
 
 std::string MachineEdit::addNewFloppy(uint64_t size)
 {
-	if (entry_.drives.size() >= kMostDrives) return "The six drives of this Mac have a disk.";
+	if (entry_.drives.size() >= kMostDrives) return "The six floppy drives of this Mac are full.";
 	const std::string image = nameNewImage("Floppy");
 	newImages_[image] = size;
 	entry_.drives.push_back({image, true});
@@ -386,29 +431,33 @@ std::string MachineEdit::whyNotAtId(int id) const
 std::string MachineEdit::addScsi(int id, MacScsiDevice::Type type, const std::string &path)
 {
 	if (std::string problem = whyNotAtId(id); !problem.empty()) return problem;
-	if (!path.empty() && isUsed(path)) return Quoted(path) + " is already in this Mac.";
+	if (!path.empty())
+		if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
 	if (type == MacScsiDevice::Type::Cdrom && !path.empty())
 		if (std::string problem = whyNotADisc(path); !problem.empty()) return problem;
 	if (type == MacScsiDevice::Type::Disk)
 	{
 		const ImageKind kind = look(path).kind;
 		if (kind == ImageKind::Volume || kind == ImageKind::BlankFloppy)
-			return Quoted(path) + " has no partitions and no driver, so it can't be a SCSI disk. It goes in a drive.";
+			return Quoted(path) + " has no partitions and no driver, so it can't be a hard disk. It goes in a floppy drive.";
 		if (kind != ImageKind::HardDisk && kind != ImageKind::BlankDisk)
 			return Quoted(path) + " doesn't look like the hard disk of a Mac.";
 	}
 	/* A Mac can't start with a hard disk that is locked, unless it forgets the changes */
 	const bool isLocked = type == MacScsiDevice::Type::Disk && !look(path).canWrite;
-	entry_.scsi[id] = MacScsiDevice{type, path.empty() ? "" : portable(path), !isLocked};
-	if (!isLocked) return {};
+	const bool isTwice = type == MacScsiDevice::Type::Disk && usesOf(path) > 0;
+	entry_.scsi[id] = MacScsiDevice{type, path.empty() ? "" : portable(path), !isLocked && !isTwice};
+	if (!isLocked) return isTwice ? TwiceNote(path) : "";
 	return Quoted(path) + " is read-only, so what the Mac writes to it is forgotten when you close it.";
 }
 
-std::string MachineEdit::addNewHardDisk(int id, uint64_t size)
+std::string MachineEdit::addNewHardDisk(int id, int megabytes)
 {
+	if (megabytes < kLeastDiskMB || megabytes > kMostDiskMB)
+		return "A disk has from " + std::to_string(kLeastDiskMB) + " to " + std::to_string(kMostDiskMB) + " MB.";
 	if (std::string problem = whyNotAtId(id); !problem.empty()) return problem;
 	const std::string image = nameNewImage("Hard disk");
-	newImages_[image] = size;
+	newImages_[image] = static_cast<uint64_t>(megabytes) << 20;
 	entry_.scsi[id] = MacScsiDevice{MacScsiDevice::Type::Disk, image, true};
 	return {};
 }
@@ -437,21 +486,10 @@ void MachineEdit::removeScsi(int id)
 /* The two in docs/features/SCSI.md */
 std::string MachineEdit::scsiWarning() const
 {
-	const auto hasDriver = [](const auto &device) { return device && !device->image.empty(); };
-	const bool isPlus = entry_.model == MacModel::Plus || entry_.model == MacModel::Kanji;
-	if (isPlus && std::ranges::count_if(entry_.scsi, hasDriver) > 1)
+	if (entry_.model == MacModel::Plus && HasSeveralScsiDisks(entry_))
 		return "Give the highest ID to a disk with Apple's driver. With another one there, a Plus can crash when "
 			   "it starts.";
 	return {};
-}
-
-std::string MachineEdit::drivesWarning() const
-{
-	const bool hasHardDisk = std::ranges::any_of(
-		entry_.scsi, [](const auto &device) { return device && device->type == MacScsiDevice::Type::Disk; });
-	if (!hasHardDisk || entry_.drives.empty() || look(entry_.drives.front().image).canStart) return {};
-	return "This Mac can't start from its first disk, so it will eject it, and start from SCSI. Insert it again "
-		   "once the Mac is on.";
 }
 
 /* ── Network and folders ──────────────────────────────── */
@@ -555,6 +593,25 @@ void MachineEdit::removeFolder(size_t index)
 
 /* ── Save ─────────────────────────────────────────────── */
 
+/* ── Battery ──────────────────────────────────────────── */
+
+std::optional<Pram> MachineEdit::pram() const
+{
+	if (origin_ != Origin::Existing) return std::nullopt;
+	return ReadPram(PramPathFor(entry_.filePath, entry_.model));
+}
+
+/* While it is on, the Mac would write it again */
+std::string MachineEdit::removePram() const
+{
+	const fs::path path = PramPathFor(entry_.filePath, entry_.model);
+	if (path.empty()) return {};
+	if (RunningMac(entry_.filePath)) return "The battery can't be reset while the Mac is on.";
+	std::error_code ec;
+	fs::remove(path, ec);
+	return ec ? "The battery can't be reset: " + ec.message() + "." : std::string{};
+}
+
 std::expected<std::string, std::string> MachineEdit::save()
 {
 	std::expected<std::string, std::string> path = entry_.filePath;
@@ -576,8 +633,10 @@ std::expected<std::string, std::string> MachineEdit::save()
 	if (fs::is_directory(*path, ec)) entry_.folder = *path;
 	entry_.name = originalName_ = name;
 	std::string problem = entry_.folder.empty() ? "" : createImages(entry_.folder);
+	if (problem.empty() && isBatteryReset_) problem = removePram();
 	if (problem.empty()) problem = WriteMacFile(original_, entry_);
 	if (!problem.empty()) return std::unexpected(problem);
 	newImages_.clear();
+	isBatteryReset_ = false;
 	return path;
 }
