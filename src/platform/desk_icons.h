@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "platform/desk_ui.h"
+
 #include <imgui.h>
 
 namespace desk
@@ -15,4 +17,10 @@ void DrawNetworkIcon(ImDrawList *draw, float x, float y, bool isOn);
 void DrawFolderIcon(ImDrawList *draw, float x, float y, bool isUsed);
 // "part" is where the needle is, from 0 to 1
 void DrawSpeedIcon(ImDrawList *draw, float x, float y, float part);
+void DrawFloppyIcon(ImDrawList *draw, float x, float y);
+void DrawHardDiskIcon(ImDrawList *draw, float x, float y);
+
+/* If what the Mac writes to a disk is still there the next time */
+inline constexpr float kBadgeWidth = 66, kBadgeHeight = 17;
+void DrawKeepBadge(Ui &ui, float x, float y, bool keepsChanges, bool isOver = false);
 } // namespace desk

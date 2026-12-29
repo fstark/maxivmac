@@ -4,6 +4,7 @@
 
 #include "platform/launcher_view.h"
 #include "launcher/machine_text.h"
+#include "platform/desk_icons.h"
 #include "platform/host_shell.h"
 
 #include <algorithm>
@@ -230,15 +231,18 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 	const float lowest = kHeight - (machine.isTemplate ? 90 : 50);
 	const float line = ui.lineHeight(Font::Body) + 1;
 	bool isCut = false;
-	const auto row = [&](std::string_view title, const std::string &value, const std::string &capacity)
+	const auto row = [&](std::string_view title, const std::string &value, const std::string &capacity, bool forgets = false)
 	{
 		/* What doesn't fit is in the panel */
 		if (isCut) return;
 		isCut = y + 2 * line > lowest;
 		ui.text(x, y, title, Font::Body, kQuiet);
-		const float capacityWidth = capacity.empty() || isCut ? 0 : ui.widthOf(capacity, Font::Body) + 8;
+		const float textWidth = capacity.empty() || isCut ? 0 : ui.widthOf(capacity, Font::Body) + 8;
+		const bool hasBadge = forgets && !isCut;
+		if (hasBadge) DrawKeepBadge(ui, right - textWidth - kBadgeWidth, y - 1, false);
+		const float capacityWidth = textWidth + (hasBadge ? kBadgeWidth + 8 : 0);
 		ui.text(x + kValue, y, isCut ? "…" : value, Font::Body, kInk, right - x - kValue - capacityWidth);
-		if (capacityWidth > 0) ui.text(x, y, capacity, Font::Body, kQuiet, right - x, Align::Right);
+		if (textWidth > 0) ui.text(x, y, capacity, Font::Body, kQuiet, right - x, Align::Right);
 		y += line;
 	};
 	const auto gap = [&] { y += 8; };
@@ -246,7 +250,8 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 	row("Screen", ScreenText(ScreenOf(entry)), "");
 	gap();
 	for (const MacDrive &drive : entry.drives)
-		row(&drive == &entry.drives.front() ? "Disks" : "", ImageName(drive.image), CapacityOf(entry, drive.image));
+		row(&drive == &entry.drives.front() ? "Disks" : "", ImageName(drive.image), CapacityOf(entry, drive.image),
+			!drive.keepChanges && !machine.isTemplate); // a template says it once, below
 	if (entry.drives.empty()) row("Disks", "None", "");
 	gap();
 	bool isFirst = true;
@@ -257,7 +262,8 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 		const bool isCard = device.type == MacScsiDevice::Type::DaynaPort;
 		const std::string what = isCard ? "Network card" : device.image.empty() ? "CD-ROM drive" : ImageName(device.image);
 		row(isFirst ? "SCSI" : "", std::to_string(id) + "   " + what,
-			device.image.empty() ? "" : CapacityOf(entry, device.image));
+			device.image.empty() ? "" : CapacityOf(entry, device.image),
+			device.type == MacScsiDevice::Type::Disk && !device.keepChanges && !machine.isTemplate);
 		isFirst = false;
 	}
 	if (!isFirst) gap();

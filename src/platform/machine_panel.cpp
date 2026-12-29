@@ -74,26 +74,41 @@ void MachinePanel::drawTop(Ui &ui, SDL_Window *window, Result &result)
 {
 	ui.draw()->AddRectFilled({0, 0}, {kWidth, kBarHeight}, kCream);
 	const std::string problem = edit_.nameProblem();
+
+	/* From the right.  A Mac that is on has nothing to start. */
+	float x = kWidth - kLeft;
+	const auto button = [&](const char *label, float width, bool isMain, bool isEnabled)
+	{
+		x -= width;
+		const bool isClicked = ui.button(label, {x, 20, width, 34}, isMain, isEnabled);
+		x -= 10;
+		return isClicked;
+	};
+	const bool isNew = edit_.isNew();
+	const bool isToStart = !isOn_ && button(isNew ? "Create and start" : "Save and start", 134, true, problem.empty());
+	const bool isToSave = button(isNew ? "Create" : "Save", 74, isOn_, problem.empty());
+	if (button("Cancel", 74, false, true)) result = Result::Cancelled;
+	if (button("Show the file", 110, false, !isNew) && !UiScript::get().isActive())
+		OpenInTextEditor(MachineJsonPath(edit_.entry().filePath));
+
+	const float textWidth = x - kLeft;
 	const bool canRename = !isOn_ && !edit_.isPlainFile();
 	const bool hasLine = isOn_ || !problem.empty();
 	const float nameY = hasLine ? 10 : 18;
 	if (canRename)
-		ui.textField("Name", {kLeft, nameY, 470, 38}, edit_.name, Font::Heading, false);
+		ui.textField("Name", {kLeft, nameY, textWidth, 38}, edit_.name, Font::Heading, false);
 	else
-		ui.text(kLeft, nameY + 2, edit_.name, Font::Heading, kInk, 470);
+		ui.text(kLeft, nameY + 2, edit_.name, Font::Heading, kInk, textWidth);
 	if (!problem.empty())
-		ui.text(kLeft, 48, problem, Font::Small, kProblem, 470);
+		ui.text(kLeft, 48, problem, Font::Small, kProblem, textWidth);
 	else if (isOn_)
-		ui.text(kLeft, 48, "It is on. New disks and the speed count at once, the rest when you start it again.", Font::Small, kQuiet, 470);
+		ui.text(kLeft, 48, "It is on. New disks and the speed count at once, the rest when you start it again.", Font::Small, kQuiet, textWidth);
 
-	if (ui.button("Show the file", {552, 20, 110, 34}, false, !edit_.isNew()) && !UiScript::get().isActive())
-		OpenInTextEditor(MachineJsonPath(edit_.entry().filePath));
-	if (ui.button("Cancel", {674, 20, 74, 34})) result = Result::Cancelled;
-	if (!ui.button(edit_.isNew() ? "Create" : "Save", {760, 20, 112, 34}, true, problem.empty())) return;
+	if (!isToSave && !isToStart) return;
 	const auto saved = edit_.save();
 	if (!saved) return ShowBox(window, "maxivmac", saved.error().c_str());
 	savedPath_ = *saved;
-	result = Result::Saved;
+	result = isToStart ? Result::SavedToStart : Result::Saved;
 }
 
 /* ── The Mac ──────────────────────────────────────────── */
@@ -165,30 +180,37 @@ void MachinePanel::drawTexts(Ui &ui)
 
 /* ── Drives ───────────────────────────────────────────── */
 
-std::string MachinePanel::diskDetail(const std::string &image, bool keepsChanges) const
+std::string MachinePanel::diskDetail(const std::string &image) const
 {
 	const storage::ImageInfo info = edit_.look(image);
-	std::string detail = info.size ? CapacityText(info.size) : "missing";
-	if (edit_.isToCreate(image)) detail += ", new";
-	if (!keepsChanges) detail += ", forgets";
-	return detail;
+	return (info.size ? CapacityText(info.size) : "missing") + (edit_.isToCreate(image) ? ", new" : "");
+}
+
+/* A click changes it.  Returns true if the mouse is over it. */
+bool MachinePanel::drawKeepBadge(Ui &ui, const std::string &file, float x, float y, bool keepsChanges,
+								 const std::function<std::string(bool)> &change)
+{
+	const Mouse mouse = ui.area("Keep " + file, {x, y, kBadgeWidth, kBadgeHeight});
+	DrawKeepBadge(ui, x, y, keepsChanges, mouse.isOver);
+	if (mouse.isClicked) say(ui, change(!keepsChanges));
+	return mouse.isOver;
+}
+
+Rect MachinePanel::driveRect(size_t index)
+{
+	static constexpr float kY = 450, kGap = 6, kWidthOfOne = (kMacWidth - 8) / 2, kHeightOfOne = 40;
+	return {kLeft + static_cast<float>(index % 2) * (kWidthOfOne + 8),
+			kY + static_cast<float>(index / 2) * (kHeightOfOne + kGap), kWidthOfOne, kHeightOfOne};
 }
 
 void MachinePanel::drawDrives(Ui &ui)
 {
-	static constexpr float kY = 450, kGap = 8, kHeightOfOne = 54;
-	static constexpr float kWidthOfOne = (kMacWidth - 2 * kGap) / 3;
 	const size_t count = edit_.entry().drives.size();
-	const auto place = [](size_t index)
-	{
-		return Rect{std::round(kLeft + static_cast<float>(index % 3) * (kWidthOfOne + kGap)),
-					kY + static_cast<float>(index / 3) * (kHeightOfOne + kGap), std::round(kWidthOfOne), kHeightOfOne};
-	};
 	/* A file can have more than six: the emulator says so when it starts */
 	for (size_t i = 0; i < std::min(count, MachineEdit::kMostDrives); i++)
-		drawDrive(ui, i, place(i));
+		drawDrive(ui, i, driveRect(i));
 	if (count >= MachineEdit::kMostDrives) return;
-	const Rect add = place(count);
+	const Rect add = driveRect(count);
 	ui.dashes(add, 6, kDashes);
 	ui.text(add.x, add.y + (add.h - ui.lineHeight(Font::Body)) / 2, "Add a disk", Font::Body, kInk, add.w, Align::Center);
 	thing(ui, "Add a disk", add, 6, "add disk");
@@ -196,12 +218,20 @@ void MachinePanel::drawDrives(Ui &ui)
 
 void MachinePanel::drawDrive(Ui &ui, size_t index, const Rect &rect)
 {
-	const MacDrive &drive = edit_.entry().drives[index];
+	static constexpr uint64_t kMostOfFloppy = 2'000'000;
+	static constexpr float kIcon = 28, kTextX = 46;
+	const MacDrive drive = edit_.entry().drives[index];
 	const std::string file = ImageName(drive.image);
-	Fill(ui.draw(), rect, kDisk, 6);
-	ui.text(rect.x + 12, rect.y + 9, file, Font::BodyBold, kWhite, rect.w - 24);
-	ui.text(rect.x + 12, rect.y + 28, diskDetail(drive.image, drive.keepChanges), Font::Small, kDiskQuiet, rect.w - 24);
-	thing(ui, file.c_str(), rect, 6, "disk", static_cast<int>(index));
+	const uint64_t size = edit_.look(drive.image).size;
+	Box(ui.draw(), rect, kCase, kInk, 6);
+	const auto icon = size > 0 && size < kMostOfFloppy ? DrawFloppyIcon : DrawHardDiskIcon;
+	icon(ui.draw(), rect.x + 9, rect.y + (rect.h - kIcon) / 2);
+	const float badgeX = rect.right() - kBadgeWidth - 8;
+	ui.text(rect.x + kTextX, rect.y + 3, file, Font::BodyBold, kInk, rect.w - kTextX - 8);
+	ui.text(rect.x + kTextX, rect.y + 21, diskDetail(drive.image), Font::Small, size ? kQuiet : kProblem, badgeX - rect.x - kTextX - 4);
+	const bool isOverBadge = drawKeepBadge(ui, file, badgeX, rect.y + 20.5f, drive.keepChanges,
+										   [&](bool keeps) { return edit_.setDriveKeepsChanges(index, keeps); });
+	if (!isOverBadge) thing(ui, file.c_str(), rect, 6, "disk", static_cast<int>(index));
 }
 
 /* ── SCSI ─────────────────────────────────────────────── */
@@ -260,21 +290,24 @@ void MachinePanel::drawDevice(Ui &ui, int id, const Rect &rect)
 	const MacScsiDevice &device = *edit_.entry().scsi[id];
 	const bool hasImage = !device.image.empty();
 	const std::string detail = device.type == Type::DaynaPort ? "DaynaPORT"
-							   : hasImage ? ImageName(device.image) + " · " + diskDetail(device.image, device.keepChanges)
+							   : hasImage ? ImageName(device.image) + " · " + diskDetail(device.image)
 										  : "No disc";
 	ImDrawList *draw = ui.draw();
-	Fill(draw, {rect.x, rect.y + 4, rect.w, rect.h}, Rgb(0xb9b4a5), 6);
-	Box(draw, rect, kCase, kCaseLine, 6);
+	Box(draw, rect, kCase, kInk, 6);
 	const float slot = device.type == Type::Disk ? 34 : device.type == Type::Cdrom ? 62 : 14;
 	const float middle = rect.y + rect.h / 2;
 	Fill(draw, {rect.right() - 32 - slot, middle - 3.5f, slot, 7}, kSlot, 1);
 	const bool hasWarning = hasImage && (!edit_.scsiWarning().empty() || edit_.look(device.image).size == 0);
 	draw->AddCircleFilled({rect.right() - 17, middle}, 3, hasWarning ? Rgb(0xd98a1f) : kLed);
 	ui.text(rect.x + 13, rect.y + 18, std::to_string(id), Font::LabelBold, kInk);
-	const float textWidth = rect.w - 40 - 44 - slot;
+	const bool isDisk = device.type == Type::Disk;
+	const float badgeX = rect.right() - 32 - slot - 12 - kBadgeWidth;
+	const float textWidth = isDisk ? badgeX - rect.x - 48 : rect.w - 40 - 44 - slot;
 	ui.text(rect.x + 40, rect.y + 9, DeviceTitle(device.type), Font::BodyBold, kInk, textWidth);
 	ui.text(rect.x + 40, rect.y + 28, detail, Font::Small, kQuiet, textWidth);
-	thing(ui, ("SCSI " + std::to_string(id)).c_str(), rect, 6, "device", id);
+	const bool isOverBadge = isDisk && drawKeepBadge(ui, ImageName(device.image), badgeX, middle - kBadgeHeight / 2, device.keepChanges,
+													 [&](bool keeps) { return edit_.setScsiKeepsChanges(id, keeps); });
+	if (!isOverBadge) thing(ui, ("SCSI " + std::to_string(id)).c_str(), rect, 6, "device", id);
 }
 
 void MachinePanel::drawCable(Ui &ui)

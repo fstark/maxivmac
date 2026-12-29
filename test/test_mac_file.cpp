@@ -603,3 +603,28 @@ TEST_CASE("ValidateMacEntry: a name the system can't look up is missing")
 	CHECK(e.romAvailable);
 	CHECK(e.validationError.starts_with("disk missing"));
 }
+
+TEST_CASE("TwiceProblem: an image that is in the Mac twice")
+{
+	const fs::path folder = fs::temp_directory_path() / "maxivmac_test_twice";
+	fs::create_directories(folder);
+	std::ofstream(folder / "a.hfs") << "a";
+	std::ofstream(folder / "b.hfs") << "b";
+	const auto problem = [&](const std::string &drives)
+	{
+		MacFileEntry entry;
+		std::string err;
+		REQUIRE(parse((R"({ "model": "SE", "drives": [)" + drives + "] }").c_str(), entry, err));
+		entry.folder = folder.string();
+		return TwiceProblem(entry, "/nonexistent");
+	};
+	const std::string a = R"({ "image": "a.hfs" })", b = R"({ "image": "b.hfs" })",
+					  forgets = R"({ "image": "a.hfs", "keepChanges": false })";
+	CHECK(problem(a + ", " + b).empty());
+	CHECK(problem(a + ", " + a).contains("twice"));
+	CHECK(problem(a + ", " + forgets).contains("twice"));
+	CHECK(problem(forgets + ", " + forgets).empty());
+	fs::remove(folder / "a.hfs");
+	fs::remove(folder / "b.hfs");
+	fs::remove(folder);
+}

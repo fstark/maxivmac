@@ -13,9 +13,10 @@ outlines what can be clicked.
 | The monitor, or the text about the screen | The monitor and its colors. On a compact Mac, the size of its screen |
 | The Mac, or the text about it | The model and the memory |
 | A disk | Whether what the Mac writes is kept, and which disk it starts from |
+| **Saves** or **Forgets** on a disk | The same, in one click |
 | **Add a disk** | An image, or a new empty floppy that the Mac formats |
 | A SCSI device | Its ID, its disc, and whether what the Mac writes is kept |
-| An empty SCSI ID | A hard disk, a new empty one, a CD-ROM drive, or a network card |
+| An empty SCSI ID | A hard disk, a new empty one, a CD-ROM drive, or a network card. An empty hard disk has from 5 to 2000 MB |
 | **Network** | One adapter, and the forwarded ports. It says what the Mac needs |
 | **Shared folders**, **Speed** | The folders, and the speed |
 
@@ -25,10 +26,13 @@ outlines what can be clicked.
   On an empty SCSI ID, it goes there. A folder becomes a shared folder.
 - **When one choice forces another,** a yellow note says so.
 - **An orange light** on a SCSI device means that something can go wrong. Click it to read what.
-- **"Forgets"** on a disk: what the Mac writes to it is lost when you close it.
+- **"Saves"** on a disk: what the Mac writes to it is there the next time. **"Forgets"**: it is lost when you close the Mac.
+  The launcher's card shows the disks that forget.
+- **The same image can be there twice** only if both forget. Otherwise the Mac would see one disk change under the other.
 - **Removing** a disk never deletes its file.
 - **An edit made in a text editor meanwhile stays,** except for what you changed in the panel too. A file with a mistake is
   never replaced: the panel says what to correct.
+- **Save and start** also starts the Mac. If it can't start, its card in the launcher says why.
 - **Nothing is written before Save**, or before **Create** for a new Mac, not even its empty disks.
 - **Values written by hand** that the panel doesn't offer, such as 8 MB in a Plus, are shown and stay until you change them.
 
@@ -56,4 +60,4 @@ It can't be renamed while it is on, because that renames its folder.
 | `src/platform/running_panel` | Its window beside a Mac that is on |
 | `src/storage/image_kind` | What a disk image is |
 
-`--ui-script` can click through it: see `panel` and `panel_running` in `test/run_script_tests.sh`.
+`--ui-script` can click through it: see `panel`, `panel_start` and `panel_running` in `test/run_script_tests.sh`.

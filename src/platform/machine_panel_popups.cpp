@@ -87,16 +87,15 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 	{ ui.popup(name, x, y, width, content); };
 	const auto above = [&](const char *name, float x, float y, float width, const Ui::Content &content)
 	{ ui.popup(name, x, y, width, content, Ui::Grows::Up); };
-	const auto drive = [&](size_t index) { return ImVec2{28 + static_cast<float>(index % 3) * 146, 440 + static_cast<float>(index / 3) * 62}; };
-	const ImVec2 disk = drive(static_cast<size_t>(std::max(at_, 0))), next = drive(edit_.entry().drives.size());
+	const Rect disk = driveRect(static_cast<size_t>(std::max(at_, 0))), next = driveRect(edit_.entry().drives.size());
 	static constexpr float kBottom = 586;
 	const float deviceY = at_ >= 0 && at_ <= 6 ? scsiRect(at_).y - 10 : 122;
 	popup("monitor", 440, 92, 330, [&](float x, float y, float w) { return monitorPopup(ui, x, y, w); });
 	popup("size", 440, 92, 330, [&](float x, float y, float w) { return sizePopup(ui, x, y, w); });
 	popup("mac", 440, 92, 330, [&](float x, float y, float w) { return macPopup(ui, x, y, w); });
-	above("disk", disk.x, disk.y, 320,
+	above("disk", disk.x, disk.y - 10, 320,
 		  [&](float x, float y, float w) { return drivePopup(ui, x, y, w); });
-	above("add disk", next.x, next.y, 300, [&](float x, float y, float w) { return addDrivePopup(ui, window, x, y, w); });
+	above("add disk", next.x, next.y - 10, 300, [&](float x, float y, float w) { return addDrivePopup(ui, window, x, y, w); });
 	popup("device", 178, deviceY, 320, [&](float x, float y, float w) { return devicePopup(ui, window, x, y, w); });
 	popup("add device", 178, deviceY, 320,
 		  [&](float x, float y, float w) { return addDevicePopup(ui, window, x, y, w); });
@@ -237,9 +236,9 @@ float MachinePanel::drivePopup(Ui &ui, float x, float y, float width)
 	y += Title(ui, x, y, width, ImageName(drive.image));
 	y += drawNote(ui, x, y, width, note_);
 	const std::string place = isInside ? "In this machine" : ShortPath(folder, UserFolder());
-	y += ui.paragraph(x, y, width, place + ", " + diskDetail(drive.image, true), Font::Body, kInk) + kGap;
+	y += ui.paragraph(x, y, width, place + ", " + diskDetail(drive.image), Font::Body, kInk) + kGap;
 	if (index == 0) y += drawNote(ui, x, y, width, edit_.drivesWarning());
-	if (ui.checkbox(kKeep, x, y, drive.keepChanges)) edit_.setDriveKeepsChanges(index, !drive.keepChanges);
+	if (ui.checkbox(kKeep, x, y, drive.keepChanges)) note_ = edit_.setDriveKeepsChanges(index, !drive.keepChanges);
 	y += ui.lineHeight(Font::Body) + kGap;
 
 	Links links{ui, x, x, y, x + width};
@@ -300,7 +299,7 @@ float MachinePanel::devicePopup(Ui &ui, SDL_Window *window, float x, float y, fl
 	y += drawNote(ui, x, y, width, note_);
 	const std::string detail = !isDisk && !isCd		  ? "DaynaPORT. The Mac needs Dayna's driver."
 							   : device.image.empty() ? "No disc"
-													  : ShortPath(edit_.fullPath(device.image), UserFolder()) + ", " + diskDetail(device.image, true);
+													  : ShortPath(edit_.fullPath(device.image), UserFolder()) + ", " + diskDetail(device.image);
 	y += ui.paragraph(x, y, width, detail, Font::Body, kInk) + kGap;
 	if (!device.image.empty()) y += drawNote(ui, x, y, width, edit_.scsiWarning());
 	y += Label(ui, x, y, "SCSI ID");
@@ -315,7 +314,7 @@ float MachinePanel::devicePopup(Ui &ui, SDL_Window *window, float x, float y, fl
 			  }) + kGap;
 	if (isDisk)
 	{
-		if (ui.checkbox(kKeep, x, y, device.keepChanges)) edit_.setScsiKeepsChanges(at_, !device.keepChanges);
+		if (ui.checkbox(kKeep, x, y, device.keepChanges)) note_ = edit_.setScsiKeepsChanges(at_, !device.keepChanges);
 		y += ui.lineHeight(Font::Body) + kGap;
 	}
 
@@ -371,20 +370,31 @@ float MachinePanel::addDevicePopup(Ui &ui, SDL_Window *window, float x, float y,
 
 float MachinePanel::newDiskPopup(Ui &ui, float x, float y, float width)
 {
-	static constexpr uint64_t kSizes[] = {20, 40, 80, 160, 500, 1000}; // MB
+	static constexpr int kSizes[] = {20, 40, 80, 160, 500, 1000}; // MB
 	const float top = y;
 	const int id = at_;
+	const auto add = [&](int megabytes)
+	{
+		note_ = edit_.addNewHardDisk(id, megabytes);
+		if (note_.empty()) open(ui, "device", id);
+	};
 	y += Title(ui, x, y, width, "How large?");
+	y += drawNote(ui, x, y, width, note_);
 	const std::string help = "The Mac has to format it, with Apple HD SC Setup. It only takes room on this computer once "
 							 "it is used.";
 	y += ui.paragraph(x, y, width, help, Font::Body, kInk) + kGap;
 	y += Grid(x, y, width, std::size(kSizes), 3,
 			  [&](size_t i, const Rect &rect)
 			  {
-				  if (!ui.choice(std::to_string(kSizes[i]) + " MB", "", rect, false, true, Align::Center)) return;
-				  (void)edit_.addNewHardDisk(id, kSizes[i] << 20);
-				  open(ui, "device", id);
-			  });
+				  if (ui.choice(std::to_string(kSizes[i]) + " MB", "", rect, false, true, Align::Center)) add(kSizes[i]);
+			  }) + kGap;
+	const float textY = y + 7;
+	ui.text(x, textY, "Another size", Font::Body, kInk);
+	ui.textField("Disk size", {x + 92, y, 72, 32}, diskSize_, Font::Body);
+	ui.text(x + 172, textY, "MB", Font::Body, kInk);
+	if (ui.button("Add it", {x + width - 80, y, 80, 32}, true, !diskSize_.empty())) add(NumberIn(diskSize_));
+	y += 32 + 8;
+	y += ui.paragraph(x, y, width, "Over 1000 MB, format it with the tool of System 7.5.", Font::Small, kQuiet);
 	return y - top;
 }
 

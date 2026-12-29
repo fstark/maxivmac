@@ -252,13 +252,14 @@ std::string MachineEdit::portable(const std::string &path) const
 	return isInside ? inFolder.generic_string() : full.string();
 }
 
-bool MachineEdit::isUsed(const std::string &path) const
+int MachineEdit::usesOf(const std::string &path) const
 {
 	std::error_code ec;
 	const auto isIt = [&](const std::string &image)
 	{ return !image.empty() && !isToCreate(image) && fs::equivalent(fullPath(image), path, ec); };
-	return std::ranges::any_of(entry_.drives, isIt, &MacDrive::image) ||
-		   std::ranges::any_of(entry_.scsi, [&](const auto &device) { return device && isIt(device->image); });
+	return static_cast<int>(
+		std::ranges::count_if(entry_.drives, isIt, &MacDrive::image) +
+		std::ranges::count_if(entry_.scsi, [&](const auto &device) { return device && isIt(device->image); }));
 }
 
 static std::string Quoted(const std::string &path)
@@ -266,9 +267,44 @@ static std::string Quoted(const std::string &path)
 	return '"' + ImageName(path) + '"';
 }
 
+/* One that is written to can't be there again: the other one would change under the Mac */
+std::string MachineEdit::whyNotTwice(const std::string &path) const
+{
+	std::error_code ec;
+	const auto keeps = [&](const auto &disk)
+	{ return disk.keepChanges && !isToCreate(disk.image) && fs::equivalent(fullPath(disk.image), path, ec); };
+	const bool isKept =
+		std::ranges::any_of(entry_.drives, keeps) ||
+		std::ranges::any_of(entry_.scsi, [&](const auto &device)
+							{ return device && device->type == MacScsiDevice::Type::Disk && keeps(*device); });
+	if (!isKept) return {};
+	return Quoted(path) + " is already in this Mac. To have it twice, turn off “Keep what the Mac writes” for it first.";
+}
+
+static std::string TwiceNote(const std::string &path)
+{
+	return Quoted(path) + " is in this Mac twice, so what the Mac writes to it is forgotten when you close it.";
+}
+
+std::string MachineEdit::setDriveKeepsChanges(size_t index, bool keeps)
+{
+	MacDrive &drive = entry_.drives.at(index);
+	if (keeps && usesOf(fullPath(drive.image)) > 1) return TwiceNote(drive.image);
+	drive.keepChanges = keeps;
+	return {};
+}
+
+std::string MachineEdit::setScsiKeepsChanges(int id, bool keeps)
+{
+	MacScsiDevice &device = *entry_.scsi.at(id);
+	if (keeps && usesOf(fullPath(device.image)) > 1) return TwiceNote(device.image);
+	device.keepChanges = keeps;
+	return {};
+}
+
 std::string MachineEdit::whyNotInADrive(const std::string &path) const
 {
-	if (isUsed(path)) return Quoted(path) + " is already in this Mac.";
+	if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
 	if (entry_.drives.size() >= kMostDrives) return "The six drives of this Mac have a disk.";
 	if (look(path).size == 0) return Quoted(path) + " is empty, or can't be read.";
 	return {};
@@ -276,7 +312,7 @@ std::string MachineEdit::whyNotInADrive(const std::string &path) const
 
 std::string MachineEdit::whyNotADisc(const std::string &path) const
 {
-	if (isUsed(path)) return Quoted(path) + " is already in this Mac.";
+	if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
 	const storage::ImageInfo disc = look(path);
 	if (disc.size == 0) return Quoted(path) + " is empty, or can't be read.";
 	if (disc.kind != ImageKind::RawCdrom) return {};
@@ -287,10 +323,11 @@ std::string MachineEdit::whyNotADisc(const std::string &path) const
 std::string MachineEdit::addDrive(const std::string &path)
 {
 	if (std::string problem = whyNotInADrive(path); !problem.empty()) return problem;
-	entry_.drives.push_back({portable(path), true});
+	const bool isTwice = usesOf(path) > 0;
+	entry_.drives.push_back({portable(path), !isTwice});
 	if (look(path).kind == ImageKind::Unknown)
 		return Quoted(path) + " doesn't look like the disk of a Mac.";
-	return {};
+	return isTwice ? TwiceNote(path) : "";
 }
 
 std::string MachineEdit::addImage(const std::string &path)
@@ -386,7 +423,8 @@ std::string MachineEdit::whyNotAtId(int id) const
 std::string MachineEdit::addScsi(int id, MacScsiDevice::Type type, const std::string &path)
 {
 	if (std::string problem = whyNotAtId(id); !problem.empty()) return problem;
-	if (!path.empty() && isUsed(path)) return Quoted(path) + " is already in this Mac.";
+	if (!path.empty())
+		if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
 	if (type == MacScsiDevice::Type::Cdrom && !path.empty())
 		if (std::string problem = whyNotADisc(path); !problem.empty()) return problem;
 	if (type == MacScsiDevice::Type::Disk)
@@ -399,16 +437,19 @@ std::string MachineEdit::addScsi(int id, MacScsiDevice::Type type, const std::st
 	}
 	/* A Mac can't start with a hard disk that is locked, unless it forgets the changes */
 	const bool isLocked = type == MacScsiDevice::Type::Disk && !look(path).canWrite;
-	entry_.scsi[id] = MacScsiDevice{type, path.empty() ? "" : portable(path), !isLocked};
-	if (!isLocked) return {};
+	const bool isTwice = type == MacScsiDevice::Type::Disk && usesOf(path) > 0;
+	entry_.scsi[id] = MacScsiDevice{type, path.empty() ? "" : portable(path), !isLocked && !isTwice};
+	if (!isLocked) return isTwice ? TwiceNote(path) : "";
 	return Quoted(path) + " is read-only, so what the Mac writes to it is forgotten when you close it.";
 }
 
-std::string MachineEdit::addNewHardDisk(int id, uint64_t size)
+std::string MachineEdit::addNewHardDisk(int id, int megabytes)
 {
+	if (megabytes < kLeastDiskMB || megabytes > kMostDiskMB)
+		return "A disk has from " + std::to_string(kLeastDiskMB) + " to " + std::to_string(kMostDiskMB) + " MB.";
 	if (std::string problem = whyNotAtId(id); !problem.empty()) return problem;
 	const std::string image = nameNewImage("Hard disk");
-	newImages_[image] = size;
+	newImages_[image] = static_cast<uint64_t>(megabytes) << 20;
 	entry_.scsi[id] = MacScsiDevice{MacScsiDevice::Type::Disk, image, true};
 	return {};
 }

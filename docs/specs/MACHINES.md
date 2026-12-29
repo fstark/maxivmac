@@ -88,7 +88,8 @@ raw file.
 ![The edit panel](machines/panel.png)
 
 It is in the same window as the launcher, at the same size. **Edit** moves the Mac from its shelf to the desk, and
-what is plugged into it appears around it. **Save** and **Cancel** put it back.
+what is plugged into it appears around it. **Save** and **Cancel** put it back, and **Save and start**
+starts it.
 
 | You click | You can change |
 |---|---|

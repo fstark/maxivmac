@@ -35,6 +35,9 @@ Launch without arguments unless stated otherwise.
 | A16 | **New Mac**, from a template, then **Create**. | The new Mac is on your shelf, and starts. |
 | A17 | **Edit** a Mac that is on. | Its window comes to the front, with the panel beside it. The Mac keeps running. |
 | A18 | In that panel, add a disk and save. | The disk appears in the Mac. |
+| A19 | Click **Saves** on a disk. | It becomes an orange **Forgets**. No popup opens. |
+| A20 | Click **Save and start**. | The panel closes, and the Mac starts. |
+| A21 | Click a shared folder on the launcher's card. | It opens in the Finder. |
 
 ---
 

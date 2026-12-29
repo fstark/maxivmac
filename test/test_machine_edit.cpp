@@ -136,7 +136,7 @@ TEST_CASE("machine edit: an image goes where the Mac can use it")
 	CHECK(edit.entry().scsi[6]->type == Type::Disk);
 	CHECK(edit.entry().scsi[5]->type == Type::Disk);
 	CHECK(edit.entry().scsi[3]->type == Type::Cdrom);
-	CHECK(edit.addImage(place.system.string()) == "\"system.hfs\" is already in this Mac.");
+	CHECK(edit.addImage(place.system.string()).starts_with("\"system.hfs\" is already in this Mac."));
 	CHECK(edit.addImage(place.letter.string()).ends_with("doesn't look like the disk of a Mac."));
 	CHECK(edit.addScsi(2, Type::Disk, place.floppy.string()).contains("no partitions"));
 	CHECK_FALSE(edit.entry().scsi[2]);
@@ -144,6 +144,31 @@ TEST_CASE("machine edit: an image goes where the Mac can use it")
 	MachineEdit old(Parsed(R"({ "model": "512Ke" })"));
 	CHECK(old.addImage(place.hardDisk.string()).empty());
 	CHECK(old.entry().drives.size() == 1);
+}
+
+TEST_CASE("machine edit: the same disk twice")
+{
+	const Place place;
+	MachineEdit edit(Parsed(R"({ "model": "SE" })"));
+	const std::string image = place.system.string();
+	CHECK(edit.addDrive(image).empty());
+	CHECK(edit.addDrive(image).contains("turn off"));
+	CHECK(edit.entry().drives.size() == 1);
+
+	/* Once nothing is written to it */
+	CHECK(edit.setDriveKeepsChanges(0, false).empty());
+	CHECK(edit.addDrive(image).contains("forgotten"));
+	REQUIRE(edit.entry().drives.size() == 2);
+	CHECK_FALSE(edit.entry().drives[1].keepChanges);
+	CHECK(edit.setDriveKeepsChanges(1, true).contains("twice"));
+	CHECK_FALSE(edit.entry().drives[1].keepChanges);
+	edit.removeDrive(1);
+	CHECK(edit.setDriveKeepsChanges(0, true).empty());
+	CHECK(edit.entry().drives[0].keepChanges);
+
+	/* A CD is only read */
+	CHECK(edit.addScsi(3, Type::Cdrom, place.cd.string()).empty());
+	CHECK(edit.addScsi(2, Type::Cdrom, place.cd.string()).empty());
 }
 
 TEST_CASE("machine edit: warnings")
@@ -254,9 +279,12 @@ TEST_CASE("machine edit: a new machine only exists once it is saved")
 	CHECK(edit.name == "My Mac");
 	edit.name = "Letters";
 	CHECK(edit.addNewFloppy(819200).empty());
-	CHECK(edit.addNewHardDisk(6, 20 << 20).empty());
-	CHECK(edit.addNewHardDisk(5, 20 << 20).empty());
+	CHECK(edit.addNewHardDisk(6, 20).empty());
+	CHECK(edit.addNewHardDisk(5, 20).empty());
 	edit.removeScsi(5);
+	CHECK_FALSE(edit.addNewHardDisk(5, 0).empty());
+	CHECK_FALSE(edit.addNewHardDisk(5, 2001).empty());
+	CHECK_FALSE(edit.entry().scsi[5]);
 	CHECK_FALSE(fs::exists(MachinesDir()));
 
 	const auto path = edit.save();

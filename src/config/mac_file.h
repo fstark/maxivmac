@@ -107,6 +107,8 @@ std::string MachineJsonPath(std::string_view macPath);
 std::vector<MacFileEntry> ScanMacDirectory(std::string_view dirPath);
 
 // Validate ROM and disk availability, and the screen, for a single entry.
+// The same image twice is only possible if nothing is written to it.  Empty if all is well.
+std::string TwiceProblem(const MacFileEntry &entry, std::string_view dataDir);
 void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir);
 
 // The number of colors of a screenDepth: 2, 4, 16, 256, 32768 or 16777216

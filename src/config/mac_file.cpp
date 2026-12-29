@@ -438,6 +438,31 @@ static std::string md5ToHex(const uint8_t digest[16])
 	return buf;
 }
 
+std::string TwiceProblem(const MacFileEntry &entry, std::string_view dataDir)
+{
+	struct Use
+	{
+		std::string path;
+		bool isWritten;
+	};
+	std::vector<Use> uses;
+	const auto add = [&](const std::string &image, bool isWritten)
+	{
+		if (!image.empty()) uses.push_back({ResolveMacPath(dataDir, image, entry.folder), isWritten});
+	};
+	for (const MacDrive &drive : entry.drives)
+		add(drive.image, drive.keepChanges);
+	for (const auto &device : entry.scsi)
+		if (device) add(device->image, device->type == MacScsiDevice::Type::Disk && device->keepChanges);
+	std::error_code ec;
+	for (size_t i = 0; i < uses.size(); i++)
+		for (size_t j = i + 1; j < uses.size(); j++)
+			if ((uses[i].isWritten || uses[j].isWritten) && fs::equivalent(uses[i].path, uses[j].path, ec))
+				return '"' + fs::path(uses[i].path).filename().string() +
+					   "\" is in this Mac twice, so its changes can't be kept. Turn that off for both.";
+	return {};
+}
+
 void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 {
 	/* If the parser already flagged an error (e.g. unknown model),
@@ -512,6 +537,7 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 		entry.validationError = "disk missing: " + image;
 		return;
 	}
+	entry.validationError = TwiceProblem(entry, dataDir);
 }
 
 /* ── Data directory ─────────────────────────────────── */

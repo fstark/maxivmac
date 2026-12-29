@@ -13,6 +13,7 @@
 #include "platform/machine_textures.h"
 
 #include <SDL3/SDL.h>
+#include <functional>
 #include <string>
 
 class MachinePanel
@@ -22,7 +23,8 @@ public:
 	{
 		None,
 		Cancelled,
-		Saved
+		Saved,
+		SavedToStart // the user wants to use it now
 	};
 
 	// "isOn": it is the panel of a running Mac, which can't be renamed
@@ -84,7 +86,10 @@ private:
 	void say(desk::Ui &ui, const std::string &text); // in the popup that is open, or a new one
 	void ask(SDL_Window *window, Wanted wanted);
 	void useAnswer(desk::Ui &ui);
-	std::string diskDetail(const std::string &image, bool keepsChanges) const;
+	std::string diskDetail(const std::string &image) const;
+	bool drawKeepBadge(desk::Ui &ui, const std::string &file, float x, float y, bool keepsChanges,
+					   const std::function<std::string(bool)> &change);
+	static desk::Rect driveRect(size_t index);
 	desk::Rect scsiRect(int id) const;
 
 	MachineEdit edit_;
@@ -95,6 +100,6 @@ private:
 	int wantedAt_ = -1;
 	int at_ = -1; // the drive or the SCSI ID of the popup
 	std::string note_;
-	std::string width_, height_, hostPort_, guestPort_; // that are typed
+	std::string width_, height_, hostPort_, guestPort_, diskSize_; // that are typed
 	bool isPortOpen_ = false;
 };

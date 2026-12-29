@@ -85,18 +85,19 @@ public:
 	std::string addNewFloppy(uint64_t size);
 	void removeDrive(size_t index);
 	void startFrom(size_t index); // the first one is the startup disk
-	void setDriveKeepsChanges(size_t index, bool keeps) { entry_.drives.at(index).keepChanges = keeps; }
+	std::string setDriveKeepsChanges(size_t index, bool keeps);
 
 	/* ── SCSI ── */
 	bool hasScsi() const { return HasScsi(entry_.model); }
 	bool hasDevices() const;
 	int freeId(int wanted) const; // -1 if there is none
 	std::string addScsi(int id, MacScsiDevice::Type type, const std::string &path = {});
-	std::string addNewHardDisk(int id, uint64_t size);
+	static constexpr int kLeastDiskMB = 5, kMostDiskMB = 2000;
+	std::string addNewHardDisk(int id, int megabytes);
 	std::string setDisc(int id, const std::string &path);
 	void moveScsi(int from, int to);
 	void removeScsi(int id);
-	void setScsiKeepsChanges(int id, bool keeps) { entry_.scsi.at(id)->keepChanges = keeps; }
+	std::string setScsiKeepsChanges(int id, bool keeps);
 
 	/* ── Network and folders ── */
 	NetworkChoice network() const;
@@ -129,7 +130,8 @@ private:
 	};
 	MachineEdit() = default;
 	std::string portable(const std::string &path) const; // as it is written in the file
-	bool isUsed(const std::string &path) const;
+	int usesOf(const std::string &path) const;
+	std::string whyNotTwice(const std::string &path) const;
 	std::string nameNewImage(const std::string &base) const;
 	std::string createImages(const std::string &folder) const;
 	std::string whyNotInADrive(const std::string &path) const;

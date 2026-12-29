@@ -223,15 +223,15 @@ void LauncherApp::closePanel()
 
 void LauncherApp::drawPanel()
 {
-	switch (panel_->draw(ui_, textures_, window_.scale(), window_.sdl()))
-	{
-		case MachinePanel::Result::None: return;
-		case MachinePanel::Result::Cancelled: return closePanel();
-		case MachinePanel::Result::Saved:
-			problems_.erase(panel_->savedPath());
-			view_.select(panel_->savedPath());
-			return closePanel();
-	}
+	const MachinePanel::Result result = panel_->draw(ui_, textures_, window_.scale(), window_.sdl());
+	if (result == MachinePanel::Result::None) return;
+	if (result == MachinePanel::Result::Cancelled) return closePanel();
+	const std::string path = panel_->savedPath();
+	problems_.erase(path);
+	view_.select(path);
+	closePanel();
+	/* If it can't start, its card says why */
+	if (result == MachinePanel::Result::SavedToStart) startOrShow(path);
 }
 
 /* The file may have been changed in a text editor.  What the user changed here wins. */

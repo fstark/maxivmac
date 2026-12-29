@@ -2,7 +2,7 @@
 # Script integration tests: boot the reference disk headless and drive the
 # emulated Mac with the .dbg scripts in test/scripts/.
 #
-# Usage:  test/run_script_tests.sh [path/to/maxivmac]
+# Usage:  test/run_script_tests.sh [path/to/maxivmac [NAME...]]   (only the tests with these names)
 #         (or EMU=path/to/maxivmac test/run_script_tests.sh)
 # Exit:   0 if every test passes.  KEEP=1 keeps the work directory.
 #
@@ -26,6 +26,8 @@ esac
 
 DIR="$(native "$(cd "$(dirname "$0")/.." && pwd)")"
 EMU="${1:-${EMU:-$DIR/bld/macos/maxivmac}}"
+[ $# -eq 0 ] || shift
+ONLY=" $* "
 DISK="$DIR/extras/disks/6.0.8.hfs"
 SCRIPTS="$DIR/test/scripts"
 
@@ -71,11 +73,17 @@ now_ms() {
 	esac
 }
 
+is_wanted() {
+	case "$ONLY" in "  " | *" $1 "*) return 0 ;; esac
+	return 1
+}
+
 # run NAME FUNCTION [args...]: start a test in the background, in its own
 # subshell, once fewer than JOBS are running.  FUNCTION calls begin and end; its
 # report goes to NAME.log, and its time to NAME.time.  NAME.done says that it ended,
 # whatever the way.
 run() {
+	is_wanted "$1" || return 0
 	name="$1"
 	shift
 	count_ended
@@ -2251,6 +2259,74 @@ t_panel_running() {
 	end
 }
 run panel_running t_panel_running
+
+# A disk that is there twice, a size of one's own, and "Save and start"
+t_panel_start() {
+	begin panel_start short no-disk
+	mac="$T/user/macs/A.mac"
+	mkdir -p "$mac"
+	cp "$DISK" "$mac/system.hfs"
+	echo '{"model": "Plus", "drives": [{"image": "system.hfs"}]}' >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_start.skipped"
+		return
+	fi
+	printf '%s\n' 'wait 1500' 'action panel' 'wait 500' "shot $T/mac.png" 'wait 300' 'quit' >"$T/mac.txt"
+	cat >"$T/ui.txt" <<-EOF
+		macs $T/mac.txt
+		click A
+		wait 100
+		click Edit
+		wait 100
+		click Keep system.hfs
+		wait 100
+		drop 100 500 $mac/system.hfs
+		wait 100
+		key Escape
+		wait 100
+		click Add a SCSI device
+		wait 100
+		click New empty hard disk…
+		wait 100
+		click Disk size
+		wait 100
+		type 33
+		wait 100
+		click Add it
+		wait 100
+		key Escape
+		wait 100
+		expect SCSI 6
+		click Save and start
+		wait 1000
+		expect Show
+		wait 4000
+	EOF
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	[ "$(grep -c '"keepChanges": false' "$mac/machine.json")" = 2 ] || fail "the disk isn't there twice, forgetting"
+	[ "$(wc -c <"$mac/disks/Hard disk.img")" -eq $((33 * 1024 * 1024)) ] || fail "the disk doesn't have 33 MB"
+	expect_file "$T/mac.png"
+	cmp -s "$mac/system.hfs" "$DISK" || fail "the disk was changed"
+	end
+}
+run panel_start t_panel_start
+
+# Twice the same disk, when one keeps the changes: the other would see its disk change
+t_disk_twice() {
+	begin disk_twice short
+	printf '{"model": "Plus", "drives": [{"image": "%s"}, {"image": "%s", "keepChanges": false}]}\n' "$IMAGE" "$IMAGE" >"$T/twice.mac"
+	"$EMU" --headless --userdir="$T/user" --time-limit=5 "$T/twice.mac" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	[ "$RC" -ne 0 ] || fail "it started"
+	expect_out "in this Mac twice"
+	expect_untouched
+	end
+}
+run disk_twice t_disk_twice
 
 # ── Report ─────────────────────────────────────────────────────────────
 
