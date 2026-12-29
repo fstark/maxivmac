@@ -244,8 +244,9 @@ void PrintUsage(const char *progname)
 			"Options win over what the .mac file says.  Disks and shared folders are added.\n"
 			"\n"
 			"Options:\n"
-			"  --model=MODEL    Mac model (= ROM base name): MacPlus, MacSE, MacII,\n"
-			"                   MacIIFDHD, Classic, PB100, SEFDHD, Mac128K, Mac512Ke.\n"
+			"  --model=MODEL    Mac model: MacPlus, MacSE, MacII,\n"
+			"                   MacIIFDHD, Classic, PB100, SEFDHD, Mac128K, Mac512K,\n"
+			"                   Mac512Ke.\n"
 			"                   Without it, or a .mac file, the launcher opens to choose\n"
 			"                   a machine\n"
 			"  --rom=PATH       Path to ROM file (auto-detected from model if omitted)\n"
@@ -318,8 +319,8 @@ void PrintUsage(const char *progname)
 			"Examples:\n"
 			"  %s --model=MacII system7.img\n"
 			"  %s --model=MacPlus disk.img\n",
-			progname, progname, diagList.c_str(), kDefaultSnapshotInterval, kDefaultMaxInstructions, progname,
-			progname);
+			progname, progname, diagList.c_str(), kDefaultSnapshotInterval, kDefaultMaxInstructions,
+			progname, progname);
 }
 
 /*
@@ -849,9 +850,7 @@ const char *ModelToString(MacModel model)
 
 const char *DefaultRomFileName(MacModel model)
 {
-	static char buf[64];
-	snprintf(buf, sizeof(buf), "%s.ROM", ModelToString(model));
-	return buf;
+	return ModelDefFor(model)->rom.filename.data(); // a literal, so it ends with 0
 }
 
 static bool fileExists(const std::string &path)

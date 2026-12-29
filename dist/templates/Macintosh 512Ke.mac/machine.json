@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The Macintosh 512K enhanced, of 1986, with System 3.2 on an 800 KB floppy.",
+  "model": "512Ke",
+  "drives": [
+    { "image": "disks/3.2.dsk" }
+  ]
+}

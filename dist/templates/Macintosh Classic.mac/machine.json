@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The low-cost compact Macintosh of 1990, with System 6.0.8.",
+  "model": "Classic",
+  "drives": [
+    { "image": "disks/6.0.8.hfs" }
+  ]
+}

@@ -127,6 +127,7 @@ std::string ImageName(std::string_view image);
 //   /abs   → /abs           (absolute, used as-is)
 //   rel    → folder/rel     (from the machine's folder; a plain file has none, so its
 //                            relative paths start from the current directory)
+// A template that doesn't have the file uses the one of SharedByTemplates().
 std::string ResolveMacPath(std::string_view dataDir, std::string_view raw,
 						   std::string_view folder = {});
 
@@ -155,8 +156,9 @@ std::string DataPath(std::string_view rel);
 
 /* ── Where machines are ────────────────────────────────────────────────────
    See docs/specs/MACHINES.md.  The user's own are in the user data directory.
-   Templates come with maxivmac, with their disks inside, and never change:
-   neither do any other disks of an installed app. */
+   Templates come with maxivmac and never change, so they share their disks: "disks/7.1.hfs"
+   in a template can be templates/disks/7.1.hfs.  A copy of the template has its own.
+   The other disks of an installed app never change either. */
 
 // True if dataDir belongs to an installed app (has the ".installed" marker).
 bool DataDirIsInstalled(std::string_view dataDir);
@@ -171,6 +173,8 @@ std::string MachinesDir();
 // In the data directory, or beside the executable of a development build.
 std::string TemplatesDir();
 bool IsTemplate(std::string_view macPath);
+// The file that all templates share under this relative path.  Empty if there is none.
+std::string SharedByTemplates(std::string_view path);
 
 // True for a disk that comes with maxivmac: never to be written.
 bool IsShippedDisk(const std::string &path);

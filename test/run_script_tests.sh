@@ -283,7 +283,7 @@ t_large_screen() {
 	[ "$errors" = 1 ] || fail "$errors address errors, expected only the jump"
 	end
 }
-for model in Mac128K MacPlus MacSE; do
+for model in Mac128K Mac512K MacPlus MacSE; do
 	for width in 720 736; do
 		run large_screen-$model-$width t_large_screen $model $width
 	done
@@ -1540,6 +1540,31 @@ guest disk list' >"$T/try.dbg"
 }
 run template t_template
 
+# The templates that come with maxivmac, beside the executable of a development build: each Mac
+# starts, from a disk that it shares with others
+TEMPLATES="$(dirname "$EMU")/templates"
+t_shipped_template() {
+	begin "$1" short no-disk
+	echo 'wait text "Trash" 120s
+guest disk list' >"$T/try.dbg"
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled \
+		--dbg-script="$T/try.dbg" "$TEMPLATES/$2.mac" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	expect_out "^drive 0: $3, changes discarded"
+	expect_same_disk "$TEMPLATES/disks/$3"
+	end
+}
+# expect_same_disk FILE: it is still the one of extras/disks
+expect_same_disk() { cmp -s "$1" "$DIR/extras/disks/$(basename "$1")" || fail "$1 was changed"; }
+
+for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "SE 6.0.8.hfs" "SE FDHD 6.0.8.hfs" \
+	"Classic 6.0.8.hfs" "II 7.1.hfs" "II FDHD 7.1.hfs"; do
+	name="${template% *}"
+	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \
+		"template_$(echo "$name" | tr ' ' '_')" "Macintosh $name" "${template##* }"
+done
+
 # A machine is only on once, and a template as often as the user wants
 t_machine_twice() {
 	begin machine_twice short no-disk
@@ -2199,6 +2224,43 @@ t_launcher() {
 	end
 }
 run launcher t_launcher
+
+# "Make it mine" and "Keep this Mac" give the new machine its own copy of a shared disk
+t_template_mine() {
+	begin template_mine short no-disk
+	mkdir -p "$T/user/macs"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/template_mine.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		click Macintosh 128K
+		wait 100
+		click Make it mine
+		wait 500
+		expect My Macintosh 128K
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	cmp -s "$T/user/macs/My Macintosh 128K.mac/disks/1.1.dsk" "$DIR/extras/disks/1.1.dsk" ||
+		fail "Make it mine: the new Mac has no disk"
+	printf 'wait 5000\naction keep\nwait 2000\nquit\n' >"$T/ui.txt"
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" "$TEMPLATES/Macintosh 512Ke.mac" \
+		</dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out 'It is now one of your Macs, "My Macintosh 512Ke"'
+	local disk="$T/user/macs/My Macintosh 512Ke.mac/disks/3.2.dsk"
+	[ -f "$disk" ] || fail "Keep this Mac: the new Mac has no disk"
+	! cmp -s "$disk" "$TEMPLATES/disks/3.2.dsk" || fail "Keep this Mac: what the Mac wrote is lost"
+	expect_same_disk "$TEMPLATES/disks/1.1.dsk"
+	expect_same_disk "$TEMPLATES/disks/3.2.dsk"
+	end
+}
+run template_mine t_template_mine
 
 # The edit panel: a new Mac with a floppy to create, then a change of model
 t_panel() {

@@ -132,7 +132,7 @@ void LauncherView::drawMachine(Frame &frame, const ShelfMachine &machine, float 
 	frame.picture(entry, x + (kItemWidth - pictureSize) / 2, floor, pictureSize);
 	ui.text(x + 5, top + 3, entry.name, Font::BodyBold, kInk, kItemWidth - 10, Align::Center);
 	const char *const status = machine.isOn ? "On" : machine.isStarting ? "Starting…" : nullptr;
-	const std::string_view line = status ? status : machine.isReadable() ? ModelTitle(entry.model) : "Can't be read";
+	const std::string_view line = status ? status : machine.isReadable() ? std::string_view(machine.subtitle) : "Can't be read";
 	const float width = ui.text(x + 5, top + 21, line, Font::Small, kInk, kItemWidth - 10, Align::Center);
 	if (machine.isOn)
 		ui.draw()->AddCircleFilled({x + (kItemWidth - width) / 2 - 8, top + 30}, 4, kLed);
@@ -164,7 +164,7 @@ void LauncherView::drawCard(Frame &frame, const ShelfMachine &machine)
 	frame.picture(entry, x + (width - 176) / 2, 200, 176);
 	ui.text(x, 210, entry.name, Font::Heading, kInk, width, Align::Center);
 	if (machine.isReadable())
-		ui.text(x, 245, std::string(ModelTitle(entry.model)) + ", " + MemoryText(MemoryKB(entry)), Font::Body,
+		ui.text(x, 245, machine.subtitle + ", " + MemoryText(MemoryKB(entry)), Font::Body,
 				kInk, width, Align::Center);
 	drawButtons(frame, machine, 276);
 
@@ -299,7 +299,7 @@ void LauncherView::drawPopups(Frame &frame)
 				 {
 					 if (!machine.isTemplate || !machine.isReadable()) continue;
 					 /* Two things have this name: the template on its shelf is under the popup */
-					 if (ui.choice(machine.entry.name, ModelTitle(machine.entry.model), {x, y, width, 32}, false))
+					 if (ui.choice(machine.entry.name, machine.subtitle, {x, y, width, 32}, false))
 					 {
 						 frame.ask(Kind::NewFrom, machine.entry.filePath);
 						 ui.closePopup();

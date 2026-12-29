@@ -7,6 +7,7 @@
 #include "config/machine_folder.h"
 #include "launcher/machine_text.h"
 #include "launcher/running_macs.h"
+#include "launcher/state_file.h"
 #include "platform/desk_ui.h"
 #include "platform/desk_window.h"
 #include "platform/host_shell.h"
@@ -68,17 +69,27 @@ private:
 
 /* ── The machines ─────────────────────────────────────── */
 
-/* The user's machines first, then the templates */
+static std::string SubtitleOf(const MacFileEntry &entry)
+{
+	const std::string model(ModelTitle(entry.model));
+	const std::string version = SystemVersionText(KnownSystemVersion(entry.filePath));
+	return entry.name == model && !version.empty() ? "System " + version : model;
+}
+
+/* The user's machines first, by name, then the templates, from the 128K to the Mac II */
 void LauncherApp::scan()
 {
 	machines_.clear();
 	const auto add = [&](const std::string &folder, bool isTemplate)
 	{
-		for (MacFileEntry &entry : ScanMacDirectory(folder))
+		std::vector<MacFileEntry> entries = ScanMacDirectory(folder);
+		if (isTemplate) std::ranges::stable_sort(entries, {}, &MacFileEntry::model);
+		for (MacFileEntry &entry : entries)
 		{
 			ValidateMacEntry(entry, DataDir());
 			ShelfMachine machine;
 			machine.isTemplate = isTemplate;
+			machine.subtitle = SubtitleOf(entry);
 			machine.entry = std::move(entry);
 			machines_.push_back(std::move(machine));
 		}

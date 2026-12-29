@@ -95,7 +95,7 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 
 | Flag | Description |
 |------|-------------|
-| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `MacIIFDHD`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512Ke`.  Without it, or a `.mac` file, the launcher opens (an error with `--headless`) |
+| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `MacIIFDHD`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512K`, `Mac512Ke`.  Without it, or a `.mac` file, the launcher opens (an error with `--headless`) |
 | `--rom=PATH` | Path to ROM file (auto-detected from model if omitted) |
 | `--romdir=DIR` | Directory to search for ROM files |
 | `--ram=SIZE` | RAM size: `512K`, `1M`, `2M`, `2.5M`, `4M`, `8M` (default: model-specific) |

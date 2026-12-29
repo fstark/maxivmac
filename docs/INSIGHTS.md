@@ -87,6 +87,7 @@ Key flags: `--model`, `--rom`, `--romdir`, `--ram`, `--screen`, `--speed`, `--sc
 | Model | CPU | ROM Size | Screen | Sound | Keyboard |
 |-------|-----|---------|--------|-------|----------|
 | 128K | 68000 | 64 KB | 512×342×1 | Classic | Classic serial |
+| 512K | 68000 | 64 KB | 512×342×1 | Classic | Classic serial |
 | 512Ke | 68000 | 128 KB | 512×342×1 | Classic | Classic serial |
 | Plus | 68000 | 128 KB | 512×342×1 | Classic | Classic serial |
 | SE | 68000 | 256 KB | 512×342×1 | Classic | ADB |

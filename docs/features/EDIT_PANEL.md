@@ -54,7 +54,7 @@ Each tip is a text file in `data/tips`:
 ```
 title: Your Mac waits for its internal hard disk
 roms: MacSE SEFDHD Classic MacII MacIIFDHD
-roms-ok: Mac128K Mac512Ke MacPlus
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus
 when: hard-disk no-hard-disk-at-0
 
 The text. An empty line starts a new paragraph.
