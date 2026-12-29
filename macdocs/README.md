@@ -9,6 +9,4 @@ file stays in the history of a repo for good, even once deleted, and every clone
     cd ~/Development
     git clone https://github.com/fstark/maxivmac-docs.git
 
-The two PDFs of this folder should move there too, one day.
-
 What we learn from a book goes in [docs](../docs), in our own words, with the page.

@@ -37,7 +37,7 @@ For the most common lookups, pre-extracted files exist:
 - `macdocs/ref/TRAP_TABLE.md` — System trap numbers → routine names
 - `macdocs/ref/GLOBAL_VARS.md` — Low-memory global variable addresses
 - `macdocs/ref/MACPLUSROM.md` — Mac Plus ROM procedure map, boot sequence, ROM resource table
-- `~/Development/maxivmac-docs/hardware/*/README.md` — Manuals of the chips (68000, 68020, 68030, 68881, VIA) and of NuBus cards, each with its text. If the folder isn't there, clone https://github.com/fstark/maxivmac-docs
+- `~/Development/maxivmac-docs/hardware/*/README.md` — Manuals of the chips (68000, 68020, 68030, 68881, VIA) and of NuBus cards, each with its text. The guides to MultiFinder and MacTCP are in `software/`. If the folder isn't there, clone https://github.com/fstark/maxivmac-docs
 
 If the question is about hardware registers, address map, trap numbers, or ROM internals, read the appropriate ref file directly.
 

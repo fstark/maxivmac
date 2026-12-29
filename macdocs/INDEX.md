@@ -26,6 +26,13 @@ These are in the [maxivmac-docs](https://github.com/fstark/maxivmac-docs) repo, 
 - [w65c22](https://github.com/fstark/maxivmac-docs/blob/master/hardware/w65c22/README.md) — The VIA: data sheet
 - [applecd-sc](https://github.com/fstark/maxivmac-docs/blob/master/hardware/applecd-sc/README.md) — Apple's first CD-ROM drive: what its firmware answers
 
+## Software
+
+Also in `maxivmac-docs`, in its `software` folder:
+
+- [multifinder](https://github.com/fstark/maxivmac-docs/blob/master/software/multifinder/README.md) — How applications share the Mac before System 7: events, memory, background tasks
+- [mactcp](https://github.com/fstark/maxivmac-docs/blob/master/software/mactcp/README.md) — The driver for TCP/IP: UDP, TCP, names
+
 ## Cross-Reference
 
 See [EMULATOR_MAP.md](EMULATOR_MAP.md) for mappings between emulator source files (`src/devices/`, `src/core/`) and documentation sections.
