@@ -7,6 +7,7 @@
 | Golden-file non-regression | `./test/verify.sh` | ~2 s |
 | Debugger smoke tests (prompt and debug server) | `bash test/debugger_smoke.sh` | ~5 s |
 | Script integration tests | `sh test/run_script_tests.sh` | ~20 s |
+| Network tests with Apple's MacTCP, not in CI | `python3 test/net/ping.py` | ~25 s |
 
 `ctest --test-dir bld/macos` runs the unit and CPU tests and, on macOS and Linux,
 the golden, smoke and script tests.  Add `-j4` to run the small ones side by side.
@@ -34,6 +35,19 @@ runs them one at a time.
 
 The report shows the time of each test, which depends on what else is running, and the
 slowest ones.
+
+## Network tests
+
+`test/net/ping.py` pings the host with MacTCP Ping, through our Ethernet driver, the DaynaPORT and
+SLIP, on a Plus with 6.0.8 and a Mac II with 7.1.  Each one starts from a clean System: the test
+installs the software and configures MacTCP in the Mac, as a user would.
+
+Run it before merging a change to the network.  The software isn't ours, so it comes from
+[maxivmac-disks](https://github.com/fstark/maxivmac-disks), in `~/Development/maxivmac-disks` or
+`$MAXIVMAC_DISKS`.  Without it, the test says `SKIPPED` and ends with the code 77.
+
+It needs a build with libslirp, and hfsutils.  `--only slip` runs some of them, and `--keep` keeps
+the disks, logs and screenshots.
 
 # Non-Regression Tests
 
