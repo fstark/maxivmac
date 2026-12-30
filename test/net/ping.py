@@ -94,9 +94,10 @@ class System7:
     disk = '7.1.hfs'
     folders = {'control panel': ':System Folder:Control Panels:', 'extension': ':System Folder:Extensions:',
                'application': ':'}
+    # The Finder needs 9 seconds to show the control panels.  Until then, it ignores Command-O.
     open_mactcp = ('guest click icon "Macintosh" double\nwait for 6s\n'
                    'guest click icon "System Folder" double\nwait for 6s\n'
-                   'guest click icon "Control Panels" double\nwait for 6s\n'
+                   'guest click icon "Control Panels" double\nwait for 12s\n'
                    'guest type "mact"\nwait for 3s\nguest key cmd-O\nwait text "2.0.6"\nwait for 6s\n')
     close_mactcp = 'guest click 114 51\nwait for 10s\n'
     adapter, more, address = (259, 80), (222, 294), (230, 222)
