@@ -1586,6 +1586,7 @@ for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "
 	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \
 		"template_$(echo "$name" | tr ' ' '_')" "Macintosh $name" "${template##* }"
 done
+run template_II_System_6 t_shipped_template template_II_System_6 "Macintosh II, System 6" 6.0.8-color.hfs
 
 # A machine is only on once, and a template as often as the user wants
 t_machine_twice() {
@@ -1875,6 +1876,18 @@ t_system6_colors() {
 }
 run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
 
+# The disk of the template "Macintosh II, System 6"
+t_system6_millions() {
+	begin system6_millions system6_millions no-disk
+	cp "$DIR/extras/disks/6.0.8-color.hfs" "$T/cwd/disk.hfs"
+	emu MacII system6_millions --diag=vid
+	expect_rc 0
+	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
+	[ "$modes" = "83 85 83 85 " ] || fail "the modes of the screen are $modes"
+	end
+}
+run system6_millions t_system6_millions
+
 t_video_address() {
 	begin "video_address-$1" video_address
 	emu "$1" video_address
@@ -1983,9 +1996,10 @@ t_power_cut() {
 }
 run power_cut t_power_cut
 
-# The disk that we ship survives it: its Control Panel was already opened (#131)
+# The disks that we ship survive it: their Control Panel was already opened (#131)
 t_shipped_disk() {
-	begin "shipped_disk-$1" close_window
+	begin "shipped_disk-$1-$2" close_window no-disk
+	cp "$DIR/extras/disks/$2" "$IMAGE"
 	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
 	sed 's/^close$/exit 0/' "$T/close_window.dbg" >"$T/cut.dbg"
 	emu "$1" cut
@@ -1994,7 +2008,9 @@ t_shipped_disk() {
 	expect_rc 0
 	end
 }
-for model in MacPlus MacII; do run shipped_disk-$model t_shipped_disk $model; done
+for setup in "MacPlus 6.0.8.hfs" "MacII 6.0.8.hfs" "MacII 6.0.8-color.hfs"; do
+	run "shipped_disk-$(echo "$setup" | tr ' ' '-')" t_shipped_disk ${setup}
+done
 
 # Reboot flushes the disks too.  "guest reset" doesn't: the Mac never gets back to the Finder.
 t_reboot() {

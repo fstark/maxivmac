@@ -1,0 +1,25 @@
+# With 32-Bit QuickDraw, System 6 offers millions of colors, and comes back to them.
+set default-timeout 200s
+wait text "Special"
+wait for 20s
+guest drag 20 10 50 124
+wait text "Monitors"
+wait for 20s
+guest click 199 295
+wait text "Thousands"
+wait for 20s
+# Down to the end of the list, then Millions
+guest click 389 157
+wait for 5s
+guest click 389 157
+wait for 5s
+guest click 340 158
+wait for 20s
+guest screenshot "millions.png"
+guest click 173 77
+wait for 10s
+guest menu "Special" "Restart"
+wait text "Special"
+wait for 20s
+guest screenshot "again.png"
+exit 0

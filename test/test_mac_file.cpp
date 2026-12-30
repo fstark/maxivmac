@@ -358,17 +358,20 @@ TEST_CASE("ScanMacDirectory: scans dist/templates")
 		return;
 	}
 	std::set<MacModel> models;
+	std::set<std::pair<MacModel, std::string>> macs;
 	for (const auto &e : ScanMacDirectory("dist/templates"))
 	{
 		CAPTURE(e.filePath);
 		CHECK(e.validationError.empty());
 		CHECK(e.unknownFields.empty());
 		CHECK_FALSE(e.description.empty());
-		CHECK(models.insert(e.model).second); // one for each Mac
+		models.insert(e.model);
 		REQUIRE(e.drives.size() == 1);
+		CHECK(macs.emplace(e.model, e.drives[0].image).second); // a second one has another System
 		CHECK(fs::exists("extras/" + e.drives[0].image));
 	}
 	CHECK(models.size() == 10); // all but the PowerBook 100, that doesn't start
+	CHECK(macs.size() == 11);	// two Mac IIs
 }
 
 TEST_CASE("ValidateMacEntry: ROM present")
