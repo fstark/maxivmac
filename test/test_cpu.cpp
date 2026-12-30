@@ -2353,6 +2353,22 @@ TEST_CASE("disassembler: the FPU")
 	/* Not instructions of the FPU: only the first word */
 	CHECK(disassembled({0xF200, 0x2000}) == "$F200 in 1 words");
 	CHECK(disassembled({0xF010, 0x4200}) == "$F010 in 1 words");
+
+	/* Nor these: the FPU can't use those addresses, or those reserved codes */
+	CHECK(disassembled({0xF33C, 0x1234, 0x5678}) == "$F33C in 1 words");
+	CHECK(disassembled({0xF37C, 0x1234, 0x5678}) == "$F37C in 1 words");
+	CHECK(disassembled({0xF300}) == "$F300");
+	CHECK(disassembled({0xF318}) == "$F318");
+	CHECK(disassembled({0xF360}) == "$F360");
+	CHECK(disassembled({0xF23D, 0x4000}) == "$F23D in 1 words");
+	CHECK(disassembled({0xF200, 0x4800}) == "$F200 in 1 words");
+	CHECK(disassembled({0xF208, 0x4000}) == "$F208 in 1 words");
+	CHECK(disassembled({0xF23C, 0x6000}) == "$F23C in 1 words");
+	CHECK(disassembled({0xF200, 0x8000}) == "$F200 in 1 words");
+	CHECK(disassembled({0xF200, 0xA000}) == "$F200 in 1 words");
+	CHECK(disassembled({0xF27D, 0x0001}) == "$F27D in 1 words");
+	CHECK(disassembled({0xF208, 0xA400}) == "FMOVE.L FPIAR, A0");
+	CHECK(disassembled({0xF2C0, 0x0000, 0x0000}) == "FBF.L $1002");
 }
 
 TEST_CASE("disassembler: every index is as long as for the processor")
