@@ -111,8 +111,9 @@ class System7:
                'application': ':'}
     open_mactcp = ('guest click icon "Macintosh" double\nwait for 6s\n'
                    'guest click icon "System Folder" double\nwait for 6s\n'
-                   'guest click icon "Control Panels" double\nwait for 6s\n'
-                   'guest type "mact"\nwait for 3s\nguest key cmd-O\nwait text "2.0.6"\nwait for 6s\n')
+                   # The first time, the Finder loads all their icons, and ignores the keyboard meanwhile
+                   'guest click icon "Control Panels" double\nwait for 10s\n'
+                   'guest type "mact"\nwait for 5s\nguest key cmd-O\nwait text "2.0.6"\nwait for 6s\n')
     close_mactcp = 'guest click 114 51\nwait for 10s\n'
     adapter, more, address = (259, 80), (222, 294), (230, 222)
     # By its name: the Finder ignores some double-clicks after a restart
