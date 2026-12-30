@@ -54,8 +54,8 @@ ScreenSize ScreenOf(const MacFileEntry &entry)
 {
 	const ScreenDef &original = ModelDefFor(entry.model)->screen;
 	const uint8_t depth = entry.screenDepth.value_or(original.depth);
-	if (entry.screenW && entry.screenH) return {entry.screenW, entry.screenH, depth};
-	return {original.width, original.height, depth};
+	if (entry.screenW && entry.screenH) return {entry.screenW, entry.screenH, depth, entry.isMonitorGray};
+	return {original.width, original.height, depth, entry.isMonitorGray};
 }
 
 bool HasMonitor(MacModel model)
@@ -77,8 +77,9 @@ std::vector<ScreenSize> BestScreens(const MacFileEntry &entry, uint32_t videoMem
 	if (entry.multipleScan)
 		for (const OfferedSize &size : MultipleScanSizes(host, memory))
 			if (size.width != own.width || size.height != own.height) screens.push_back({size.width, size.height, 0});
+	const int most = own.isGray ? 3 : 5; // 256 grays, or millions of colors
 	for (ScreenSize &screen : screens)
-		screen.depth = static_cast<uint8_t>(DeepestDepth(screen.width, screen.height, memory));
+		screen.depth = static_cast<uint8_t>(std::min(DeepestDepth(screen.width, screen.height, memory), most));
 	std::ranges::stable_sort(screens, {}, [](const ScreenSize &screen) { return screen.width * screen.height; });
 	return screens;
 }
@@ -111,19 +112,13 @@ std::vector<ScreenSize> LargestScreens(const MacFileEntry &entry, MonitorSize ho
 	return largest;
 }
 
-bool HasDirectColors(const MacFileEntry &entry)
-{
-	const auto isDirect = [](const ScreenSize &screen) { return screen.depth >= 4; };
-	return std::ranges::any_of(BestScreens(entry, VideoMemoryKB(entry), {}), isDirect);
-}
-
 std::string SizeText(int width, int height)
 {
 	return std::format("{} × {}", width, height);
 }
 
 /* In the words of the Monitors control panel */
-std::string ShortColorsText(int depth)
+static std::string ShortColorsText(int depth)
 {
 	if (depth == 0) return "black and white";
 	if (depth == 5) return "millions";
@@ -131,14 +126,15 @@ std::string ShortColorsText(int depth)
 	return std::to_string(1 << (1 << depth));
 }
 
-std::string ColorsText(int depth)
+std::string ColorsText(int depth, bool isGray)
 {
-	return ShortColorsText(depth) + (depth == 0 ? "" : depth >= 4 ? " of colors" : " colors");
+	if (depth == 0) return ShortColorsText(depth);
+	return ShortColorsText(depth) + (depth >= 4 ? " of" : "") + (isGray ? " grays" : " colors");
 }
 
 std::string ScreenText(const ScreenSize &screen)
 {
-	return SizeText(screen.width, screen.height) + ", " + ColorsText(screen.depth);
+	return SizeText(screen.width, screen.height) + ", " + ColorsText(screen.depth, screen.isGray);
 }
 
 /* Which colors it shows is up to the Mac: they are chosen there, in Monitors */

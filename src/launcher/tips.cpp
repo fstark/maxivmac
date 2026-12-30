@@ -34,6 +34,13 @@ static bool IsTwelveInch(const MacFileEntry &entry)
 	return HasMonitor(entry.model) && !entry.multipleScan && screen.width == 512 && screen.height == 384;
 }
 
+/* The gray one has more pixels */
+static bool IsGrayTwelveInch(const MacFileEntry &entry)
+{
+	const ScreenSize screen = ScreenOf(entry);
+	return screen.isGray && screen.width == 640 && screen.height == 480;
+}
+
 static bool IsTrue(Tip::Condition condition, const MacFileEntry &entry)
 {
 	using Type = MacScsiDevice::Type;
@@ -48,6 +55,7 @@ static bool IsTrue(Tip::Condition condition, const MacFileEntry &entry)
 		case Tip::Condition::MoreThan8MB: return entry.memoryKB > 8 * 1024;
 		case Tip::Condition::FasterThanReal: return entry.speed.value_or(EmulatorConfig{}.speed) != 1;
 		case Tip::Condition::TwelveInchMonitor: return IsTwelveInch(entry);
+		case Tip::Condition::GrayTwelveInch: return IsGrayTwelveInch(entry);
 	}
 	return false;
 }
@@ -77,7 +85,8 @@ static std::optional<Tip::Condition> ConditionNamed(std::string_view name)
 					   {"cd-drive", Tip::Condition::CdDrive},
 					   {"more-than-8-mb", Tip::Condition::MoreThan8MB},
 					   {"faster-than-real", Tip::Condition::FasterThanReal},
-					   {"12-inch-monitor", Tip::Condition::TwelveInchMonitor}};
+					   {"12-inch-monitor", Tip::Condition::TwelveInchMonitor},
+					   {"gray-12-inch-monitor", Tip::Condition::GrayTwelveInch}};
 	for (const auto &known : kConditions)
 		if (known.name == name) return known.condition;
 	return std::nullopt;

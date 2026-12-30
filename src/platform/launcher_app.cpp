@@ -218,13 +218,13 @@ void LauncherApp::edit(const std::string &macPath)
 
 void LauncherApp::openPanel(MachineEdit edit)
 {
-	ui_.closePopup();
+	ui_.closeAllPopups();
 	panel_.emplace(std::move(edit));
 }
 
 void LauncherApp::closePanel()
 {
-	ui_.closePopup();
+	ui_.closeAllPopups();
 	panel_.reset();
 	scan();
 }

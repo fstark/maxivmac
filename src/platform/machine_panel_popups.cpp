@@ -7,6 +7,7 @@
 #include "launcher/battery.h"
 #include "launcher/machine_text.h"
 #include "launcher/tips.h"
+#include "platform/desk_icons.h"
 #include "platform/desk_window.h"
 #include "platform/host_shell.h"
 #include "platform/machine_panel.h"
@@ -95,7 +96,7 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 	static constexpr float kBottom = 586;
 	const float deviceY = at_ >= 0 && at_ <= 6 ? scsiRect(at_).y - 10 : 122;
 	popup("monitor", 440, 92, 330, [&](float x, float y, float w) { return monitorPopup(ui, x, y, w); });
-	popup("sizes", 440, 330, 330, [&](float x, float y, float w) { return sizesPopup(ui, x, y, w); });
+	above("sizes", 480, 510, 330, [&](float x, float y, float w) { return sizesPopup(ui, x, y, w); });
 	popup("size", 440, 92, 330, [&](float x, float y, float w) { return sizePopup(ui, x, y, w); });
 	popup("mac", 440, 92, 330, [&](float x, float y, float w) { return macPopup(ui, x, y, w); });
 	above("floppy", disk.x, disk.y - 10, 320,
@@ -151,13 +152,13 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	const ScreenSize screen = ScreenOf(edit_.entry());
 	y += Title(ui, x, y, width, HasMonitor(model) ? "Which monitor?" : "How large is its screen?");
 	y += drawNote(ui, x, y, width, note_);
-	bool isListed = false;
+	const bool isListed = std::ranges::any_of(Monitors(model), [&](const Monitor &m) { return edit_.isMonitor(m); });
 	for (const Monitor &monitor : Monitors(model))
 	{
-		const bool isIt = edit_.isMonitor(monitor);
-		isListed |= isIt;
 		const std::string size = monitor.isMultipleScan ? "Every size" : SizeText(monitor.width, monitor.height);
-		if (ui.choice(monitor.name, size, {x, y, width, kChoice}, isIt)) edit_.setMonitor(monitor);
+		if (ui.choice(monitor.name, size, {x, y, width, kChoice}, edit_.isMonitor(monitor))) edit_.setMonitor(monitor);
+		static constexpr float kDotsFromRight = 108;
+		if (HasMonitor(model)) DrawScreenDots(ui.draw(), x + width - kDotsFromRight, y + kChoice / 2, monitor.isGray);
 		y += kRow;
 	}
 	if (CanHaveAnySize(model) || !isListed)
@@ -173,31 +174,31 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	}
 	if (!HasMonitor(model)) return y - 2 - top;
 	y += kGap - 2;
-	if (edit_.entry().multipleScan)
-		y += ui.paragraph(x, y, width, "With System 7.5, you choose the size in the Mac, in its Monitors control panel. An earlier "
-									   "System stays at " + SizeText(screen.width, screen.height) + ".", Font::Label, kQuiet) + 6;
-	y += videoMemoryChoices(ui, x, y, width) + 8;
-	const std::string limit = HasDirectColors(edit_.entry()) ? " System 6 stops at 256, unless it has 32-Bit QuickDraw." : "";
-	y += ui.paragraph(x, y, width, "You choose the colors in the Mac, in Monitors." + limit, Font::Label, kQuiet);
-	return y - top;
+	y += videoMemoryChoices(ui, x, y, width) + kGap;
+	return y + bestScreen(ui, x, y, width) - top;
 }
 
-/* Each one with what it gives on this monitor */
+/* What the monitor and the video memory give together, as under the Mac */
+float MachinePanel::bestScreen(Ui &ui, float x, float y, float width)
+{
+	const std::string text = ScreenText(edit_.entry(), HostScreenSize());
+	const float height = ui.lineHeight(Font::Label);
+	ui.text(x, y, text, Font::Label, kInk);
+	if (edit_.entry().multipleScan) sizesInfo(ui, "Every size of this monitor", x + width - 10, y + height / 2, kPopup);
+	return height;
+}
+
+/* The text under the Mac says what each one gives */
 float MachinePanel::videoMemoryChoices(Ui &ui, float x, float y, float width)
 {
-	const MacFileEntry &entry = edit_.entry();
-	const ScreenSize screen = ScreenOf(entry);
-	const std::string label = entry.multipleScan ? "Video memory, and the largest size with 256 colors or more"
-												 : "Video memory, and the most colors at " + SizeText(screen.width, screen.height);
-	const float height = Label(ui, x, y, label.c_str());
-	const std::span<const uint32_t> sizes = VideoMemorySizes(entry.model);
+	const float height = Label(ui, x, y, "Video memory");
+	const std::span<const uint32_t> sizes = VideoMemorySizes(edit_.entry().model);
 	const auto draw = [&](size_t i, const Rect &rect)
 	{
-		const ScreenSize best = BestScreen(entry, sizes[i], HostScreenSize());
-		const std::string note = entry.multipleScan ? ScreenText(best) : ShortColorsText(best.depth);
-		if (ui.choice(MemoryText(sizes[i]), note, rect, sizes[i] == VideoMemoryKB(entry))) edit_.setVideoMemory(sizes[i]);
+		const bool isIt = sizes[i] == VideoMemoryKB(edit_.entry());
+		if (ui.choice(MemoryText(sizes[i]), "", rect, isIt)) edit_.setVideoMemory(sizes[i]);
 	};
-	return height + Grid(x, y + height, width, sizes.size(), entry.multipleScan ? 1 : 2, draw);
+	return height + Grid(x, y + height, width, sizes.size(), 4, draw);
 }
 
 /* What a Multiple Scan monitor can do: a larger size has fewer colors */
@@ -212,7 +213,7 @@ float MachinePanel::sizesPopup(Ui &ui, float x, float y, float width) const
 		y += line;
 	}
 	y += 4;
-	y += ui.paragraph(x, y, width, "Fewer colors don't give a larger size.", Font::Label, kQuiet);
+	y += ui.paragraph(x, y, width, "In the Mac, Monitors sets the colors and, with System 7.5, the size.", Font::Label, kQuiet);
 	return y - top;
 }
 

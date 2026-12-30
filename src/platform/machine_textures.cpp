@@ -23,9 +23,10 @@ static std::string StateOf(const MacFileEntry &entry)
 {
 	std::error_code ec;
 	const auto icon = std::filesystem::last_write_time(IconPathFor(entry.filePath), ec);
-	return std::format("{} {} {}x{}x{} {} {} {}", static_cast<int>(entry.model),
+	return std::format("{} {} {}x{}x{}{} {} {} {}", static_cast<int>(entry.model),
 					   entry.caseId ? static_cast<int>(*entry.caseId) : -1, entry.screenW,
-					   entry.screenH, entry.screenDepth.value_or(0xFF), entry.allDisksAvailable,
+					   entry.screenH, entry.screenDepth.value_or(0xFF),
+					   entry.isMonitorGray ? " gray" : "", entry.allDisksAvailable,
 					   KnownSystemVersion(entry.filePath),
 					   ec ? 0 : static_cast<long long>(icon.time_since_epoch().count()));
 }

@@ -49,6 +49,21 @@ TEST_CASE("machine text: screen")
 	CHECK(VideoMemoryKB(WithScreen(MacModel::Plus, 0, 0)) == 0);
 }
 
+TEST_CASE("machine text: a gray monitor has 256 grays at most")
+{
+	const auto text = [](uint16_t width, uint16_t height, uint32_t videoMemoryKB)
+	{
+		MacFileEntry entry = WithScreen(MacModel::II, width, height, videoMemoryKB);
+		entry.isMonitorGray = true;
+		return ScreenText(entry, {3008, 1692});
+	};
+	CHECK(text(640, 870, 4096) == "640 × 870, 256 grays");
+	CHECK(text(640, 870, 1024) == "640 × 870, 256 grays");
+	CHECK(text(640, 870, 512) == "640 × 870, 16 grays");
+	CHECK(text(640, 480, 512) == "640 × 480, 256 grays");
+	CHECK(text(2048, 2000, 512) == "2048 × 2000, black and white");
+}
+
 static MacFileEntry MultipleScan(uint32_t videoMemoryKB, uint16_t width = 0, uint16_t height = 0)
 {
 	MacFileEntry entry = WithScreen(MacModel::II, width, height, videoMemoryKB);
@@ -78,8 +93,6 @@ TEST_CASE("machine text: the largest size for each number of colors")
 	CHECK(LargestScreens(MultipleScan(512), host) == Screens{{512, 384, 4}, {832, 624, 3}, {1152, 870, 2}, {1728, 1117, 1}});
 	CHECK(LargestScreens(MultipleScan(4096), {}) == Screens{{1152, 870, 5}});
 	CHECK(LargestScreens(WithScreen(MacModel::LC, 0, 0), host) == Screens{{512, 384, 3}});
-	CHECK(HasDirectColors(MultipleScan(512)));
-	CHECK_FALSE(HasDirectColors(WithScreen(MacModel::II, 0, 0, 512)));
 }
 
 TEST_CASE("the sizes of a Multiple Scan monitor")

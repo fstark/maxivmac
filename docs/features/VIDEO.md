@@ -184,6 +184,8 @@ Implementation uses a template-on-depth dispatcher for indexed colour
 | 4 | `ConvertScreenDepth4` | 2 bytes → 1 px | 5-5-5 → 8-8-8 expansion |
 | 5 | `ConvertScreenDepth5` | 4 bytes → 1 px | set alpha to 0xFF |
 
+With a [gray monitor](#gray-monitors), `TurnGray()` then replaces each pixel by its brightness.
+
 ### 5.3 GL texture filter
 
 The `ImGuiBackend` has a runtime-switchable `TextureFilter` (Nearest or
@@ -331,6 +333,32 @@ A size that doesn't fit in black and white is an error for a fixed monitor, and 
 
 **If the disk or the PRAM remembers more colors than there are now,** the Mac starts with the most that it has: the reset
 lowers the mode in the PRAM, and the System doesn't find the mode of the disk in the list. Tried with 6.0.8, 7.1 and 7.5.3.
+
+#### Gray monitors
+
+Apple sold three for the Mac II. `"gray": true` in a [`.mac` file](MODEL.md#mac-file-format) makes a monitor gray:
+
+| Monitor | Size | What the card knows | What Monitors offers |
+|---|---|---|---|
+| 12-inch, B&W | 640 × 480 | Nothing: its cable has the pins of the 13-inch color one | As with the 13-inch, up to millions |
+| 15-inch Portrait, B&W | 640 × 870 | Its own pins | 256 at most |
+| 21-inch Two-Page, B&W | 1152 × 870 | Its own pins | 256 at most |
+
+The pins are in Apple's technical note [qa405](../../macdocs/tech_doc/qa405.html). `MachineConfig::isMonitorKnownGray()`
+is the rule, for any size but 640 × 480.
+
+**The glass shows the brightness of the colors,** and the Mac doesn't know it. `convertFramebuffer()` turns the whole
+picture gray (`TurnGray`), so the window, the pictures of `guest screenshot` and the one that the launcher keeps are all gray.
+The formula is `GrayOf()` in `src/core/gray.h`, and only there: 30% red, 59% green, 11% blue. It is the one that Apple
+gives to the drivers of gray monitors (*Designing Cards and Drivers for the Macintosh Family*, 3rd edition, page 572).
+
+**On a real one:** a Portrait on the built-in video of a Macintosh IIsi, with System 7.0.1. Monitors offers up to 16, lets
+one choose "Colors" as well as "Grays", and the 16 colors show as grays. Ours does the same, up to 256.
+
+**Still to check on real ones:**
+- How many grays the first cards of the Mac II gave.
+- What a Portrait shows for a color. According to qa405, its cable only carries the blue signal, so the card must
+  mix the colors itself. Ours keeps the colors, and the glass mixes them.
 
 #### The `--screen` option and boot flow
 

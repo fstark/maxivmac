@@ -31,6 +31,7 @@ struct LaunchConfig
 	static constexpr uint8_t kScreenDepthDefault = 0xFF; // sentinel: use model default
 	uint8_t screenDepth = kScreenDepthDefault;			 // log2 bpp, or 0xFF = not specified
 	bool multipleScan = true;							 // Mac II: the card offers every size, not only this one
+	bool isMonitorGray = false;							 // only from a .mac file
 	uint32_t videoMemoryKB = 0;							 // --video-memory: 0 = use model default
 	std::optional<uint8_t> speed;						 // not given: the default
 	int scale = 0;										 // 0 = use default (2)
