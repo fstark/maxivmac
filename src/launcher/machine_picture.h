@@ -73,6 +73,7 @@ enum class Role : uint8_t
 	// Screen contents
 	Dither,		  // 50% grey desktop pattern
 	DesktopColor, // colour desktop
+	DesktopGray,  // the same on a gray monitor
 	Paper,		  // white
 	Ink,		  // black
 	Stripes,	  // striped title bar
@@ -104,6 +105,7 @@ enum class ScreenContent : uint8_t
 {
 	MonoDesktop,
 	ColorDesktop,
+	GrayDesktop,
 	Off,
 	MissingDisk,
 	Snapshot,
@@ -116,6 +118,7 @@ struct PictureInput
 	uint16_t screenW = 0;		  // 0 = the model's default screen
 	uint16_t screenH = 0;
 	uint8_t screenDepthLog2 = 0;
+	bool isMonitorGray = false;
 	bool bootDiskMissing = false;
 	uint16_t systemVersion = 0; // BCD (0x0608), as learned from the INIT; 0 = unknown
 	bool hasSnapshot = false;	// a snapshot of this machine's screen will be drawn
@@ -144,7 +147,7 @@ std::string_view CaseName(CaseId id);
 CaseId DefaultCaseFor(MacModel model);
 
 // The Apple monitor matching a screen size, or Generic.
-MonitorId MonitorForScreen(uint16_t w, uint16_t h, uint8_t depthLog2);
+MonitorId MonitorForScreen(uint16_t w, uint16_t h, uint8_t depthLog2, bool isGray = false);
 
 MachinePicture ComposeMachinePicture(const PictureInput &in);
 

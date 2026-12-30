@@ -87,9 +87,10 @@ TEST_CASE("tips: the wait for a hard disk at ID 0")
 	{
 		CAPTURE(model);
 		const std::string start = std::string(R"({ "model": ")") + model + R"(", "scsi": { )";
-		CHECK(TitlesFor(start + R"("5": )" + disk + " } }") == Titles{"Your"});
-		CHECK(TitlesFor(start + R"("5": )" + disk + R"(, "0": )" + disk + " } }").empty());
-		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + R"(" })").empty());
+		const Titles others = TitlesFor(std::string(R"({ "model": ")") + model + R"(" })");
+		CHECK_FALSE(std::ranges::contains(others, "Your"));
+		CHECK(std::ranges::contains(TitlesFor(start + R"("5": )" + disk + " } }"), "Your"));
+		CHECK(TitlesFor(start + R"("5": )" + disk + R"(, "0": )" + disk + " } }") == others);
 	}
 	CHECK(TitlesFor(R"({ "model": "Plus", "scsi": { "5": )" + disk + " } }").empty());
 }
@@ -110,22 +111,38 @@ TEST_CASE("tips: the LC experience, until the user has it")
 	CHECK(count((large + "}").c_str()) == 1);
 	CHECK(count((large + R"(, "speed": "2x" })").c_str()) == 1);
 	CHECK(count((large + R"(, "speed": "1x" })").c_str()) == 0);
-	CHECK(count(R"({ "model": "II" })") == 0);
+}
+
+TEST_CASE("tips: the colors of System 6, for each Mac II")
+{
+	CHECK(TitlesFor(R"({ "model": "II" })") == Titles{"System"});
+	CHECK(TitlesFor(R"({ "model": "IIFDHD" })") == Titles{"System"});
+	for (const char *model : {"Plus", "Classic", "LC"})
+		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + R"(" })").empty());
 }
 
 TEST_CASE("tips: an LC with the 12-inch monitor")
 {
 	CHECK(TitlesFor(R"({ "model": "LC", "screen": { "width": 512, "height": 384 } })") == Titles{"The"});
-	CHECK(TitlesFor(R"({ "model": "II", "screen": { "width": 512, "height": 384 } })").empty());
+	CHECK(TitlesFor(R"({ "model": "II", "screen": { "width": 512, "height": 384 } })") == Titles{"System"});
+}
+
+TEST_CASE("tips: a gray 12-inch monitor")
+{
+	const std::string monitor = R"({ "model": "II", "video": [ { "monitor": { "width": 640, "height": )";
+	const auto isTold = [&](const std::string &end)
+	{ return TitlesFor(monitor + end).contains("Colors"); };
+	CHECK(isTold(R"(480, "gray": true } } ] })"));
+	CHECK_FALSE(isTold("480 } } ] }"));
+	CHECK_FALSE(isTold("870 } } ] }")); // the Mac knows that one
 }
 
 TEST_CASE("tips: more than 8 MB in a Mac II or an LC")
 {
 	CHECK(TitlesFor(R"({ "model": "LC", "memory": "10M" })") == Titles{"Turn"});
 	CHECK(TitlesFor(R"({ "model": "LC", "memory": "6M" })").empty());
-	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "32M" })") == Titles{"A Mac"});
-	CHECK(TitlesFor(R"({ "model": "II", "memory": "12M" })") == Titles{"A Mac"});
-	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "8M" })").empty());
-	CHECK(TitlesFor(R"({ "model": "IIFDHD" })").empty());
+	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "32M" })") == Titles{"A Mac", "System"});
+	CHECK(TitlesFor(R"({ "model": "II", "memory": "12M" })") == Titles{"A Mac", "System"});
+	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "8M" })") == Titles{"System"});
 	CHECK(TitlesFor(R"({ "model": "Plus", "memory": "16M" })").empty());
 }

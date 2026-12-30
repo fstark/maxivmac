@@ -7,6 +7,7 @@
 */
 
 #include "launcher/machine_picture.h"
+#include "core/gray.h"
 #include "core/model_defs.h"
 #include <algorithm>
 #include <array>
@@ -85,12 +86,12 @@ void addMonoDesktop(Builder &b, Box s)
 	b.rect(Role::Paper, Finish::Platinum, sub(s, 0.85f, 0.78f, 0.09f, 0.14f), 0, true);
 }
 
-void addColorDesktop(Builder &b, Box s)
+void addColorDesktop(Builder &b, Box s, bool isGray)
 {
-	b.rect(Role::DesktopColor, Finish::Platinum, s, 0, false);
+	b.rect(isGray ? Role::DesktopGray : Role::DesktopColor, Finish::Platinum, s, 0, false);
 	addMenuBar(b, s);
 	addWindow(b, s, {0.30f, 0.18f, 0.52f, 0.50f}, Role::TitleGray);
-	addWindow(b, s, {0.10f, 0.34f, 0.46f, 0.48f}, Role::TitleColor);
+	addWindow(b, s, {0.10f, 0.34f, 0.46f, 0.48f}, isGray ? Role::TitleGray : Role::TitleColor);
 }
 
 void addMissingDisk(Builder &b, Box s)
@@ -106,7 +107,8 @@ void addContent(Builder &b, Box s, ScreenContent c)
 	switch (c)
 	{
 		case ScreenContent::MonoDesktop: addMonoDesktop(b, s); break;
-		case ScreenContent::ColorDesktop: addColorDesktop(b, s); break;
+		case ScreenContent::ColorDesktop: addColorDesktop(b, s, false); break;
+		case ScreenContent::GrayDesktop: addColorDesktop(b, s, true); break;
 		case ScreenContent::MissingDisk: addMissingDisk(b, s); break;
 		case ScreenContent::Snapshot: b.rect(Role::Snapshot, Finish::Platinum, s, 0, false); break;
 		case ScreenContent::Off: break; // the glass shows through
@@ -374,23 +376,25 @@ struct Screen
 {
 	uint16_t w, h;
 	uint8_t depthLog2;
+	bool isGray = false;
 };
 
 Screen screenOf(const PictureInput &in)
 {
-	if (in.screenW && in.screenH) return {in.screenW, in.screenH, in.screenDepthLog2};
+	if (in.screenW && in.screenH) return {in.screenW, in.screenH, in.screenDepthLog2, in.isMonitorGray};
 	const ModelDef *def = ModelDefFor(in.model);
-	return {def->screen.width, def->screen.height, def->screen.depth};
+	return {def->screen.width, def->screen.height, def->screen.depth, in.isMonitorGray};
 }
 
-ScreenContent contentFor(const PictureInput &in, uint8_t depthLog2)
+ScreenContent contentFor(const PictureInput &in, const Screen &screen)
 {
 	if (in.bootDiskMissing) return ScreenContent::MissingDisk;
 	if (in.hasSnapshot) return ScreenContent::Snapshot;
 	// System 6 draws a black-and-white desktop even on a colour screen.
 	const bool system6 = in.systemVersion != 0 && in.systemVersion < 0x0700;
 	if (system6) return ScreenContent::MonoDesktop;
-	return depthLog2 > 0 ? ScreenContent::ColorDesktop : ScreenContent::MonoDesktop;
+	if (screen.depthLog2 == 0) return ScreenContent::MonoDesktop;
+	return screen.isGray ? ScreenContent::GrayDesktop : ScreenContent::ColorDesktop;
 }
 
 Placed addMonitor(Builder &b, MonitorId id, Screen s, float x0, float y0)
@@ -422,7 +426,7 @@ Area boundsOf(std::span<const Prim> prims)
 
 void composeDesk(Builder &b, MachinePicture &pic, Screen s, ScreenContent c)
 {
-	pic.monitor = MonitorForScreen(s.w, s.h, s.depthLog2);
+	pic.monitor = MonitorForScreen(s.w, s.h, s.depthLog2, s.isGray);
 	const Placed m = measureMonitor(pic.monitor, s);
 	const bool isLC = pic.caseId == CaseId::LC;
 	const float boxW = isLC ? kLCW : kMacIIW, boxH = isLC ? kLCH : kMacIIH;
@@ -561,9 +565,9 @@ CaseId DefaultCaseFor(MacModel model)
 	return CaseId::MacII;
 }
 
-MonitorId MonitorForScreen(uint16_t w, uint16_t h, uint8_t depthLog2)
+MonitorId MonitorForScreen(uint16_t w, uint16_t h, uint8_t depthLog2, bool isGray)
 {
-	const bool mono = depthLog2 == 0;
+	const bool mono = isGray || depthLog2 == 0;
 	if (w == 640 && h == 480) return mono ? MonitorId::HiResMono : MonitorId::Rgb13;
 	if (w == 512 && h == 384) return MonitorId::Rgb12;
 	if (w == 640 && h == 870) return MonitorId::Portrait;
@@ -577,7 +581,7 @@ MachinePicture ComposeMachinePicture(const PictureInput &in)
 	MachinePicture pic;
 	pic.caseId = in.caseId.value_or(DefaultCaseFor(in.model));
 	const Screen s = screenOf(in);
-	const ScreenContent c = contentFor(in, s.depthLog2);
+	const ScreenContent c = contentFor(in, s);
 	Builder b;
 	if (pic.caseId == CaseId::MacII || pic.caseId == CaseId::LC)
 		composeDesk(b, pic, s, c);
@@ -630,6 +634,11 @@ Rgba screenColor(Role r)
 	{
 		case Role::Dither: return {128, 128, 128};
 		case Role::DesktopColor: return {111, 127, 176};
+		case Role::DesktopGray:
+		{
+			const uint8_t gray = GrayOf(111, 127, 176);
+			return {gray, gray, gray};
+		}
 		case Role::Ink: return kBlack;
 		case Role::TitleGray: return {214, 214, 214};
 		case Role::TitleColor: return {201, 212, 238};

@@ -658,6 +658,7 @@ void SetLaunchConfig(const LaunchConfig &lc)
 		s_launchConfig.screenW = lc.screenW;
 		s_launchConfig.screenH = lc.screenH;
 		s_launchConfig.screenDepth = lc.screenDepth;
+		s_launchConfig.isMonitorGray = lc.isMonitorGray;
 	}
 	s_launchConfig.multipleScan = lc.multipleScan;
 	if (s_launchConfig.videoMemoryKB == 0) s_launchConfig.videoMemoryKB = lc.videoMemoryKB;

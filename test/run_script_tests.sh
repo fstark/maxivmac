@@ -1586,6 +1586,7 @@ for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "
 	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \
 		"template_$(echo "$name" | tr ' ' '_')" "Macintosh $name" "${template##* }"
 done
+run template_II_System_6 t_shipped_template template_II_System_6 "Macintosh II, System 6" 6.0.8-color.hfs
 
 # A machine is only on once, and a template as often as the user wants
 t_machine_twice() {
@@ -1810,6 +1811,32 @@ t_less_video_memory() {
 }
 run less_video_memory t_less_video_memory
 
+# t_gray_monitor WIDTH HEIGHT COLORS: Monitors in 7.1, with a gray monitor and with a color one of the same size.
+# The card knows some gray monitors, and offers COLORS at most.  All show the colors of the Mac as grays.
+t_gray_monitor() {
+	begin "gray_monitor-$1x$2" lc_monitor no-disk
+	mac="$T/Mine.mac"
+	mkdir -p "$mac"
+	cp "$DIR/extras/disks/7.1.hfs" "$mac/system.hfs"
+	for gray in true false; do
+		printf '{"model": "II", "video": [{"monitor": {"width": %s, "height": %s, "gray": %s}}], %s}\n' \
+			"$1" "$2" $gray '"drives": [{"image": "system.hfs"}]' >"$mac/machine.json"
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --discard-disks \
+			--dbg-script="$T/lc_monitor.dbg" "$mac" </dev/null >"$T/$gray.txt" 2>&1)
+		expect_out 'Exiting with code 0' "$T/$gray.txt"
+		expect_file "$T/16.png"
+		mv "$T/16.png" "$T/$gray.png"
+		colors="$(sed -nE 's/^ .* "(16|256|Thousands|Millions)"$/\1/p' "$T/$gray.txt" | tail -n 1)"
+		most=Thousands # the last one in view
+		[ $gray = false ] || most="$3"
+		[ "$colors" = "$most" ] || fail "with gray $gray, the most colors are '$colors', not '$most'"
+	done
+	cmp -s "$T/true.png" "$T/false.png" && fail "the gray monitor shows the colors"
+	end
+}
+run gray_monitor-640x870 t_gray_monitor 640 870 256
+run gray_monitor-640x480 t_gray_monitor 640 480 Thousands
+
 t_shut_down() {
 	begin "shut_down-$1" shut_down
 	emu "$1" shut_down
@@ -1848,6 +1875,18 @@ t_system6_colors() {
 	end
 }
 run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
+
+# The disk of the template "Macintosh II, System 6"
+t_system6_millions() {
+	begin system6_millions system6_millions no-disk
+	cp "$DIR/extras/disks/6.0.8-color.hfs" "$T/cwd/disk.hfs"
+	emu MacII system6_millions --diag=vid
+	expect_rc 0
+	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
+	[ "$modes" = "83 85 83 85 " ] || fail "the modes of the screen are $modes"
+	end
+}
+run system6_millions t_system6_millions
 
 t_video_address() {
 	begin "video_address-$1" video_address
@@ -1957,9 +1996,10 @@ t_power_cut() {
 }
 run power_cut t_power_cut
 
-# The disk that we ship survives it: its Control Panel was already opened (#131)
+# The disks that we ship survive it: their Control Panel was already opened (#131)
 t_shipped_disk() {
-	begin "shipped_disk-$1" close_window
+	begin "shipped_disk-$1-$2" close_window no-disk
+	cp "$DIR/extras/disks/$2" "$IMAGE"
 	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
 	sed 's/^close$/exit 0/' "$T/close_window.dbg" >"$T/cut.dbg"
 	emu "$1" cut
@@ -1968,7 +2008,9 @@ t_shipped_disk() {
 	expect_rc 0
 	end
 }
-for model in MacPlus MacII; do run shipped_disk-$model t_shipped_disk $model; done
+for setup in "MacPlus 6.0.8.hfs" "MacII 6.0.8.hfs" "MacII 6.0.8-color.hfs"; do
+	run "shipped_disk-$(echo "$setup" | tr ' ' '-')" t_shipped_disk ${setup}
+done
 
 # Reboot flushes the disks too.  "guest reset" doesn't: the Mac never gets back to the Finder.
 t_reboot() {
@@ -2448,6 +2490,45 @@ t_launcher() {
 	end
 }
 run launcher t_launcher
+
+# The "i" in the list of monitors opens on top of it: closing it goes back to the list
+t_popup_on_top() {
+	begin popup_on_top short no-disk
+	mkdir -p "$T/user/macs/Scan.mac"
+	echo '{ "model": "II", "video": [ { "monitor": { "multipleScan": true } } ] }' >"$T/user/macs/Scan.mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/popup_on_top.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		click Scan
+		wait 100
+		click Manage…
+		wait 100
+		click Monitor
+		wait 100
+		click Every size of this monitor
+		wait 100
+		absent 512 KB
+		key Escape
+		wait 100
+		click 512 KB
+		absent Save
+		key Escape
+		wait 100
+		click Save
+		wait 200
+		quit
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	grep -q 512 "$T/user/macs/Scan.mac/machine.json" || fail "the monitors were not back under the list of sizes"
+	end
+}
+run popup_on_top t_popup_on_top
 
 # "Make it mine" and "Keep this Mac" give the new machine its own copy of a shared disk
 t_template_mine() {

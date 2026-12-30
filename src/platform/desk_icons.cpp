@@ -159,6 +159,14 @@ void DrawDiscIcon(ImDrawList *draw, float x, float y)
 	draw->AddCircleFilled(center, 2.2f, kInk);
 }
 
+void DrawScreenDots(ImDrawList *draw, float x, float y, bool isGray)
+{
+	static constexpr float kRadius = 3.2f;
+	draw->AddCircleFilled({x, y - 3.6f}, kRadius, isGray ? Rgb(0x6a6a6a) : Rgb(0xc9776c));
+	draw->AddCircleFilled({x - 4.1f, y + 3.4f}, kRadius, isGray ? Rgb(0x9a9a9a) : Rgb(0x86a878));
+	draw->AddCircleFilled({x + 4.1f, y + 3.4f}, kRadius, isGray ? Rgb(0xc4c4c4) : Rgb(0x7691bd));
+}
+
 void DrawKeepBadge(Ui &ui, float x, float y, bool keepsChanges, bool isOver)
 {
 	ImDrawList *draw = ui.draw();

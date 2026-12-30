@@ -11,6 +11,7 @@
 /extras/disks/2.0.dsk -export-ignore
 /extras/disks/3.2.dsk -export-ignore
 /extras/disks/6.0.8.hfs -export-ignore
+/extras/disks/6.0.8-color.hfs -export-ignore
 /extras/disks/7.1.hfs -export-ignore
 /macdocs export-ignore
 /macsrc/build.hfs export-ignore

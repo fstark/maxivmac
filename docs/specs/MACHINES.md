@@ -108,7 +108,8 @@ starts it, but stays, to change it again after a try.
 
 ![A monitor, a SCSI device, a change of model, and a disk](machines/panel-states.png)
 
-- **The monitors are those that existed:** 12, 13, 15 (Portrait), 16, 19 and 21 inches. "Another size…" is for the compact Macs.
+- **The monitors are those that existed,** in one list: 12, 13, 16, 19 and 21 inches in color, and 12, 15 (Portrait) and 21
+  (Two-Page) marked with gray dots. "Another size…" is for the compact Macs.
 - **Hovering** highlights what can be clicked.
 - **Each monitor has one size,** as a real one, so the Mac can't leave it. A **Multiple Scan** monitor has them all: the Mac
   chooses, and System 7.5 remembers it on the disk.

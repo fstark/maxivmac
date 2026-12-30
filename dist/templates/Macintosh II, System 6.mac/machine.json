@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The first color Macintosh, of 1987, with System 6.0.8 and 32-Bit QuickDraw, for millions of colors.",
+  "model": "II",
+  "drives": [
+    { "image": "disks/6.0.8-color.hfs" }
+  ]
+}

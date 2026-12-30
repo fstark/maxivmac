@@ -110,7 +110,7 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 | `notes` | Never used by maxivmac. JSON has no comments, so they go here |
 | `model` | Identifier of a `MacModel` (`Plus`, `II`, `SE`, etc.) |
 | `memory` | Such as `"4M"`, `"2.5M"` or `"512K"`. Default: from the Model. Any size from `"128K"` will do, even one that no Mac had. The Mac may only see a part of it: a Plus with 8 MB uses 4. The panel only offers those that existed |
-| `video` | Mac II and LC: a list of what a monitor is plugged into, with exactly one item for now. `memory`: its video memory, `"512K"`, `"1M"`, `"2M"` or `"4M"` (default) for a Mac II, `"256K"` (default) or `"512K"` for an LC. It decides [how many colors there can be](VIDEO.md#video-memory). `monitor`: its `width` and `height`, even of one that never existed, such as 1600 × 1200 on a Mac II. The Mac can only use that size, unless `multipleScan` is `true`: it then chooses among all those of the card, and the width and height, now optional, are the ones it starts in. `colors`, beside `memory`, is rarely useful: it is the number of colors a Mac II starts in, 256 by default and at most, until its System finds its own setting on the disk. See [VIDEO.md](VIDEO.md#who-chooses-the-colours-and-the-size) |
+| `video` | Mac II and LC: a list of what a monitor is plugged into, with exactly one item for now. `memory`: its video memory, `"512K"`, `"1M"`, `"2M"` or `"4M"` (default) for a Mac II, `"256K"` (default) or `"512K"` for an LC. It decides [how many colors there can be](VIDEO.md#video-memory). `monitor`: its `width` and `height`, even of one that never existed, such as 1600 × 1200 on a Mac II. The Mac can only use that size, unless `multipleScan` is `true`: it then chooses among all those of the card, and the width and height, now optional, are the ones it starts in. `gray`: `true` for a [gray monitor](VIDEO.md#gray-monitors), which shows 256 grays at most. A fixed 640 × 870 is gray without it, as Apple's Portrait Display: write `"gray": false` for a color monitor of that size, which the panel doesn't offer. `colors`, beside `memory`, is rarely useful: it is the number of colors a Mac II starts in, 256 by default and at most, until its System finds its own setting on the disk. See [VIDEO.md](VIDEO.md#who-chooses-the-colours-and-the-size) |
 | `screen` | The other Macs: `width` and `height` of the screen, for one that never existed. From the 128K to the Classic, the width must be a multiple of 16. On a Mac II or an LC, it is the old way to write the monitor, with `multipleScan` and `colors`. It still works, but not together with `video` |
 | `drives` | The disks, each with its `image`. The Mac tries them in order. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true`. The same image can be there twice only if both have `false` |
 | `driveCount` | How many disk drives there are, up to 32, for a System with many install floppies. Default: 6. The edit panel only shows the first six disks |
@@ -206,7 +206,7 @@ The LC has its own chips and two monitors: see [LC.md](LC.md).
 
 ### Bundled Macintoshes
 
-One template for each Mac ships with the binary, in the order of the launcher:
+One template for each Mac, and a second Mac II, ship with the binary, in the order of the launcher:
 
 | Template | Disk |
 |------|------|
@@ -214,6 +214,7 @@ One template for each Mac ships with the binary, in the order of the launcher:
 | `Macintosh 512K.mac` | `2.0.dsk` |
 | `Macintosh 512Ke.mac` | `3.2.dsk` |
 | `Macintosh Plus.mac`, `SE`, `SE FDHD`, `Classic` | `6.0.8.hfs` |
+| `Macintosh II, System 6.mac` | `6.0.8-color.hfs`: `6.0.8.hfs` with 32-Bit QuickDraw, see [VIDEO.md](VIDEO.md) |
 | `Macintosh II.mac`, `II FDHD`, `LC` | `7.1.hfs` |
 
 **They share their disks,** as they never change. A template says `disks/7.1.hfs`, like any machine. If it doesn't have

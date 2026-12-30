@@ -15,6 +15,8 @@ It works with Systems 6.0.8, 7.1 and 7.5.3, with floppies, SCSI disks and CDs, t
 
 - **Another size of screen is refused.** The ROM has the timings of these two only. It also knows a portrait monitor, but
   with tables that fit another Mac with the same ROM: with them, an LC writes after the end of its video memory.
+- **No gray monitor in the list.** The 12-inch Monochrome has the pins of the 13-inch, but we found no source that says it
+  works on an LC.
 - **With 8 MB, it has 6.** A pair of modules can't have 6 MB.
 - **With 10 MB,** turn on 32-Bit Addressing in the Memory control panel of System 7, or programs only get 7 MB of them. It
   doesn't need MODE32.

@@ -195,10 +195,19 @@ void ReadSize(Fields &screen, MacFileEntry &out)
 	out.screenH = static_cast<uint16_t>(height.value_or(0));
 }
 
+/* Files from before "gray" could only mean Apple's Portrait Display by this size */
+void ReadGray(Fields &monitor, MacFileEntry &out)
+{
+	const bool isPortrait = out.screenW == 640 && out.screenH == 870 && !out.multipleScan;
+	out.isMonitorGray = monitor.boolean("gray").value_or(isPortrait);
+	if (out.isMonitorGray && out.multipleScan) monitor.fail("gray", "must be false with multipleScan");
+}
+
 void ReadScreen(const Json &json, MacFileEntry &out)
 {
 	Fields screen(json, "screen");
 	ReadSize(screen, out);
+	if (!VideoMemorySizes(out.model).empty()) ReadGray(screen, out);
 	ReadColors(screen, out);
 	screen.noteUnknown(out.unknownFields);
 }
@@ -221,6 +230,7 @@ void ReadVideo(const Json &list, MacFileEntry &out)
 	{
 		Fields monitor(*json, "video[0].monitor");
 		ReadSize(monitor, out);
+		ReadGray(monitor, out);
 		monitor.noteUnknown(out.unknownFields);
 	}
 	video.noteUnknown(out.unknownFields);

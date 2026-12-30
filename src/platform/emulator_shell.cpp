@@ -664,15 +664,8 @@ void EmulatorShell::drawChangesAndClear()
 {
 	if (display_.screenChanged)
 	{
-		int depth = (display_.useColorMode && g_screenDepth > 0) ? g_screenDepth : 0;
-
-		if (depth < 4) BuildPalette();
-
-		const uint32_t *pal = (depth < 4) ? display_.clut32 : nullptr;
-
-		ConvertScreen(g_screenCompareBuff, reinterpret_cast<uint32_t *>(argbBuffer_), pal, depth,
-					  g_screenWidth, g_screenHeight);
-
+		BuildPalette();
+		convertFramebuffer();
 		display_.screenChanged = false;
 		framebufferDirty_ = true;
 	}
@@ -683,8 +676,9 @@ void EmulatorShell::convertFramebuffer()
 	int depth = (display_.useColorMode && g_screenDepth > 0) ? g_screenDepth : 0;
 	const uint32_t *pal = (depth < 4) ? display_.clut32 : nullptr;
 
-	ConvertScreen(g_screenCompareBuff, reinterpret_cast<uint32_t *>(argbBuffer_), pal, depth,
-				  g_screenWidth, g_screenHeight);
+	uint32_t *pixels = reinterpret_cast<uint32_t *>(argbBuffer_);
+	ConvertScreen(g_screenCompareBuff, pixels, pal, depth, g_screenWidth, g_screenHeight);
+	if (g_rig->config().isMonitorGray) TurnGray(pixels, size_t{g_screenWidth} * g_screenHeight);
 }
 
 /* --- Mouse --- */
