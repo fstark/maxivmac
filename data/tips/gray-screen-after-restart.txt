@@ -1,11 +1,11 @@
 title: Your Mac waits for its internal hard disk
-roms: MacSE SEFDHD Classic MacII MacIIFDHD MacLC
+roms: MacSE SEFDHD Classic MacII MacIIFDHD MacIIx MacIIcx MacSE30 MacLC
 roms-ok: Mac128K Mac512K Mac512Ke MacPlus
 when: hard-disk no-hard-disk-at-0
 
 SCSI ID 0 is for the internal hard disk. If there is none, the Mac waits for it with a gray screen,
-for 15 seconds on an SE, a Classic or an LC, and 20 on a Mac II. It isn't frozen: it then starts from
-another disk.
+for 15 seconds on an SE, a Classic or an LC, and 20 on an SE/30 or a Mac II. It isn't frozen: it then
+starts from another disk.
 
 To avoid the wait, keep a hard disk at ID 0.
 

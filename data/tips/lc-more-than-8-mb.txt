@@ -1,6 +1,6 @@
 title: Turn on 32-Bit Addressing to use more than 8 MB
 roms: MacLC
-roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacII MacIIFDHD
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacII MacIIFDHD MacIIx MacIIcx MacSE30
 when: more-than-8-mb
 
 With 10 MB, System 7 finds all of the memory, but counts part of it as its own. Your programs only

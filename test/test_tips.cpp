@@ -82,7 +82,7 @@ TEST_CASE("tips: the ROMs that nobody checked")
 TEST_CASE("tips: the wait for a hard disk at ID 0")
 {
 	const std::string disk = R"({ "type": "disk", "image": "a.img" })";
-	for (const char *model : {"SE", "SEFDHD", "Classic", "II", "IIFDHD", "LC"})
+	for (const char *model : {"SE", "SEFDHD", "Classic", "II", "IIFDHD", "IIx", "IIcx", "SE30", "LC"})
 	{
 		CAPTURE(model);
 		const std::string start = std::string(R"({ "model": ")") + model + R"(", "scsi": { )";
@@ -115,8 +115,14 @@ TEST_CASE("tips: more than 8 MB in a Mac II or an LC")
 {
 	CHECK(TitlesFor(R"({ "model": "LC", "memory": "10M" })") == Titles{"Turn"});
 	CHECK(TitlesFor(R"({ "model": "LC", "memory": "6M" })").empty());
-	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "32M" })") == Titles{"A Mac"});
-	CHECK(TitlesFor(R"({ "model": "II", "memory": "12M" })") == Titles{"A Mac"});
+	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "32M" })") == Titles{"This"});
+	CHECK(TitlesFor(R"({ "model": "II", "memory": "12M" })") == Titles{"This"});
+	for (const char *model : {"IIx", "IIcx", "SE30"})
+	{
+		const std::string start = std::string(R"({ "model": ")") + model;
+		CHECK(TitlesFor(start + R"(", "memory": "32M" })") == Titles{"This"});
+		CHECK(TitlesFor(start + R"(" })").empty());
+	}
 	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "8M" })").empty());
 	CHECK(TitlesFor(R"({ "model": "IIFDHD" })").empty());
 	CHECK(TitlesFor(R"({ "model": "Plus", "memory": "16M" })").empty());

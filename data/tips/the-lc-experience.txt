@@ -1,6 +1,6 @@
 title: Get the LC experience that Apple intended
 roms: MacLC
-roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacII MacIIFDHD
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacII MacIIFDHD MacIIx MacIIcx MacSE30
 when: faster-than-real
 
 Set the speed to 1×, keep the 12-inch monitor, and choose Thousands in the Monitors control panel. Then
