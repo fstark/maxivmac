@@ -56,6 +56,7 @@ static bool IsTrue(Tip::Condition condition, const MacFileEntry &entry)
 		case Tip::Condition::FasterThanReal: return entry.speed.value_or(EmulatorConfig{}.speed) != 1;
 		case Tip::Condition::TwelveInchMonitor: return IsTwelveInch(entry);
 		case Tip::Condition::GrayTwelveInch: return IsGrayTwelveInch(entry);
+		case Tip::Condition::MultipleScanMonitor: return HasMonitor(entry.model) && entry.multipleScan;
 	}
 	return false;
 }
@@ -86,7 +87,8 @@ static std::optional<Tip::Condition> ConditionNamed(std::string_view name)
 					   {"more-than-8-mb", Tip::Condition::MoreThan8MB},
 					   {"faster-than-real", Tip::Condition::FasterThanReal},
 					   {"12-inch-monitor", Tip::Condition::TwelveInchMonitor},
-					   {"gray-12-inch-monitor", Tip::Condition::GrayTwelveInch}};
+					   {"gray-12-inch-monitor", Tip::Condition::GrayTwelveInch},
+					   {"multiple-scan-monitor", Tip::Condition::MultipleScanMonitor}};
 	for (const auto &known : kConditions)
 		if (known.name == name) return known.condition;
 	return std::nullopt;

@@ -25,7 +25,8 @@ struct Tip
 		MoreThan8MB, // of memory
 		FasterThanReal, // its speed isn't 1x
 		TwelveInchMonitor, // in color
-		GrayTwelveInch
+		GrayTwelveInch,
+		MultipleScanMonitor
 	};
 
 	std::string title, text; // each paragraph is one line, with an empty line between them

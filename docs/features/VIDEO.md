@@ -39,7 +39,7 @@ are at different ROM offsets.  Always 1 bpp.
 * **Colour:** depths 0–5 (1/2/4/8/16/32 bpp) configurable via `--screen`
 * **NuBus slot ROM:** built at runtime by `VideoDevice::init()` using
   `SlotROMWriter`, with mode parameter blocks for depths 0x80 (1 bpp)
-  through 0x85 (32 bpp) for the boot resolution
+  through 0x85 (32 bpp) for each size
 * **Boot depth:** capped at 8 bpp (depth 3) when maxDepth ≥ 4, because
   direct colour requires 32-Bit QuickDraw (System 7+).  User can
   switch to Thousands/Millions via Monitors CP after boot.
@@ -234,7 +234,7 @@ pixel size, component count/size, and device type (CLUT vs direct).
 | 5 | GetPageAddr | ✅ returns VidBaseAddr |
 | 6 | GetGray | ✅ |
 | 8 | GetGamma | stub (returns statusErr) |
-| 9 | GetDefaultMode | ✅ returns preferred depth |
+| 9 | GetDefaultMode | ✅ the sResource, so the size, of the next start |
 | 10 | GetCurrentMode | ✅ mode, displayModeID, page, base |
 | 12 | GetConnection | ✅ kFixedModeCRTConnect with one size, kMultiModeCRT3Connect (Multiple Scan) with several |
 | 13 | GetModeTiming | ✅ timing format + valid/safe/default flags |
@@ -254,7 +254,7 @@ pixel size, component count/size, and device type (CLUT vs direct).
 | 4 | SetGamma | stub (returns noErr) |
 | 5 | GrayScreen | ✅ fills VRAM with gray pattern |
 | 6 | SetGray | ✅ |
-| 9 | SetDefaultMode | ✅ saves preferred depth |
+| 9 | SetDefaultMode | ✅ saves the sResource of the next start in the PRAM |
 | 10 | SwitchMode | ✅ live resolution + depth switching (DM2) |
 | 16 | SavePreferredConfiguration | ✅ saves preferred depth + resolution |
 
@@ -281,21 +281,41 @@ max depth from VRAM capacity at runtime.
 | 1–8 bpp (indexed) | System 6.0.2+ with Monitors CP |
 | 16/32 bpp (direct) | System 7.0+ (built-in 32-Bit QuickDraw) or System 6 + 32-Bit QuickDraw 1.0 INIT |
 
-#### Resolution switching
+#### Changing the size
 
-The Mac II video card advertises multiple resolutions via the DM2 driver
-protocol.  Two mechanisms are supported:
+With a Multiple Scan monitor, the card has several sizes, and there are two ways to choose one:
 
-* **CLI flag:** `--screen=WxHxD` sets the boot resolution and depth.
-* **Monitors CP → Options (live):** On System 7.5.3+ with Display
-  Manager 2.0, the user can switch resolution from the Monitors
-  control panel "Options" dialog without rebooting.
-* **PRAM reboot path:** On older Systems, selecting a resolution and
-  rebooting causes the card to boot into the saved resolution.
+| | System 7.1, or 6.0.8 with 32-Bit QuickDraw | System 7.5 |
+|---|---|---|
+| Where | Monitors > Options | Monitors > Options |
+| When | After a restart | At once |
+| Saved in | The PRAM | The System file of the disk |
+| Through | The sResources of the card | The driver: Display Manager 2.0 |
 
-**Resolution table:**  Six classic resolutions (512×342 through
-1152×870) plus up to two host-derived resolutions (matching the host
-display), and the one asked for if it is another, built at init by `buildResolutionTable()`.
+6.0.8 alone can't do it. `--screen=WxHxD` sets the size of the first start.
+
+**One sResource for each size.** The ROM of the card has a video sResource for each, with its modes. The ROM of a Mac II
+takes each one that it finds for another monitor, and freezes. So the directory lists only the one that the Mac
+starts in. `SecondaryInit` runs once the System is loaded. It adds the others to the Slot Manager with `_InsertSRTRec`, as
+*inactive*: they exist, but no monitor uses them. This is what Apple asks for in *Designing Cards and Drivers for the
+Macintosh Family*, 3rd edition, pages 209 and 210. System 6 only runs `SecondaryInit` with 32-Bit QuickDraw.
+
+**The names in Options** are in the list `sRsrcVidNames` of the board sResource. A card with one size doesn't have it, and
+Monitors shows no list.
+
+**The next start.** Monitors calls `SetDefaultMode` with the ID of the sResource: `$80` plus the number of the size. The card saves
+it in its byte `$49` of the [PRAM](PRAM.md). At each reset, `Vid_PrepareToStart()` reads it, as the `PrimaryInit` of a real
+card would. If the monitor or the video memory changed and the size isn't there any more, the Mac starts in the one of its machine.
+
+**The first start is in black and white.** Monitors itself writes black and white in the PRAM with the new size, in 6.0.8 and
+in 7.1. A tip in **Need to know** says so. We don't know yet if a real card did better.
+
+**Any width works.** `ScreenRowBytes()`, in `machine_config.h`, is the length of a line for the Mac and for the window: a
+whole and even number of bytes. In black and white, 756 pixels take 96 bytes, not 94 and a half.
+
+**The sizes:** six classic ones (512×342 through
+1152×870) plus up to two of the host (its size, and half of it), and the one asked for if it is another, built at init
+by `buildResolutionTable()`.
 The launcher shows the same ones: both use `MultipleScanSizes()` (`src/core/monitor_sizes.cpp`).
 
 **DM2 protocol:**  The driver implements `GetNextResolution` (status
@@ -308,8 +328,7 @@ entries in the slot ROM buffer are rewritten in-place to reflect the
 new resolution, and the ROM checksum is recomputed.  This is necessary
 because the System's Graphics Device Manager re-reads VPBlocks from
 the ROM (via Slot Manager) after a mode switch, ignoring the driver's
-status call responses.  See `VIDEO_ISSUE.md` for full details and
-research into a proper fix.
+status call responses.  See `VIDEO_ISSUE.md`.
 
 **maxDepth per resolution:**  The maximum advertised depth for each
 resolution is computed from VRAM capacity, not from the boot depth.
@@ -391,9 +410,8 @@ the active resolution:
    live-switching to the saved resolution.  The boot sequence is
    therefore: start at `--screen` resolution → DM2 reads disk
    preference → `SwitchMode` → resolution changes.
-2. **PRAM preference (not implemented):** nothing switches the
-   resolution before the desktop appears. `s_preferredDisplayModeID`
-   isn't in the PRAM, and always starts at the boot resolution.
+2. **PRAM:** on System 7.1, the Mac starts at once in the size that Monitors
+   saved. See [Changing the size](#changing-the-size).
 3. **User action:** The user switches resolution via Monitors CP →
    Options during the current session.
 
@@ -551,10 +569,9 @@ MacPlus would silently misbehave.
 
 ### L5 — Slot ROM VPBlock patching hack
 
-Resolution switching works but requires mutating the slot ROM buffer
+Changing the size at once, in System 7.5, requires mutating the slot ROM buffer
 at runtime.  This is an emulator workaround, not how real hardware
-behaved.  See `VIDEO_ISSUE.md` for analysis and research into a
-proper fix using multiple sResources with correct flags.
+behaved.  See `VIDEO_ISSUE.md`.
 
 ### L6 — Single monitor
 
