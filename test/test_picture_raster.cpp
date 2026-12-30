@@ -36,3 +36,17 @@ TEST_CASE("Machine picture as pixels")
 	CHECK(PixelAt(pixels, screen->x + screen->w * 0.25f, middle) == Pixel{255, 0, 0, 255});
 	CHECK(PixelAt(pixels, screen->x + screen->w * 0.75f, middle) == Pixel{0, 0, 255, 255});
 }
+
+TEST_CASE("picture: enlarged with hard edges")
+{
+	const Pixels two{2, 1, {1, 2, 3, 4, 5, 6, 7, 8}};
+	const Pixels large = Enlarged(two, 2);
+	CHECK(large.width == 4);
+	CHECK(large.height == 2);
+	const std::vector<uint8_t> row{1, 2, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8, 5, 6, 7, 8};
+	std::vector<uint8_t> expected = row;
+	expected.insert(expected.end(), row.begin(), row.end());
+	CHECK(large.rgba == expected);
+	CHECK(Enlarged(Pixels{}, 8).isEmpty());
+	CHECK(LoadPng("data/defaults/maxivmac-color.png").width == 32); // the icon of the windows
+}

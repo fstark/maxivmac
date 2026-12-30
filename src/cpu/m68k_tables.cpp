@@ -2633,9 +2633,14 @@ static inline void DeCodeF(WorkR *p)
 					{
 						p->MainClass = kIKindFPUDBcc;
 					}
-					else if (mode(p) == 7)
+					else if (mode(p) == 7 && reg(p) >= 2)
 					{
-						p->MainClass = kIKindFPUTrapcc;
+						/*
+							0 and 1 are the absolute addresses of FScc.  Table 4-19 of the
+							MC68881 manual says they are reserved, but its page on FScc, the
+							68020 manual and the Programmer's Reference Manual allow them.
+						*/
+						p->MainClass = reg(p) <= 4 ? kIKindFPUTrapcc : kIKindFPUdflt;
 					}
 					else
 					{
