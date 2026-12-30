@@ -7,6 +7,7 @@
 #include "storage/atomic_file.h"
 #include "storage/disk_copy.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -61,15 +62,31 @@ bool HasMonitor(MacModel model)
 	return ModelDefFor(model)->screen.depth > 0;
 }
 
+/* In the words of the Monitors control panel */
+static std::string ColorsText(int depth)
+{
+	if (depth == 5) return "millions of colors";
+	if (depth == 4) return "thousands of colors";
+	return std::format("{} colors", 1 << (1 << depth));
+}
+
+/* With the memory of its video card, or for the LC, of its video chip */
+static int DeepestDepthOf(const MacFileEntry &entry, const ScreenSize &screen)
+{
+	const bool isLC = entry.model == MacModel::LC;
+	const uint32_t memory = isLC ? ModelDefFor(entry.model)->vidMemSize : kMaxCardMemory;
+	return std::min(DeepestDepth(screen.width, screen.height, memory), isLC ? 4 : 5);
+}
+
 std::string ScreenText(const MacFileEntry &entry)
 {
 	const ScreenSize screen = ScreenOf(entry);
-	const std::string size =
-		entry.multipleScan && HasMonitor(entry.model) ? "Multiple Scan" : std::format("{} × {}", screen.width, screen.height);
+	const bool isMultipleScan = entry.multipleScan && HasMonitor(entry.model);
+	const std::string size = isMultipleScan ? "Multiple Scan" : std::format("{} × {}", screen.width, screen.height);
 	/* Which colors it shows is up to the Mac: they are chosen there, in Monitors */
 	if (!HasMonitor(entry.model)) return size + ", black and white";
-	if (entry.model != MacModel::LC) return size + ", up to millions of colors";
-	return size + (screen.width == 512 ? ", up to thousands of colors" : ", up to 256 colors");
+	const int depth = isMultipleScan ? 5 : DeepestDepthOf(entry, screen); // its smaller sizes have them all
+	return size + ", up to " + ColorsText(depth);
 }
 
 /* ── Capacity ─────────────────────────────────────────── */

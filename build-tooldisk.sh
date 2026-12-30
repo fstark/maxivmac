@@ -45,9 +45,14 @@ if [[ ! -f "$TOOLDISK_DIR/ExportFl" ]]; then
     exit 1
 fi
 
+if [[ ! -f "$TOOLDISK_DIR/TeachText" ]]; then
+    echo "Error: TeachText not found at $TOOLDISK_DIR/TeachText" >&2
+    exit 1
+fi
+
 TMPREADME=$(mktemp)
 TMPBOOT=$(mktemp -d)
-trap 'rm -rf "$TMPBOOT"; rm -f "$TMPREADME" "$INIT_DIR/maxivmac INIT.bin" "$TOOLDISK_DIR/ImportFl.bin" "$TOOLDISK_DIR/ExportFl.bin"' EXIT
+trap 'rm -rf "$TMPBOOT"; rm -f "$TMPREADME" "$INIT_DIR/maxivmac INIT.bin" "$TOOLDISK_DIR/ImportFl.bin" "$TOOLDISK_DIR/ExportFl.bin" "$TOOLDISK_DIR/TeachText.bin"' EXIT
 
 # Work on a temporary file: the emulator never lets the Mac write to $OUTPUT
 DISK="$TMPBOOT/tools.hfs"
@@ -71,6 +76,7 @@ echo "Converting to MacBinary..."
 "$AD2BIN" "$INIT_DIR/maxivmac INIT"
 "$AD2BIN" "$TOOLDISK_DIR/ImportFl"
 "$AD2BIN" "$TOOLDISK_DIR/ExportFl"
+"$AD2BIN" "$TOOLDISK_DIR/TeachText"
 
 # Mount and copy artifacts
 hmount "$DISK"
@@ -79,6 +85,7 @@ hattrib -t TEXT -c ttxt ":README"
 hcopy -m "$INIT_DIR/maxivmac INIT.bin" ":maxivmac INIT"
 hcopy -m "$TOOLDISK_DIR/ImportFl.bin" ":ImportFl"
 hcopy -m "$TOOLDISK_DIR/ExportFl.bin" ":ExportFl"
+hcopy -m "$TOOLDISK_DIR/TeachText.bin" ":TeachText"
 humount
 
 # Boot emulator to let Finder create the Desktop file, from a copy of the
@@ -92,7 +99,7 @@ if [[ -x "$MAXIVMAC" ]]; then
     hcopy -m "$INIT_DIR/maxivmac INIT.bin" ":System Folder:maxivmac INIT"
     humount
     echo "Booting emulator to create Desktop file..."
-    "$MAXIVMAC" --headless --silent --model=MacII --dbg-script="$DBG_SCRIPT" \
+    "$MAXIVMAC" --userdir="$TMPBOOT/user" --headless --silent --model=MacII --dbg-script="$DBG_SCRIPT" \
         "$TMPBOOT/boot.hfs" "$DISK"
 else
     echo "Warning: maxivmac not found at $MAXIVMAC — skipping Desktop file creation."
@@ -109,4 +116,4 @@ chmod 444 "$OUTPUT"
 
 echo "Tool Disk built: $OUTPUT"
 echo "  Volume: maxivmac Tools, version $VERSION"
-echo "  Contents: README, maxivmac INIT, ImportFl, ExportFl"
+echo "  Contents: README, maxivmac INIT, ImportFl, ExportFl, TeachText"
