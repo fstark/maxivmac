@@ -87,8 +87,8 @@ A tip protects the user from a known problem first, and teaches something second
 The addresses in the ROM and the measurements go in [SCSI.md](SCSI.md).
 
 **With a new ROM,** a unit test fails until it is checked for each tip, and added to `roms` or `roms-ok`. Until that can be
-done, add it to the list in `test/test_tips.cpp`: it says what is left to check. For now, that is the PowerBook 100, for
-two of the tips.
+done, add it to the list in `test/test_tips.cpp`: it says what is left to check. For now, there is
+nothing left.
 
 A new condition is a line in `src/launcher/tips.cpp`.
 

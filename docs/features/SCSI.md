@@ -138,6 +138,7 @@ starts from another one.
 | SE, SE FDHD, Classic | 15 s | `$400D24` |
 | Mac II, II FDHD | 20 s | `$408015EA` |
 | LC | 15 s | Measured: 16 s |
+| PowerBook 100 | 20 s | `$9028D2`. Measured: 18 s |
 | Plus | None | |
 
 **It waits once.** At the end, the ROM sets bit 7 of byte `$01` of the PRAM, and doesn't wait while it is set.
@@ -452,7 +453,7 @@ transfer. The data sheet ties that bit to another signal.
 | SE, SE FDHD, Classic | Done. Same chip, and their ROMs only use single bytes too |
 | Mac II | Done. Same chip, other ways to reach it: see below |
 | 128K, 512K, 512Ke | No SCSI |
-| PowerBook 100 | Doesn't start today (DEV-14) |
+| PowerBook 100 | Done. Same chip as an SE. It starts from a SCSI disk with 6.0.8 and 7.1 |
 
 ### Mac II
 

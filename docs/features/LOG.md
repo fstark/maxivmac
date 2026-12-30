@@ -24,6 +24,7 @@ square brackets:
 | VID | Video | Video card emulation (Mac II) |
 | SCSI | SCSI disks | Every command that a disk receives, and the errors |
 | EGRET | Egret | What the LC and its Egret say to each other: `<-` from the Mac, `->` to it. See [LC.md](LC.md) |
+| PMU | Power manager | What the PowerBook 100 and its power manager say to each other: `<-` from the Mac, `->` to it, and when it sleeps and wakes. See [POWERBOOK100.md](POWERBOOK100.md) |
 
 ## Enabling channels
 

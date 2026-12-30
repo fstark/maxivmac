@@ -27,7 +27,7 @@ Do you want to relive the 80s? Just boot fullscreen and do a full Ultima III run
 it mounts on the desktop — getting files onto the Mac never gets in your way.
 
 Or maybe you have maxivmac in a window next to your modern setup. Copy on the host, paste
-in the guest, text is converted, images to, with sensible defautls. Eight Mac models wait in the launcher so you can understand how different the Plus and SE were.
+in the guest, text is converted, images to, with sensible defautls. Eleven Mac models wait in the launcher so you can understand how different the Plus and SE were.
 
 If like me, you're still writing software for Mac OS 6 or 7, this is designed for you. Your modern workflow can now apply to vintage macs. Edit in VSCode, share the folder, your code appears on the Mac ready to build — encoding handled. You can git add the AppleDouble files, everything, just work. You can script the emulator for automated builds or watch decoded trap calls stream by as the program runs, set breakpoints, and catch that nasty Ptr leak. And if you are into that kind of thing, an AI assistant can help you debug — it knows the Toolbox surprisingly well.
 

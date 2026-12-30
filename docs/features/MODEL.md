@@ -200,6 +200,8 @@ IIx needs 68030 emulation.
 
 The LC has its own chips and two monitors: see [LC.md](LC.md).
 
+The PowerBook 100 has a power manager, and sleeps: see [POWERBOOK100.md](POWERBOOK100.md).
+
 `Portable.ROM` (`96CA3846`) is here for a model to come, and nothing uses it yet.
 
 ### Bundled Macintoshes
@@ -212,6 +214,7 @@ One template for each Mac ships with the binary, in the order of the launcher:
 | `Macintosh 512K.mac` | `2.0.dsk` |
 | `Macintosh 512Ke.mac` | `3.2.dsk` |
 | `Macintosh Plus.mac`, `SE`, `SE FDHD`, `Classic` | `6.0.8.hfs` |
+| `PowerBook 100.mac` | `7.1.hfs` |
 | `Macintosh II.mac`, `II FDHD`, `LC` | `7.1.hfs` |
 
 **They share their disks,** as they never change. A template says `disks/7.1.hfs`, like any machine. If it doesn't have
