@@ -16,6 +16,7 @@
 #include "core/config_loader.h"
 #include "core/main.h"
 
+#include <array>
 #include <span>
 
 
@@ -418,6 +419,23 @@ static void Sony_Install()
 	the Sony replacement driver, apply Happy Mac hack,
 	and keep its checksums right.
 */
+/* The Macs with a power manager: the PowerBook 100, and the Portable, whose ROM has the same code */
+static void PatchPortable(uint8_t *rom)
+{
+	/* To restart, this ROM jumps to its beginning, without a RESET.  Our devices need one, to give
+	   the disks back.  It takes the place of the search for a test card, that a Mac that wakes
+	   doesn't do. */
+	constexpr uint32_t kSearchForCard = 0xBD8;
+	do_put_mem_word(rom + kSearchForCard, 0x4E70);	   /* RESET */
+	do_put_mem_word(rom + kSearchForCard + 2, 0x601A); /* BRA after the search */
+
+	/* The test of the VIA waits for 10 ticks, but not for long.  A Mac at 32x gave up before, and
+	   left timer 1 in a mode that no program expects. */
+	constexpr std::array<uint32_t, 2> kPatience{0x248E, 0x2534}; /* MOVE.L #$F0000,D0 */
+	for (const uint32_t at : kPatience)
+		do_put_mem_long(rom + at + 2, 0x7FFFFFFF);
+}
+
 bool ROMDevice::init()
 {
 	const std::span<uint8_t> rom(g_rom, g_rig->config().romSize);
@@ -472,15 +490,7 @@ bool ROMDevice::init()
 
 	/* do_put_mem_word(862 + ROM, 0x4E71); */ /* shorten set memory */
 
-	if (g_rig->config().emPMU)
-	{
-		/* To restart, the ROM of these Macs jumps to its beginning, without a RESET.  Our devices
-		   need one, to give the disks back.  It takes the place of the search for a test card, that
-		   a Mac that wakes doesn't do. */
-		constexpr uint32_t kSearchForCard = 0xBD8;
-		do_put_mem_word(kSearchForCard + g_rom, 0x4E70);	 /* RESET */
-		do_put_mem_word(kSearchForCard + 2 + g_rom, 0x601A); /* BRA after the search */
-	}
+	if (g_rig->config().emPMU) PatchPortable(g_rom);
 
 	Sony_Install();
 	if (!RestoreRomSums(rom, sums, Sony_DriverBase + kSpareAt, kSpareSize))

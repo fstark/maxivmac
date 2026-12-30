@@ -330,6 +330,7 @@ run timed_loop-MacPlus t_timed_loop MacPlus '$EFE9FE'
 run timed_loop-MacSE t_timed_loop MacSE '$EFE9FE'
 run timed_loop-MacII t_timed_loop MacII '$50F00800'
 run timed_loop-LC t_timed_loop LC '$50F00800'
+run timed_loop-PB100 t_timed_loop PB100 '$F70800'
 
 # ── The ROM and sound registers, as MacTest Pro checks them ────────────
 
@@ -350,6 +351,7 @@ run rom_checksum-MacSE t_rom_checksum MacSE '$1FFFE'
 run rom_checksum-MacII t_rom_checksum MacII '$1FFFE'
 run rom_checksum-MacIIFDHD t_rom_checksum MacIIFDHD '$1FFFE'
 run rom_checksum-LC t_rom_checksum LC '$3FFFE' rom_checksum-LC --ram=4M
+run rom_checksum-PB100 t_rom_checksum PB100 '$1FFFE'
 
 t_asc_registers() {
 	begin asc_registers asc_registers
@@ -618,6 +620,7 @@ t_key_hold() {
 }
 run key_hold-MacPlus t_key_hold MacPlus
 run key_hold-MacII t_key_hold MacII
+run key_hold-PB100 t_key_hold PB100
 
 t_type_finder() {
 	begin "$2" type_finder
@@ -629,6 +632,7 @@ t_type_finder() {
 }
 run type_finder-MacPlus t_type_finder MacPlus
 run type_finder-MacII t_type_finder MacII
+run type_finder-PB100 t_type_finder PB100
 
 # ── Data directory (#7) ────────────────────────────────────────────────
 
@@ -677,11 +681,13 @@ t_restart() {
 run restart-MacPlus t_restart MacPlus restart
 run restart-MacII t_restart MacII restart
 run restart-LC t_restart LC restart
+run restart-PB100 t_restart PB100 restart
 run restart_reset-MacPlus t_restart MacPlus restart_reset
 run restart_reset-MacSE t_restart MacSE restart_reset
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
 run reset-LC t_restart LC reset
+run reset-PB100 t_restart PB100 reset
 
 t_reset_mouse() {
 	begin "reset_mouse-$1" reset_mouse
@@ -694,6 +700,7 @@ t_reset_mouse() {
 }
 run reset_mouse-MacPlus t_reset_mouse MacPlus
 run reset_mouse-MacII t_reset_mouse MacII
+run reset_mouse-PB100 t_reset_mouse PB100
 
 # ── Host clipboard commands ────────────────────────────────────────────
 
@@ -860,6 +867,20 @@ t_startup_sound() {
 }
 run startup_sound t_startup_sound
 
+# The PowerBook 100 beeps with its own sound chip, without a VIA2 to tell the Mac
+t_beep() {
+	begin beep beep
+	emu PB100 beep --audio-out=beep.wav
+	expect_rc 0
+	[ "$(loud "$T/cwd/beep.wav" 27 40)" -gt 2000 ] || fail "no startup sound"
+	volume="$(time_field "$T/out.txt" cycle 1)"
+	volume=$((${volume:-0} / 261120)) # cycles per tick
+	[ "$(loud "$T/cwd/beep.wav" "$((volume - 60))" 50)" = 0 ] || fail "the idle Mac isn't silent"
+	[ "$(loud "$T/cwd/beep.wav" "$volume" 200)" -gt 2000 ] || fail "no beep"
+	end
+}
+run beep t_beep
+
 # ── Disk cost (#40) ────────────────────────────────────────────────────
 
 # The script times, on an idle Mac: a read of 100 KB, a write, a read of 512
@@ -889,9 +910,6 @@ t_disk_cost_errors() {
 	emu MacPlus disk_cost --disk-cost=5,250
 	expect_rc 2
 	expect_out "is LATENCYms,RATE"
-	emu PB100 disk_cost --disk-cost=5ms,250
-	expect_rc 3
-	expect_out "doesn't work on a PowerBook 100"
 	end
 }
 run disk_cost_errors t_disk_cost_errors
@@ -1650,6 +1668,30 @@ t_battery() {
 }
 run battery t_battery
 
+# Its PRAM is in the power manager, but the user's machine keeps it in the same way
+t_battery_pb100() {
+	begin battery-PB100 beep no-disk
+	mkdir "$T/Mine.mac"
+	cp "$DISK" "$T/Mine.mac/system.hfs"
+	printf '{"model": "PB100", "drives": [{"image": "system.hfs"}]}\n' >"$T/Mine.mac/machine.json"
+	play() {
+		"$EMU" --userdir="$T/user" --headless --silent --unthrottled --dbg-script="$T/$1.dbg" \
+			"$T/Mine.mac" </dev/null >"$T/out.txt" 2>&1
+		RC=$?
+		expect_rc 0
+	}
+	printf 'wait text "Special" 300s\nx/1bx $260\nexit 0\n' >"$T/volume.dbg"
+	sed 's/^exit 0$/guest menu "Special" "Shut Down"\nwait off/' "$SCRIPTS/beep.dbg" >"$T/change.dbg"
+	play volume
+	expect_out '^\$00000260: 07'
+	play change
+	expect_file "$T/Mine.mac/pram-PB100.bin"
+	play volume
+	expect_out '^\$00000260: 05'
+	end
+}
+run battery-PB100 t_battery_pb100
+
 # ── SCSI hard disks (#55) ──────────────────────────────────────────────
 
 # The images of the tests: the volumes of extras/disks, with partitions and a driver
@@ -1705,6 +1747,8 @@ done
 run scsi-MacII-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart MacII 'Screen 0' --screen=640x480x1
 run scsi-MacII-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacII 'Picture 1' ''
 run scsi-LC-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart LC 'Picture 1' ''
+run scsi-PB100-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart PB100 'Screen 0' ''
+run scsi-PB100-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart PB100 'Picture 1' ''
 run scsi-MacIIFDHD-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacIIFDHD 'Picture 1' ''
 
 # The ROM can't draw in millions of colors: it starts in 256 (mode 83), then the System goes back (85)
@@ -1729,6 +1773,7 @@ t_second_floppy() {
 	end
 }
 run second_floppy-LC t_second_floppy LC
+run second_floppy-PB100 t_second_floppy PB100
 run second_floppy-Mac512Ke t_second_floppy Mac512Ke
 
 # t_memory MODEL SIZE KILOBYTES: the size that the Finder shows
@@ -1746,6 +1791,9 @@ run memory-MacPlus-8M t_memory MacPlus 8M 4,096K
 run memory-MacII-5M t_memory MacII 5M 5,120K
 for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "10M 10,240K"; do
 	run "memory-LC-${size% *}" t_memory LC ${size}
+done
+for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "8M 8,192K"; do
+	run "memory-PB100-${size% *}" t_memory PB100 ${size}
 done
 
 # t_lc_monitor SCREEN COLORS: the monitors of the LC, and the most colors that Monitors offers
@@ -1769,6 +1817,22 @@ t_shut_down() {
 	end
 }
 run shut_down-LC t_shut_down LC
+
+# Those that switch themselves off, or sleep, with a disk image and with a SCSI disk
+t_power() {
+	begin "$2" "$1"
+	emu PB100 "$1"
+	expect_rc 0
+	if [ "$1" = sleep ]; then
+		pcs="$(sed -n 's/^\$\(........\) (.*/\1/p' "$T/out.txt" | tr '\n' ' ')"
+		[ "$pcs" = "009046BE 009046BE " ] || fail "the Mac doesn't sleep, it is at $pcs"
+	fi
+	end
+}
+run power_off-PB100 t_power power_off
+run power_off_scsi-PB100 with_scsi "$WORK/7.1.img" t_power power_off
+run sleep-PB100 t_power sleep
+run sleep_scsi-PB100 with_scsi "$WORK/6.0.8.img" t_power sleep
 
 t_odd_monitor() {
 	begin odd_monitor memory
@@ -1871,6 +1935,7 @@ t_close_window() {
 run close_window-MacPlus t_close_window MacPlus
 run close_window-MacII t_close_window MacII
 run close_window-LC t_close_window LC
+run close_window-PB100 t_close_window PB100
 
 # The same as a power cut, or the test above proves nothing
 t_power_cut() {
@@ -2048,6 +2113,7 @@ run scsi_cd-MacPlus t_scsi_cd
 run scsi_cd-MacSE on MacSE t_scsi_cd
 run scsi_cd-MacII on MacII t_scsi_cd
 run scsi_cd-LC on LC t_scsi_cd
+run scsi_cd-PB100 on PB100 t_scsi_cd
 
 t_scsi_cd_checkpoint() {
 	begin_cd "$1" scsi_cd_checkpoint

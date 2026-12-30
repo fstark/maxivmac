@@ -178,7 +178,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	{
 		MacModel::PB100, "PB100", "PB100",
 		false, false, false,
-		0x00400000, 0,
+		0x00200000, 0x00200000,                       // RAM: 2 MB on the board, and a card
 		{"PB100.ROM", 0x00040000, 0x00900000,
 		 "dd390f7c86a730caac46fd522f8b2665"},         // ROM: 256KB, base 0x900000
 		{640, 400, 0},                               // PB100 has 640x400 screen

@@ -1,0 +1,7 @@
+# Finder > Special > Shut Down switches this Mac off
+set default-timeout 200s
+wait text "Special"
+wait for 8s
+guest menu "Special" "Shut Down"
+wait off 60s
+exit 0
