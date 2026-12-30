@@ -1780,6 +1780,17 @@ t_odd_monitor() {
 }
 run odd_monitor t_odd_monitor
 
+# In 24-bit mode the Mac only reaches 4 MB of the card, so this one can't have 256 colors
+t_big_monitor() {
+	begin big_monitor memory
+	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
+	emu MacII size --screen=2880x1800x8 --diag=vid
+	expect_rc 0
+	expect_out 'boot=2880x1800 depth=2 '
+	end
+}
+run big_monitor t_big_monitor
+
 t_system6_colors() {
 	begin system6_colors system6_colors
 	emu MacII system6_colors --diag=vid
@@ -2181,6 +2192,18 @@ t_record_mac_file() {
 	end
 }
 run record_mac_file t_record_mac_file
+
+# The video card gets the same memory when verifying: it depends on the screen
+t_record_screen() {
+	begin "$1" short
+	rec MacII --screen=1400x1100x8 --record=a.golden --max-instructions=4000000
+	expect_rc 0
+	rec MacII --verify=a.golden
+	expect_rc 0
+	expect_out '^PASS'
+	end
+}
+run record_screen t_record_screen
 
 # The command line wins over the .mac file
 t_mac_file_options() {

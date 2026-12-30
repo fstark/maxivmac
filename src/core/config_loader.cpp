@@ -816,7 +816,8 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 
 	/*
 		Mac II family: ensure vidMemSize is large enough for the
-		largest classic resolution (1152×870) at 32 bpp.
+		largest classic resolution (1152×870) at 32 bpp, and for the
+		one that was asked, as far as the card can.
 		All resolutions share a single VRAM pool; the card
 		advertises multiple resolutions and the user can switch
 		between them at runtime.
@@ -827,7 +828,8 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		const uint32_t maxResW = 1152;
 		const uint32_t maxResH = 870;
 		/* Always size for 32 bpp (depth 5) so all depths fit */
-		uint32_t fbSize = maxResW * maxResH * 4;
+		const uint64_t asked = ScreenBytes(config.screenWidth, config.screenHeight, 5);
+		uint32_t fbSize = static_cast<uint32_t>(std::clamp<uint64_t>(asked, maxResW * maxResH * 4, kMaxCardMemory));
 		/* Round up to next power of two */
 		fbSize--;
 		fbSize |= fbSize >> 1;
@@ -836,6 +838,7 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		fbSize |= fbSize >> 8;
 		fbSize |= fbSize >> 16;
 		fbSize++;
+		fbSize = std::min(fbSize, kMaxCardMemory);
 		if (fbSize > config.vidMemSize) config.vidMemSize = fbSize;
 	}
 
