@@ -874,8 +874,8 @@ t_beep() {
 	DISK_ARG=7.1.hfs
 	emu "$1" beep --audio-out=beep.wav
 	expect_rc 0
-	[ "$(loud "$T/cwd/beep.wav" 120 100)" = 0 ] || fail "there is a sound before the beep"
-	[ "$(loud "$T/cwd/beep.wav" 220 200)" -gt 2000 ] || fail "no beep"
+	[ "$(loud "$T/cwd/beep.wav" 120 1200)" = 0 ] || fail "there is a sound before the beep"
+	[ "$(loud "$T/cwd/beep.wav" 1320 20000)" -gt 2000 ] || fail "no beep"
 	end
 }
 for model in MacII IIx SE30; do run beep-$model t_beep $model; done
