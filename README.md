@@ -67,8 +67,8 @@ maxivmac --shared ~/Documents --shared /tmp disk.img
 
 The Mac II goes from black and white to millions of colors, chosen in its
 Monitors control panel, on screens up to 1152×870.  With a Multiple Scan
-monitor and System 7.5, it also changes size while it runs, and the host
-window follows.
+monitor, it also changes size, and the host window follows: at once with
+System 7.5, after a restart with System 7.1.
 
 ---
 

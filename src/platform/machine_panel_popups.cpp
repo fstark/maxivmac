@@ -213,7 +213,7 @@ float MachinePanel::sizesPopup(Ui &ui, float x, float y, float width) const
 		y += line;
 	}
 	y += 4;
-	y += ui.paragraph(x, y, width, "In the Mac, Monitors sets the colors and, with System 7.5, the size.", Font::Label, kQuiet);
+	y += ui.paragraph(x, y, width, "In the Mac, Monitors sets the colors and, in its Options, the size.", Font::Label, kQuiet);
 	return y - top;
 }
 

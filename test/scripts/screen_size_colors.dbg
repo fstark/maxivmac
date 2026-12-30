@@ -1,0 +1,40 @@
+# With 512 KB of video memory, goes from 640 x 480 in 256 colors to 1024 x 768, which only has 16.
+set default-timeout 200s
+wait text "Trash"
+wait for 8s
+guest click text "Macintosh"
+wait for 1s
+guest key cmd-O
+wait for 5s
+guest click icon "System Folder"
+wait for 1s
+guest key cmd-O
+wait for 5s
+guest click icon "Control Panels"
+wait for 1s
+guest key cmd-O
+wait text "Monitors"
+wait for 3s
+guest click icon "Monitors"
+wait for 1s
+guest key cmd-O
+wait text "Characteristics of selected monitor:"
+wait for 3s
+guest click button "Options"
+wait for 4s
+# The end of the list
+guest click 362 179
+wait for 1s
+guest click text "1024 x 768"
+wait for 3s
+guest click button "OK"
+wait for 4s
+guest click text "256"
+wait for 5s
+guest click 114 51
+wait for 12s
+guest menu "Special" "Restart"
+wait text "Welcome"
+wait for 100ms
+guest screenshot "welcome.png"
+exit 0

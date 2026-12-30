@@ -176,6 +176,7 @@ static constexpr int kVideoModeInPRAM = 0x48;
 void RTCDevice::reset()
 {
 	if (!g_rig->config().isIIFamily()) return;
+	Vid_PrepareToStart(s_rtc.PARAMRAM[kVideoSizeInPRAM]);
 	const auto deepest = static_cast<uint8_t>(0x80 + Vid_DeepestIndexedDepth());
 	if (s_rtc.PARAMRAM[kVideoModeInPRAM] > deepest) SetPramByte(kVideoModeInPRAM, deepest);
 }

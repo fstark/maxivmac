@@ -1,0 +1,5 @@
+set default-timeout 200s
+wait text "Trash"
+wait for 8s
+guest screenshot "kept.png"
+exit 0

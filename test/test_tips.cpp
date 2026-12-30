@@ -127,6 +127,14 @@ TEST_CASE("tips: an LC with the 12-inch monitor")
 	CHECK(TitlesFor(R"({ "model": "II", "screen": { "width": 512, "height": 384 } })") == Titles{"System"});
 }
 
+TEST_CASE("tips: the sizes of a Multiple Scan monitor")
+{
+	const std::string scan = R"(", "video": [ { "monitor": { "multipleScan": true } } ] })";
+	CHECK(TitlesFor(R"({ "model": "II)" + scan).contains("A new"));
+	CHECK(TitlesFor(R"({ "model": "IIFDHD)" + scan).contains("A new"));
+	CHECK_FALSE(TitlesFor(R"({ "model": "II" })").contains("A new"));
+}
+
 TEST_CASE("tips: a gray 12-inch monitor")
 {
 	const std::string monitor = R"({ "model": "II", "video": [ { "monitor": { "width": 640, "height": )";

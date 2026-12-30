@@ -10,7 +10,7 @@ outlines what can be clicked.
 
 | You click | You can change |
 |---|---|
-| The monitor, or the text about the screen | The monitor, and the video memory. Each monitor has one size, except **Multiple Scan**, where the Mac chooses. Three dots tell the color monitors from the gray ones, which show the colors of the Mac [as grays](VIDEO.md#gray-monitors). The memory decides how many colors there can be: the last line says it, as under the Mac. The colors are then chosen in the Mac, in Monitors. On a compact Mac, the size of its screen |
+| The monitor, or the text about the screen | The monitor, and the video memory. Each monitor has one size, except **Multiple Scan**, where the Mac chooses. Three dots tell the color monitors from the gray ones, which show the colors of the Mac [as grays](VIDEO.md#gray-monitors). The memory decides how many colors there can be: the last line says it, as under the Mac. The colors are then chosen in the Mac, in Monitors, and the size of a Multiple Scan in its Options. On a compact Mac, the size of its screen |
 | The **i** beside that text, with a Multiple Scan monitor | Nothing: it lists the largest size for each number of colors |
 | The Mac, or the text about it | The model and the memory |
 | A floppy | Whether what the Mac writes is kept, and which one the Mac tries first |
@@ -77,6 +77,7 @@ The text. An empty line starts a new paragraph.
 | `faster-than-real` | Its speed isn't 1× |
 | `12-inch-monitor` | It has the 12-inch monitor |
 | `gray-12-inch-monitor` | It has the gray 12-inch monitor |
+| `multiple-scan-monitor` | Its monitor is a Multiple Scan |
 
 A tip protects the user from a known problem first, and teaches something second. In this order:
 

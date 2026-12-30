@@ -1,5 +1,10 @@
 # VIDEO_ISSUE — Slot ROM VPBlock Patching Hack
 
+**Update, 2026-12-30.** Half of this is solved. The card now has one sResource for each size, as real ones. Research item
+R1 has its answer: the sizes that aren't used are hidden while the Mac starts, then added as *inactive* by `SecondaryInit`. See
+[VIDEO.md](VIDEO.md#changing-the-size). The hack below only remains for `SwitchMode`, when System 7.5 changes the
+size at once: it rewrites the sResource that the Mac started in. The rest of this page is as it was written.
+
 ## Summary
 
 Resolution switching via Display Manager 2.0 requires mutating the
