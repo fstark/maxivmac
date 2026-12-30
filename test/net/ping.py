@@ -86,7 +86,7 @@ class System6:
     open_item = 'guest click icon "Macintosh" double\nwait for 8s\nguest click icon "{}" double'
     prepare = ACTIVATE_APPLETALK
     slip_heap = 384 * 1024  # MacTCP can't load InterSLIP in the 256 KB that 6.0.8 gives itself
-    during_install = ''
+    during_install = after_dayna = ''
 
 
 class System7:
@@ -107,6 +107,22 @@ class System7:
     prepare = ''
     slip_heap = None  # it grows by itself
     during_install = 'wait text "automatically quit"\nwait for 5s\nguest key Return\n'
+    after_dayna = ''
+
+
+class PowerBook7(System7):
+    """A 68000 with System 7: MacTCP crashes there too when AppleTalk is inactive"""
+    prepare = after_dayna = '''
+guest drag 20 10 50 108 20
+wait for 12s
+guest click button "Active on restart"
+wait for 6s
+guest key Return
+wait for 4s
+guest key cmd-W
+wait for 6s
+guest menu "Special" "Restart"
+''' + START
 
 
 def configure(system):
@@ -207,13 +223,13 @@ class Setup:
 
 
 def setups():
-    for model, system in ('MacPlus', System6), ('LC', System7), ('MacII', System7):
+    for model, system in ('MacPlus', System6), ('LC', System7), ('PB100', PowerBook7), ('MacII', System7):
         ping_host = PING % system.open_item.format('MacTCP Ping')
         yield Setup('ethernet', model, system, ['--ethernet'], {'maxivmac Ethernet': 'extension'},
                     START + system.prepare + configure(system) + RESTART + ping_host, [])
         yield Setup('daynaport', model, system, ['--scsi4=daynaport'], {},
-                    START + INSTALL_DAYNA % system.during_install + configure(system) + RESTART
-                    + ping_host, [DAYNA])
+                    START + INSTALL_DAYNA % system.during_install + system.after_dayna + configure(system)
+                    + RESTART + ping_host, [DAYNA])
         yield Setup('slip', model, system, ['--serial-a=slip'],
                     {'InterSLIP': 'extension', 'InterSLIP Setup': 'application'},
                     START + system.prepare + choose_slip(system) + RESTART
