@@ -1586,7 +1586,7 @@ for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "
 	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \
 		"template_$(echo "$name" | tr ' ' '_')" "Macintosh $name" "${template##* }"
 done
-run template_II_System_6 t_shipped_template template_II_System_6 "Mac II, System 6" 6.0.8-color.hfs
+run template_II_System_6 t_shipped_template template_II_System_6 "Macintosh II, System 6" 6.0.8-color.hfs
 
 # A machine is only on once, and a template as often as the user wants
 t_machine_twice() {
@@ -1876,7 +1876,7 @@ t_system6_colors() {
 }
 run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
 
-# The disk of the template "Mac II, System 6"
+# The disk of the template "Macintosh II, System 6"
 t_system6_millions() {
 	begin system6_millions system6_millions no-disk
 	cp "$DIR/extras/disks/6.0.8-color.hfs" "$T/cwd/disk.hfs"

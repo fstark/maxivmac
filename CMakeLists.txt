@@ -263,12 +263,15 @@ add_executable(maxivmac ${MINIVMAC_SOURCES})
 # in .gitattributes).  A development build finds them beside the executable.
 set(MAXIVMAC_TEMPLATE_DISKS 1.1.dsk 2.0.dsk 3.2.dsk 6.0.8.hfs 6.0.8-color.hfs 7.1.hfs)
 file(GLOB MAXIVMAC_TEMPLATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/dist/templates/*/*")
+# Changes when a template is renamed or removed, which leaves the dates of the others alone
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/templates.txt" CONTENT "${MAXIVMAC_TEMPLATE_FILES}")
 add_custom_command(
     OUTPUT "${CMAKE_BINARY_DIR}/templates.stamp"
     COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}" "-DDEST=${CMAKE_BINARY_DIR}/templates"
         "-DDISKS=${MAXIVMAC_TEMPLATE_DISKS}" -P "${CMAKE_SOURCE_DIR}/cmake/MakeTemplates.cmake"
     COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/templates.stamp"
-    DEPENDS ${MAXIVMAC_TEMPLATE_FILES} "${CMAKE_SOURCE_DIR}/cmake/MakeTemplates.cmake"
+    DEPENDS ${MAXIVMAC_TEMPLATE_FILES} "${CMAKE_BINARY_DIR}/templates.txt"
+        "${CMAKE_SOURCE_DIR}/cmake/MakeTemplates.cmake"
     COMMENT "Templates"
     VERBATIM
 )

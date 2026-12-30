@@ -69,11 +69,19 @@ private:
 
 /* ── The machines ─────────────────────────────────────── */
 
-static std::string SubtitleOf(const MacFileEntry &entry)
+/* The templates "Macintosh II" and "Macintosh II, System 6" are both a Macintosh II: the line
+   below says which System they have */
+static std::string TitleOf(const MacFileEntry &entry, bool isTemplate)
+{
+	const std::string model(ModelTitle(entry.model));
+	return isTemplate && entry.name.starts_with(model + ", ") ? model : entry.name;
+}
+
+static std::string SubtitleOf(const MacFileEntry &entry, const std::string &title)
 {
 	const std::string model(ModelTitle(entry.model));
 	const std::string version = SystemVersionText(KnownSystemVersion(entry.filePath));
-	return entry.name == model && !version.empty() ? "System " + version : model;
+	return title == model && !version.empty() ? "System " + version : model;
 }
 
 /* The user's machines first, by name, then the templates, from the 128K to the Mac II */
@@ -89,7 +97,8 @@ void LauncherApp::scan()
 			ValidateMacEntry(entry, DataDir());
 			ShelfMachine machine;
 			machine.isTemplate = isTemplate;
-			machine.subtitle = SubtitleOf(entry);
+			machine.title = TitleOf(entry, isTemplate);
+			machine.subtitle = SubtitleOf(entry, machine.title);
 			machine.entry = std::move(entry);
 			machines_.push_back(std::move(machine));
 		}

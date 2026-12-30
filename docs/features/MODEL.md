@@ -214,7 +214,7 @@ One template for each Mac, and a second Mac II, ship with the binary, in the ord
 | `Macintosh 512K.mac` | `2.0.dsk` |
 | `Macintosh 512Ke.mac` | `3.2.dsk` |
 | `Macintosh Plus.mac`, `SE`, `SE FDHD`, `Classic` | `6.0.8.hfs` |
-| `Mac II, System 6.mac` | `6.0.8-color.hfs`: `6.0.8.hfs` with 32-Bit QuickDraw, see [VIDEO.md](VIDEO.md) |
+| `Macintosh II, System 6.mac` | `6.0.8-color.hfs`: `6.0.8.hfs` with 32-Bit QuickDraw, see [VIDEO.md](VIDEO.md) |
 | `Macintosh II.mac`, `II FDHD`, `LC` | `7.1.hfs` |
 
 **They share their disks,** as they never change. A template says `disks/7.1.hfs`, like any machine. If it doesn't have

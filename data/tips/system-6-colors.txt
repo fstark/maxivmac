@@ -11,4 +11,4 @@ the Printing Tools floppy of System 6.0.8, in the Apple Color folder. System 7 h
 The ROM of a Mac II can only draw in 256 colors. Apple released 32-Bit QuickDraw in May 1989, then
 put it in the ROM of later Macs, from the IIci on.
 
-In maxivmac, the template "Mac II, System 6" already has it.
+In maxivmac, the template "Macintosh II, System 6" already has it.
