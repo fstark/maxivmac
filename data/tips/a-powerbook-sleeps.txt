@@ -1,0 +1,9 @@
+title: A black screen? Your PowerBook sleeps
+roms: PB100
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic MacII MacIIFDHD MacLC
+
+To wake it, press a key or click. It goes on where it was.
+
+It sleeps when you choose Sleep in the Special menu of the Finder, and after two minutes without a disk
+to start from. Otherwise it stays awake, as ours is always plugged in. To let it sleep by itself, use
+its control panel: Portable in System 6, PowerBook in System 7.

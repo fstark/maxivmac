@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The smallest of the first three PowerBooks, of 1991, with System 7.1. It has no floppy drive inside.",
+  "model": "PB100",
+  "memory": "4M",
+  "drives": [
+    { "image": "disks/7.1.hfs" }
+  ]
+}

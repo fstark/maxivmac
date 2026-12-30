@@ -253,7 +253,7 @@ TEST_CASE("ScanMacDirectory: scans dist/templates")
 		REQUIRE(e.drives.size() == 1);
 		CHECK(fs::exists("extras/" + e.drives[0].image));
 	}
-	CHECK(models.size() == 10); // all but the PowerBook 100, that doesn't start
+	CHECK(models.size() == 11); // all of them
 }
 
 TEST_CASE("ValidateMacEntry: ROM present")
@@ -281,7 +281,9 @@ TEST_CASE("ScreenProblem: a line is a whole number of words on a 68000")
 	CHECK_FALSE(ScreenProblem(MacModel::Mac128K, 721, 474).empty());
 	CHECK_FALSE(ScreenProblem(MacModel::Classic, 728, 474).empty());
 	CHECK(ScreenProblem(MacModel::Classic, 8, 474).ends_with("such as 16"));
-	CHECK(ScreenProblem(MacModel::PB100, 728, 474).empty());
+	CHECK(ScreenProblem(MacModel::PB100, 0, 0).empty());
+	CHECK(ScreenProblem(MacModel::PB100, 640, 400).empty());
+	CHECK(ScreenProblem(MacModel::PB100, 728, 474) == "a PB100 can't have a screen of 728x474: its own is 640x400");
 	CHECK(ScreenProblem(MacModel::II, 728, 474).empty());
 }
 

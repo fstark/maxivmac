@@ -1599,6 +1599,7 @@ for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "
 	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \
 		"template_$(echo "$name" | tr ' ' '_')" "Macintosh $name" "${template##* }"
 done
+run template_PowerBook_100 t_shipped_template template_PowerBook_100 "PowerBook 100" 7.1.hfs
 
 # A machine is only on once, and a template as often as the user wants
 t_machine_twice() {
@@ -1834,6 +1835,28 @@ run power_off_scsi-PB100 with_scsi "$WORK/7.1.img" t_power power_off
 run sleep-PB100 t_power sleep
 run sleep_scsi-PB100 with_scsi "$WORK/6.0.8.img" t_power sleep
 
+t_sleep_no_disk() {
+	begin sleep_no_disk-PB100 sleep_no_disk no-disk
+	(cd "$T/cwd" && "$EMU" --model=PB100 --userdir="$T/user" --headless --silent --unthrottled --time-limit=60 \
+		--dbg-script="$T/sleep_no_disk.dbg" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	pcs=$(sed -n 's/^\$\(009[0-9A-F]*\) .*/\1/p' "$T/out.txt" | sed 's/00902846/asleep/; s/^009.*/awake/' | tr '\n' ' ')
+	[ "$pcs" = "awake asleep awake " ] || fail "the Mac is $pcs"
+	end
+}
+run sleep_no_disk-PB100 t_sleep_no_disk
+
+t_set_clock() {
+	begin set_clock-PB100 set_clock
+	emu PB100 set_clock
+	expect_rc 0
+	expect_out '^\$A0000000 ' # at once
+	expect_out '^\$A00000[0-3][0-9A-F] ' # after a restart
+	end
+}
+run set_clock-PB100 t_set_clock
+
 t_odd_monitor() {
 	begin odd_monitor memory
 	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
@@ -1874,6 +1897,8 @@ not_on_windows 'no checkpoints' scsi_checkpoint with_scsi "$WORK/6.0.8.img" t_di
 run scsi_killed-MacII on MacII with_scsi "$WORK/6.0.8.img" t_disk_killed
 not_on_windows 'no checkpoints' scsi_checkpoint-MacII \
 	on MacII with_scsi "$WORK/6.0.8.img" t_disk_checkpoint
+not_on_windows 'no checkpoints' scsi_checkpoint-PB100 \
+	on PB100 with_scsi "$WORK/6.0.8.img" t_disk_checkpoint
 
 # number_at FILE OFFSET: the long there, as hex digits
 number_at() { od -An -tx1 -j "$2" -N 4 "$1" | tr -d ' '; }
@@ -2175,7 +2200,7 @@ run tool_disk t_tool_disk
 
 # Installed from the Tool Disk.  Then the Mac has a SCSI disk and a shared folder too.
 t_init() {
-	begin init init_install
+	begin "$1" init_install
 	cp "$SCRIPTS/init_disks.dbg" "$T/"
 	cp "$DIR/data/system/tools.hfs" "$WORK/6.0.8.img" "$T/cwd/"
 	mkdir "$T/cwd/shared"
@@ -2184,7 +2209,7 @@ t_init() {
 	emu MacPlus init_install
 	expect_rc 0
 	DISK_ARG=disk.hfs
-	emu MacPlus init_disks --diag=extfs,init --scsi0=6.0.8.img --shared=shared
+	emu "$2" init_disks --diag=extfs,init --scsi0=6.0.8.img --shared=shared
 	expect_rc 0
 	expect_out '1 drives mounted'
 	expect_out '^\$54455354'
@@ -2192,7 +2217,8 @@ t_init() {
 	grep -q 'guest unmount' "$T/out.txt" && fail "the shared folder was ejected"
 	end
 }
-run init t_init
+run init t_init init MacPlus
+run init-PB100 t_init init-PB100 PB100
 
 # ── Address errors (#48) ───────────────────────────────────────────────
 
@@ -2608,6 +2634,32 @@ t_panel_running() {
 	end
 }
 run panel_running t_panel_running
+
+# A sleeping PowerBook has a black screen: the disk that the user adds wakes it
+t_panel_asleep() {
+	begin panel_asleep short
+	mac="$T/user/macs/My Mac.mac"
+	mkdir -p "$mac"
+	mv "$T/cwd/disk.hfs" "$mac/system.hfs"
+	printf '{"model": "PB100", "speed": "8x", "drives": [{"image": "system.hfs"}]}\n' >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_asleep.skipped"
+		return
+	fi
+	printf '%s\n' 'wait 12000' 'action panel' 'wait 300' 'click Add a floppy…' 'wait 100' 'click New empty floppy' \
+		'wait 100' 'click Save' 'wait 100000' >"$T/ui.txt"
+	printf '%s\n' 'wait text "Special" 300s' 'wait for 8s' 'guest menu "Special" "Sleep"' 'wait for 5s' 'print pc' \
+		'wait text "Do you want" 900s' 'exit 0' >"$T/s.dbg"
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" --dbg-script="$T/s.dbg" --time-limit=60 "$mac" \
+		</dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '^\$009046BE '
+	end
+}
+run panel_asleep t_panel_asleep
 
 # A disk that is there twice, a size of one's own, and "Save and start", twice from the same panel
 t_panel_start() {

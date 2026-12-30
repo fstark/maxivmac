@@ -272,8 +272,8 @@ void PrintUsage(const char *progname)
 			"  --scsi0=PATH     A SCSI hard disk, at an ID from 0 to 6 (--scsi6=PATH): the image\n"
 			"                   of a whole disk, as \"imgutil mkdisk\" makes them, or a blank\n"
 			"                   one from \"imgutil mkblank\", to format in the Mac.  For a\n"
-			"                   MacPlus, MacSE, SEFDHD, Classic, MacLC, MacII or\n"
-			"                   MacIIFDHD\n"
+			"                   MacPlus, MacSE, SEFDHD, Classic, PB100, MacLC, MacII\n"
+			"                   or MacIIFDHD\n"
 			"  --scsi3=cd:PATH  A SCSI CD-ROM drive, with a data disc: an ISO image, which is\n"
 			"                   never written.  --scsi3=cd: is an empty drive.  \"guest cd\" in\n"
 			"                   the debugger changes the disc.  The Mac needs Apple's driver\n"
@@ -743,8 +743,8 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 
 /*
 	A 68000 reads and writes words at even addresses only, so each line of the screen
-	must start at one: 16 pixels are a word.  The PB100 keeps the screen of its ROM, and
-	the Mac II has its own list of sizes.  The LC knows two monitors.
+	must start at one: 16 pixels are a word.  The PB100 keeps the screen that it was built
+	with, and the Mac II has its own list of sizes.  The LC knows two monitors.
 	A width of 0 is the screen that the Mac comes with.
 */
 std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height)
@@ -753,6 +753,9 @@ std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height)
 	if (model == MacModel::LC && width != 0 && !isMonitorOfLC)
 		return "a MacLC can't have a screen of " + std::to_string(width) + "x" + std::to_string(height) +
 			   ": use 512x384 or 640x480";
+	if (model == MacModel::PB100 && width != 0 && (width != 640 || height != 400))
+		return "a PB100 can't have a screen of " + std::to_string(width) + "x" +
+			   std::to_string(height) + ": its own is 640x400";
 	if (model > MacModel::Classic || width % 16 == 0) return {};
 	const int below = width / 16 * 16;
 	return "a screen can't be " + std::to_string(width) + " pixels wide on a " +

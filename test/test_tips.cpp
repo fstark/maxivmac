@@ -24,14 +24,16 @@ MacFileEntry Parsed(const std::string &json)
 	return entry;
 }
 
-/* The first words of the titles of data/tips that apply, at 1x: the one of the LC is about its speed */
+/* The first words of the titles of data/tips that apply, at 1x: the one of the LC is about its speed.
+   Without the one that a PowerBook always has. */
 std::set<std::string> TitlesFor(const std::string &json)
 {
 	MacFileEntry entry = Parsed(json);
 	entry.speed = 1;
 	std::set<std::string> titles;
 	for (const Tip &tip : LoadTips("data/tips"))
-		if (tip.appliesTo(entry)) titles.insert(tip.title.substr(0, tip.title.find(' ', 2)));
+		if (tip.appliesTo(entry) && !tip.title.starts_with("A black screen"))
+			titles.insert(tip.title.substr(0, tip.title.find(' ', 2)));
 	return titles;
 }
 using Titles = std::set<std::string>;
@@ -74,15 +76,13 @@ TEST_CASE("tips: the ROMs that nobody checked")
 	for (const Tip &tip : LoadTips("data/tips"))
 		for (const ModelDef &def : kModelDefs)
 			if (!tip.isChecked(def.id)) unchecked.insert(std::string(def.name) + ": " + tip.title);
-	/* It never starts */
-	CHECK(unchecked == std::set<std::string>{"PB100: Several SCSI disks can crash a Plus",
-											 "PB100: Your Mac waits for its internal hard disk"});
+	CHECK(unchecked.empty());
 }
 
 TEST_CASE("tips: the wait for a hard disk at ID 0")
 {
 	const std::string disk = R"({ "type": "disk", "image": "a.img" })";
-	for (const char *model : {"SE", "SEFDHD", "Classic", "II", "IIFDHD", "LC"})
+	for (const char *model : {"SE", "SEFDHD", "Classic", "II", "IIFDHD", "LC", "PB100"})
 	{
 		CAPTURE(model);
 		const std::string start = std::string(R"({ "model": ")") + model + R"(", "scsi": { )";
@@ -109,6 +109,13 @@ TEST_CASE("tips: the LC experience, until the user has it")
 	CHECK(count(R"({ "model": "LC", "speed": "2x" })") == 1);
 	CHECK(count(R"({ "model": "LC", "speed": "1x" })") == 0);
 	CHECK(count(R"({ "model": "II" })") == 0);
+}
+
+TEST_CASE("tips: a PowerBook sleeps")
+{
+	const auto tips = TipsFor(Parsed(R"({ "model": "PB100", "speed": "1x" })"));
+	REQUIRE(tips.size() == 1);
+	CHECK(tips[0]->title == "A black screen? Your PowerBook sleeps");
 }
 
 TEST_CASE("tips: more than 8 MB in a Mac II or an LC")

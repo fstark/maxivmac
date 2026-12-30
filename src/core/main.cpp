@@ -175,7 +175,9 @@ static void SixtiethSecondNotify()
 	if (g_rig->isAsleep())
 	{
 		SavePramAfterChange();
-		if (g_rig->findDevice<PMUDevice>()->isTimeToWake()) g_rig->wake();
+		/* A real one doesn't wake for a disk, but our user expects a black screen to react */
+		const bool hasNewDisk = g_rig->findDevice<SonyDevice>()->hasNewDisk();
+		if (g_rig->findDevice<PMUDevice>()->isTimeToWake() || hasNewDisk) g_rig->wake();
 		SubTickTaskStart();
 		return;
 	}
