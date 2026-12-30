@@ -815,6 +815,7 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		config.screenDepth = launch.screenDepth;
 	}
 	config.multipleScan = launch.multipleScan;
+	config.isMonitorGray = launch.isMonitorGray;
 
 	if (launch.videoMemoryKB) config.vidMemSize = launch.videoMemoryKB * 1024;
 	if (config.emV8)
@@ -933,6 +934,7 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.screenH = entry.screenH;
 	lc.screenDepth = entry.screenDepth.value_or(LaunchConfig::kScreenDepthDefault);
 	lc.multipleScan = entry.multipleScan;
+	lc.isMonitorGray = entry.isMonitorGray;
 	lc.videoMemoryKB = entry.videoMemoryKB;
 	lc.serialA = entry.serialA;
 	lc.macFilePath = entry.filePath;

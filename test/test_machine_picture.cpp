@@ -83,6 +83,19 @@ TEST_CASE("Mac II uses the model's default screen")
 	CHECK(countRole(pic, Role::DesktopColor) == 1);
 }
 
+TEST_CASE("A gray monitor has a gray desktop")
+{
+	CHECK(MonitorForScreen(640, 480, 3, true) == MonitorId::HiResMono);
+	CHECK(MonitorForScreen(1152, 870, 3, true) == MonitorId::TwoPage);
+	PictureInput in = input(MacModel::II, 640, 870, 3);
+	in.isMonitorGray = true;
+	const MachinePicture pic = ComposeMachinePicture(in);
+	CHECK(pic.monitor == MonitorId::Portrait);
+	CHECK(countRole(pic, Role::DesktopGray) == 1);
+	CHECK(countRole(pic, Role::DesktopColor) == 0);
+	CHECK(countRole(pic, Role::TitleColor) == 0);
+}
+
 TEST_CASE("Compact Mac with a non-native screen gets an external monitor")
 {
 	MachinePicture pic = ComposeMachinePicture(input(MacModel::Plus, 728, 474, 0));

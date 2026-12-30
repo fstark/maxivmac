@@ -2,6 +2,7 @@
 	test_picture_raster.cpp — machine pictures as pixels
 */
 
+#include "core/gray.h"
 #include "doctest/doctest.h"
 #include "launcher/picture_raster.h"
 
@@ -15,6 +16,15 @@ static Pixel PixelAt(const Pixels &pixels, float x, float y)
 	const auto row = static_cast<size_t>(y * static_cast<float>(pixels.height));
 	const uint8_t *p = &pixels.rgba[(row * pixels.width + column) * 4];
 	return {p[0], p[1], p[2], p[3]};
+}
+
+TEST_CASE("A color on a gray monitor: Apple's 30% red, 59% green, 11% blue")
+{
+	CHECK(GrayOf(0, 0, 0) == 0);
+	CHECK(GrayOf(255, 255, 255) == 255);
+	CHECK(GrayOf(255, 0, 0) == 77);
+	CHECK(GrayOf(0, 255, 0) == 150);
+	CHECK(GrayOf(0, 0, 255) == 28);
 }
 
 TEST_CASE("Machine picture as pixels")

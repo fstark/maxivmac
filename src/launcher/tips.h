@@ -24,7 +24,8 @@ struct Tip
 		CdDrive,
 		MoreThan8MB, // of memory
 		FasterThanReal, // its speed isn't 1x
-		TwelveInchMonitor
+		TwelveInchMonitor, // in color
+		GrayTwelveInch
 	};
 
 	std::string title, text; // each paragraph is one line, with an empty line between them

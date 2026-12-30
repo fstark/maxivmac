@@ -233,6 +233,48 @@ TEST_CASE("ParseMacFile: a monitor, and what it is plugged into")
 	CHECK(e.multipleScan);
 }
 
+TEST_CASE("ParseMacFile: a gray monitor")
+{
+	const auto isGray = [](const std::string &json)
+	{
+		MacFileEntry e;
+		std::string err;
+		REQUIRE(parse(json.c_str(), e, err));
+		CHECK(e.unknownFields.empty());
+		CHECK(LaunchConfigFromMacEntry(e, "/data").isMonitorGray == e.isMonitorGray);
+		return e.isMonitorGray;
+	};
+	const auto withMonitor = [](const std::string &monitor)
+	{ return R"({ "model": "II", "video": [ { "monitor": { )" + monitor + " } } ] }"; };
+	const std::string hires = R"("width": 640, "height": 480)", portrait = R"("width": 640, "height": 870)";
+	CHECK_FALSE(isGray(R"({ "model": "II" })"));
+	CHECK_FALSE(isGray(withMonitor(hires)));
+	CHECK(isGray(withMonitor(hires + R"(, "gray": true)")));
+	/* Files from before "gray" */
+	CHECK(isGray(withMonitor(portrait)));
+	CHECK(isGray(R"({ "model": "II", "screen": { )" + portrait + " } }"));
+	CHECK_FALSE(isGray(withMonitor(portrait + R"(, "gray": false)")));
+	CHECK_FALSE(isGray(withMonitor(portrait + R"(, "multipleScan": true)")));
+	CHECK_FALSE(isGray(R"({ "model": "Plus", "screen": { )" + portrait + " } }"));
+}
+
+TEST_CASE("BuildMachineConfig: does the card know that its monitor is gray?")
+{
+	const auto isKnown = [](uint16_t width, uint16_t height, bool isGray)
+	{
+		LaunchConfig launch;
+		launch.model = MacModel::II;
+		launch.screenW = width;
+		launch.screenH = height;
+		launch.isMonitorGray = isGray;
+		return BuildMachineConfig(launch).isMonitorKnownGray();
+	};
+	CHECK(isKnown(640, 870, true));
+	CHECK(isKnown(1152, 870, true));
+	CHECK_FALSE(isKnown(640, 480, true)); // the pins of the 13-inch
+	CHECK_FALSE(isKnown(640, 870, false));
+}
+
 TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 {
 	const std::pair<const char *, const char *> cases[] = {
@@ -264,6 +306,8 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "II", "video": [ {}, {} ] })", "test.mac: video: must have one item"},
 		{R"({ "model": "II", "video": [ { "memory": "lots" } ] })", "test.mac: video[0].memory: 'lots' is not"},
 		{R"({ "model": "II", "video": [ { "monitor": {} } ] })", "test.mac: video[0].monitor: needs a width"},
+		{R"({ "model": "II", "video": [ { "monitor": { "multipleScan": true, "gray": true } } ] })",
+		 "test.mac: video[0].monitor.gray: must be false with multipleScan"},
 		{R"({ "model": "II", "screen": { "width": 640, "height": 480 }, "video": [ {} ] })",
 		 "test.mac: screen: is also in \"video\""},
 		{R"({ "model": "Plus", "video": [ {} ] })", "test.mac: video: this Mac has its own screen"},

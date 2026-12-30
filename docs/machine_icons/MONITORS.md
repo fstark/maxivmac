@@ -67,18 +67,18 @@ resolution that is already covered.
 
 ## Matching rule
 
-The input is the `screen = WxHxD` setting, or the model's default screen.
-D is bits per pixel.
+The input is the screen of the machine, or the default one of the model.
+D is bits per pixel, and gray is a [gray monitor](../features/VIDEO.md#gray-monitors).
 
 | Screen | Monitor |
 |---|---|
-| 640×480, D = 1 | `hires-mono` |
-| 640×480, D > 1 | `rgb13` |
+| 640×480, D = 1 or gray | `hires-mono` |
+| 640×480, D > 1 in color | `rgb13` |
 | 512×384 | `rgb12` |
 | 640×870 | `portrait` |
 | 832×624 | `color16` |
-| 1152×870, D = 1 | `twopage` |
-| 1152×870, D > 1 | `color21` |
+| 1152×870, D = 1 or gray | `twopage` |
+| 1152×870, D > 1 in color | `color21` |
 | anything else | `generic` |
 
 1024×768 is a common emulator setting, but no Apple monitor of the

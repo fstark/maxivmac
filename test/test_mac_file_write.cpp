@@ -66,6 +66,21 @@ TEST_CASE("Writing a .mac file: monitors")
 	CHECK(MacFileText(old, entry).find("screen") == std::string::npos);
 }
 
+TEST_CASE("Writing a .mac file: a gray monitor")
+{
+	MacFileEntry entry = Parsed(R"({ "model": "II", "screen": { "width": 640, "height": 870 } })");
+	const std::string gray = MacFileText("", entry);
+	CHECK(gray.find(R"("monitor": { "width": 640, "height": 870, "gray": true })") != std::string::npos);
+	/* In color, only by hand: it must stay so */
+	entry.isMonitorGray = false;
+	const std::string color = MacFileText(gray, entry);
+	CHECK(color.find(R"("gray": false)") != std::string::npos);
+	CHECK_FALSE(Parsed(color).isMonitorGray);
+	entry.screenW = 832;
+	entry.screenH = 624;
+	CHECK(MacFileText(color, entry).find("gray") == std::string::npos);
+}
+
 TEST_CASE("Writing a .mac file: video memory")
 {
 	const std::string old = R"({ "format": 1, "model": "II", "video": [ { "memory": "2M", "slot": 9 } ], "speed": "8x" })";

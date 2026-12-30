@@ -37,6 +37,7 @@ struct Monitor
 	const char *name;
 	uint16_t width, height;
 	bool isMultipleScan = false; // every size: the Mac chooses
+	bool isGray = false;
 };
 std::span<const Monitor> Monitors(MacModel model);
 bool CanHaveAnySize(MacModel model); // of screen
