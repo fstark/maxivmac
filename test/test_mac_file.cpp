@@ -284,7 +284,7 @@ TEST_CASE("ScanMacDirectory: scans dist/templates")
 		REQUIRE(e.drives.size() == 1);
 		CHECK(fs::exists("extras/" + e.drives[0].image));
 	}
-	CHECK(models.size() == 10); // all but the PowerBook 100, that doesn't start
+	CHECK(models.size() == 13); // all but the PowerBook 100, that doesn't start
 }
 
 TEST_CASE("ValidateMacEntry: ROM present")
@@ -321,18 +321,21 @@ TEST_CASE("ScreenProblem: the LC knows two monitors")
 	CHECK(ScreenProblem(MacModel::LC, 0, 0).empty());
 	CHECK(ScreenProblem(MacModel::LC, 512, 384).empty());
 	CHECK(ScreenProblem(MacModel::LC, 640, 480).empty());
+	CHECK(ScreenProblem(MacModel::SE30, 512, 342).empty());
+	CHECK_FALSE(ScreenProblem(MacModel::SE30, 640, 480).empty());
+	CHECK(ScreenProblem(MacModel::IIcx, 1152, 870).empty());
 	CHECK(ScreenProblem(MacModel::LC, 640, 870) ==
 		  "a MacLC can't have a screen of 640x870: use 512x384 or 640x480");
 }
 
-TEST_CASE("ValidateMacEntry: each Mac II has its own ROM")
+TEST_CASE("ValidateMacEntry: the Macs of the II family have their ROM")
 {
 	if (!fs::is_directory("data/roms"))
 	{
 		MESSAGE("Skipping: data/roms not found");
 		return;
 	}
-	for (MacModel model : {MacModel::II, MacModel::IIFDHD})
+	for (MacModel model : {MacModel::II, MacModel::IIFDHD, MacModel::IIx, MacModel::IIcx, MacModel::SE30})
 	{
 		MacFileEntry e;
 		e.model = model;

@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The first Macintosh with a 68030, of 1988, with System 7.1.",
+  "model": "IIx",
+  "drives": [
+    { "image": "disks/7.1.hfs" }
+  ]
+}

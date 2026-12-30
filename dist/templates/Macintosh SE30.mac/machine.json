@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The SE/30: a Macintosh IIx in the case of the SE, of 1989, with System 7.1.",
+  "model": "SE30",
+  "drives": [
+    { "image": "disks/7.1.hfs" }
+  ]
+}

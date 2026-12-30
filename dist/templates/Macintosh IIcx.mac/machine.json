@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A smaller Macintosh IIx, of 1989, with System 7.1.",
+  "model": "IIcx",
+  "drives": [
+    { "image": "disks/7.1.hfs" }
+  ]
+}
