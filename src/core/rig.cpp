@@ -5,6 +5,7 @@
 */
 
 #include "core/rig.h"
+#include "core/diag.h"
 #include "core/endian.h"
 #include "core/machine.h"
 #include "cpu/cpu.h"
@@ -131,7 +132,9 @@ static constexpr uint32_t kWarmStart = 0xCFC;
 void Rig::sleep()
 {
 	if (get_vm_long(kWarmStart) == 0) return PowerOff();
+	DIAG(PMU, "the Mac sleeps\n");
 	isAsleep_ = true;
+	isWakeWanted_ = false;
 	resetChipsWithoutPower();
 	m68k_waitForReset();
 }
@@ -152,7 +155,7 @@ void Rig::resetChipsWithoutPower()
 	findDevice<SCCDevice>()->reset();
 	findDevice<IWMDevice>()->reset();
 	findDevice<ASCDevice>()->reset();
-	findDevice<SCSIDevice>()->reset();
+	findDevice<SCSIDevice>()->losePower();
 }
 
 /* What the ROM wrote before a sleep would make it wake up, even after a reset of its chips.  It

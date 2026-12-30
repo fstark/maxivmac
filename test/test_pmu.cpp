@@ -8,6 +8,8 @@
 #include "chip_stubs.h"
 #include "devices/pmu.h"
 
+#include <utility>
+
 static bool s_isAsleep = false;
 void Rig::sleep()
 {
@@ -320,9 +322,40 @@ TEST_CASE("pmu: the time to wake")
 	CHECK(mac.ask(0x88) == Bytes{0, 5, 0, 0, 0, 0, 0});
 	mac.send(0x80, {0, 0, 0x10, 0x02});
 	CHECK(mac.ask(0x88) == Bytes{0, 5, 0, 0, 0x10, 0x02, 1});
+	const auto fallAsleep = [&mac]
+	{
+		mac.ask(0x7F, {'M', 'A', 'T', 'T'});
+		mac.settle();
+		REQUIRE(std::exchange(s_isAsleep, false));
+	};
+	fallAsleep();
 	CHECK_FALSE(mac.pmu().isTimeToWake());
 	s_seconds = 0x1002;
 	CHECK(mac.pmu().isTimeToWake());
-	mac.send(0x82);
+	CHECK_FALSE(mac.pmu().isTimeToWake()); // once
+
+	/* It is over: the Mac can sleep */
+	s_seconds = 0x1003;
+	fallAsleep();
+	CHECK_FALSE(mac.pmu().isTimeToWake());
+	s_seconds = 0x2000;
+	CHECK_FALSE(mac.pmu().isTimeToWake());
+
+	/* For the second when it falls asleep */
+	mac.send(0x80, {0, 0, 0x20, 0x00});
+	fallAsleep();
+	CHECK(mac.pmu().isTimeToWake());
+
+	/* The host slept too, and the clock jumps */
+	mac.send(0x80, {0, 0, 0x30, 0x00});
+	fallAsleep();
+	CHECK_FALSE(mac.pmu().isTimeToWake());
+	s_seconds = 0x3100;
+	CHECK(mac.pmu().isTimeToWake());
+
+	mac.send(0x80, {0, 0, 0x32, 0x00});
+	mac.send(0x82); // cancelled
+	fallAsleep();
+	s_seconds = 0x3300;
 	CHECK_FALSE(mac.pmu().isTimeToWake());
 }

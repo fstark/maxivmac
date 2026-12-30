@@ -75,6 +75,21 @@ guest screen
 '''
 
 
+# The network goes on after a sleep.  The Mac asks first, as AppleTalk is active.
+SLEEP = '''
+guest key cmd-Q
+wait for 10s
+guest menu "Special" "Sleep"
+wait for 5s
+guest click button "Sleep"
+wait for 5s
+print pc
+guest key x
+wait for 15s
+'''
+ASLEEP = '$009046BE '
+
+
 class System6:
     """The Control Panel: all positions are on the 512x342 screen of a compact Mac"""
     disk = '6.0.8.hfs'
@@ -211,6 +226,20 @@ guest key cmd-Q
 wait for 8s
 '''
 
+# The serial chip has no power in a sleep, and InterSLIP doesn't know
+RECONNECT_SLIP = '''
+%s
+wait for 12s
+set unthrottled off
+guest click button "Disconnect"
+wait for 3s
+guest click button "Connect"
+wait for 5s
+set unthrottled on
+guest key cmd-Q
+wait for 8s
+'''
+
 
 class Setup:
     def __init__(self, link, model, system, options, files, script, floppies, system_heap=None):
@@ -225,16 +254,18 @@ class Setup:
 def setups():
     for model, system in ('MacPlus', System6), ('LC', System7), ('PB100', PowerBook7), ('MacII', System7):
         ping_host = PING % system.open_item.format('MacTCP Ping')
+        again = SLEEP + ping_host if model == 'PB100' else ''
+        slip_again = again and SLEEP + RECONNECT_SLIP % system.open_item.format('InterSLIP Setup') + ping_host
         yield Setup('ethernet', model, system, ['--ethernet'], {'maxivmac Ethernet': 'extension'},
-                    START + system.prepare + configure(system) + RESTART + ping_host, [])
+                    START + system.prepare + configure(system) + RESTART + ping_host + again, [])
         yield Setup('daynaport', model, system, ['--scsi4=daynaport'], {},
                     START + INSTALL_DAYNA % system.during_install + system.after_dayna + configure(system)
-                    + RESTART + ping_host, [DAYNA])
+                    + RESTART + ping_host + again, [DAYNA])
         yield Setup('slip', model, system, ['--serial-a=slip'],
                     {'InterSLIP': 'extension', 'InterSLIP Setup': 'application'},
                     START + system.prepare + choose_slip(system) + RESTART
                     + CONNECT_SLIP % system.open_item.format('InterSLIP Setup')
-                    + ping_host, [], system.slip_heap)
+                    + ping_host + slip_again, [], system.slip_heap)
 
 
 def make_disk(setup, folder):
@@ -279,8 +310,11 @@ def ping(setup, emulator, work):
     if result.returncode:
         errors = [line for line in log.splitlines() if line.startswith(('Error', 'FAIL', 'TIMEOUT', 'GUEST FATAL'))]
         return ' '.join(errors) or f'the emulator ended with the code {result.returncode}'
-    if '= 5/5/0/0' not in log:
-        return 'the host did not answer all 5 pings'
+    pings = setup.script.count('wait text "out/in"')
+    if log.count('= 5/5/0/0') != pings:
+        return 'the host did not answer all 5 pings' + ', before and after a sleep' * (pings > 1)
+    if pings > 1 and ASLEEP not in log:
+        return "the Mac didn't sleep"
     return None
 
 

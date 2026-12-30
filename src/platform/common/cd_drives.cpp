@@ -98,6 +98,7 @@ std::string InsertDisc(int id, const std::string &path)
 	drive->device->insert({*size, [file](uint64_t offset, std::span<uint8_t> data)
 						   { return !file->read(offset, data); }});
 	drive->path = path;
+	g_rig->askToWake();
 	return {};
 }
 

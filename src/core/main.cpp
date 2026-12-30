@@ -175,12 +175,14 @@ static void SixtiethSecondNotify()
 	InterruptReset_Update();
 	if (g_rig->isAsleep())
 	{
+		g_rig->findDevice<RTCDevice>()->updateAsleep();
 		SavePramAfterChange();
-		/* A real one doesn't wake for a disk, but our user expects a black screen to react */
+		/* A real one doesn't wake for a disk, a CD or a shared folder, but our user expects a black
+		   screen to react */
 		const bool hasNewDisk = g_rig->findDevice<SonyDevice>()->hasNewDisk();
 		const bool isTime = g_rig->findDevice<PMUDevice>()->isTimeToWake();
 		/* To quit or to reboot, the Mac has to write its files first */
-		if (isTime || hasNewDisk || guest::IsFlushing()) g_rig->wake();
+		if (isTime || hasNewDisk || g_rig->isWakeWanted() || guest::IsFlushing()) g_rig->wake();
 		SubTickTaskStart();
 		return;
 	}

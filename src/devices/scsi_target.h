@@ -60,6 +60,8 @@ public:
 	virtual void tick() {}
 
 	virtual void busReset() = 0;
+	// The Mac starts again: for the devices too, as if they were switched on
+	virtual void powerOn() { busReset(); }
 	virtual void abort() {}
 };
 } // namespace scsi

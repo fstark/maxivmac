@@ -1,0 +1,44 @@
+# The PowerBook sleeps, with a CD in its drive.  The drive has its own power: it stays locked if the
+# Mac locked it, and otherwise a new disc wakes the Mac.  Then the Mac reads it.
+source cd_setup.dbg
+# The program goes back to the Finder: MOVEM.L D0-A6,-(SP); JSR $300000; MOVEM.L (SP)+,D0-A6; JMP
+set *0x300058.w = 0x4E75
+set *0x300200.l = 0x48E7FFFE
+set *0x300204.l = 0x4EB90030
+set *0x300208.l = 0x00004CDF
+set *0x30020c.l = 0x7FFF4EF9
+set *0x300210.l = pc
+source cd_asleep_read.dbg
+# expect 0
+# expect 41414141
+guest menu "Special" "Sleep"
+wait for 5s
+print pc
+# expect 9046BE
+guest cd insert 3 b.iso
+wait for 5s
+# as awake: the first command is an error, which tells the Mac
+source cd_asleep_read.dbg
+# expect 2
+# expect 0
+source cd_asleep_read.dbg
+# expect 0
+# expect 42424242
+# PREVENT ALLOW MEDIUM REMOVAL: the Mac uses the disc
+set *0x300100.l = 0x1E000000
+source cd_asleep_read.dbg
+# expect 0
+# expect 0
+set *0x300100.l = 0x08000005
+guest menu "Special" "Sleep"
+wait for 5s
+print pc
+# expect 9046BE
+guest key x
+wait for 5s
+source cd_asleep_read.dbg
+# expect 0
+# expect 42424242
+guest menu "Special" "Sleep"
+wait for 5s
+guest cd insert 3 a.iso

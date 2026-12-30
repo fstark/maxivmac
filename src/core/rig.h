@@ -30,6 +30,9 @@ public:
 	void sleep();
 	void wake();
 	bool isAsleep() const { return isAsleep_; }
+	// The user gave it something, and expects its black screen to react
+	void askToWake() { isWakeWanted_ = isAsleep_; }
+	bool isWakeWanted() const { return isWakeWanted_; }
 
 	// Accessors
 	const MachineConfig &config() const { return config_; }
@@ -86,6 +89,7 @@ private:
 	void resetChipsWithoutPower();
 	void forgetSleep();
 	bool isAsleep_ = false;
+	bool isWakeWanted_ = false;
 };
 
 // Global Rig pointer — backward compatibility during migration.

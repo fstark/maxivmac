@@ -23,7 +23,14 @@ void Ncr5380::reset()
 {
 	clearState();
 	for (auto *t : targets_)
-		if (t) t->busReset();
+		if (t) t->powerOn();
+	syncLines();
+}
+
+void Ncr5380::losePower()
+{
+	if (state_.sel >= 0 && targets_[state_.sel]) targets_[state_.sel]->abort();
+	clearState();
 	syncLines();
 }
 

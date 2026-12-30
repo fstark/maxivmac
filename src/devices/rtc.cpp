@@ -398,6 +398,13 @@ void RTCDevice::interrupt()
 	}
 }
 
+void RTCDevice::updateAsleep()
+{
+	const auto passed = static_cast<int32_t>(g_curMacDateInSeconds - s_lastRealDate);
+	s_lastRealDate = g_curMacDateInSeconds;
+	if (passed > 0) SetClockSeconds(ClockSeconds() + static_cast<uint32_t>(passed));
+}
+
 static uint8_t RTC_Access_PRAM_Reg(uint8_t Data, bool WriteReg, uint8_t t)
 {
 	if (WriteReg)

@@ -241,7 +241,7 @@ void PMUDevice::doTask()
 	else if (state_ == State::FallingAsleep)
 	{
 		state_ = State::Listening;
-		DIAG(PMU, "the Mac sleeps\n");
+		lastSecond_ = ClockSeconds() - 1; // the alarm may be for right now
 		rig_->sleep();
 	}
 	else if (causes_ != 0 && isIdle())
@@ -491,7 +491,9 @@ void PMUDevice::wakeNtfy()
 /* A key or a click wakes the Mac.  It doesn't see them, nor what came before. */
 bool PMUDevice::isTimeToWake()
 {
-	bool isTime = hasAlarm_ && ClockSeconds() == alarm_;
+	/* The clock can jump over the alarm.  One that was already over doesn't wake it. */
+	const uint32_t before = std::exchange(lastSecond_, ClockSeconds());
+	bool isTime = hasAlarm_ && alarm_ - before - 1 < lastSecond_ - before;
 	while (const TimedEvent *event = EventQ_Peek(g_ict.nextCount))
 	{
 		isTime |= event->kind == EvtQElKind::Key && event->u.press.down;

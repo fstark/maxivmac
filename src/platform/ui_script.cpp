@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <utility>
@@ -44,6 +45,8 @@ bool UiScript::isWaiting()
 {
 	static constexpr int kPatience = 30;
 	if (SDL_GetTicks() < waitUntil_) return true;
+	if (std::error_code ec; !waitFor_.empty() && !std::filesystem::exists(waitFor_, ec)) return true;
+	waitFor_.clear();
 	if (!pointing_) return false;
 	const Command command = *pointing_;
 	if (command.verb == "absent")
@@ -125,6 +128,8 @@ void UiScript::run(const Command &command)
 		answer_ = argument == "yes";
 	else if (verb == "wait")
 		waitUntil_ = SDL_GetTicks() + static_cast<uint64_t>(std::atoi(argument.c_str()));
+	else if (verb == "after")
+		waitFor_ = argument;
 	else if (verb == "shot")
 		shot_ = argument;
 	else if (verb == "quit")

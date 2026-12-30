@@ -456,7 +456,10 @@ void EmulatorShell::dispatchEvent(const PlatformEvent &evt)
 			if (evt.filePath)
 			{
 				if (std::filesystem::is_directory(evt.filePath))
+				{
 					ExtFSMountDrive(evt.filePath);
+					g_rig->askToWake();
+				}
 				else
 					(void)Sony_Insert1a_impl(const_cast<char *>(evt.filePath), false);
 			}

@@ -77,6 +77,7 @@ public:
 	uint8_t read(uint8_t reg, bool dack);
 	void write(uint8_t reg, uint8_t v, bool dack);
 	void reset();
+	void losePower(); // the chip alone: the devices keep theirs, and what the Mac told them
 
 	// To save the chip and put it back, between two accesses.  Putting it back
 	// doesn't call Lines: whoever listens to them has a state too.

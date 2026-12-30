@@ -26,12 +26,17 @@ sleep and Shut Down.
 |---|---|
 | It sleeps | When the user chooses Sleep in the Special menu, when nobody used it for some minutes if the control panel allows it, and after two minutes without a disk to start from |
 | Asleep | The window is black, and the processor doesn't run |
-| It wakes | With a key, a click, the wake-up time of the control panel, or a new disk |
+| It wakes | With a key, a click, the wake-up time of the control panel, or when the user adds a disk, a CD or a shared folder |
 | Closing the window, Reboot | It wakes first, for a moment, to write its files |
 | Shut Down | Switches it off, as on a Mac II |
 
 The Mac doesn't see the key that wakes it. A real one doesn't wake for a disk. Ours does, or a user who adds one would
 still see a black window.
+
+- **The clock goes on,** and the Mac reads it when it wakes.
+- **The SCSI devices keep their power,** and what the Mac told them: a CD stays locked, for example.
+- **The network goes on after a sleep,** except SLIP: the serial chip loses its power, and InterSLIP doesn't notice. Click
+  Disconnect, then Connect.
 
 For the ROM, to sleep and to shut down are nearly the same. Before both, it says `$7F` to the PMU, which cuts the power
 of the processor. The memory keeps its power. What tells them apart is `$CFC`:
@@ -151,4 +156,4 @@ the launcher.
 
 `pmu_tests`: the PMU with a real VIA, and a Mac that follows the ROM. The unit tests with "PowerBook" in their names. The
 script tests that contain `PB100`, `PowerBook_100` or `asleep`, such as `sleep-PB100` and `memory-PB100-8M`.
-`test/net/ping.py` tries its three networks.
+`test/net/ping.py` tries its three networks, before and after a sleep.

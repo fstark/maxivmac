@@ -1922,6 +1922,20 @@ t_sleep_no_disk() {
 }
 run sleep_no_disk-PB100 t_sleep_no_disk
 
+t_sleep_alarm() {
+	begin sleep_alarm-PB100 sleep_alarm
+	emu PB100 sleep_alarm --diag=pmu
+	expect_rc 0
+	# When to wake, PC, the time after that, PC, the time after five more minutes
+	set -- $(sed -n 's/^\$\([0-9A-F]*\) (.*/0x\1/p' "$T/out.txt")
+	[ $# = 5 ] || fail "it printed $# numbers"
+	[ "$2 $4" = "0x009046BE 0x009046BE" ] || fail "it is awake at $2 or $4"
+	near $(($3 - $1)) 11 5 "the time after it woke"
+	near $(($5 - $3)) 306 5 "the time that passed in five minutes of sleep"
+	end
+}
+run sleep_alarm-PB100 t_sleep_alarm
+
 t_set_clock() {
 	begin set_clock-PB100 set_clock
 	emu PB100 set_clock
@@ -2313,6 +2327,32 @@ run scsi_cd-MacSE on MacSE t_scsi_cd
 run scsi_cd-MacII on MacII t_scsi_cd
 run scsi_cd-LC on LC t_scsi_cd
 run scsi_cd-PB100 on PB100 t_scsi_cd
+
+# The last command of the script is refused, which ends it
+t_cd_asleep() {
+	begin_cd "$1" cd_asleep
+	cp "$SCRIPTS/cd_asleep_read.dbg" "$T/"
+	in_discs --dbg-script="$T/cd_asleep.dbg" --scsi3=cd:a.iso --diag=scsi
+	expect_rc 1
+	expect_numbers cd_asleep
+	expect_out 'The Mac uses the disc in the drive: eject it in the Mac first'
+	end
+}
+run cd_asleep-PB100 on PB100 t_cd_asleep
+
+# A shared folder that the user adds wakes the Mac too
+t_folder_asleep() {
+	begin "$1" sleep
+	mkdir "$T/shared"
+	printf '%s\n' 'wait text "Special" 60s' 'wait for 8s' 'guest menu "Special" "Sleep"' 'wait for 5s' 'print pc' \
+		"guest drive mount $T/shared" 'wait for 5s' 'print pc' 'exit 0' >"$T/folder.dbg"
+	emu PB100 folder --diag=pmu
+	expect_rc 0
+	expect_out '^\$009046BE '
+	expect_out 'the Mac wakes'
+	end
+}
+run folder_asleep-PB100 t_folder_asleep
 
 t_scsi_cd_checkpoint() {
 	begin_cd "$1" scsi_cd_checkpoint
@@ -2950,10 +2990,10 @@ t_panel_asleep() {
 		: >"$WORK/panel_asleep.skipped"
 		return
 	fi
-	printf '%s\n' 'wait 12000' 'action panel' 'wait 300' 'click Add a floppy…' 'wait 100' 'click New empty floppy' \
+	printf '%s\n' "after $T/asleep.png" 'action panel' 'wait 300' 'click Add a floppy…' 'wait 100' 'click New empty floppy' \
 		'wait 100' 'click Save' 'wait 100000' >"$T/ui.txt"
 	printf '%s\n' 'wait text "Special" 300s' 'wait for 8s' 'guest menu "Special" "Sleep"' 'wait for 5s' 'print pc' \
-		'wait text "Do you want" 900s' 'exit 0' >"$T/s.dbg"
+		'guest screenshot "asleep"' 'wait text "Do you want" 900s' 'exit 0' >"$T/s.dbg"
 	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" --dbg-script="$T/s.dbg" --time-limit=60 "$mac" \
 		</dev/null >"$T/out.txt" 2>&1
 	RC=$?

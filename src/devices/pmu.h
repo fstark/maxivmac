@@ -85,5 +85,6 @@ private:
 	std::array<uint8_t, 2> screen_{}; // contrast, brightness
 	uint32_t alarm_ = 0;			  // when to wake, in seconds of the clock
 	bool hasAlarm_ = false;
+	uint32_t lastSecond_ = 0; // of the sleep, when we looked at the alarm
 	std::array<uint8_t, 0x100> memory_{};
 };

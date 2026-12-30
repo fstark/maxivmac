@@ -6,6 +6,7 @@
 #include "debugger/dbg_io.h"
 #include "debugger/cmd_util.h"
 #include "core/extn_extfs.h"
+#include "core/rig.h"
 
 #include <climits>
 
@@ -18,6 +19,7 @@ void CmdDrive(Debugger &dbg, const std::vector<Token> &args)
 	{
 		const std::string path = JoinTokens(args, 1);
 		const int slot = ExtFSMountDrive(path);
+		g_rig->askToWake();
 		if (slot < 0)
 			dbg.error("cannot mount '%s': not a directory, or no free slot", path.c_str());
 		else
