@@ -53,8 +53,12 @@ std::string DeskWindow::open(const char *title, int width, int height, bool isHi
 		close();
 		return problem;
 	}
-	const bool isBesideMac = otherGl_ != nullptr; // then the Dock shows the picture of that Mac
-	if (!isBesideMac) SetMaxivmacIcon(window_);
+#ifdef __APPLE__
+	const bool hasOwnIcon = otherGl_ == nullptr; // else the Dock shows the picture of the Mac
+#else
+	const bool hasOwnIcon = true;
+#endif
+	if (hasOwnIcon) SetMaxivmacIcon(window_);
 	SDL_GL_MakeCurrent(window_, gl_);
 	/* Beside a Mac, waiting for the display would slow the Mac down */
 	SDL_GL_SetSwapInterval(otherGl_ || isHidden ? 0 : 1);
