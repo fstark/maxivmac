@@ -1025,6 +1025,7 @@ run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736
 printf '{"model": "Plus", "screen": {"width": 728, "height": 474, "colors": 2}}\n' >"$WORK/bad-width.mac"
 run bad_width_mac t_no_start 2 "can't be 728 pixels wide on a MacPlus" \
 	"--datadir=$DIR/data $WORK/bad-width.mac"
+run bad_drives t_no_start 2 "takes a number of disk drives from 1 to 32, not .33." "--model=MacPlus --drives=33"
 run bad_speed t_no_start 2 "'16' is not a speed: did you mean 16x?" "--model=MacPlus --speed=16 disk.hfs"
 run bad_speed_word t_no_start 2 "'fast' is not a speed: it is 1x to 32x, or max" \
 	"--model=MacPlus --speed fast disk.hfs"
@@ -2104,6 +2105,30 @@ t_tool_disk() {
 	end
 }
 run tool_disk t_tool_disk
+
+# ── More than six drives (#44) ──────────────────────────────────────────
+
+# t_many_drives MODEL [args...]: each disk reaches the Finder, on a desk with nothing else.
+# The last argument is the name of the test.
+t_many_drives() {
+	begin "many_drives-$1" many_drives
+	cp "$DIR"/extras/utils/*.dsk "$DIR/extras/disks/3.2.dsk" "$DIR/data/system/tools.hfs" \
+		"$WORK/6.0.8.img" "$T/cwd/"
+	cp "$DIR/extras/disks/2.0.dsk" "$T/cwd/2.0.dsk"
+	chmod u+w "$T"/cwd/*
+	DISK_ARG="disk.hfs clipin-1.1.0.dsk clipout-1.1.0.dsk exportfl-1.3.1.dsk importfl-1.2.2.dsk
+		3.2.dsk 2.0.dsk tools.hfs"
+	emu "$1" many_drives --drives=32 --scsi0=6.0.8.img
+	expect_rc 0
+	[ "$(grep -c '^drive [0-7]: ' "$T/out.txt")" = 8 ] || fail "not all eight disks are there"
+	expect_out '"maxivmac Tools"'
+	expect_out '"System Disk"'
+	emu "$1" many_drives
+	expect_rc 3
+	expect_out '"tools.hfs" can.t be inserted: all 6 drives have a disk'
+	end
+}
+for model in MacPlus MacII; do run many_drives-$model t_many_drives $model; done
 
 # ── The INIT ───────────────────────────────────────────────────────────
 

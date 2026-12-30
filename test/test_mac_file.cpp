@@ -161,6 +161,14 @@ TEST_CASE("ParseMacFile: monitors")
 	CHECK(LaunchConfigFromMacEntry(any, "/data").multipleScan);
 }
 
+TEST_CASE("LaunchConfigFromMacEntry: the number of drives")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({ "model": "Plus", "driveCount": 20 })", e, err));
+	CHECK(LaunchConfigFromMacEntry(e, "/data").driveCount == 20);
+}
+
 TEST_CASE("LaunchConfigFromMacEntry: without a screen in the file, the Mac has the one of its model")
 {
 	MacFileEntry e;
@@ -200,6 +208,7 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Plus", "drives": "a.hfs" })", "test.mac: drives: must be a list"},
 		{R"({ "model": "Plus", "drives": [ "a.hfs" ] })", "test.mac: drives[0]: must be between {"},
 		{R"({ "model": "Plus", "drives": [ {} ] })", "test.mac: drives[0].image: is missing"},
+		{R"({ "model": "Plus", "driveCount": 33 })", "test.mac: driveCount: must be a whole number, from 1 to 32"},
 		{R"({ "model": "Plus", "scsi": [] })", "test.mac: scsi: must be between {"},
 		{R"({ "model": "Plus", "scsi": { "7": { "type": "cdrom" } } })", "test.mac: scsi.7: a SCSI ID"},
 		{R"({ "model": "Plus", "scsi": { "0": {} } })", "test.mac: scsi.0.type: is missing"},
