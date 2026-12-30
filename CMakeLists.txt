@@ -201,6 +201,9 @@ set(MINIVMAC_SOURCES
     src/devices/sound.cpp
     src/devices/keyboard.cpp
     src/devices/pmu.cpp
+    src/devices/egret.cpp
+    src/devices/v8.cpp
+    src/devices/v8_sound.cpp
 
     # Platform — common
     src/core/main.cpp
@@ -654,6 +657,30 @@ if(MAXIVMAC_SANITIZE)
         -fsanitize=address,undefined)
 endif()
 add_test(NAME cpu_tests COMMAND cpu_tests)
+
+# The Egret of the LC with a real VIA, separate because "tests" has no devices
+add_executable(egret_tests
+    test/test_main.cpp
+    test/test_egret.cpp
+    src/devices/device.cpp
+    src/devices/egret.cpp
+    src/devices/via.cpp
+    src/devices/via_base.cpp
+    src/core/diag.cpp
+    src/core/ict_scheduler.cpp
+    src/core/machine_config.cpp
+    src/core/model_defs.cpp
+    src/core/wire_bus.cpp
+)
+target_include_directories(egret_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs")
+target_compile_options(egret_tests PRIVATE -UNDEBUG)
+if(MAXIVMAC_SANITIZE)
+    target_compile_options(egret_tests PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(egret_tests PRIVATE
+        -fsanitize=address,undefined)
+endif()
+add_test(NAME egret_tests COMMAND egret_tests)
 
 # Shell-driven tests that boot the emulator (need data/roms and extras/disks)
 if(UNIX)

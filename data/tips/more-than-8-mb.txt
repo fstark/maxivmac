@@ -1,6 +1,6 @@
 title: A Mac II needs help to use more than 8 MB
 roms: MacII MacIIFDHD
-roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacLC
 when: more-than-8-mb
 
 With more than 8 MB, System 7 finds all of the memory, but counts most of it as its own. Your programs

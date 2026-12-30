@@ -137,6 +137,7 @@ starts from another one.
 |---|---|---|
 | SE, SE FDHD, Classic | 15 s | `$400D24` |
 | Mac II, II FDHD | 20 s | `$408015EA` |
+| LC | 15 s | Measured: 16 s |
 | Plus | None | |
 
 **It waits once.** At the end, the ROM sets bit 7 of byte `$01` of the PRAM, and doesn't wait while it is set.
@@ -334,6 +335,8 @@ Apple's driver on them:
 **The ROMs of the Plus, SE, SE FDHD, Classic and Mac II have a bug:** at the end of a loop
 (`scLoop`), they end the list, without an error. The last block stays in the drive, the driver sees
 an error, and the Mac ejects the disc. A Plus crashes.
+
+The ROM of the LC doesn't have it: with the later drive too, it starts from our discs of 6.0.8 and 7.1.
 
 The ROM of the PowerBook 100 goes on after a loop. The drivers from 1995 bring their own copy of
 that code, so they work with any drive.

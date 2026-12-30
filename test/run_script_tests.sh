@@ -270,6 +270,7 @@ t_boot_wait() {
 run boot_wait-MacPlus t_boot_wait MacPlus
 run boot_wait-MacII t_boot_wait MacII
 run boot_wait-MacIIFDHD t_boot_wait MacIIFDHD
+run boot_wait-LC t_boot_wait LC
 
 # On a larger screen, the ROM is patched to draw its icons elsewhere (#78).  720 puts the
 # center of the screen at an odd address, and 736 at an even one.
@@ -328,6 +329,7 @@ t_timed_loop() {
 run timed_loop-MacPlus t_timed_loop MacPlus '$EFE9FE'
 run timed_loop-MacSE t_timed_loop MacSE '$EFE9FE'
 run timed_loop-MacII t_timed_loop MacII '$50F00800'
+run timed_loop-LC t_timed_loop LC '$50F00800'
 
 # ── The ROM and sound registers, as MacTest Pro checks them ────────────
 
@@ -335,7 +337,7 @@ run timed_loop-MacII t_timed_loop MacII '$50F00800'
 t_rom_checksum() {
 	begin "$3" rom_checksum
 	sed "s/= WORDS\$/= $2/" "$SCRIPTS/rom_checksum.dbg" >"$T/rom_checksum.dbg"
-	emu "$1" rom_checksum --speed=max
+	emu "$1" rom_checksum --speed=max ${4:+"$4"}
 	expect_rc 0
 	sums="$(sed -n 's/^\$\(........\) (.*/\1/p' "$T/out.txt")"
 	computed=$(echo "$sums" | sed -n 1p)
@@ -347,6 +349,7 @@ run rom_checksum-MacPlus t_rom_checksum MacPlus '$FFFE'
 run rom_checksum-MacSE t_rom_checksum MacSE '$1FFFE'
 run rom_checksum-MacII t_rom_checksum MacII '$1FFFE'
 run rom_checksum-MacIIFDHD t_rom_checksum MacIIFDHD '$1FFFE'
+run rom_checksum-LC t_rom_checksum LC '$3FFFE' rom_checksum-LC --ram=4M
 
 t_asc_registers() {
 	begin asc_registers asc_registers
@@ -673,10 +676,12 @@ t_restart() {
 }
 run restart-MacPlus t_restart MacPlus restart
 run restart-MacII t_restart MacII restart
+run restart-LC t_restart LC restart
 run restart_reset-MacPlus t_restart MacPlus restart_reset
 run restart_reset-MacSE t_restart MacSE restart_reset
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
+run reset-LC t_restart LC reset
 
 t_reset_mouse() {
 	begin "reset_mouse-$1" reset_mouse
@@ -1571,7 +1576,7 @@ guest disk list' >"$T/try.dbg"
 expect_same_disk() { cmp -s "$1" "$DIR/extras/disks/$(basename "$1")" || fail "$1 was changed"; }
 
 for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "SE 6.0.8.hfs" "SE FDHD 6.0.8.hfs" \
-	"Classic 6.0.8.hfs" "II 7.1.hfs" "II FDHD 7.1.hfs"; do
+	"Classic 6.0.8.hfs" "LC 7.1.hfs" "II 7.1.hfs" "II FDHD 7.1.hfs"; do
 	name="${template% *}"
 	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \
 		"template_$(echo "$name" | tr ' ' '_')" "Macintosh $name" "${template##* }"
@@ -1699,6 +1704,7 @@ done
 # In colours, System 6 can't save a picture of the screen
 run scsi-MacII-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart MacII 'Screen 0' --screen=640x480x1
 run scsi-MacII-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacII 'Picture 1' ''
+run scsi-LC-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart LC 'Picture 1' ''
 run scsi-MacIIFDHD-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacIIFDHD 'Picture 1' ''
 
 # The ROM can't draw in millions of colors: it starts in 256 (mode 83), then the System goes back (85)
@@ -1711,6 +1717,19 @@ t_restart_millions() {
 	end
 }
 run restart_millions with_scsi "$WORK/7.1.img" t_restart_millions
+
+# The Mac shows the disk of the second drive, also when it takes long to start
+t_second_floppy() {
+	begin "second_floppy-$1" short
+	printf 'set default-timeout 200s\nwait text "ImportFl"\nexit 0\n' >"$T/second.dbg"
+	cp "$DIR/extras/utils/importfl-1.2.2.dsk" "$T/cwd/floppy.dsk"
+	DISK_ARG='disk.hfs floppy.dsk'
+	emu "$1" second
+	expect_rc 0
+	end
+}
+run second_floppy-LC t_second_floppy LC
+run second_floppy-Mac512Ke t_second_floppy Mac512Ke
 
 # t_memory MODEL SIZE KILOBYTES: the size that the Finder shows
 t_memory() {
@@ -1725,6 +1744,31 @@ for model in MacPlus MacSE SEFDHD Classic; do run memory-$model-2.5M t_memory $m
 run memory-MacPlus-3M t_memory MacPlus 3M 3,072K
 run memory-MacPlus-8M t_memory MacPlus 8M 4,096K
 run memory-MacII-5M t_memory MacII 5M 5,120K
+for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "10M 10,240K"; do
+	run "memory-LC-${size% *}" t_memory LC ${size}
+done
+
+# t_lc_monitor SCREEN COLORS: the monitors of the LC, and the most colors that Monitors offers
+t_lc_monitor() {
+	begin "lc_monitor-$1" lc_monitor
+	emu LC lc_monitor "--screen=$1"
+	expect_rc 0
+	colors="$(sed -nE 's/^ .* "(256|Thousands)"$/\1/p' "$T/out.txt" | tail -n 1)"
+	[ "$colors" = "$2" ] || fail "the most colors are '$colors', not '$2'"
+	expect_file "$T/16.png"
+	end
+}
+run lc_monitor-512x384x8 with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x8 Thousands
+run lc_monitor-512x384x16 with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x16 Thousands
+run lc_monitor-640x480x8 with_scsi "$WORK/7.1.img" t_lc_monitor 640x480x8 256
+
+t_shut_down() {
+	begin "shut_down-$1" shut_down
+	emu "$1" shut_down
+	expect_rc 0
+	end
+}
+run shut_down-LC t_shut_down LC
 
 t_odd_monitor() {
 	begin odd_monitor memory
@@ -1826,6 +1870,7 @@ t_close_window() {
 }
 run close_window-MacPlus t_close_window MacPlus
 run close_window-MacII t_close_window MacII
+run close_window-LC t_close_window LC
 
 # The same as a power cut, or the test above proves nothing
 t_power_cut() {
@@ -1986,7 +2031,9 @@ in_discs() {
 
 t_scsi_cd() {
 	begin_cd "$1" scsi_cd
-	in_discs --dbg-script="$T/scsi_cd.dbg" --scsi3=cd:a.iso --scsi5=cd:a.iso --scsi6=cd: --diag=scsi
+	ram=""
+	[ "$MODEL" = LC ] && ram=--ram=4M # the script puts its code after the first 2 MB
+	in_discs $ram --dbg-script="$T/scsi_cd.dbg" --scsi3=cd:a.iso --scsi5=cd:a.iso --scsi6=cd: --diag=scsi
 	expect_rc 1
 	expect_numbers scsi_cd
 	expect_out '^ID 3: a.iso$'
@@ -2000,6 +2047,7 @@ t_scsi_cd() {
 run scsi_cd-MacPlus t_scsi_cd
 run scsi_cd-MacSE on MacSE t_scsi_cd
 run scsi_cd-MacII on MacII t_scsi_cd
+run scsi_cd-LC on LC t_scsi_cd
 
 t_scsi_cd_checkpoint() {
 	begin_cd "$1" scsi_cd_checkpoint

@@ -48,6 +48,7 @@ enum class MacModel : int
 	PB100 = 9,
 	II = 10,
 	IIFDHD = 11,
+	LC = 12,
 };
 
 /* Relational operators for MacModel — ordered by enum value. */
@@ -97,6 +98,7 @@ struct MachineConfig
 	bool emClassicKbrd = false;
 	bool emRTC = true;
 	bool emPMU = false;
+	bool emV8 = false; // with its sound and the Egret
 	bool emASC = true;
 	bool emClassicSnd = false;
 	bool emVidCard = true;
@@ -120,6 +122,8 @@ struct MachineConfig
 
 	// Helper predicates
 	bool isIIFamily() const { return model == MacModel::II || model == MacModel::IIFDHD; }
+	// The address space of the Mac II, with its I/O chips at the same places
+	bool hasIILayout() const { return isIIFamily() || model == MacModel::LC; }
 	bool isCompactMac() const { return model <= MacModel::Plus; }
 	bool isSEFamily() const
 	{

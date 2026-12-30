@@ -4,6 +4,7 @@
 
 #include "core/memory_size.h"
 #include "core/model_defs.h"
+#include <algorithm>
 #include <bit>
 #include <charconv>
 #include <format>
@@ -48,8 +49,19 @@ std::string MemorySizeText(uint32_t kilobytes)
 	return kilobytes >= kMB && ParseMemorySize(inMB) == kilobytes ? inMB : std::to_string(kilobytes) + "K";
 }
 
+/* 2 MB on the board, and two equal modules of 1, 2 or 4 MB */
+static void SetMemoryOfLC(MachineConfig &config, uint32_t kilobytes)
+{
+	constexpr uint32_t kOnBoard = 2 * kMB, kMostInModules = 8 * kMB;
+	const uint32_t modules = std::bit_floor(std::min(kilobytes - std::min(kilobytes, kOnBoard), kMostInModules));
+	config.ramASize = modules >= 2 * kMB ? modules * 1024 : 0;
+	config.ramBSize = kOnBoard * 1024;
+}
+
 void SetMemory(MachineConfig &config, uint32_t kilobytes)
 {
+	if (config.model == MacModel::LC) return SetMemoryOfLC(config, kilobytes);
+
 	/* Address lines choose the chip, so a bank is a power of two.  What is left over is lost. */
 	const bool hasTwoEqualBanks = ModelDefFor(config.model)->ramBSize > 0 && std::has_single_bit(kilobytes);
 	const uint32_t large = hasTwoEqualBanks ? kilobytes / 2 : std::bit_floor(kilobytes);

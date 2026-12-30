@@ -18,6 +18,8 @@
 #include "platform/host_pasteboard.h"
 
 /* Device headers for ATT Device* dispatch */
+#include "devices/egret.h"
+#include "devices/v8.h"
 #include "devices/device.h"
 #include "devices/via.h"
 #include "devices/via2.h"
@@ -768,6 +770,8 @@ enum
 	kMMDV_ASC,
 	kMMDV_SCSI,
 	kMMDV_IWM,
+	kMMDV_V8,
+	kMMDV_Palette,
 
 	kNumMMDVs
 };
@@ -790,6 +794,10 @@ static const char *mmdv_name(uint8_t mmdv)
 			return "SCSI";
 		case kMMDV_IWM:
 			return "IWM";
+		case kMMDV_V8:
+			return "V8";
+		case kMMDV_Palette:
+			return "PALETTE";
 		default:
 			return "???";
 	}
@@ -1423,12 +1431,83 @@ static void SetUp_address_compact()
 	AddToATTList(&r);
 }
 
+/*
+	LC: one layout for both modes.  The V8 ignores bits 24 to 30 of an address, and in 24-bit
+	mode bit 31 too, which otherwise selects the expansion card.
+*/
+static void SetUp_address_LC()
+{
+	const auto &cfg = g_rig->config();
+	const uint32_t high = ADDR32 ? 0x80000000u : 0;
+	ATTer r{};
+	const auto add = [&](uint32_t at, uint32_t size, uint8_t *base, uint32_t baseSize, bool isRom)
+	{
+		r.cmpmask = high | (0x00FFFFFF & ~(size - 1));
+		r.cmpvalu = at;
+		r.usemask = (size - 1) & (baseSize - 1);
+		r.usebase = base;
+		r.Access = isRom ? kATTA_readreadymask : kATTA_readwritereadymask;
+		AddToATTList(&r);
+	};
+
+	constexpr uint32_t kBank = 0x00200000;
+	constexpr uint32_t kBanksEnd = 0x00A00000;
+	const auto *v8 = g_rig->findDevice<V8Device>();
+	for (uint32_t at = 0; at < kBanksEnd; at += kBank)
+	{
+		if (MEM_OVERLAY) add(at, kBank, g_rom, cfg.romSize, true);
+		else if (const int64_t offset = v8->ramOffset(at); offset >= 0)
+			add(at, kBank, g_ram + offset, kBank, false);
+	}
+
+	if (MEM_OVERLAY)
+	{
+		r.cmpmask = high | 0x00F00000;
+		r.cmpvalu = cfg.romBase;
+		r.usebase = nullptr;
+		r.Access = kATTA_ntfymask;
+		r.Ntfy = kMAN_OverlayOff;
+		AddToATTList(&r);
+	}
+	else
+		add(cfg.romBase, 0x00100000, g_rom, cfg.romSize, true);
+
+	constexpr uint32_t kVideoAt = 0x00F40000;
+	constexpr uint32_t kVideoBank = 0x00040000;
+	for (uint32_t at = 0; at < cfg.vidMemSize; at += kVideoBank)
+		add(kVideoAt + at, kVideoBank, g_vidMem + at, kVideoBank, false);
+
+	const auto addDevice = [&](uint32_t at, uint8_t mmdv, Device *device)
+	{
+		r.cmpmask = high | 0x00FFE000;
+		r.cmpvalu = io24::kBase | at;
+		r.usebase = nullptr;
+		r.Access = kATTA_mmdvmask;
+		r.MMDV = mmdv;
+		r.device = device;
+		AddToATTList(&r);
+	};
+	addDevice(io32::kVIA1, kMMDV_VIA1, g_rig->findDevice<VIA1Device>());
+	addDevice(io32::kSCC, kMMDV_SCC, g_rig->findDevice<SCCDevice>());
+	addDevice(io32::kExtn, kMMDV_Extn, &g_extnDevice);
+	for (const uint32_t at : {io32::kSCSI, io32::kSCSIHsk, io32::kSCSIDma})
+		addDevice(at, kMMDV_SCSI, g_rig->findDevice<SCSIDevice>());
+	addDevice(io32::kASC, kMMDV_ASC, g_rig->findDevice<ASCDevice>());
+	addDevice(io32::kIWM, kMMDV_IWM, g_rig->findDevice<IWMDevice>());
+	addDevice(0x24000, kMMDV_Palette, g_rig->findDevice<V8Device>());
+	addDevice(0x26000, kMMDV_V8, g_rig->findDevice<V8Device>());
+}
+
 /* Unified address space setup — dispatches by model family */
 static void SetUp_address()
 {
 	if (g_rig->config().isIIFamily())
 	{
 		SetUp_address_II();
+	}
+	else if (g_rig->config().model == MacModel::LC)
+	{
+		SetUp_address_LC();
 	}
 	else
 	{
@@ -1459,7 +1538,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 		case kMMDV_VIA1:
 			if (!byteSize)
 			{
-				if (g_rig->config().isIIFamily() && writeMem && (addr == 0xF40006))
+				if (g_rig->config().hasIILayout() && writeMem && (addr == 0xF40006))
 				{
 					/* for weirdness on shutdown in System 6 */
 				}
@@ -1477,7 +1556,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 				if (g_rig->config().model != MacModel::PB100)
 				{
 					bool nonStandard;
-					if (g_rig->config().isIIFamily())
+					if (g_rig->config().hasIILayout())
 					{
 						nonStandard = (addr & 0x000001FE) != 0x00000000;
 					}
@@ -1551,7 +1630,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 				REPORT_ABNORMAL_ID(AbnormalID::kMACH_Attemped_Phase_Adjust,
 								   "Attemped Phase Adjust");
 			}
-			else if (!g_rig->config().isIIFamily() && writeMem != ((addr & 1) != 0))
+			else if (!g_rig->config().hasIILayout() && writeMem != ((addr & 1) != 0))
 			{
 				if (writeMem)
 				{
@@ -1566,7 +1645,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 					if (auto *d = g_rig->findDevice<SCCDevice>()) d->reset();
 				}
 			}
-			else if (g_rig->config().model != MacModel::PB100 && !g_rig->config().isIIFamily() &&
+			else if (g_rig->config().model != MacModel::PB100 && !g_rig->config().hasIILayout() &&
 					 writeMem != (addr >= kSCCWr_Block_Base))
 			{
 				REPORT_ABNORMAL_ID(AbnormalID::kMACH_SCC_wr_rd_base_wrong,
@@ -1577,7 +1656,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 				if (g_rig->config().model != MacModel::PB100)
 				{
 					bool nonStandard;
-					if (g_rig->config().isIIFamily())
+					if (g_rig->config().hasIILayout())
 					{
 						nonStandard = (addr & 0x1FF9) != 0x00000000;
 					}
@@ -1619,7 +1698,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 		case kMMDV_ASC:
 			if (!byteSize)
 			{
-				if (g_rig->config().isIIFamily())
+				if (g_rig->config().hasIILayout())
 				{
 					if (writeMem)
 					{
@@ -1645,8 +1724,8 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 			break;
 		case kMMDV_SCSI:
 		{
-			uint32_t reg = scsi_addr::decode(addr, g_rig->config().isIIFamily());
-			const bool isFast = g_rig->config().isIIFamily() && (reg & scsi_addr::kDackBit) != 0;
+			uint32_t reg = scsi_addr::decode(addr, g_rig->config().hasIILayout());
+			const bool isFast = g_rig->config().hasIILayout() && (reg & scsi_addr::kDackBit) != 0;
 			if (isFast)
 			{
 				if (!byteSize) reg |= scsi_addr::kWordBit;
@@ -1656,13 +1735,13 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 			{
 				REPORT_ABNORMAL_ID(AbnormalID::kMACH_SCSI_word, "access SCSI word");
 			}
-			else if (!g_rig->config().isIIFamily() && writeMem != ((addr & 1) != 0))
+			else if (!g_rig->config().hasIILayout() && writeMem != ((addr & 1) != 0))
 			{
 				REPORT_ABNORMAL_ID(AbnormalID::kMACH_SCSI_even_odd, "access SCSI even/odd");
 			}
 			else
 			{
-				if (g_rig->config().isIIFamily())
+				if (g_rig->config().hasIILayout())
 				{
 					if ((addr & 0x1F8F) != 0x00000000)
 					{
@@ -1688,7 +1767,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 			if (!byteSize)
 			{
 			}
-			else if (g_rig->config().isIIFamily())
+			else if (g_rig->config().hasIILayout())
 			{
 				if ((addr & 1) != 0)
 				{
@@ -1707,7 +1786,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 				}
 				else
 				{
-					if (g_rig->config().model != MacModel::PB100 && !g_rig->config().isIIFamily())
+					if (g_rig->config().model != MacModel::PB100 && !g_rig->config().hasIILayout())
 					{
 						if ((addr & 0x001FE1FF) != 0x001FE1FF)
 						{
@@ -1719,6 +1798,18 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 				}
 			}
 
+			break;
+		case kMMDV_V8:
+		case kMMDV_Palette:
+			if (!byteSize)
+			{
+				REPORT_ABNORMAL_ID(AbnormalID::kMACH_VIA2_word, "access V8 word");
+			}
+			else
+			{
+				const uint32_t chip = p->MMDV == kMMDV_Palette ? V8Device::kPaletteBit : 0;
+				data = p->device->access(data, writeMem, chip | (addr & 0xFF));
+			}
 			break;
 	}
 
@@ -1777,7 +1868,7 @@ void MemOverlay_ChangeNtfy()
 void Addr32_ChangeNtfy()
 {
 	/* Mac II uses 24/32-bit addressing mode switch */
-	if (g_rig->config().isIIFamily())
+	if (g_rig->config().hasIILayout())
 	{
 		SetUpMemBanks();
 	}
@@ -1863,7 +1954,7 @@ void VIAorSCCinterruptChngNtfy()
 {
 	uint8_t NewIPL;
 
-	if (g_rig->config().isIIFamily())
+	if (g_rig->config().hasIILayout())
 	{
 		/* Mac II priority: NMI > SCC > VIA2 > VIA1 */
 		if (g_interruptButton)
@@ -1920,7 +2011,7 @@ bool AddrSpac_Init()
 	   value changes. */
 	{
 		auto m = g_rig->config().model;
-		bool needsSync = (m != MacModel::Classic && m != MacModel::PB100);
+		bool needsSync = (m != MacModel::Classic && m != MacModel::PB100 && m != MacModel::LC);
 		if (needsSync)
 		{
 			g_wires.onChange(Wire_VIA1_iA4,
@@ -1937,6 +2028,16 @@ bool AddrSpac_Init()
 		g_wires.onChange(Wire_VIA2_iA6_unknown, Addr32_ChangeNtfy);
 		g_wires.onChange(Wire_VIA2_iB3_Addr32, Addr32_ChangeNtfy);
 		g_wires.onChange(Wire_VIA2_iB2_PowerOff, PowerOff_ChangeNtfy);
+	}
+	if (g_rig->config().emV8)
+	{
+		g_wires.onChange(Wire_VIA2_iB3_Addr32, Addr32_ChangeNtfy);
+		for (const int line : {Wire_VIA1_iB4, Wire_VIA1_iB5})
+			g_wires.onChange(line,
+							 []()
+							 {
+								 if (auto *d = g_rig->findDevice<EgretDevice>()) d->lineChangeNtfy();
+							 });
 	}
 	g_wires.onChange(Wire_VIA1_InterruptRequest, VIAorSCCinterruptChngNtfy);
 	g_wires.onChange(Wire_VIA2_InterruptRequest, VIAorSCCinterruptChngNtfy);

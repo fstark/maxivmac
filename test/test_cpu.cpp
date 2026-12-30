@@ -1529,6 +1529,27 @@ TEST_CASE("cpu: a branch by $FF is long on a 68020, and by -1 on a 68000")
 	}
 }
 
+/* How the ROM of the LC looks for the FPU */
+TEST_CASE("cpu: MOVES in the CPU space finds the FPU, or a bus error")
+{
+	constexpr uint32_t kFpuInCpuSpace = 0x22000;
+	for (const bool hasFpu : {false, true})
+	{
+		CAPTURE(hasFpu);
+		BareMachine m(true, hasFpu);
+		/* MOVEQ #7,D0; MOVEC D0,SFC; MOVES.W (A0),D1 */
+		m.begin().setA(0, kFpuInCpuSpace).op({0x7007, 0x4E7B, 0x0000, 0x0E50, 0x1000});
+		CHECK(m.run().exception == (hasFpu ? 0 : 2));
+		/* In the memory, it reads */
+		m.clear();
+		m.word_(kData, 0x1234);
+		m.begin().setA(0, kData).op({0x7005, 0x4E7B, 0x0000, 0x0E50, 0x1000});
+		const Result r = m.run();
+		CHECK(r.exception == 0);
+		CHECK((r.d[1] & 0xFFFF) == 0x1234);
+	}
+}
+
 TEST_CASE("cpu: RTE drops the whole frame of a 68020 address error")
 {
 	BareMachine m(true);

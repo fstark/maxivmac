@@ -67,7 +67,8 @@ bool HasScsi(MacModel model)
 		case MacModel::SEFDHD:
 		case MacModel::Classic:
 		case MacModel::II:
-		case MacModel::IIFDHD: return true;
+		case MacModel::IIFDHD:
+		case MacModel::LC: return true;
 		default: return false;
 	}
 }
@@ -494,7 +495,7 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 	entry.romAvailable = true;
 
 	// Check the screen
-	if (const std::string problem = ScreenWidthProblem(entry.model, entry.screenW);
+	if (const std::string problem = ScreenProblem(entry.model, entry.screenW, entry.screenH);
 		!problem.empty())
 	{
 		entry.screenPossible = false;

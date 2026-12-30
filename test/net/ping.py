@@ -199,13 +199,15 @@ wait for 8s
 class Setup:
     def __init__(self, link, model, system, options, files, script, floppies, system_heap=None):
         self.name = f'{link}-{model}-{system.disk[:-4]}'
-        self.model, self.system, self.options = model, system, options
+        # With its 2 MB and 7.1, an LC has too little memory for Dayna's installer
+        memory = ['--ram=4M'] if model == 'LC' else []
+        self.model, self.system, self.options = model, system, options + memory
         self.files, self.script, self.floppies = files, script, floppies
         self.system_heap = system_heap
 
 
 def setups():
-    for model, system in ('MacPlus', System6), ('MacII', System7):
+    for model, system in ('MacPlus', System6), ('LC', System7), ('MacII', System7):
         ping_host = PING % system.open_item.format('MacTCP Ping')
         yield Setup('ethernet', model, system, ['--ethernet'], {'maxivmac Ethernet': 'extension'},
                     START + system.prepare + configure(system) + RESTART + ping_host, [])

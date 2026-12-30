@@ -30,6 +30,7 @@ std::string_view ModelTitle(MacModel model)
 		case MacModel::PB100: return "PowerBook 100";
 		case MacModel::II: return "Macintosh II";
 		case MacModel::IIFDHD: return "Macintosh II FDHD";
+		case MacModel::LC: return "Macintosh LC";
 	}
 	return "Macintosh";
 }
@@ -66,7 +67,9 @@ std::string ScreenText(const MacFileEntry &entry)
 	const std::string size =
 		entry.multipleScan && HasMonitor(entry.model) ? "Multiple Scan" : std::format("{} × {}", screen.width, screen.height);
 	/* Which colors it shows is up to the Mac: they are chosen there, in Monitors */
-	return size + (HasMonitor(entry.model) ? ", up to millions of colors" : ", black and white");
+	if (!HasMonitor(entry.model)) return size + ", black and white";
+	if (entry.model != MacModel::LC) return size + ", up to millions of colors";
+	return size + (screen.width == 512 ? ", up to thousands of colors" : ", up to 256 colors");
 }
 
 /* ── Capacity ─────────────────────────────────────────── */

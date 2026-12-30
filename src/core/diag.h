@@ -33,6 +33,7 @@ enum class DiagSubsystem : uint8_t
 	INIT,  /* [INIT]  INIT version/identity                */
 	CACHE, /* [CACHE] catalog cache: scan, evict, CNID resolve  */
 	SCSI,  /* [SCSI]  SCSI targets: CDBs, data phases, status    */
+	EGRET, /* [EGRET] keyboard, mouse, clock and PRAM of the LC  */
 	kCount
 };
 

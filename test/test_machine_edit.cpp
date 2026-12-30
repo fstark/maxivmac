@@ -100,7 +100,7 @@ TEST_CASE("machine edit: a model without SCSI")
 
 TEST_CASE("machine edit: the models that are offered")
 {
-	CHECK(OfferedModels().size() == 9);
+	CHECK(OfferedModels().size() == 10);
 	CHECK_FALSE(std::ranges::contains(OfferedModels(), MacModel::PB100));
 }
 
@@ -126,6 +126,22 @@ TEST_CASE("machine edit: screen")
 	CHECK(ScreenOf(edit.entry()) == ScreenSize{736, 474, 0});
 	CHECK(edit.setScreenSize(512, 342).empty());
 	CHECK_FALSE(edit.isChanged());
+}
+
+TEST_CASE("machine edit: the LC knows two monitors")
+{
+	CHECK(Monitors(MacModel::LC).size() == 2);
+	MachineEdit edit(Parsed(R"({ "model": "II", "memory": "8M" })"));
+	CHECK(edit.setModel(MacModel::LC) == "Memory is now 2 MB: this Mac can't have 8 MB. It now has a 12-inch monitor.");
+	edit.setMonitor(Monitors(MacModel::LC)[1]);
+	CHECK(edit.setModel(MacModel::II) == "Memory is now 8 MB.");
+	CHECK(ScreenOf(edit.entry()) == ScreenSize{640, 480, 3});
+
+	edit.setMonitor(Monitors(MacModel::II).back());
+	CHECK(edit.setModel(MacModel::LC) == "Memory is now 2 MB. It now has a 12-inch monitor.");
+	CHECK_FALSE(edit.entry().multipleScan);
+	CHECK(edit.setModel(MacModel::Plus).ends_with("It has its own screen, so the monitor is gone."));
+	CHECK(edit.setModel(MacModel::LC).ends_with("It needs a monitor: it now has a 12-inch one."));
 }
 
 TEST_CASE("machine edit: monitors")

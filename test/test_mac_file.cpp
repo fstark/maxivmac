@@ -253,7 +253,7 @@ TEST_CASE("ScanMacDirectory: scans dist/templates")
 		REQUIRE(e.drives.size() == 1);
 		CHECK(fs::exists("extras/" + e.drives[0].image));
 	}
-	CHECK(models.size() == 9); // all but the PowerBook 100, that doesn't start
+	CHECK(models.size() == 10); // all but the PowerBook 100, that doesn't start
 }
 
 TEST_CASE("ValidateMacEntry: ROM present")
@@ -271,18 +271,27 @@ TEST_CASE("ValidateMacEntry: ROM present")
 	// Just check it doesn't crash
 }
 
-TEST_CASE("ScreenWidthProblem: a line is a whole number of words on a 68000")
+TEST_CASE("ScreenProblem: a line is a whole number of words on a 68000")
 {
 	for (uint16_t width : {512, 640, 720, 736, 1024})
-		CHECK(ScreenWidthProblem(MacModel::Plus, width).empty());
-	CHECK(ScreenWidthProblem(MacModel::Plus, 728) ==
+		CHECK(ScreenProblem(MacModel::Plus, width, 474).empty());
+	CHECK(ScreenProblem(MacModel::Plus, 728, 474) ==
 		  "a screen can't be 728 pixels wide on a MacPlus: use a multiple of 16, such as 720 or "
 		  "736");
-	CHECK_FALSE(ScreenWidthProblem(MacModel::Mac128K, 721).empty());
-	CHECK_FALSE(ScreenWidthProblem(MacModel::Classic, 728).empty());
-	CHECK(ScreenWidthProblem(MacModel::Classic, 8).ends_with("such as 16"));
-	CHECK(ScreenWidthProblem(MacModel::PB100, 728).empty());
-	CHECK(ScreenWidthProblem(MacModel::II, 728).empty());
+	CHECK_FALSE(ScreenProblem(MacModel::Mac128K, 721, 474).empty());
+	CHECK_FALSE(ScreenProblem(MacModel::Classic, 728, 474).empty());
+	CHECK(ScreenProblem(MacModel::Classic, 8, 474).ends_with("such as 16"));
+	CHECK(ScreenProblem(MacModel::PB100, 728, 474).empty());
+	CHECK(ScreenProblem(MacModel::II, 728, 474).empty());
+}
+
+TEST_CASE("ScreenProblem: the LC knows two monitors")
+{
+	CHECK(ScreenProblem(MacModel::LC, 0, 0).empty());
+	CHECK(ScreenProblem(MacModel::LC, 512, 384).empty());
+	CHECK(ScreenProblem(MacModel::LC, 640, 480).empty());
+	CHECK(ScreenProblem(MacModel::LC, 640, 870) ==
+		  "a MacLC can't have a screen of 640x870: use 512x384 or 640x480");
 }
 
 TEST_CASE("ValidateMacEntry: each Mac II has its own ROM")
@@ -324,7 +333,7 @@ TEST_CASE("The screens of the shipped machines are possible")
 	for (const MacFileEntry &e : ScanMacDirectory("dist/templates"))
 	{
 		CAPTURE(e.filePath);
-		CHECK(ScreenWidthProblem(e.model, e.screenW).empty());
+		CHECK(ScreenProblem(e.model, e.screenW, e.screenH).empty());
 	}
 }
 

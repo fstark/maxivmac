@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The first color Macintosh for a small budget, of 1990, with System 7.1.",
+  "model": "LC",
+  "memory": "4M",
+  "drives": [
+    { "image": "disks/7.1.hfs" }
+  ]
+}

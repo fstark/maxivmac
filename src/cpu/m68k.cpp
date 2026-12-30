@@ -4573,9 +4573,10 @@ static void m68k_setSR(uint16_t newsr)
 	m68k_setCR(newsr);
 }
 
+static constexpr int kBusErrorVector = 2;
 static constexpr int kAddressErrorVector = 3;
 
-/* Of the address error being handled, for the 68020 */
+/* Of the bus or address error being handled, for the 68020 */
 static uint32_t s_faultAddr = 0;
 static bool s_faultInSupervisor = false;
 
@@ -4680,6 +4681,7 @@ static void ExceptionTo(uint32_t newpc, int nr)
 				m68k_areg(7) -= 2;
 				put_word(m68k_areg(7), 0x2000 + nr * 4);
 				break;
+			case kBusErrorVector:
 			case kAddressErrorVector:
 				PushLongFaultFrame(s_faultAddr, nr);
 				break;
@@ -7406,6 +7408,27 @@ static void DoCAS2()
 	}
 }
 
+/*
+	The CPU space is where the chips that help the CPU are.  Software looks for the FPU there: in a
+	Mac without it, nothing answers, and that is a bus error.
+*/
+static bool IsMissingCoprocessor(uint32_t functionCode, uint32_t addr)
+{
+	static constexpr uint32_t kCpuSpace = 7;
+	static constexpr uint32_t kCoprocessors = 2;
+	static constexpr uint32_t kFpu = 1;
+	if (functionCode != kCpuSpace || ((addr >> 16) & 0xF) != kCoprocessors) return false;
+	return ((addr >> 13) & 7) != kFpu || !s_cpuConfig->emFPU;
+}
+
+static void TakeBusError(uint32_t addr)
+{
+	s_faultAddr = addr;
+	s_faultInSupervisor = V_regs.s != 0;
+	m68k_setpc(s_instructionPC);
+	Exception(kBusErrorVector);
+}
+
 static void DoMOVES()
 {
 	/* MoveS 00001110ssmmmrrr */
@@ -7424,7 +7447,8 @@ static void DoMOVES()
 		}
 		else
 		{
-			uint32_t srcvalue = DecodeGetDstValue();
+			uint32_t srcvalue = DecodeGetSetDstValue();
+			if (IsMissingCoprocessor(V_regs.sfc, V_regs.ArgAddr.mem)) return TakeBusError(V_regs.ArgAddr.mem);
 			uint32_t rr = (extra >> 12) & 7;
 			if (extra & 0x8000)
 			{

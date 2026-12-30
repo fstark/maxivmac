@@ -8,9 +8,9 @@
 #include "core/model_defs.h"
 #include "core/config_loader.h"
 
-TEST_CASE("ModelDef table has 10 entries")
+TEST_CASE("ModelDef table has 11 entries")
 {
-	CHECK(kModelDefs.size() == 10);
+	CHECK(kModelDefs.size() == 11);
 }
 
 TEST_CASE("ModelDef table covers all MacModel values")
@@ -18,6 +18,7 @@ TEST_CASE("ModelDef table covers all MacModel values")
 	constexpr MacModel allModels[] = {
 		MacModel::Mac128K, MacModel::Mac512K, MacModel::Mac512Ke, MacModel::Plus, MacModel::SE,
 		MacModel::SEFDHD,  MacModel::Classic, MacModel::PB100,	  MacModel::II,	  MacModel::IIFDHD,
+		MacModel::LC,
 	};
 	for (auto m : allModels)
 	{
@@ -108,7 +109,7 @@ TEST_CASE("ModelDefForSlug returns nullptr for unknown")
 TEST_CASE("ModelDefForSlug finds all models by slug")
 {
 	const char *slugs[] = {
-		"128K", "512K", "512Ke", "Plus", "SE", "SEFDHD", "Classic", "PB100", "II", "IIFDHD",
+		"128K", "512K", "512Ke", "Plus", "SE", "SEFDHD", "Classic", "PB100", "II", "IIFDHD", "LC",
 	};
 	for (const char *s : slugs)
 	{
@@ -158,6 +159,7 @@ TEST_CASE("ModelToString round-trips")
 	constexpr MacModel allModels[] = {
 		MacModel::Mac128K, MacModel::Mac512K, MacModel::Mac512Ke, MacModel::Plus, MacModel::SE,
 		MacModel::SEFDHD,  MacModel::Classic, MacModel::PB100,	  MacModel::II,	  MacModel::IIFDHD,
+		MacModel::LC,
 	};
 	for (auto m : allModels)
 	{

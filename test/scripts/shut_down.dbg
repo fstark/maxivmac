@@ -1,0 +1,7 @@
+# The switch of this Mac is mechanical: it asks the user to use it
+set default-timeout 200s
+wait text "Trash"
+wait for 8s
+guest menu "Special" "Shut Down"
+wait text "switch off"
+exit 0

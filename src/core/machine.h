@@ -95,6 +95,7 @@ extern void DoReportAbnormalID(uint16_t id, char *s);
 #endif /* WantAbnormalReports */
 
 extern void VIAorSCCinterruptChngNtfy();
+extern void MemOverlay_ChangeNtfy();
 
 extern bool g_interruptButton;
 extern void SetInterruptButton(bool v);
@@ -112,6 +113,7 @@ enum
 	kICT_VIA1_Timer2Check,
 	kICT_VIA2_Timer1Check,
 	kICT_VIA2_Timer2Check,
+	kICT_Egret,
 
 	kNumICTs
 };

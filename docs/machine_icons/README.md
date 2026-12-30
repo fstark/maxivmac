@@ -38,7 +38,7 @@ collected here.
   there is no 68030. Default cases are listed in
   [MACS.md](MACS.md#emulated-models--default-case). Values (any letter
   case): `128K`, `512K`, `Plus`, `Plus-platinum`, `SE`, `SE-HD`,
-  `SE-FDHD`, `Classic`, `PB100`, `II`.
+  `SE-FDHD`, `Classic`, `PB100`, `II`, `LC`.
 - **Badges:** a generic fruit shape on Apple machines, a plain nameplate
   on generic monitors.
 - **The screen setting picks the monitor.** Standard Apple resolutions get

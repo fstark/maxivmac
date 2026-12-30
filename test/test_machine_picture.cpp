@@ -29,7 +29,7 @@ static int countRole(const MachinePicture &pic, Role role)
 TEST_CASE("Case names round-trip and ignore case")
 {
 	for (CaseId id : {CaseId::Mac128K, CaseId::Mac512K, CaseId::Plus, CaseId::PlusPlatinum, CaseId::SE,
-					  CaseId::SEHD, CaseId::SEFDHD, CaseId::Classic, CaseId::PB100, CaseId::MacII})
+					  CaseId::SEHD, CaseId::SEFDHD, CaseId::Classic, CaseId::PB100, CaseId::MacII, CaseId::LC})
 		CHECK(ParseCaseName(CaseName(id)) == id);
 	CHECK(ParseCaseName("plus-PLATINUM") == CaseId::PlusPlatinum);
 	CHECK_FALSE(ParseCaseName("SE/30"));
@@ -46,6 +46,7 @@ TEST_CASE("Default case per model")
 	CHECK(DefaultCaseFor(MacModel::PB100) == CaseId::PB100);
 	CHECK(DefaultCaseFor(MacModel::II) == CaseId::MacII);
 	CHECK(DefaultCaseFor(MacModel::IIFDHD) == CaseId::MacII);
+	CHECK(DefaultCaseFor(MacModel::LC) == CaseId::LC);
 }
 
 TEST_CASE("Monitor matching follows MONITORS.md")
@@ -66,6 +67,13 @@ TEST_CASE("Compact Mac at its native screen has no monitor")
 	CHECK(pic.caseId == CaseId::Plus);
 	CHECK(pic.monitor == MonitorId::None);
 	CHECK(countRole(pic, Role::Dither) == 1); // mono desktop
+}
+
+TEST_CASE("LC is under its 12-inch monitor, and smaller than a Mac II")
+{
+	const MachinePicture pic = ComposeMachinePicture(input(MacModel::LC));
+	CHECK(pic.monitor == MonitorId::Rgb12);
+	CHECK(pic.machine.h < pic.screen.h / 3);
 }
 
 TEST_CASE("Mac II uses the model's default screen")

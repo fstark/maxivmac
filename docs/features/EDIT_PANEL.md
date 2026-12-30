@@ -53,7 +53,7 @@ Each tip is a text file in `data/tips`:
 
 ```
 title: Your Mac waits for its internal hard disk
-roms: MacSE SEFDHD Classic MacII MacIIFDHD
+roms: MacSE SEFDHD Classic MacII MacIIFDHD MacLC
 roms-ok: Mac128K Mac512K Mac512Ke MacPlus
 when: hard-disk no-hard-disk-at-0
 
@@ -73,6 +73,7 @@ The text. An empty line starts a new paragraph.
 | `several-scsi-disks` | More than one SCSI disk, or a disk and a CD |
 | `cd-drive` | There is a CD-ROM drive |
 | `more-than-8-mb` | It has more than 8 MB of memory |
+| `faster-than-real` | Its speed isn't 1× |
 
 A tip protects the user from a known problem first, and teaches something second. In this order:
 
@@ -80,6 +81,8 @@ A tip protects the user from a known problem first, and teaches something second
 2. **How to avoid it.**
 3. **Why,** if it is worth knowing.
 4. **What is different in maxivmac,** such as a workaround. Also say if we never saw it on a real Mac.
+
+`the-lc-experience.txt` is there for fun, and goes away at 1×. One is enough.
 
 The addresses in the ROM and the measurements go in [SCSI.md](SCSI.md).
 

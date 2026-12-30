@@ -12,6 +12,7 @@
 #include "core/rig.h"
 
 #include "devices/screen.h"
+#include "devices/v8.h"
 
 
 static constexpr int kMain_Offset = 0x5900;
@@ -23,7 +24,11 @@ void ScreenDevice::endTickNotify()
 {
 	uint8_t *screencurrentbuff;
 
-	if (g_rig->config().includeVidMem)
+	if (auto *v8 = g_rig->findDevice<V8Device>())
+	{
+		screencurrentbuff = v8->frame();
+	}
+	else if (g_rig->config().includeVidMem)
 	{
 		screencurrentbuff = g_vidMem;
 	}

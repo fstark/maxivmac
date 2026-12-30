@@ -293,11 +293,14 @@ static tMacErr vSonyNextPendingInsert(DriveIndex *driveNo)
 	return result;
 }
 
-#define MIN_TICKS_BETWEEN_INSERT 240
 /*
-	if call PostEvent too frequently, insert events seem to get lost
+	Events that come too fast get lost, and so do those that come before the Mac has started
+	from the first disk.  So the next one waits until the Mac reads the last disk, and then
+	until it stops reading, or gets its status: it does that once the disk is on the desktop.
 */
-
+static constexpr uint16_t kTicksUntilRead = 30 * 60; // the ROM of an LC takes 4 s
+static constexpr uint16_t kTicksAfterRead = 240;
+static constexpr uint16_t kTicksAfterStatus = 4;
 static uint16_t s_delayUntilNextInsert;
 
 static uint32_t s_mountCallBack = 0;
@@ -328,7 +331,7 @@ void SonyDevice::update()
 
 				if (!g_sonyRawMode)
 				{
-					s_delayUntilNextInsert = MIN_TICKS_BETWEEN_INSERT;
+					s_delayUntilNextInsert = kTicksUntilRead;
 					/*
 						but usually will reach kDriveStatus first,
 						where shorten delay.
@@ -339,12 +342,18 @@ void SonyDevice::update()
 	}
 }
 
+static void KeepNextInsertWaiting()
+{
+	if (s_delayUntilNextInsert > kTicksAfterStatus) s_delayUntilNextInsert = kTicksAfterRead;
+}
+
 static tMacErr Drive_Transfer(bool isWrite, uint32_t buffera, DriveIndex driveNo,
 							  uint32_t sonyStart, uint32_t sonyCount, uint32_t *sonyActCount)
 {
 	tMacErr result;
 
 	QUIET_ENDS();
+	KeepNextInsertWaiting();
 
 	if (nullptr != sonyActCount)
 	{
@@ -1218,9 +1227,9 @@ static tMacErr Sony_Status(uint32_t p)
 		}
 		else
 		{
-			if (s_delayUntilNextInsert > 4)
+			if (s_delayUntilNextInsert > kTicksAfterStatus)
 			{
-				s_delayUntilNextInsert = 4;
+				s_delayUntilNextInsert = kTicksAfterStatus;
 			}
 			MoveBytesVM(src, ParamBlk + kcsParam, 22);
 			result = tMacErr::noErr;

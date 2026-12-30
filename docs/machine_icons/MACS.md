@@ -33,6 +33,7 @@ Conventions:
 | `PB100` | PB100 | PowerBook 100 | — |
 | `II` | II | Macintosh II | — |
 | `IIFDHD` | II | Macintosh II, with the FDHD upgrade | — |
+| `LC` | LC | Macintosh LC | — |
 
 There used to be an `IIx` model. It was removed because it was a Mac II
 under another name: its ROM file was byte-for-byte our Mac II ROM, and it
@@ -87,6 +88,7 @@ when open is 21.6 cm (the closed depth).
 | Case | Model No. | Intro | H × W × D (in) | (cm) | Weight | Colour | Front floppy |
 |---|---|---|---|---|---|---|---|
 | Macintosh II | **M5000** | 1987-03 | 5.5 × 18.7 × 14.4 | 14 × 47.5 × 36.6 | 10.9 kg | Platinum | 2 bays (1 or 2 × 800K) |
+| Macintosh LC | **M0350** *(unverified)* | 1990-10 | 2.9 × 12.2 × 15.3 *(unverified)* | 7.4 × 31 × 38.9 | 4 kg *(unverified)* | Platinum | 1 × 1.44 MB |
 
 Mac II front, from design write-ups:
 
@@ -131,6 +133,7 @@ both together.
 | Classic | face 0–312, lower panel from 233, foot 312–335, inset 8 | 19, 29, 205, 177 | 30, 41, 183, 150 | x 107–198, y 244 | logo at 30, 262, name to its right | drive light at 206, 244 | Classic photo, three-quarter view (rough) |
 | PowerBook 100 (lid) | estimate | 36, 18, 207, 135 | LCD 42.5, 24, 194, 121 | — | — | trackball, keyboard rows | not measured |
 | II | estimate | — | — | x 255–345 and 362–452, y 73 | logo at 36, 72 | top line at y 26, bottom recess 18 mm | not measured |
+| LC | estimate, 310 × 74 | — | — | x 188–284, y 26 | logo at 22, 24 | line at y 40, light at 22, 56 | not measured |
 
 The picture is centred in the glass. A compact Mac's 512×342 picture is
 180.6 × 120.7 mm (72 dpi).

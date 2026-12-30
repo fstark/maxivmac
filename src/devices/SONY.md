@@ -243,9 +243,11 @@ DUpdate (68k stub):
     → Finder processes disk-inserted event, mounts volume
 ```
 
-Rate limiting: `s_delayUntilNextInsert = 240` ticks (4 seconds) between
-inserts, shortened to 4 ticks once `kDriveStatus` is called (indicating
-the system has processed the previous mount).
+An event that comes too early is lost, so the next disk waits (`s_delayUntilNextInsert`):
+
+- until the Mac reads the last one, or for 30 seconds: the ROM of an LC takes 4 seconds;
+- then until 4 seconds without reading it, as a Mac loads its System from it;
+- only 4 ticks once `kDriveStatus` is called: the last disk is mounted.
 
 ### 5.3 Block Read (Guest → Host)
 

@@ -181,9 +181,9 @@ A `.mac` file with zero disks is valid — the Mac boots to the
 
 ### Models
 
-All 10 `MacModel` values have Model definitions:
+All 11 `MacModel` values have Model definitions:
 Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD,
-Classic, PB100, II, IIFDHD.
+Classic, PB100, II, IIFDHD, LC.
 
 The 512K is the 128K with four times the memory, and the same ROM: `Mac128K.ROM` (`28BA4E50`). That ROM knows neither HFS
 nor 800 KB floppies, which is probably why our floppy of System 3.2 shows a sad Mac, `0F0064`. Systems 1.1 and 2.0 start.
@@ -198,8 +198,9 @@ The IIx was removed: its ROM file was a copy of `MacII.ROM` (now `MacIIFDHD.ROM`
 ran on the 68020 core, so it was a Mac II under another name. A real
 IIx needs 68030 emulation.
 
-Two ROMs are here for models to come, and nothing uses them yet: `MacLC.ROM` (`350EACF0`) and
-`Portable.ROM` (`96CA3846`).
+The LC has its own chips and two monitors: see [LC.md](LC.md).
+
+`Portable.ROM` (`96CA3846`) is here for a model to come, and nothing uses it yet.
 
 ### Bundled Macintoshes
 
@@ -211,7 +212,7 @@ One template for each Mac ships with the binary, in the order of the launcher:
 | `Macintosh 512K.mac` | `2.0.dsk` |
 | `Macintosh 512Ke.mac` | `3.2.dsk` |
 | `Macintosh Plus.mac`, `SE`, `SE FDHD`, `Classic` | `6.0.8.hfs` |
-| `Macintosh II.mac`, `II FDHD` | `7.1.hfs` |
+| `Macintosh II.mac`, `II FDHD`, `LC` | `7.1.hfs` |
 
 **They share their disks,** as they never change. A template says `disks/7.1.hfs`, like any machine. If it doesn't have
 that file, maxivmac takes `templates/disks/7.1.hfs`. "Make it mine" and "Keep this Mac" copy it into the new machine. Only

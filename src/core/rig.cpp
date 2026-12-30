@@ -27,6 +27,9 @@
 #include "devices/keyboard.h"
 #include "devices/sound.h"
 #include "devices/pmu.h"
+#include "devices/egret.h"
+#include "devices/v8.h"
+#include "devices/v8_sound.h"
 
 // Global Rig pointer for backward compatibility during migration
 Rig *g_rig = nullptr;
@@ -81,7 +84,13 @@ bool Rig::init()
 	{
 		addDevice(std::make_unique<ADBDevice>());
 	}
-	if (config_.emASC)
+	if (config_.emV8)
+	{
+		addDevice(std::make_unique<V8Device>());
+		addDevice(std::make_unique<V8SoundDevice>());
+		addDevice(std::make_unique<EgretDevice>());
+	}
+	else if (config_.emASC)
 	{
 		addDevice(std::make_unique<ASCDevice>());
 	}
