@@ -167,3 +167,17 @@ Pixels LoadPng(const std::string &path)
 	stbi_image_free(data);
 	return pixels;
 }
+
+Pixels Enlarged(const Pixels &pixels, int times)
+{
+	Pixels large{pixels.width * times, pixels.height * times, {}};
+	large.rgba.reserve(pixels.rgba.size() * times * times);
+	const size_t rowBytes = static_cast<size_t>(pixels.width) * 4;
+	for (int y = 0; y < large.height; y++)
+	{
+		const uint8_t *row = pixels.rgba.data() + (y / times) * rowBytes;
+		for (int x = 0; x < large.width; x++)
+			large.rgba.insert(large.rgba.end(), row + (x / times) * 4, row + (x / times) * 4 + 4);
+	}
+	return large;
+}

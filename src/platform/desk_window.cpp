@@ -4,6 +4,7 @@
 
 #include "platform/desk_window.h"
 #include "platform/desk_ui.h"
+#include "platform/window_icon.h"
 #include "stb_image_write.h"
 
 #include <backends/imgui_impl_opengl3.h>
@@ -52,6 +53,8 @@ std::string DeskWindow::open(const char *title, int width, int height, bool isHi
 		close();
 		return problem;
 	}
+	const bool isBesideMac = otherGl_ != nullptr; // then the Dock shows the picture of that Mac
+	if (!isBesideMac) SetMaxivmacIcon(window_);
 	SDL_GL_MakeCurrent(window_, gl_);
 	/* Beside a Mac, waiting for the display would slow the Mac down */
 	SDL_GL_SetSwapInterval(otherGl_ || isHidden ? 0 : 1);
