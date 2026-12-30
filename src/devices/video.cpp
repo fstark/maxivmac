@@ -964,8 +964,9 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 					else
 					{
 						result = Vid_SetMode(get_vm_word(csParam + VDPageInfo_csMode));
-						VID_LOG("SetVidMode → mode=0x%02X, depth %d", get_vm_word(csParam + VDPageInfo_csMode),
-								s_currentDepth);
+						VID_LOG("SetVidMode → mode=0x%02X",
+								get_vm_word(csParam + VDPageInfo_csMode));
+						VID_LOG("the depth is now %d", s_currentDepth);
 						put_vm_long(csParam + VDPageInfo_csBaseAddr, BaseAddress());
 					}
 					break;

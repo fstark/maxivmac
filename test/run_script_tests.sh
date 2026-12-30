@@ -1985,7 +1985,7 @@ t_thousands_after_16() {
 	emu "$1" thousands_after_16 --screen=1600x1200x8 --diag=vid,bus
 	expect_rc 0
 	expect_out "boot=1600x1200 depth=$2 "
-	[ "$(grep -c "SetVidMode → mode=0x83, depth $3" "$T/out.txt")" = 2 ] || fail "the mode isn't used, or isn't kept"
+	[ "$(grep -A1 'SetVidMode → mode=0x83' "$T/out.txt" | grep -c "the depth is now $3")" = 2 ] || fail "the mode isn't used, or isn't kept"
 	! grep 'bus error' "$T/out.txt" | grep -q '\$F9\|\$FA0' || fail "drawn outside of the card"
 	end
 }
