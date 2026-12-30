@@ -99,6 +99,7 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 | `--rom=PATH` | Path to ROM file (auto-detected from model if omitted) |
 | `--romdir=DIR` | Directory to search for ROM files |
 | `--ram=SIZE` | RAM size: `512K`, `1M`, `2M`, `2.5M`, `4M`, `8M` (default: model-specific) |
+| `--drives=N` | Disk drives, from 1 to 32 (default: 6). A golden file doesn't record it: give it to `--verify` too |
 | `--screen=WxHxD` | Screen geometry: `512x342x1`, `640x480x8`, etc. (D = log₂ bpp) |
 | `--speed=Nx` | CPU speed, compared with a real Mac: any whole number from `1x` to `32x`, or `max` (default: `16x`). The old numbers, `0` to `5` for 1x to 32x, still work with a warning |
 | `--scale=N` | Window scale factor (default: 2) |

@@ -79,6 +79,7 @@ using DriveIndex = uint16_t;
 
 extern uint32_t g_sonyWritableMask;
 extern uint32_t g_sonyInsertedMask;
+extern uint32_t g_driveCount; // up to kMostDrives, set before the Mac starts
 
 #define vSonyIsInserted(driveNo) ((g_sonyInsertedMask & ((uint32_t)1 << (driveNo))) != 0)
 
