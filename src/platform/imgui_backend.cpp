@@ -13,6 +13,7 @@
 #include "platform/sdl_sound.h"
 #include "platform/platform.h"
 #include "platform/ui_math.h"
+#include "platform/window_icon.h"
 #include "config/mac_file.h"
 #include "config/mac_file_write.h"
 #include "core/config_loader.h"
@@ -537,11 +538,7 @@ void ImGuiBackend::showPictureInDock()
 	ValidateMacEntry(entry, DataDir());
 	constexpr int kSize = 256;
 	Pixels picture = PictureOf(entry, kSize, 2);
-	SDL_Surface *icon = SDL_CreateSurfaceFrom(kSize, kSize, SDL_PIXELFORMAT_RGBA32,
-											  picture.rgba.data(), kSize * 4);
-	if (!icon) return;
-	SDL_SetWindowIcon(window_, icon);
-	SDL_DestroySurface(icon);
+	SetWindowIcon(window_, picture);
 }
 
 void ImGuiBackend::keepTemplate()
@@ -1272,6 +1269,7 @@ bool ImGuiBackend::createWindow(const char *title, int width, int height, bool f
 		fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
 		return false;
 	}
+	SetMaxivmacIcon(window_); // until showPictureInDock() has that of the Mac
 
 	glContext_ = SDL_GL_CreateContext(window_);
 	if (!glContext_)
