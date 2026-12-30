@@ -814,3 +814,43 @@ TEST_CASE("68030 host commands: where a logical address is, and how far")
 	CHECK(m.command([&] { m68k_translate(0x6000, true, size, physical); }).exception == 0);
 	CHECK(m.faults == std::vector<uint32_t>{0x6000});
 }
+
+TEST_CASE("68030 host commands: where there is no hardware, they see 0")
+{
+	CommandMachine m;
+	m.hole();
+	m.long_(kPageTable + 5 * 4, kHole | kPage);
+	uint32_t v = 1;
+	const Result r = m.command(
+		[&]
+		{
+			v = get_vm_long(0x5000);
+			put_vm_long(0x5000, 0x12345678);
+		});
+	CHECK(r.exception == 0);
+	CHECK(v == 0);
+	CHECK(m.numStarted == 1);
+	CHECK(m.faults.empty());
+}
+
+TEST_CASE("68030 host commands: a look never brings a page")
+{
+	CommandMachine m;
+	m.long_(0x5000, 0x12345678);
+	m.remove(5);
+	uint32_t looked = 1, read = 0;
+	const Result r = m.command(
+		[&]
+		{
+			{
+				const GuestLookScope look;
+				looked = get_vm_long(0x5000);
+			}
+			read = get_vm_long(0x5000);
+		});
+	CHECK(r.exception == 0);
+	CHECK(m.numStarted == 2);
+	CHECK(m.faults == std::vector<uint32_t>{0x5000});
+	CHECK(looked == 0x12345678); /* the second time */
+	CHECK(read == 0x12345678);
+}

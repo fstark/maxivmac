@@ -325,7 +325,10 @@ static uint32_t ReadPiece(uint32_t addr, unsigned size)
 			return v;
 		}
 	}
-	if (CanFault()) RaiseAccessFault(addr, size, false, 0);
+	/* For a command, only a missing page: the System can bring it.  Where there is no hardware,
+	   it sees 0, as on the other Macs.  Unlike an instruction, it may look at what the Mac left
+	   unset, such as the name in a parameter block. */
+	if (s_cpuAccess || (s_isHostCommand && !t.isValid)) RaiseAccessFault(addr, size, false, 0);
 	return 0;
 }
 
@@ -396,7 +399,7 @@ static void WritePiece(uint32_t addr, unsigned size, uint32_t v)
 		if ((p->Access & kATTA_readreadymask) != 0) return; /* ROM */
 	}
 	if (s_cpuAccess) RaiseAccessFault(addr, size, true, v);
-	if (s_isHostCommand)
+	if (s_isHostCommand && !t.isValid)
 		s_command.lateWrites.push_back({addr, v, static_cast<uint8_t>(size)});
 }
 

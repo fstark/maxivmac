@@ -27,6 +27,7 @@ constexpr uint32_t kData = 0x4000;
 constexpr uint32_t kHandlers = 0x0800; /* one BRA * per exception vector */
 constexpr uint32_t kLongHandlers = 0x8000;
 constexpr uint32_t kDevice = 0x100000;
+constexpr uint32_t kHole = 0x200000;
 
 constexpr int kFlagC = 1, kFlagV = 2, kFlagZ = 4, kFlagN = 8, kFlagX = 16;
 
@@ -140,6 +141,15 @@ public:
 		return *this;
 	}
 
+	/* Nothing at kHole */
+	BareMachine &hole()
+	{
+		holeAtt_.cmpmask = holeAtt_.cmpvalu = kHole;
+		holeAtt_.Next = deviceAtt_.Next ? &deviceAtt_ : &att_;
+		SetHeadATTel(&holeAtt_);
+		return *this;
+	}
+
 	/* A device at kDevice, which fills g_deviceLog */
 	BareMachine &device()
 	{
@@ -147,6 +157,7 @@ public:
 		deviceAtt_.cmpvalu = kDevice;
 		deviceAtt_.Access = kATTA_mmdvmask;
 		deviceAtt_.Next = &att_;
+		if (holeAtt_.cmpmask != 0) return hole();
 		SetHeadATTel(&deviceAtt_);
 		g_deviceLog.clear();
 		return *this;
@@ -260,6 +271,7 @@ private:
 	MachineConfig config_{};
 	ATTer att_{};
 	ATTer deviceAtt_{};
+	ATTer holeAtt_{};
 	uint8_t ipl_ = 0;
 	/* More than 64 KB, or a displacement that lost its sign would still work */
 	uint8_t ram_[0x20000] = {};

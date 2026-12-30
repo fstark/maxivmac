@@ -9244,6 +9244,16 @@ GuestCommandScope::~GuestCommandScope()
 	s_isHostCommand = false;
 }
 
+GuestLookScope::GuestLookScope() : wasHostCommand_(s_isHostCommand)
+{
+	s_isHostCommand = false;
+}
+
+GuestLookScope::~GuestLookScope()
+{
+	s_isHostCommand = wasHostCommand_;
+}
+
 void SetHeadATTel(ATTEntryPtr p)
 {
 	Em_Enter();

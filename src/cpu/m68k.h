@@ -65,7 +65,8 @@ extern bool m68k_translate(uint32_t addr, bool isWrite, uint32_t &size, uint32_t
 // - If the command was reading, all of it is done again.  So it must read what it needs before it
 //   changes anything on the host.
 // - What it couldn't write waits.  The command isn't done again, only these writes.
-// Other accesses for the host read 0 and write nothing where a page is missing.
+// Other accesses for the host read 0 and write nothing where a page is missing.  So do all of
+// them where there is no hardware.
 class GuestCommandScope
 {
 public:
@@ -73,6 +74,19 @@ public:
 	~GuestCommandScope();
 	GuestCommandScope(const GuestCommandScope &) = delete;
 	GuestCommandScope &operator=(const GuestCommandScope &) = delete;
+};
+
+// Inside a command, memory is only looked at, for a log: a missing page reads 0.
+class GuestLookScope
+{
+public:
+	GuestLookScope();
+	~GuestLookScope();
+	GuestLookScope(const GuestLookScope &) = delete;
+	GuestLookScope &operator=(const GuestLookScope &) = delete;
+
+private:
+	bool wasHostCommand_;
 };
 
 /* --- Address Translation Table (ATT) --- */
