@@ -6,6 +6,8 @@
 */
 #pragma once
 
+#include "core/machine_config.h"
+
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
@@ -141,7 +143,7 @@ struct VPBlock
 
 		vp.boundsBottom = height;
 		vp.boundsRight = width;
-		vp.rowBytes = (uint16_t)((uint32_t)width * bpp / 8);
+		vp.rowBytes = static_cast<uint16_t>(ScreenRowBytes(width, depth));
 		vp.pixelSize = bpp;
 
 		if (depth < 4)

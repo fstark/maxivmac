@@ -541,6 +541,8 @@ add_executable(tests
     test/test_types.cpp
     test/test_ui.cpp
     test/test_model_defs.cpp
+    test/test_screen_convert.cpp
+    src/platform/screen_convert.cpp
     test/test_mac_file.cpp
     test/test_mac_file_write.cpp
     test/test_machine_text.cpp

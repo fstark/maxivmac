@@ -73,9 +73,15 @@ constexpr bool operator>=(MacModel a, MacModel b)
 // The most video memory of a Mac II's card.  In 24-bit mode, the Mac can't reach more.
 inline constexpr uint32_t kMaxCardMemory = 4u * 1024 * 1024;
 
+// One line of the screen.  QuickDraw needs an even number of bytes, so a line may end with unused pixels.
+constexpr uint32_t ScreenRowBytes(uint32_t width, int depth)
+{
+	return ((width << depth) + 15) / 16 * 2;
+}
+
 constexpr uint64_t ScreenBytes(uint32_t width, uint32_t height, int depth)
 {
-	return (static_cast<uint64_t>(width) * height << depth) / 8;
+	return static_cast<uint64_t>(ScreenRowBytes(width, depth)) * height;
 }
 
 // The most colors that a screen can have with this memory: 0 = 1 bpp, 3 = 8 bpp, 5 = 32 bpp

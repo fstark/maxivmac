@@ -2,6 +2,7 @@
 	COMmon code for Operating System GLUe — implementation
 */
 
+#include "core/machine_config.h"
 #include "platform/common/osglu_ui.h"
 #include "platform/common/osglu_ud.h"
 #include "platform/common/osglu_common.h"
@@ -187,18 +188,18 @@ static bool ScreenFindChanges(uint8_t *screencurrentbuff)
 	{
 		g_colorMappingChanged = false;
 		g_colorTransValid = false;
-		bufSize = (uint32_t)VMAC_SCREEN_HEIGHT * VMAC_SCREEN_BYTE_WIDTH;
+		bufSize = (uint32_t)VMAC_SCREEN_HEIGHT * ScreenRowBytes(g_screenWidth, g_screenDepth);
 		MoveBytes(screencurrentbuff, g_screenCompareBuff, bufSize);
 		return true;
 	}
 
 	if (VMAC_SCREEN_DEPTH != 0 && g_useColorMode)
 	{
-		bufSize = (uint32_t)VMAC_SCREEN_HEIGHT * VMAC_SCREEN_BYTE_WIDTH;
+		bufSize = (uint32_t)VMAC_SCREEN_HEIGHT * ScreenRowBytes(g_screenWidth, g_screenDepth);
 	}
 	else
 	{
-		bufSize = (uint32_t)VMAC_SCREEN_HEIGHT * VMAC_SCREEN_MONO_BYTE_WIDTH;
+		bufSize = (uint32_t)VMAC_SCREEN_HEIGHT * ScreenRowBytes(g_screenWidth, 0);
 	}
 
 	if (0 != memcmp(screencurrentbuff, g_screenCompareBuff, bufSize))

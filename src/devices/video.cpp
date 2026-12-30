@@ -805,65 +805,24 @@ static bool s_useGrayTones = false;
 
 static void FillScreenWithGrayPattern()
 {
-	int i;
-	int j;
-	uint32_t *p1 = reinterpret_cast<uint32_t *>(g_vidMem);
-	int depth = s_currentDepth;
-
-	if (depth > 0)
+	struct Pattern
 	{
-		uint32_t pat;
-		switch (depth)
-		{
-			case 1:
-				pat = 0xCCCCCCCC;
-				break;
-			case 2:
-				pat = 0xF0F0F0F0;
-				break;
-			case 3:
-				pat = 0xFF00FF00;
-				break;
-			case 4:
-				pat = 0x00007FFF;
-				break;
-			case 5:
-				pat = 0x00000000;
-				break;
-			default:
-				pat = 0xAAAAAAAA;
-				break;
-		}
-		int byteWidth = (int)((uint32_t)VMAC_SCREEN_WIDTH * (1 << depth) / 8);
-		for (i = VMAC_SCREEN_HEIGHT; --i >= 0;)
-		{
-			for (j = byteWidth >> 2; --j >= 0;)
-			{
-				*p1++ = pat;
-				if (depth == 5)
-				{
-					pat = (~pat) & 0x00FFFFFF;
-				}
-			}
-			pat = (~pat);
-			if (depth == 4)
-				pat &= 0x7FFF7FFF;
-			else if (depth == 5)
-				pat &= 0x00FFFFFF;
-		}
-	}
-	else
+		uint32_t even, odd; // the longs of a line, the others being the opposite
+		uint32_t mask;
+	};
+	static constexpr Pattern kPatterns[kMaxModes] = {
+		{0xAAAAAAAA, 0xAAAAAAAA, 0xFFFFFFFF}, {0xCCCCCCCC, 0xCCCCCCCC, 0xFFFFFFFF},
+		{0xF0F0F0F0, 0xF0F0F0F0, 0xFFFFFFFF}, {0xFF00FF00, 0xFF00FF00, 0xFFFFFFFF},
+		{0x00007FFF, 0x00007FFF, 0x7FFF7FFF}, {0x00000000, 0x00FFFFFF, 0x00FFFFFF}};
+	const Pattern &p = kPatterns[s_currentDepth];
+	const uint32_t rowBytes = ScreenRowBytes(g_screenWidth, s_currentDepth);
+	uint8_t *line = g_vidMem;
+	for (int y = 0; y < g_screenHeight; y++, line += rowBytes)
 	{
-		uint32_t pat = 0xAAAAAAAA;
-
-		for (i = VMAC_SCREEN_HEIGHT; --i >= 0;)
-		{
-			for (j = VMAC_SCREEN_MONO_BYTE_WIDTH >> 2; --j >= 0;)
-			{
-				*p1++ = pat;
-			}
-			pat = ~pat;
-		}
+		const uint32_t flip = y % 2 == 0 ? 0 : p.mask;
+		const uint32_t longs[2] = {p.even ^ flip, p.odd ^ flip};
+		for (uint32_t x = 0; x < rowBytes; x++)
+			line[x] = static_cast<uint8_t>(longs[x / 4 % 2] >> (8 * (x % 4)));
 	}
 }
 
@@ -1166,9 +1125,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 							   force full redraw */
 							if (g_screenCompareBuff)
 							{
-								uint32_t bufSz =
-									(uint32_t)res->width * res->height * (1 << newDepth) / 8;
-								std::memset(g_screenCompareBuff, 0xFF, bufSz);
+								std::memset(g_screenCompareBuff, 0xFF, ScreenBytes(res->width, res->height, newDepth));
 							}
 						}
 
