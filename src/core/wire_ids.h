@@ -67,6 +67,9 @@ enum WireID
 	// SCC
 	Wire_SCCInterruptRequest,
 
+	// ASC, only on the Macs without a VIA2
+	Wire_ASC_InterruptRequest,
+
 	// ADB (Mac II / SE family)
 	Wire_ADBMouseDisabled,
 

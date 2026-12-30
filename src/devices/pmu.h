@@ -24,6 +24,11 @@ public:
 	// Once per tick: look at the keyboard and the mouse
 	void update();
 
+	// Once per tick of a Mac that sleeps: true to wake it
+	bool isTimeToWake();
+	// It keeps power, and the settings of the Mac.  Only the exchange with it starts again.
+	void wakeNtfy() { freeBus(); }
+
 private:
 	using Packet = std::vector<uint8_t>;
 
@@ -32,6 +37,7 @@ private:
 		Listening,	 // to a command.  Idle when it is empty
 		Preparing,	 // the next byte of the answer
 		ByteIsOnBus, // of the answer
+		FallingAsleep,
 	};
 
 	enum class Poll : uint8_t
@@ -76,7 +82,9 @@ private:
 	Poll poll_ = Poll::Off;
 	uint8_t pollCommand_ = 0;
 
-	uint8_t planes_ = 0; // what has power
+	uint8_t planes_ = 0;			  // what has power
 	std::array<uint8_t, 2> screen_{}; // contrast, brightness
+	uint32_t alarm_ = 0;			  // when to wake, in seconds of the clock
+	bool hasAlarm_ = false;
 	std::array<uint8_t, 0x100> memory_{};
 };

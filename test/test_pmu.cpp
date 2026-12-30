@@ -9,7 +9,10 @@
 #include "devices/pmu.h"
 
 static bool s_isAsleep = false;
-void Rig::sleep() { s_isAsleep = true; }
+void Rig::sleep()
+{
+	s_isAsleep = true;
+}
 
 /* ── The Mac ──────────────────────────────────────────── */
 
@@ -17,7 +20,15 @@ namespace
 {
 using Bytes = std::vector<uint8_t>;
 
-enum Register : uint32_t { kORB = 0, kDDRB = 2, kDDRA = 3, kPCR = 12, kIFR = 13, kORA = 15 };
+enum Register : uint32_t
+{
+	kORB = 0,
+	kDDRB = 2,
+	kDDRA = 3,
+	kPCR = 12,
+	kIFR = 13,
+	kORA = 15
+};
 constexpr uint8_t kRequest = 0x01, kAcknowledge = 0x02; // of port B; both when 0
 constexpr uint8_t kInterrupt = 0x10;					// of the IFR
 
@@ -269,4 +280,49 @@ TEST_CASE("pmu: a Mac that gives up in the middle of an answer can go on")
 	for (int tick = 0; tick < 61; tick++)
 		mac.pmu().update();
 	CHECK(mac.interruptAndADB().size() == 7);
+}
+
+TEST_CASE("pmu: sleep, after the Mac could write where it wakes")
+{
+	Mac mac;
+	mac.send(0x20, {0x3C, 4, 0});
+	/* Only with the password */
+	CHECK(mac.ask(0x7F, {'M', 'A', 'T', 'E'}) == Bytes{0, 0});
+	CHECK_FALSE(s_isAsleep);
+
+	mac.send(0x7F, {'M', 'A', 'T', 'T'});
+	CHECK(mac.receiveByte() == 0x70);
+	CHECK(mac.receiveByte() == 0);
+	CHECK_FALSE(s_isAsleep);
+	mac.settle();
+	CHECK(s_isAsleep);
+
+	MoveMouse(3, 5);
+	CHECK_FALSE(mac.pmu().isTimeToWake());
+	TimedEvent key{};
+	key.kind = EvtQElKind::Key;
+	key.u.press.down = true;
+	s_event = key;
+	CHECK(mac.pmu().isTimeToWake());
+	CHECK_FALSE(s_event); // the Mac won't type it
+
+	/* The ROM doesn't ask again for the polling */
+	mac.pmu().wakeNtfy();
+	MoveMouse(3, 5);
+	mac.pmu().update();
+	CHECK(mac.interruptAndADB().size() == 7);
+}
+
+TEST_CASE("pmu: the time to wake")
+{
+	Mac mac;
+	s_seconds = 0x1000;
+	CHECK(mac.ask(0x88) == Bytes{0, 5, 0, 0, 0, 0, 0});
+	mac.send(0x80, {0, 0, 0x10, 0x02});
+	CHECK(mac.ask(0x88) == Bytes{0, 5, 0, 0, 0x10, 0x02, 1});
+	CHECK_FALSE(mac.pmu().isTimeToWake());
+	s_seconds = 0x1002;
+	CHECK(mac.pmu().isTimeToWake());
+	mac.send(0x82);
+	CHECK_FALSE(mac.pmu().isTimeToWake());
 }

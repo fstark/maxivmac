@@ -1976,8 +1976,8 @@ void VIAorSCCinterruptChngNtfy()
 	else
 	{
 		/* Compact Mac priority encoding */
-		uint8_t VIAandNotSCC = VIA1_InterruptRequest & ~SCCInterruptRequest;
-		NewIPL = VIAandNotSCC | (SCCInterruptRequest << 1) | (g_interruptButton << 2);
+		const uint8_t level2 = SCCInterruptRequest | g_wires.get(Wire_ASC_InterruptRequest);
+		NewIPL = (VIA1_InterruptRequest & ~level2) | (level2 << 1) | (g_interruptButton << 2);
 	}
 	/* Level 3 is free on all models: the driver in the guest sets its vector */
 	if (NewIPL < 3 && EthernetInterrupt()) NewIPL = 3;
@@ -1991,6 +1991,7 @@ void VIAorSCCinterruptChngNtfy()
 bool AddrSpac_Init()
 {
 	g_wires.init(kNumWires);
+	g_wires.set(Wire_ASC_InterruptRequest, 0); // the lines start at 1, and not every Mac has an ASC
 
 	/* Register wire change callbacks */
 	g_wires.onChange(Wire_MemOverlay, MemOverlay_ChangeNtfy);
@@ -2037,6 +2038,7 @@ bool AddrSpac_Init()
 	g_wires.onChange(Wire_VIA1_InterruptRequest, VIAorSCCinterruptChngNtfy);
 	g_wires.onChange(Wire_VIA2_InterruptRequest, VIAorSCCinterruptChngNtfy);
 	g_wires.onChange(Wire_SCCInterruptRequest, VIAorSCCinterruptChngNtfy);
+	g_wires.onChange(Wire_ASC_InterruptRequest, VIAorSCCinterruptChngNtfy);
 	if (g_rig->config().emRTC)
 	{
 		g_wires.onChange(Wire_VIA1_iB0_RTCdataLine,
@@ -2107,12 +2109,14 @@ extern bool g_debuggerActive;
 
 void PowerOff_ChangeNtfy()
 {
-	if (!VIA2_iB2)
-	{
-		// Scripting: check power-off breakpoints before quitting
-		if (g_debuggerActive) CheckPowerOffBreakpoints();
-		g_forceMacOff = true;
-	}
+	if (!VIA2_iB2) PowerOff();
+}
+
+void PowerOff()
+{
+	// Scripting: check power-off breakpoints before quitting
+	if (g_debuggerActive) CheckPowerOffBreakpoints();
+	g_forceMacOff = true;
 }
 
 /* user event queue utilities */

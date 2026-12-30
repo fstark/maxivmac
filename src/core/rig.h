@@ -25,7 +25,8 @@ public:
 	void reset(); // the RESET line: resets all devices, but not the memory or the processor
 	void start(); // power on, or restart
 
-	// Of a Mac with a power manager: its processor and most of its chips have no power, and its memory has
+	// Of a Mac with a power manager, when that one decides it.  Only it and the memory keep power.
+	// A Mac that sleeps without a place to wake at is switched off.
 	void sleep();
 	void wake();
 	bool isAsleep() const { return isAsleep_; }
@@ -82,6 +83,7 @@ private:
 	// Interrupt state
 	uint8_t curIPL_ = 0;
 
+	void resetChipsWithoutPower();
 	bool isAsleep_ = false;
 };
 

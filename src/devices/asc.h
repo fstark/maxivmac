@@ -18,4 +18,7 @@ public:
 
 	// The ROM fades its startup sound with a CPU loop: it needs 1x speed.
 	virtual bool playingStartupSound() const;
+
+private:
+	void interrupt();
 };

@@ -39,6 +39,10 @@ constexpr uint8_t kGetBattery = 0x68;
 constexpr uint8_t kMeasureBattery = 0x69;
 constexpr uint8_t kGetCauses = 0x78;
 constexpr uint8_t kSleep = 0x7F;
+constexpr uint8_t kSetAlarm = 0x80;
+constexpr uint8_t kCancelAlarm = 0x82;
+constexpr uint8_t kGetAlarm = 0x88;
+constexpr uint8_t kSetSoundPower = 0x90;
 constexpr uint8_t kGetSoundPower = 0x98;
 constexpr uint8_t kSetMemory = 0xE0;
 constexpr uint8_t kGetMemory = 0xE8;
@@ -49,11 +53,22 @@ constexpr uint8_t kAnswers = 0x08;
 constexpr uint8_t kADBCause = 0x01;
 
 // Of a transaction of the ADB
-constexpr uint8_t kPollFlag = 0x04;	 // from the Mac: ask this device again and again
-constexpr uint8_t kNoAnswer = 0x10;	 // to the Mac
+constexpr uint8_t kPollFlag = 0x04;	  // from the Mac: ask this device again and again
+constexpr uint8_t kNoAnswer = 0x10;	  // to the Mac
 constexpr uint8_t kOtherCalls = 0x08; // to the Mac: another device has something to say
 
 constexpr uint8_t kNothingOnBus = 0xFF;
+
+uint32_t LongIn(std::span<const uint8_t, 4> bytes)
+{
+	return uint32_t{bytes[0]} << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3];
+}
+
+std::vector<uint8_t> BytesOf(uint32_t value)
+{
+	return {static_cast<uint8_t>(value >> 24), static_cast<uint8_t>(value >> 16),
+			static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)};
+}
 
 void Log(const char *what, std::span<const uint8_t> bytes)
 {
@@ -67,7 +82,8 @@ void Log(const char *what, std::span<const uint8_t> bytes)
 void Schedule(uint32_t microseconds)
 {
 	constexpr uint32_t kCyclesPerMicrosecond = 8;
-	g_ict.add(kICT_PMU_Task, microseconds * kCyclesPerMicrosecond * kCycleScale * g_rig->config().clockMult);
+	g_ict.add(kICT_PMU_Task,
+			  microseconds * kCyclesPerMicrosecond * kCycleScale * g_rig->config().clockMult);
 }
 
 /*
@@ -80,7 +96,8 @@ uint8_t PramAddress(uint8_t at)
 	{
 		uint8_t first, address;
 	};
-	static constexpr std::array kParts{Part{0x60, 0xE0}, Part{0x40, 0x70}, Part{0x20, 0x40}, Part{0x00, 0x00}};
+	static constexpr std::array kParts{Part{0x60, 0xE0}, Part{0x40, 0x70}, Part{0x20, 0x40},
+									   Part{0x00, 0x00}};
 	at &= 0x7F;
 	const auto part = std::ranges::find_if(kParts, [at](const Part &p) { return at >= p.first; });
 	return static_cast<uint8_t>(part->address + at - part->first);
@@ -104,6 +121,7 @@ void PMUDevice::reset()
 	poll_ = Poll::Off;
 	planes_ = 0x7F;
 	screen_ = {0x10, 0x10};
+	hasAlarm_ = false;
 	memory_.fill(0);
 	/* Two ports of the chip that the ROM reads: nobody holds the keys that adjust the screen, and
 	   the battery isn't empty */
@@ -197,7 +215,14 @@ void PMUDevice::prepareNextByte()
 	}
 	state_ = State::Listening;
 	setBus(kNothingOnBus);
-	if (std::exchange(isSleepDue_, false)) return rig_->sleep();
+	if (std::exchange(isSleepDue_, false))
+	{
+		/* The Mac still has to note where it wakes, or to clear its screen */
+		constexpr uint32_t kMicroseconds = 50'000;
+		state_ = State::FallingAsleep;
+		Schedule(kMicroseconds);
+		return;
+	}
 	interruptSoon();
 }
 
@@ -210,8 +235,16 @@ void PMUDevice::putNextByte()
 
 void PMUDevice::doTask()
 {
-	if (state_ == State::Preparing) putNextByte();
-	else if (causes_ != 0 && isIdle()) rig_->findDevice<VIA1Device>()->iCB1_PulseNtfy();
+	if (state_ == State::Preparing)
+		putNextByte();
+	else if (state_ == State::FallingAsleep)
+	{
+		state_ = State::Listening;
+		DIAG(PMU, "the Mac sleeps\n");
+		rig_->sleep();
+	}
+	else if (causes_ != 0 && isIdle())
+		rig_->findDevice<VIA1Device>()->iCB1_PulseNtfy();
 }
 
 /* ── The interrupt ────────────────────────────────────── */
@@ -240,7 +273,8 @@ void PMUDevice::update()
 		poll_ = Poll::HasFound;
 		interrupt(kADBCause);
 	}
-	else interruptSoon();
+	else
+		interruptSoon();
 	giveUpOnMac();
 }
 
@@ -294,16 +328,20 @@ void PMUDevice::startADB(const Packet &data)
 	adbResult_ = {command, 0, 0};
 	switch (command & 0x0F)
 	{
-		case 0: ADB_DoReset(); break;
+		case 0:
+			ADB_DoReset();
+			break;
 		case 1:
 			ADB_Flush();
 			s_adbTalkDatBuf = false; // it has no answer
 			break;
 		default:
-			if ((command & 0x0C) == 0x0C) adbResult_ = talk(command);
+			if ((command & 0x0C) == 0x0C)
+				adbResult_ = talk(command);
 			else if ((command & 0x0C) == 0x08 && data.size() > 3)
 			{
-				s_adbSzDatBuf = static_cast<uint8_t>(std::min<size_t>(data.size() - 3, ADB_MaxSzDatBuf));
+				s_adbSzDatBuf =
+					static_cast<uint8_t>(std::min<size_t>(data.size() - 3, ADB_MaxSzDatBuf));
 				std::copy_n(data.begin() + 3, s_adbSzDatBuf, s_adbDatBuf);
 				ADB_EndListen();
 			}
@@ -346,18 +384,19 @@ void PMUDevice::run(uint8_t code, const Packet &data)
 	Packet reply;
 	switch (code)
 	{
-		case kStartADB: return startADB(data);
-		case kStopPolling: return stopADB();
-		case kGetADBResult: return answer(takeADBResult());
-		case kGetCauses: return answer({std::exchange(causes_, uint8_t{0})});
+		case kStartADB:
+			return startADB(data);
+		case kStopPolling:
+			return stopADB();
+		case kGetADBResult:
+			return answer(takeADBResult());
+		case kGetCauses:
+			return answer({std::exchange(causes_, uint8_t{0})});
 		case kSetTime:
-			if (data.size() == 4)
-				SetClockSeconds(uint32_t{data[0]} << 24 | data[1] << 16 | data[2] << 8 | data[3]);
+			if (data.size() == 4) SetClockSeconds(LongIn(std::span<const uint8_t, 4>(data)));
 			return;
 		case kGetTime:
-			for (int shift = 24; shift >= 0; shift -= 8)
-				reply.push_back(static_cast<uint8_t>(ClockSeconds() >> shift));
-			return answer(reply);
+			return answer(BytesOf(ClockSeconds()));
 		case kSetOldPram:
 			for (size_t i = 0; i < std::min(data.size(), kOldPramSize); i++)
 				SetPramByteOfClock(OldPramAddress(i), data[i]);
@@ -382,8 +421,10 @@ void PMUDevice::run(uint8_t code, const Packet &data)
 			for (int i = 0; i < at(2); i++)
 				reply.push_back(memory_[(at(1) + i) & 0xFF]);
 			return answer(reply);
-		case kSelfTest: return answer({0});
-		default: return runPower(code, data);
+		case kSelfTest:
+			return answer({0});
+		default:
+			return runPower(code, data);
 	}
 }
 
@@ -394,21 +435,63 @@ void PMUDevice::runPower(uint8_t code, const Packet &data)
 	switch (code)
 	{
 		case kSetPower:
-			if ((first & 0x80) != 0) planes_ |= first & 0x7F;
-			else planes_ &= static_cast<uint8_t>(~first);
+			if ((first & 0x80) != 0)
+				planes_ |= first & 0x7F;
+			else
+				planes_ &= static_cast<uint8_t>(~first);
 			return;
-		case kGetPower: return answer({planes_});
+		case kGetPower:
+			return answer({planes_});
 		case kSetContrast:
-		case kSetBrightness: screen_[code - kSetContrast] = first; return;
+		case kSetBrightness:
+			screen_[code - kSetContrast] = first;
+			return;
 		case kGetContrast:
-		case kGetBrightness: return answer({screen_[code - kGetContrast]});
-		case kGetModem: return answer({0}); // there is none
+		case kGetBrightness:
+			return answer({screen_[code - kGetContrast]});
+		case kGetModem:
+			return answer({0}); // there is none
 		case kGetBattery:
-		case kMeasureBattery: return answer({kHasCharger, kFullBattery});
-		case kGetSoundPower: return answer({0});
-		case kSleep: return sleep(data);
-		default: Log("ignored:", std::array{code}); return;
+		case kMeasureBattery:
+			return answer({kHasCharger, kFullBattery});
+		case kSetSoundPower:
+			return; // ours always has it
+		case kGetSoundPower:
+			return answer({0});
+		case kSetAlarm:
+			if (data.size() != 4) return;
+			alarm_ = LongIn(std::span<const uint8_t, 4>(data));
+			hasAlarm_ = true;
+			return;
+		case kCancelAlarm:
+			hasAlarm_ = false;
+			return;
+		case kGetAlarm:
+		{
+			Packet reply = BytesOf(alarm_);
+			reply.push_back(hasAlarm_ ? 1 : 0);
+			return answer(reply);
+		}
+		case kSleep:
+			return sleep(data);
+		default:
+			Log("ignored:", std::array{code});
+			return;
 	}
+}
+
+/* A key or a click wakes the Mac.  It doesn't see them, nor what came before. */
+bool PMUDevice::isTimeToWake()
+{
+	bool isTime = hasAlarm_ && ClockSeconds() == alarm_;
+	while (const TimedEvent *event = EventQ_Peek(g_ict.nextCount))
+	{
+		isTime |= event->kind == EvtQElKind::Key && event->u.press.down;
+		isTime |= event->kind == EvtQElKind::MouseButton && event->u.press.down;
+		EventQ_Pop();
+	}
+	if (isTime) DIAG(PMU, "the Mac wakes\n");
+	return isTime;
 }
 
 void PMUDevice::sleep(const Packet &data)

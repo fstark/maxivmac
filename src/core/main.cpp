@@ -170,8 +170,15 @@ static void SixtiethSecondNotify()
 		s_ticksSinceSecond = 0;
 		g_curMacDateInSeconds++;
 	}
-	if (auto *d = g_rig->findDevice<MouseDevice>()) d->update();
+	if (auto *d = g_rig->findDevice<MouseDevice>(); d && !g_rig->isAsleep()) d->update();
 	InterruptReset_Update();
+	if (g_rig->isAsleep())
+	{
+		SavePramAfterChange();
+		if (g_rig->findDevice<PMUDevice>()->isTimeToWake()) g_rig->wake();
+		SubTickTaskStart();
+		return;
+	}
 	if (g_rig->config().emClassicKbrd)
 		if (auto *d = g_rig->findDevice<KeyboardDevice>()) d->update();
 	if (g_rig->config().emADB)

@@ -168,6 +168,9 @@ extern void ExtnReset();
 
 extern void CustomReset();
 
+// Shut Down, on the Macs that can switch themselves off
+extern void PowerOff();
+
 /*
 	Address Translation Table entry.
 	Maps a guest address range to host memory or a device handler.

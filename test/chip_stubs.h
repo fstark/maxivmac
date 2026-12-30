@@ -31,13 +31,34 @@ void Rig::addDevice(std::unique_ptr<Device> dev)
 	devices_.push_back(std::move(dev));
 }
 
-Pram CurrentPram() { return s_pram; }
-void SetPramByteOfClock(uint8_t at, uint8_t value) { s_pram[at] = value; }
-uint32_t ClockSeconds() { return s_seconds; }
-void SetClockSeconds(uint32_t seconds) { s_seconds = seconds; }
-TimedEvent *EventQ_Peek(ScaledCycleCount) { return s_event ? &*s_event : nullptr; }
-void EventQ_Pop() { s_event.reset(); }
-bool FindKeyEvent(int *, bool *) { return false; }
+Pram CurrentPram()
+{
+	return s_pram;
+}
+void SetPramByteOfClock(uint8_t at, uint8_t value)
+{
+	s_pram[at] = value;
+}
+uint32_t ClockSeconds()
+{
+	return s_seconds;
+}
+void SetClockSeconds(uint32_t seconds)
+{
+	s_seconds = seconds;
+}
+TimedEvent *EventQ_Peek(ScaledCycleCount)
+{
+	return s_event ? &*s_event : nullptr;
+}
+void EventQ_Pop()
+{
+	s_event.reset();
+}
+bool FindKeyEvent(int *, bool *)
+{
+	return false;
+}
 void dbg_printf(const char *, ...) {}
 
 /* An empty emulator, before a chip is made */

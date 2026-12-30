@@ -7,6 +7,7 @@
 #include "core/rig.h"
 #include "core/machine.h"
 #include "cpu/cpu.h"
+#include "cpu/m68k.h"
 #include "devices/device.h"
 #include "platform/platform.h"
 
@@ -125,7 +126,31 @@ void Rig::reset()
 
 void Rig::sleep()
 {
+	/* Before a sleep, the ROM writes here what to do after it: nothing for Shut Down */
+	constexpr uint32_t kWarmStart = 0xCFC;
+	if (get_vm_long(kWarmStart) == 0) return PowerOff();
 	isAsleep_ = true;
+	resetChipsWithoutPower();
+	m68k_waitForReset();
+}
+
+/* The disks, the clock and the shared folder don't notice.  The ROM finds its way back. */
+void Rig::wake()
+{
+	isAsleep_ = false;
+	resetChipsWithoutPower();
+	findDevice<PMUDevice>()->wakeNtfy();
+	MemoryReset();
+	g_cpu.reset();
+}
+
+void Rig::resetChipsWithoutPower()
+{
+	findDevice<VIA1Device>()->reset();
+	findDevice<SCCDevice>()->reset();
+	findDevice<IWMDevice>()->reset();
+	findDevice<ASCDevice>()->reset();
+	findDevice<SCSIDevice>()->reset();
 }
 
 void Rig::start()
