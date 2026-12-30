@@ -917,7 +917,7 @@ time an application asks for an event, so the listing covers all of them.
 | `guest mousemove <x> <y>` | Move the mouse |
 | `guest mouseup [<x> <y>]` | Release the button (moving first if a point is given) |
 
-`guest click` releases at once, so it can't choose a menu item: use
+`guest click` holds the button for 5 ticks (80 ms) in one place, so it can't choose a menu item: use
 `guest drag` from the menu title to the item, e.g. `guest drag 20 10 40 28`
 for the first item of the Apple menu, or `guest menu`.  Events are spaced in guest ticks
 (the guest takes at most one mouse event per tick), and the script

@@ -1,0 +1,11 @@
+# A click holds the button long enough for a program that looks at it once per tick.
+set default-timeout 60s
+wait text "Trash"
+wait for 10s
+guest click 300 200
+# MBState: 0 while the button is down
+wait for 50ms
+x/1b 0x172
+wait for 200ms
+x/1b 0x172
+exit 0

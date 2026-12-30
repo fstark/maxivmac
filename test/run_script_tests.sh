@@ -2204,6 +2204,35 @@ t_init() {
 }
 run init t_init
 
+# ── The mouse ──────────────────────────────────────────────────────────
+
+# The Plus reads the button of its mouse from the VIA, the SE from the ADB
+t_click_hold() {
+	begin "click_hold-$1" click_hold
+	emu "$1" click_hold
+	expect_rc 0
+	states=$(sed -n 's/^\$00000172: *\(..\).*/\1/p' "$T/out.txt" | tr '\n' ' ')
+	[ "$states" = "00 80 " ] || fail "the button was $states"
+	end
+}
+for model in MacPlus MacSE; do run click_hold-$model t_click_hold $model; done
+
+# What follows a click waits until the button is up: at once, just as it goes up (5 ticks are
+# 83 ms at 1x), or 1 s later at 16x
+t_after_click() {
+	begin "after_click-$1" after_click
+	emu "$1" after_click
+	expect_rc 0
+	sed 's/^guest click 300 200$/&\nwait for 88ms/' "$SCRIPTS/after_click.dbg" >"$T/after_click.dbg"
+	emu "$1" after_click
+	expect_rc 0
+	sed 's/^guest click 300 200$/&\nwait for 1s/' "$SCRIPTS/after_click.dbg" >"$T/after_click.dbg"
+	emu_real "$1" after_click
+	expect_rc 0
+	end
+}
+for model in MacPlus MacSE; do run after_click-$model t_after_click $model; done
+
 # ── Address errors (#48) ───────────────────────────────────────────────
 
 # t_address_error SCRIPT MODEL RC TEXT: the script sources address_error.dbg
