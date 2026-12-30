@@ -30,6 +30,7 @@ std::string_view ModelTitle(MacModel model)
 		case MacModel::PB100: return "PowerBook 100";
 		case MacModel::II: return "Macintosh II";
 		case MacModel::IIFDHD: return "Macintosh II FDHD";
+		case MacModel::IIx: return "Macintosh IIx";
 		case MacModel::LC: return "Macintosh LC";
 	}
 	return "Macintosh";

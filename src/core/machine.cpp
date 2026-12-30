@@ -965,12 +965,18 @@ constexpr uint32_t kBase = 0x00F00000;
 constexpr uint32_t kMask = 0x00F1E000;
 } // namespace io24
 
+/* Of the Mac II family.  Otherwise the map of 24 bits. */
+static bool Is32BitMap()
+{
+	return !g_rig->config().hasMapSwitch() || ADDR32;
+}
+
 /* Mac II: I/O space setup */
 static void SetUp_io()
 {
 	ATTer r{};
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kVIA1;
@@ -986,7 +992,7 @@ static void SetUp_io()
 	r.device = g_rig->findDevice<VIA1Device>();
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kVIA2;
@@ -1002,7 +1008,7 @@ static void SetUp_io()
 	r.device = g_rig->findDevice<VIA2Device>();
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kSCC;
@@ -1018,7 +1024,7 @@ static void SetUp_io()
 	r.device = g_rig->findDevice<SCCDevice>();
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kExtn;
@@ -1034,7 +1040,7 @@ static void SetUp_io()
 	r.device = &g_extnDevice;
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kSCSI;
@@ -1053,11 +1059,11 @@ static void SetUp_io()
 	/* The fast transfers, SCSIHsk and SCSIDMA in the low memory of the Mac */
 	for (const uint32_t offset : {io32::kSCSIHsk, io32::kSCSIDma})
 	{
-		r.cmpvalu = (ADDR32 ? io32::kBase : io24::kBase) | offset;
+		r.cmpvalu = (Is32BitMap() ? io32::kBase : io24::kBase) | offset;
 		AddToATTList(&r);
 	}
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kASC;
@@ -1073,7 +1079,7 @@ static void SetUp_io()
 	r.device = g_rig->findDevice<ASCDevice>();
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kIWM;
@@ -1263,7 +1269,7 @@ static void SetUp_address32()
 /* Mac II: address space dispatcher */
 static void SetUp_address_II()
 {
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		SetUp_address32();
 	}

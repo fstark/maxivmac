@@ -56,6 +56,17 @@ static VIAConfig MakeVIA2Config_MacII()
 	return v;
 }
 
+// The ROM of the IIx tells the Macs apart with two lines: PA6 of VIA1 and PB3 of VIA2, which is
+// the map switch of the Mac II
+static VIAConfig MakeVIA2Config_IIx()
+{
+	constexpr uint8_t kPB3 = 0x08;
+	VIAConfig v = MakeVIA2Config_MacII();
+	v.orbFloatVal &= ~kPB3;
+	v.orbCanOut &= ~kPB3;
+	return v;
+}
+
 // Helper for Plus/128K/512K VIA1 config (no VIA2)
 static VIAConfig MakeVIA1Config_Plus()
 {
@@ -179,6 +190,7 @@ static VIAConfig MakeVIA1ConfigFor(MacModel model)
 
 		case MacModel::II:
 		case MacModel::IIFDHD:
+		case MacModel::IIx:
 			return MakeVIA1Config_MacII();
 
 		case MacModel::LC:
@@ -194,6 +206,8 @@ static VIAConfig MakeVIA2ConfigFor(MacModel model)
 		case MacModel::II:
 		case MacModel::IIFDHD:
 			return MakeVIA2Config_MacII();
+		case MacModel::IIx:
+			return MakeVIA2Config_IIx();
 		default:
 			return VIAConfig{};
 	}

@@ -27,7 +27,7 @@ using storage::ImageKind;
 std::span<const MacModel> OfferedModels()
 {
 	using enum MacModel;
-	static constexpr std::array kModels = {Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD, Classic, II, IIFDHD, LC};
+	static constexpr std::array kModels = {Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD, Classic, II, IIFDHD, IIx, LC};
 	return kModels;
 }
 
@@ -49,7 +49,8 @@ std::vector<uint32_t> MemoryChoices(MacModel model)
 		case MacModel::Classic: return {1 * kMB, 2 * kMB, 2 * kMB + 512, 4 * kMB};
 		/* Two equal banks, each of 1, 4, 16 or 64 MB.  The first ROM of the II stops at 4. */
 		case MacModel::II: return {2 * kMB, 8 * kMB};
-		case MacModel::IIFDHD: return {2 * kMB, 8 * kMB, 32 * kMB, 128 * kMB};
+		case MacModel::IIFDHD:
+		case MacModel::IIx: return {2 * kMB, 8 * kMB, 32 * kMB, 128 * kMB};
 		/* 2 MB that can't be removed, and two equal modules */
 		case MacModel::LC: return {2 * kMB, 4 * kMB, 6 * kMB, 10 * kMB};
 		default:
