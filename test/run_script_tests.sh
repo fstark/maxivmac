@@ -1976,7 +1976,7 @@ t_screen_size_built_in() {
 }
 run screen_size-SE30 t_screen_size_built_in
 
-# t_thousands_after_16 MODEL COLORS: with 24-bit addresses, a 68030 Mac reaches 1 MB of the card.  256 colors would need
+# t_thousands_after_16 MODEL DEPTH CHOSEN: with 24-bit addresses, a 68030 Mac reaches 1 MB of the card.  256 colors would need
 # more here, so thousands come after 16 colors.  Our Mac II has 256.  A bus error in the card's slot, or in the next
 # one, is a screen drawn too far.
 t_thousands_after_16() {
@@ -1985,12 +1985,24 @@ t_thousands_after_16() {
 	emu "$1" thousands_after_16 --screen=1600x1200x8 --diag=vid,bus
 	expect_rc 0
 	expect_out "boot=1600x1200 depth=$2 "
-	[ "$(grep -c 'SetVidMode → mode=0x83' "$T/out.txt")" = 2 ] || fail "the mode isn't used, or isn't kept"
+	[ "$(grep -c "SetVidMode → mode=0x83, depth $3" "$T/out.txt")" = 2 ] || fail "the mode isn't used, or isn't kept"
 	! grep 'bus error' "$T/out.txt" | grep -q '\$F9\|\$FA0' || fail "drawn outside of the card"
 	end
 }
-run thousands_after_16-MacII t_thousands_after_16 MacII 3
-for model in MacIIx MacIIcx; do run thousands_after_16-$model t_thousands_after_16 $model 2; done
+run thousands_after_16-MacII t_thousands_after_16 MacII 3 3
+for model in MacIIx MacIIcx; do run thousands_after_16-$model t_thousands_after_16 $model 2 4; done
+
+# QuickDraw reads past the last pixel, so a screen of exactly 1 MB is too large for 256 colors on these
+t_screen_of_1MB() {
+	begin "screen_of_1MB-$1" memory
+	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
+	emu "$1" size --screen=1024x1024x8 --diag=vid
+	expect_rc 0
+	expect_out "boot=1024x1024 depth=$2 "
+	end
+}
+run screen_of_1MB-MacII t_screen_of_1MB MacII 3
+run screen_of_1MB-MacIIx t_screen_of_1MB MacIIx 2
 
 # A restart in a size with fewer colors looks like any other start in that size: white and black are right
 t_screen_size_colors() {

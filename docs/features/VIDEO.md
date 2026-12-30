@@ -218,7 +218,8 @@ containing:
 * Board resource (vendor "maxivmac", board "maxivmac video card")
 * **Modes 0x80 through 0x85** — depths from 1 bpp mono to millions. The
   list ends after the last one that fits in VRAM at the current size
-  (`ListModes()`)
+  (`ListModes()`). On a large screen of a IIx or IIcx,
+  [thousands are 0x83](#on-a-iix-and-iicx)
 
 The slot ROM is built once at `VideoDevice::init()` using
 `SlotROMWriter` (in `slot_rom.h`) and checksummed.  `VPBlock::forMode()`
@@ -356,7 +357,7 @@ A size that doesn't fit in black and white is an error for a fixed monitor, and 
 
 #### On a IIx and IIcx
 
-**With 256 colors or fewer, a screen can use 1 MB of the video memory.** Apple's sizes all fit: 1152 × 870 needs 979 KB. On a larger
+**With 256 colors or fewer, a screen must need less than 1 MB of the video memory.** Apple's sizes all fit: 1152 × 870 needs 979 KB. On a larger
 one, thousands of colors come after 16 colors, and it starts in 16 colors the first time.
 
 - **Why:** the System draws in these modes with 24-bit addresses. The MMU tables in the ROM then give 1 MB to each slot, as on a real
@@ -364,9 +365,11 @@ one, thousands of colors come after 16 colors, and it starts in 16 colors the fi
 - **Why not do the same here:** virtual memory uses the empty slots for programs, and the System drew over them.
 - **Thousands and millions of colors don't have this limit:** the System draws them with 32-bit addresses.
 - **The numbers of the modes** have no gap: Monitors stops at the first one missing. So `$83` is thousands there
-  (`ModeOf()` in `video.cpp`).
+  (`VideoModeOf()`). The Battery panel still calls it 256 colors, until the next start.
+- **A screen can't fill the memory to the last byte:** QuickDraw reads just after it, and that is a bus error. So 1024 × 1024 has no
+  256 colors.
 
-The rule is `PaletteMemory()`, in `machine_config.h`. MODE32 doesn't change it: the Mac still starts with 24-bit addresses.
+The rules are `PaletteMemory()` and `IsDepthThere()`, in `machine_config.h`. MODE32 doesn't change it: the Mac still starts with 24-bit addresses.
 
 **If the disk or the PRAM remembers more colors than there are now,** the Mac starts with the most that it has: the reset
 lowers the mode in the PRAM, and the System doesn't find the mode of the disk in the list. Tried with 6.0.8, 7.1 and 7.5.3.

@@ -229,30 +229,16 @@ static bool IsOnCard(uint16_t width, uint16_t height, int depth)
 		   IsDepthThere(cfg.model, width, height, depth, cfg.vidMemSize);
 }
 
-/*
-	The number of a mode is 0x80 + its depth.  But the System stops at the first number that is missing.  On a
-	screen of a IIx that has thousands of colors and not 256, thousands take the number after 16 colors.
-*/
-static constexpr int kFirstMode = 0x80;
-
-static int SkippedPalettes(uint16_t width, uint16_t height)
-{
-	const MachineConfig &cfg = g_rig->config();
-	if (PaletteMemory(cfg.model, cfg.vidMemSize) == cfg.vidMemSize) return 0;
-	return kDeepestPalette - DeepestPaletteOnCard(width, height);
-}
-
 static uint16_t ModeOf(uint16_t width, uint16_t height, int depth)
 {
-	const int skipped = depth > kDeepestPalette ? SkippedPalettes(width, height) : 0;
-	return static_cast<uint16_t>(kFirstMode + depth - skipped);
+	const MachineConfig &cfg = g_rig->config();
+	return static_cast<uint16_t>(VideoModeOf(cfg.model, width, height, cfg.vidMemSize, depth));
 }
 
 static int DepthOf(uint16_t width, uint16_t height, int mode)
 {
-	const int number = mode - kFirstMode;
-	const int skipped = SkippedPalettes(width, height);
-	return number > kDeepestPalette - skipped ? number + skipped : number;
+	const MachineConfig &cfg = g_rig->config();
+	return DepthOfVideoMode(cfg.model, width, height, cfg.vidMemSize, mode);
 }
 
 static int DeepestDepthNow()
@@ -280,7 +266,7 @@ static void ListModes()
 			if (!IsInROM(i, d)) continue;
 			/* An offset counts from where it is written */
 			const uint32_t offset = (size.modes[d] & 0x00FFFFFF) + 4 * (d - count);
-			const uint32_t mode = kFirstMode + count;
+			const uint32_t mode = kFirstVideoMode + count;
 			do_put_mem_long(g_vidROM + size.modesAt + 4 * count, mode << 24 | offset);
 			count++;
 		}
@@ -978,8 +964,8 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 					else
 					{
 						result = Vid_SetMode(get_vm_word(csParam + VDPageInfo_csMode));
-						VID_LOG("SetVidMode → mode=0x%02X",
-								get_vm_word(csParam + VDPageInfo_csMode));
+						VID_LOG("SetVidMode → mode=0x%02X, depth %d", get_vm_word(csParam + VDPageInfo_csMode),
+								s_currentDepth);
 						put_vm_long(csParam + VDPageInfo_csBaseAddr, BaseAddress());
 					}
 					break;

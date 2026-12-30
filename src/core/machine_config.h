@@ -112,18 +112,25 @@ constexpr int DeepestDepth(uint32_t width, uint32_t height, uint32_t memory)
 // The deepest mode with a palette: 256 colors.  Deeper ones are thousands and millions of colors.
 inline constexpr int kDeepestPalette = 3;
 
+// On these Macs, the MMU gives each slot its own memory, and what is after it is a bus error.
+constexpr bool IsCardBehindMMU(MacModel model)
+{
+	return model == MacModel::IIx || model == MacModel::IIcx;
+}
+
 // How much video memory a mode with a palette can use.  The System draws in them with 24-bit addresses, where the
 // MMU of a IIx gives 1 MB to each slot.  Our Mac II gives 4 MB to its card.  In thousands and millions of colors,
 // the System uses 32-bit addresses.
 constexpr uint32_t PaletteMemory(MacModel model, uint32_t memory)
 {
-	const bool is1MB = model == MacModel::IIx || model == MacModel::IIcx;
-	return is1MB && memory > 0x00100000 ? 0x00100000 : memory;
+	return IsCardBehindMMU(model) && memory > 0x00100000 ? 0x00100000 : memory;
 }
 
+// QuickDraw reads the long word after the last pixel, so behind an MMU a screen can't fill its memory.
 constexpr bool IsDepthThere(MacModel model, uint32_t width, uint32_t height, int depth, uint32_t memory)
 {
-	return ScreenBytes(width, height, depth) <= (depth <= kDeepestPalette ? PaletteMemory(model, memory) : memory);
+	const uint64_t needed = ScreenBytes(width, height, depth) + (IsCardBehindMMU(model) ? 4 : 0);
+	return needed <= (depth <= kDeepestPalette ? PaletteMemory(model, memory) : memory);
 }
 
 // The most colors, up to a depth.  On a IIx, a large screen can have thousands of colors, but not 256.
@@ -132,6 +139,31 @@ constexpr int DeepestDepth(MacModel model, uint32_t width, uint32_t height, uint
 	int depth = most;
 	while (depth > 0 && !IsDepthThere(model, width, height, depth, memory)) depth--;
 	return depth;
+}
+
+// The modes of a card, for the Mac.  The number of a mode is 0x80 + its depth.  But the System stops at the first
+// number that is missing.  On a screen of a IIx that has thousands of colors and not 256, thousands take the number
+// after 16 colors.
+inline constexpr int kFirstVideoMode = 0x80;
+
+constexpr int SkippedPalettes(MacModel model, uint32_t width, uint32_t height, uint32_t memory)
+{
+	if (!IsCardBehindMMU(model)) return 0;
+	return kDeepestPalette - DeepestDepth(model, width, height, memory, kDeepestPalette);
+}
+
+constexpr int VideoModeOf(MacModel model, uint32_t width, uint32_t height, uint32_t memory, int depth)
+{
+	const int skipped = depth > kDeepestPalette ? SkippedPalettes(model, width, height, memory) : 0;
+	return kFirstVideoMode + depth - skipped;
+}
+
+// It can be a depth that the screen doesn't have: see IsDepthThere.
+constexpr int DepthOfVideoMode(MacModel model, uint32_t width, uint32_t height, uint32_t memory, int mode)
+{
+	const int number = mode - kFirstVideoMode;
+	const int skipped = SkippedPalettes(model, width, height, memory);
+	return number > kDeepestPalette - skipped ? number + skipped : number;
 }
 
 struct MachineConfig

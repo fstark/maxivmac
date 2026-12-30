@@ -244,7 +244,42 @@ TEST_CASE("DeepestDepth: a IIx reaches 1 MB of its card with 256 colors or fewer
 		CHECK_FALSE(ScreenProblem(model, 5120, 2880).empty());
 	}
 	CHECK(IsDepthThere(MacModel::II, 1600, 1200, 3, k4MB));
+	/* A screen of exactly 1 or 4 MB */
+	CHECK_FALSE(IsDepthThere(MacModel::IIx, 1024, 1024, 3, k4MB));
+	CHECK_FALSE(IsDepthThere(MacModel::IIx, 1024, 1024, 3, 0x100000));
+	CHECK_FALSE(IsDepthThere(MacModel::IIx, 1024, 1024, 5, k4MB));
+	CHECK(IsDepthThere(MacModel::IIx, 1024, 1023, 3, k4MB));
+	CHECK(IsDepthThere(MacModel::II, 1024, 1024, 5, k4MB));
 	CHECK(ScreenProblem(MacModel::II, 5120, 2880).empty());
+}
+
+TEST_CASE("the numbers of the video modes have no gap")
+{
+	struct Row
+	{
+		MacModel model;
+		uint16_t width, height;
+		std::vector<int> depths; // of the modes 0x80, 0x81...
+	};
+	const Row kRows[] = {
+		{MacModel::II, 1600, 1200, {0, 1, 2, 3, 4}},	 {MacModel::IIx, 1600, 1200, {0, 1, 2, 4}},
+		{MacModel::IIcx, 1365, 1536, {0, 1, 4}},	 {MacModel::IIx, 1152, 870, {0, 1, 2, 3, 4, 5}},
+		{MacModel::IIx, 2560, 1440, {0, 1}},			 {MacModel::SE30, 512, 342, {0, 1, 2, 3, 4, 5}},
+	};
+	static constexpr uint32_t k4MB = 0x400000;
+	for (const Row &row : kRows)
+	{
+		CAPTURE(row.width);
+		std::vector<int> depths;
+		for (int mode = 0x80; mode <= 0x85; mode++)
+		{
+			const int depth = DepthOfVideoMode(row.model, row.width, row.height, k4MB, mode);
+			if (depth > 5 || !IsDepthThere(row.model, row.width, row.height, depth, k4MB)) continue;
+			depths.push_back(depth);
+			CHECK(VideoModeOf(row.model, row.width, row.height, k4MB, depth) == mode);
+		}
+		CHECK(depths == row.depths);
+	}
 }
 
 TEST_CASE("ParseMacFile: a monitor, and what it is plugged into")
