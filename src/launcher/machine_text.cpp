@@ -31,6 +31,7 @@ std::string_view ModelTitle(MacModel model)
 		case MacModel::II: return "Macintosh II";
 		case MacModel::IIFDHD: return "Macintosh II FDHD";
 		case MacModel::IIx: return "Macintosh IIx";
+		case MacModel::IIcx: return "Macintosh IIcx";
 		case MacModel::LC: return "Macintosh LC";
 	}
 	return "Macintosh";

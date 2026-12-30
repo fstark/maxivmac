@@ -56,13 +56,25 @@ static VIAConfig MakeVIA2Config_MacII()
 	return v;
 }
 
-// The ROM of the IIx tells the Macs apart with two lines: PA6 of VIA1 and PB3 of VIA2, which is
-// the map switch of the Mac II
-static VIAConfig MakeVIA2Config_IIx()
+// The Macs with the ROM of the II FDHD and a 68030 differ by two lines that the ROM reads:
+//
+//	        PA6 of VIA1   PB3 of VIA2, the map switch of the Mac II
+//	IIx          0             0
+//	IIcx         1             1
+
+static VIAConfig MakeVIA1Config_IIcx()
+{
+	constexpr uint8_t kPA6 = 0x40;
+	VIAConfig v = MakeVIA1Config_MacII();
+	v.oraFloatVal |= kPA6;
+	return v;
+}
+
+static VIAConfig MakeVIA2Config_68030(bool pb3)
 {
 	constexpr uint8_t kPB3 = 0x08;
 	VIAConfig v = MakeVIA2Config_MacII();
-	v.orbFloatVal &= ~kPB3;
+	if (!pb3) v.orbFloatVal &= ~kPB3;
 	v.orbCanOut &= ~kPB3;
 	return v;
 }
@@ -193,6 +205,9 @@ static VIAConfig MakeVIA1ConfigFor(MacModel model)
 		case MacModel::IIx:
 			return MakeVIA1Config_MacII();
 
+		case MacModel::IIcx:
+			return MakeVIA1Config_IIcx();
+
 		case MacModel::LC:
 			return MakeVIA1Config_LC();
 	}
@@ -207,7 +222,9 @@ static VIAConfig MakeVIA2ConfigFor(MacModel model)
 		case MacModel::IIFDHD:
 			return MakeVIA2Config_MacII();
 		case MacModel::IIx:
-			return MakeVIA2Config_IIx();
+			return MakeVIA2Config_68030(false);
+		case MacModel::IIcx:
+			return MakeVIA2Config_68030(true);
 		default:
 			return VIAConfig{};
 	}

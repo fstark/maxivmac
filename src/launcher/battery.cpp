@@ -27,7 +27,7 @@ static std::string Colors(uint8_t mode)
 
 std::vector<BatterySetting> BatterySettings(MacModel model, const Pram &pram)
 {
-	const bool isII = model == MacModel::II || model == MacModel::IIFDHD || model == MacModel::IIx;
+	const bool isII = IsIIFamily(model);
 	const bool isLC = model == MacModel::LC;
 	const bool hasStartupDisk =
 		isII || isLC || model == MacModel::SE || model == MacModel::SEFDHD || model == MacModel::Classic;

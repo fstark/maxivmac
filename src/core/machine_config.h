@@ -50,7 +50,14 @@ enum class MacModel : int
 	IIFDHD = 11,
 	LC = 12,
 	IIx = 13,
+	IIcx = 14,
 };
+
+constexpr bool IsIIFamily(MacModel model)
+{
+	return model == MacModel::II || model == MacModel::IIFDHD || model == MacModel::IIx ||
+		   model == MacModel::IIcx;
+}
 
 /* Relational operators for MacModel — ordered by enum value. */
 using MacModel_ut = std::underlying_type_t<MacModel>;
@@ -131,10 +138,7 @@ struct MachineConfig
 	// Helper predicates
 	bool has68020() const { return cpu >= CpuKind::M68020; } // or newer
 	bool has68030() const { return cpu >= CpuKind::M68030; }
-	bool isIIFamily() const
-	{
-		return model == MacModel::II || model == MacModel::IIFDHD || model == MacModel::IIx;
-	}
+	bool isIIFamily() const { return IsIIFamily(model); }
 	// A line of VIA2 changes the map of the Mac II between 24 and 32 bits.  With a 68030, the
 	// map is always that of 32 bits, and the MMU does the rest.
 	bool hasMapSwitch() const { return !has68030(); }
