@@ -109,6 +109,11 @@ class System7:
     during_install = 'wait text "automatically quit"\nwait for 5s\nguest key Return\n'
 
 
+class System7SmallScreen(System7):
+    """On the 512x342 screen of an SE/30, which is that of the Plus"""
+    dialog = (0, 0)
+
+
 def configure(system):
     """MacTCP: the second adapter it lists (the first is LocalTalk), and the addresses by hand"""
     def at(x, y):
@@ -207,7 +212,7 @@ class Setup:
 
 
 def setups():
-    for model, system in ('MacPlus', System6), ('LC', System7), ('MacII', System7):
+    for model, system in ('MacPlus', System6), ('LC', System7), ('MacII', System7), ('IIx', System7), ('SE30', System7SmallScreen):
         ping_host = PING % system.open_item.format('MacTCP Ping')
         yield Setup('ethernet', model, system, ['--ethernet'], {'maxivmac Ethernet': 'extension'},
                     START + system.prepare + configure(system) + RESTART + ping_host, [])
