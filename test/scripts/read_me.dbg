@@ -1,0 +1,12 @@
+# Opens the README of the Tool Disk with the TeachText that is on it.
+set default-timeout 60s
+wait text "maxivmac Tools"
+wait for 20s
+guest click icon "maxivmac Tools" double
+wait for 10s
+guest screenshot "window.png"
+guest click icon "README" double
+wait text "Clipboard Sync"
+wait for 5s
+guest screenshot "readme.png"
+exit 0
