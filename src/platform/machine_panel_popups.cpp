@@ -182,8 +182,8 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 float MachinePanel::bestScreen(Ui &ui, float x, float y, float width)
 {
 	const std::string text = ScreenText(edit_.entry(), HostScreenSize());
-	const float height = ui.lineHeight(Font::LabelBold);
-	ui.text(x, y, text, Font::LabelBold, kInk);
+	const float height = ui.lineHeight(Font::Label);
+	ui.text(x, y, text, Font::Label, kInk);
 	if (edit_.entry().multipleScan) sizesInfo(ui, "Every size of this monitor", x + width - 10, y + height / 2, kPopup);
 	return height;
 }
