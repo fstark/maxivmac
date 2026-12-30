@@ -22,7 +22,8 @@ struct Tip
 		NoHardDiskAt0,
 		SeveralScsiDisks,
 		CdDrive,
-		MoreThan8MB // of memory
+		MoreThan8MB, // of memory
+		FasterThanReal // its speed isn't 1x
 	};
 
 	std::string title, text; // each paragraph is one line, with an empty line between them

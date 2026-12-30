@@ -24,10 +24,11 @@ MacFileEntry Parsed(const std::string &json)
 	return entry;
 }
 
-/* The first words of the titles of data/tips that apply */
+/* The first words of the titles of data/tips that apply, at 1x: the one of the LC is about its speed */
 std::set<std::string> TitlesFor(const std::string &json)
 {
-	const MacFileEntry entry = Parsed(json);
+	MacFileEntry entry = Parsed(json);
+	entry.speed = 1;
 	std::set<std::string> titles;
 	for (const Tip &tip : LoadTips("data/tips"))
 		if (tip.appliesTo(entry)) titles.insert(tip.title.substr(0, tip.title.find(' ', 2)));
@@ -99,6 +100,15 @@ TEST_CASE("tips: several SCSI disks on a Plus, and a CD")
 	CHECK(TitlesFor(R"({ "model": "SE", )" + disks) == Titles{"Your", "Some"});
 	CHECK(TitlesFor(R"({ "model": "Plus", "scsi": { "3": { "type": "cdrom" } } })") == Titles{"Some"});
 	CHECK(TitlesFor(R"({ "model": "LC", )" + disks) == Titles{"Your"});
+}
+
+TEST_CASE("tips: the LC experience, until the user has it")
+{
+	const auto count = [](const char *json) { return TipsFor(Parsed(json)).size(); };
+	CHECK(count(R"({ "model": "LC" })") == 1);
+	CHECK(count(R"({ "model": "LC", "speed": "2x" })") == 1);
+	CHECK(count(R"({ "model": "LC", "speed": "1x" })") == 0);
+	CHECK(count(R"({ "model": "II" })") == 0);
 }
 
 TEST_CASE("tips: more than 8 MB in a Mac II or an LC")

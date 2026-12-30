@@ -19,6 +19,9 @@ It works with Systems 6.0.8, 7.1 and 7.5.3, with floppies, SCSI disks and CDs, t
   doesn't need MODE32.
 - **Shut Down doesn't quit.** The switch of a real LC is mechanical: the Mac says that you can switch it off.
 
+- **At 1×, ours is still too fast.** The memory of a real LC is 16 bits wide, so its processor waits for each second half.
+  We don't count that.
+
 ## Its chips
 
 | Chip | File | |
