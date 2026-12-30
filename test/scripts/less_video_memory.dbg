@@ -1,0 +1,9 @@
+# A Mac whose disk and PRAM remember more colors than it can show now: it starts and restarts.
+set default-timeout 200s
+wait text "Trash"
+wait for 20s
+guest menu "Special" "Restart"
+wait text "Trash"
+wait for 20s
+guest screenshot "less.png"
+exit 0

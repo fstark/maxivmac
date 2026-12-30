@@ -112,9 +112,10 @@ starts it, but stays, to change it again after a try.
 - **Hovering** highlights what can be clicked.
 - **Each monitor has one size,** as a real one, so the Mac can't leave it. A **Multiple Scan** monitor has them all: the Mac
   chooses, and System 7.5 remembers it on the disk.
-- **The colors aren't in the panel:** the Mac chooses them in Monitors, and its disk remembers. The panel only says "up to
-  millions of colors", or less for a very large screen, in the Mac's own words. The drawing above still shows the old choice.
-- **Later:** the memory and the colors of the video card.
+- **The colors aren't in the panel:** the Mac chooses them in Monitors, and its disk remembers. The panel says the best that
+  the Mac can do with this monitor, such as "640 × 480, 256 colors". The drawing above still shows the old choice.
+- **The video memory** is chosen with the monitor, and decides how many colors there can be: see
+  [VIDEO_MEMORY.md](VIDEO_MEMORY.md).
 - **The drawing follows each change:** the monitor has the right shape, and a Plus has its own screen.
 - **Dropping an image** on the Mac puts it in a drive, and on a SCSI ID, makes it a device there. We look inside the
   image to know what it can be.

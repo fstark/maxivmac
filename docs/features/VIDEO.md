@@ -34,8 +34,8 @@ are at different ROM offsets.  Always 1 bpp.
 * **Location:** dedicated VRAM at `g_vidMem`, mapped by the NuBus
   address decoder at `0xF9900000`
 * **Default:** 640×480, 8 bpp (256-colour CLUT)
-* **VRAM size:** auto-sized to fit the largest resolution at the
-  deepest depth possible, capped at 6 MB (NuBus address space limit)
+* **VRAM size:** chosen by the user: 512 KB, 1, 2 or 4 MB (default). It sets the
+  most colors at each size. See [Video memory](#video-memory)
 * **Colour:** depths 0–5 (1/2/4/8/16/32 bpp) configurable via `--screen`
 * **NuBus slot ROM:** built at runtime by `VideoDevice::init()` using
   `SlotROMWriter`, with mode parameter blocks for depths 0x80 (1 bpp)
@@ -211,9 +211,9 @@ The Mac II video card (`VideoDevice`) builds a NuBus declaration ROM
 containing:
 
 * Board resource (vendor "maxivmac", board "maxivmac video card")
-* **Modes 0x80 through 0x85** — depths from 1 bpp mono up to the
-  maximum that fits in VRAM at the boot resolution (e.g. all 6 depths
-  at 640×480, only depths 0–3 at 2560×1440)
+* **Modes 0x80 through 0x85** — depths from 1 bpp mono to millions. The
+  list ends after the last one that fits in VRAM at the current size
+  (`ListModes()`)
 
 The slot ROM is built once at `VideoDevice::init()` using
 `SlotROMWriter` (in `slot_rom.h`) and checksummed.  `VPBlock::forMode()`
@@ -266,8 +266,8 @@ it re-initializes the CLUT with white at index 0 and black at the
 last index.  The mode change propagates via `g_colorMappingChanged`
 → palette rebuild + full-screen redraw.
 
-The slot ROM contains mode entries for the boot resolution's
-maximum depth.  For other resolutions, the available depths are
+The list of modes in the slot ROM is cut again for each new size.
+For the sizes that aren't shown now, the available depths are
 advertised dynamically via `GetNextResolution` (csCode 17) and
 `GetVideoParameters` (csCode 18), which compute per-resolution
 max depth from VRAM capacity at runtime.
@@ -294,6 +294,7 @@ protocol.  Two mechanisms are supported:
 **Resolution table:**  Six classic resolutions (512×342 through
 1152×870) plus up to two host-derived resolutions (matching the host
 display), and the one asked for if it is another, built at init by `buildResolutionTable()`.
+The launcher shows the same ones: both use `MultipleScanSizes()` (`src/core/monitor_sizes.cpp`).
 
 **DM2 protocol:**  The driver implements `GetNextResolution` (status
 csCode 17), `GetVideoParameters` (csCode 18), `GetModeTiming`
@@ -310,11 +311,26 @@ research into a proper fix.
 
 **maxDepth per resolution:**  The maximum advertised depth for each
 resolution is computed from VRAM capacity, not from the boot depth.
-VRAM is capped at 6 MB (the NuBus slot 9 address space limit in
-32-bit mode), so `maxDepthForResolution()` never offers a depth
-that would exceed the mapped address space.  At 640×480, all depths
-through 32 bpp are available (1.2 MB); at 2560×1440, the maximum
-depth is 8 bpp (3.7 MB) because 16 bpp would need 7.3 MB.
+The rule is `DeepestDepth()`, in `machine_config.h`.
+
+#### Video memory
+
+`--video-memory=1M`, or `video` in a [`.mac` file](MODEL.md#mac-file-format). The card never grows by itself: a larger
+screen has fewer colors.
+
+| Size | 512 KB | 1 MB | 2 MB | 4 MB |
+|---|---|---|---|---|
+| 512 × 384 | thousands | millions | millions | millions |
+| 640 × 480 | 256 | thousands | millions | millions |
+| 640 × 870 | 16 | 256 | thousands | millions |
+| 832 × 624 | 256 | thousands | millions | millions |
+| 1024 × 768 | 16 | 256 | thousands | millions |
+| 1152 × 870 | 16 | 256 | thousands | millions |
+
+A size that doesn't fit in black and white is an error for a fixed monitor, and isn't offered by a Multiple Scan.
+
+**If the disk or the PRAM remembers more colors than there are now,** the Mac starts with the most that it has: the reset
+lowers the mode in the PRAM, and the System doesn't find the mode of the disk in the list. Tried with 6.0.8, 7.1 and 7.5.3.
 
 #### The `--screen` option and boot flow
 
@@ -333,8 +349,8 @@ one.  Other widths are refused.
 The boot depth is capped at 8 bpp (depth 3) even if a higher depth is
 specified, because direct-colour modes require 32-Bit QuickDraw to be
 fully initialised.  A size that is not in the resolution table is added to it,
-so a monitor that never existed works too.  Only one that needs more than
-6 MB in black and white falls back to 640×480.
+so a monitor that never existed works too.  One that doesn't fit in the video
+memory in black and white is an error.
 
 The Mac II boots into the `--screen` resolution and remains there
 until a resolution change is triggered.  Three mechanisms can change
@@ -371,17 +387,15 @@ Slot 9 (24-bit):      Max 4 MB mapped
 **32-bit mode** (System 7 with 32-bit addressing enabled):
 
 ```
-NuBus super-slot 9:   Max 6 MB mapped (ROM at 0xF9F00000)
+NuBus super-slot 9:   Max 4 MB mapped (ROM at 0xF9F00000)
   0xF9900000  VRAM bank 1         (always)
   0xF9A00000  VRAM bank 2         (if vidMemSize ≥ 2 MB)
   0xF9B00000  VRAM bank 3         (if vidMemSize ≥ 3 MB)
   0xF9C00000  VRAM bank 4         (if vidMemSize ≥ 4 MB)
-  0xF9D00000  VRAM bank 5         (if vidMemSize ≥ 5 MB)
-  0xF9E00000  VRAM bank 6         (if vidMemSize ≥ 6 MB)
   0xF9F00000  Slot declaration ROM (cannot be used for VRAM)
 ```
 
-The same banks are also at `0xF9000000`–`0xF95FFFFF`. That is where a real card has its memory: in 24-bit mode, the Mac
+The same banks are also at `0xF9000000`–`0xF93FFFFF`. That is where a real card has its memory: in 24-bit mode, the Mac
 turns `$9x xxxx` into `$F90x xxxx` (*Designing Cards and Drivers for the Macintosh Family*, 3rd edition, table 7-2,
 page 134), and the offset in the card's ROM, `MinorBaseOS`, counts from `$F900 0000` (page 170).
 
@@ -392,19 +406,7 @@ page 134), and the offset in the card's ROM, `MinorBaseOS`, counts from `$F900 0
 
 Without the second address, the Mac ran with MODE32, but the screen stayed gray.
 
-**VRAM cap:**  The video card caps VRAM at **6 MB**, matching the
-32-bit address space limit.  This is safe because depths ≥ 16 bpp
-(which are the only modes that could need >4 MB) require 32-Bit
-QuickDraw, which itself requires 32-bit addressing mode — so the
-6 MB space is always available when it matters.  In 24-bit mode
-only indexed depths (≤ 8 bpp) are usable, and even 2560×1440 at
-8 bpp is only 3.7 MB, well within the 4 MB 24-bit limit.
-
-Host-derived resolutions whose 1 bpp framebuffer exceeds 6 MB are
-excluded from the resolution table.  Resolutions that fit at lower
-depths but not at 32 bpp are included with a reduced maximum depth
-— for example, 2560×1440 at 8 bpp needs 3.7 MB and is available,
-but 32 bpp would need 14.7 MB and is not offered.
+**4 MB is the most:** in 24-bit mode, the Mac can't reach more of a card.
 
 ### 7.4 VBL interrupt flow
 
@@ -481,7 +483,7 @@ So the depth of the machine only counts until the System finds its own setting o
 
 **The ROM of a Mac II can't draw in thousands or millions:** 32-Bit QuickDraw comes with the System.
 Monitors saves that mode in the PRAM all the same, and the next start stopped at a gray screen. On a
-reset, `RTCDevice::reset()` brings the mode back to 256 colours. In 7.1 and 7.5.3, the disk then restores
+reset, `RTCDevice::reset()` brings the mode back to 256 colours, or fewer if the memory is too small for them. In 7.1 and 7.5.3, the disk then restores
 the others.
 
 **The card hides the direct modes until the System can use them,** as a real one does in its declaration ROM (*Designing Cards and Drivers for the Macintosh

@@ -10,6 +10,7 @@
 #include "launcher/machine_text.h"
 #include "launcher/tips.h"
 #include "platform/desk_icons.h"
+#include "platform/desk_window.h"
 #include "platform/host_shell.h"
 #include "platform/ui_script.h"
 
@@ -181,15 +182,23 @@ void MachinePanel::drawMac(Ui &ui, MachineTextures &textures, float scale)
 	thing(ui, "Monitor", picture.screen, 8, "monitor");
 }
 
+static void InfoCircle(Ui &ui, float x, float y, ImU32 color, ImU32 letter)
+{
+	static constexpr float kRadius = 8;
+	ui.draw()->AddCircleFilled({x, y}, kRadius, color);
+	ui.text(x - kRadius, y - ui.lineHeight(Font::SmallBold) / 2, "i", Font::SmallBold, letter, 2 * kRadius, Align::Center);
+}
+
 void MachinePanel::drawTexts(Ui &ui)
 {
 	const MacFileEntry &entry = edit_.entry();
 	const std::string mac = std::string(ModelTitle(entry.model)) + ", " + MemoryText(MemoryKB(entry));
-	const std::string screen = ScreenText(entry);
-	static constexpr float kGap = 26, kTextY = kMacFloor + 16;
+	const std::string screen = ScreenText(entry, HostScreenSize());
+	static constexpr float kGap = 26, kTextY = kMacFloor + 16, kInfo = 24;
 	const float macWidth = ui.widthOf(mac, Font::LabelBold), screenWidth = ui.widthOf(screen, Font::Label);
 	const float height = ui.lineHeight(Font::Label);
-	float x = kLeft + (kMacWidth - macWidth - kGap - screenWidth) / 2;
+	const float infoWidth = entry.multipleScan ? kInfo : 0;
+	float x = kLeft + (kMacWidth - macWidth - kGap - screenWidth - infoWidth) / 2;
 	const auto link = [&](const std::string &text, Font font, float width, const char *name, const char *popup)
 	{
 		const Mouse mouse = ui.area(name, Rect{x, kTextY, width, height}.grown(4));
@@ -199,6 +208,11 @@ void MachinePanel::drawTexts(Ui &ui)
 	};
 	link(mac, Font::LabelBold, macWidth, "Mac", "mac");
 	link(screen, Font::Label, screenWidth, "Monitor", "monitor");
+	if (!entry.multipleScan) return;
+	const float middleX = x - kGap + kInfo - 6, middleY = kTextY + height / 2;
+	const Mouse mouse = ui.area("Largest sizes", Rect{middleX, middleY, 0, 0}.grown(11));
+	InfoCircle(ui, middleX, middleY, mouse.isOver ? kRing : kInk, kDesk);
+	if (mouse.isClicked) open(ui, "sizes");
 }
 
 /* ── Drives ───────────────────────────────────────────── */
@@ -353,15 +367,14 @@ void MachinePanel::drawCable(Ui &ui)
 /* Only if there is something to say about this machine */
 void MachinePanel::drawTips(Ui &ui)
 {
-	static constexpr float kY = 86, kTipHeight = 26, kRadius = 8;
+	static constexpr float kY = 86, kTipHeight = 26;
 	const size_t count = TipsFor(edit_.entry()).size();
 	if (count == 0) return;
 	const std::string text = count == 1 ? "Need to know…" : "Need to know (" + std::to_string(count) + ")…";
 	const Rect rect{kScsiX, kY, ui.widthOf(text, Font::BodyBold) + 40, kTipHeight};
 	Box(ui.draw(), rect, kNote, kInk, kTipHeight / 2);
 	const float middle = rect.y + rect.h / 2;
-	ui.draw()->AddCircleFilled({rect.x + 15, middle}, kRadius, kInk);
-	ui.text(rect.x + 15 - kRadius, middle - ui.lineHeight(Font::SmallBold) / 2, "i", Font::SmallBold, kNote, 2 * kRadius, Align::Center);
+	InfoCircle(ui, rect.x + 15, middle, kInk, kNote);
 	ui.text(rect.x + 28, middle - ui.lineHeight(Font::BodyBold) / 2, text, Font::BodyBold, kInk);
 	if (thing(ui, "Need to know…", rect, kTipHeight / 2, "tips").isClicked) openTip_ = 0;
 }

@@ -3,8 +3,9 @@ roms: MacLC
 roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacII MacIIFDHD
 when: faster-than-real
 
-Set the speed to 1×, keep the 12-inch monitor, and choose Thousands in the Monitors control panel. Then
-wait about 30 seconds for the Finder, and a little for everything else.
+Set the speed to 1×, keep the 12-inch monitor, and give it the upgrade that every owner dreamed of:
+512 KB of video memory. Then choose Thousands in the Monitors control panel, admire your photos, and
+wait about 30 seconds for the Finder. Everything else takes a little longer.
 
 It was slow for a reason. Its 68020 reads 32 bits at a time, but Apple gave its memory only 16, so
 the processor often waits for the second half.

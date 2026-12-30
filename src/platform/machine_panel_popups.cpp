@@ -2,10 +2,12 @@
 	machine_panel_popups.cpp — the settings of each thing on the desk
 */
 
+#include "core/memory_size.h"
 #include "core/speed.h"
 #include "launcher/battery.h"
 #include "launcher/machine_text.h"
 #include "launcher/tips.h"
+#include "platform/desk_window.h"
 #include "platform/host_shell.h"
 #include "platform/machine_panel.h"
 #include "platform/ui_script.h"
@@ -93,6 +95,7 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 	static constexpr float kBottom = 586;
 	const float deviceY = at_ >= 0 && at_ <= 6 ? scsiRect(at_).y - 10 : 122;
 	popup("monitor", 440, 92, 330, [&](float x, float y, float w) { return monitorPopup(ui, x, y, w); });
+	popup("sizes", 440, 330, 330, [&](float x, float y, float w) { return sizesPopup(ui, x, y, w); });
 	popup("size", 440, 92, 330, [&](float x, float y, float w) { return sizePopup(ui, x, y, w); });
 	popup("mac", 440, 92, 330, [&](float x, float y, float w) { return macPopup(ui, x, y, w); });
 	above("floppy", disk.x, disk.y - 10, 320,
@@ -141,11 +144,6 @@ float MachinePanel::tipsPopup(Ui &ui, float x, float y, float width)
 
 /* ── The monitor and the Mac ──────────────────────────── */
 
-static std::string SizeText(int width, int height)
-{
-	return std::to_string(width) + " × " + std::to_string(height);
-}
-
 float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 {
 	const float top = y;
@@ -178,9 +176,43 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	if (edit_.entry().multipleScan)
 		y += ui.paragraph(x, y, width, "With System 7.5, you choose the size in the Mac, in its Monitors control panel. An earlier "
 									   "System stays at " + SizeText(screen.width, screen.height) + ".", Font::Label, kQuiet) + 6;
-	const std::string colors = model == MacModel::LC ? "256, and thousands on a 12-inch monitor with System 7."
-													 : "256 with System 6, and millions with System 7.";
-	y += ui.paragraph(x, y, width, "You choose the colors in the Mac, in Monitors: up to " + colors, Font::Label, kQuiet);
+	y += videoMemoryChoices(ui, x, y, width) + 8;
+	const std::string limit = HasDirectColors(edit_.entry()) ? " System 6 stops at 256, unless it has 32-Bit QuickDraw." : "";
+	y += ui.paragraph(x, y, width, "You choose the colors in the Mac, in Monitors." + limit, Font::Label, kQuiet);
+	return y - top;
+}
+
+/* Each one with what it gives on this monitor */
+float MachinePanel::videoMemoryChoices(Ui &ui, float x, float y, float width)
+{
+	const MacFileEntry &entry = edit_.entry();
+	const ScreenSize screen = ScreenOf(entry);
+	const std::string label = entry.multipleScan ? "Video memory, and the largest size with 256 colors or more"
+												 : "Video memory, and the most colors at " + SizeText(screen.width, screen.height);
+	const float height = Label(ui, x, y, label.c_str());
+	const std::span<const uint32_t> sizes = VideoMemorySizes(entry.model);
+	const auto draw = [&](size_t i, const Rect &rect)
+	{
+		const ScreenSize best = BestScreen(entry, sizes[i], HostScreenSize());
+		const std::string note = entry.multipleScan ? ScreenText(best) : ShortColorsText(best.depth);
+		if (ui.choice(MemoryText(sizes[i]), note, rect, sizes[i] == VideoMemoryKB(entry))) edit_.setVideoMemory(sizes[i]);
+	};
+	return height + Grid(x, y + height, width, sizes.size(), entry.multipleScan ? 1 : 2, draw);
+}
+
+/* What a Multiple Scan monitor can do: a larger size has fewer colors */
+float MachinePanel::sizesPopup(Ui &ui, float x, float y, float width) const
+{
+	const float top = y, line = ui.lineHeight(Font::Label) + 6;
+	y += Title(ui, x, y, width, "Its largest sizes, with " + MemoryText(VideoMemoryKB(edit_.entry())) + " of video memory");
+	for (const ScreenSize &screen : LargestScreens(edit_.entry(), HostScreenSize()))
+	{
+		ui.text(x, y, SizeText(screen.width, screen.height), Font::LabelBold, kInk);
+		ui.text(x, y, ColorsText(screen.depth), Font::Label, kInk, width, Align::Right);
+		y += line;
+	}
+	y += 4;
+	y += ui.paragraph(x, y, width, "Fewer colors don't give a larger size.", Font::Label, kQuiet);
 	return y - top;
 }
 
