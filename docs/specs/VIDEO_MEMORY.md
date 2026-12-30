@@ -11,7 +11,7 @@ The design of the video memory choice. How it works today is in [VIDEO.md](../fe
 
 | Mac | Video memory | Default |
 |---|---|---|
-| II, II FDHD | 512 KB, 1, 2 or 4 MB, on a card | 4 MB |
+| II, II FDHD, IIx, IIcx | 512 KB, 1, 2 or 4 MB, on a card | 4 MB |
 | LC | 256 or 512 KB, on the board | 256 KB, as it was sold |
 | The others | None: the screen is built in | |
 
