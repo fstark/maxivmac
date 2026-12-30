@@ -29,6 +29,10 @@ void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH);
 /* The most colors that the ROM of the Mac can draw in, at the current size: up to 3, for 256 */
 int Vid_DeepestIndexedDepth();
 
+/* The Mac is about to start, with the size that its PRAM asks for, if there is one.  Call it before
+   Vid_DeepestIndexedDepth. */
+void Vid_PrepareToStart(uint8_t savedId);
+
 /* Check/clear the resolution-changed flag (set by SwitchMode). */
 bool Vid_ResolutionChanged();
 void Vid_ClearResolutionChanged();
