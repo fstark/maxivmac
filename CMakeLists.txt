@@ -635,6 +635,7 @@ add_executable(cpu_tests
     test/test_main.cpp
     test/test_cpu.cpp
     test/test_cpu_68030.cpp
+    test/test_faults_68030.cpp
     test/test_mmu_68030.cpp
     test/test_packed_decimal.cpp
     src/cpu/disasm.cpp

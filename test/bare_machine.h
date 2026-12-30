@@ -11,11 +11,14 @@
 
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <string>
 
 /* What a device sees: one letter per access */
 extern std::string g_deviceLog;
+/* What it answers: 0, or a different value each time */
+extern bool g_isDeviceCounting;
 
 constexpr uint32_t kCode = 0x1000;
 constexpr uint32_t kData = 0x4000;
@@ -78,6 +81,7 @@ public:
 		word_(addr + 2, static_cast<uint16_t>(l));
 	}
 	void byte_(uint32_t addr, uint8_t b) { ram_[addr] = b; }
+	uint8_t byteAt(uint32_t addr) const { return ram_[addr]; }
 	uint16_t wordAt(uint32_t addr) const
 	{
 		return static_cast<uint16_t>((ram_[addr] << 8) | ram_[addr + 1]);
@@ -102,8 +106,7 @@ public:
 		}
 		return *this;
 	}
-	template <typename... Words>
-	BareMachine &op(uint16_t first, Words... rest)
+	template <typename... Words> BareMachine &op(uint16_t first, Words... rest)
 	{
 		return op({first, static_cast<uint16_t>(rest)...});
 	}
@@ -158,6 +161,18 @@ public:
 		return resume(end);
 	}
 
+	/* Run for a while: how the program ends doesn't matter */
+	Result runFor(int numInstructions)
+	{
+		ipl_ = 0;
+		m68k_reset();
+		endPC = 0xFFFFFFFF;
+		Result r = resume(endPC, numInstructions);
+		endPC = 0;
+		if (r.exception < 0) r.exception = 0;
+		return r;
+	}
+
 	/* How long an instruction takes on average, in clocks: how often does it run in 8000? */
 	double clocks(uint32_t d0, std::initializer_list<uint16_t> code)
 	{
@@ -191,16 +206,46 @@ public:
 		return resume(pc_ - 2);
 	}
 
-private:
-	Result resume(uint32_t end)
+	/* Called at each bus error, with the address of its frame.  The program goes on with a
+	   PFLUSHA and an RTE. */
+	std::function<void(uint32_t frame)> onBusError;
+	int numBusErrors = 0;
+	/* The program ends here instead of at its last instruction */
+	uint32_t endPC = 0;
+
+	uint8_t *ram() { return ram_; }
+	void setInterrupt(uint8_t level)
 	{
+		ipl_ = level;
+		m68k_IPLchangeNtfy();
+	}
+
+private:
+	static constexpr uint32_t kReturn = 0x0F00;
+
+	Result resume(uint32_t end, int maxSteps = 1000)
+	{
+		if (endPC != 0) end = endPC;
+		numBusErrors = 0;
+		word_(kReturn, 0xF000);
+		word_(kReturn + 2, 0x2400);
+		word_(kReturn + 4, 0x4E73);
+
 		Result r{};
 		r.exception = -1; /* never finished */
-		for (int i = 0; i < 1000 && r.exception < 0; i++)
+		for (int i = 0; i < maxSteps && r.exception < 0; i++)
 		{
 			m68k_go_nCycles(16 * kCycleScale);
 			const uint32_t pc = m68k_getPC_public();
-			if (pc == end)
+			if (onBusError && pc == kHandlers + 4 && numBusErrors < 100)
+			{
+				numBusErrors++;
+				uint32_t d[8], a[8];
+				m68k_getRegs(d, a);
+				onBusError(a[7]);
+				m68k_setPC_public(kReturn);
+			}
+			else if (pc == end)
 				r.exception = 0;
 			else if (pc >= kHandlers && pc < kHandlers + 512)
 				r.exception = static_cast<int>((pc - kHandlers) / 2);
