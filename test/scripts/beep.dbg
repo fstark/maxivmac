@@ -6,7 +6,8 @@ guest drag 20 10 50 124
 wait text "Volume"
 wait for 10s
 info time
-guest drag 460 180 460 200
+# The window opens where our disk remembers it
+guest drag 396 165 396 185
 wait for 4s
 info time
 exit 0
