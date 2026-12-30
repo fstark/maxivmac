@@ -74,6 +74,12 @@ static void Set(Json &object, const char *key, const Json &value)
 		object[key] = value;
 }
 
+/* The other Macs have their own screen */
+static bool HasVideo(const MacFileEntry &entry)
+{
+	return !VideoMemorySizes(entry.model).empty();
+}
+
 static void SetKeepChanges(Json &device, bool keepChanges)
 {
 	/* true is the default, but stays if someone wrote it */
@@ -154,7 +160,8 @@ static Json NetworkOf(const MacFileEntry &entry, const Json &current)
 	return network;
 }
 
-static Json ScreenOf(const MacFileEntry &entry, const Json &current)
+/* A monitor, or a screen that is built in */
+static Json SizeOf(const MacFileEntry &entry, const Json &current)
 {
 	const bool hasSize = entry.screenW && entry.screenH;
 	if (!hasSize && !entry.multipleScan) return {};
@@ -166,9 +173,43 @@ static Json ScreenOf(const MacFileEntry &entry, const Json &current)
 		screen["width"] = entry.screenW;
 		screen["height"] = entry.screenH;
 	}
-	if (entry.screenDepth) screen["colors"] = ColorsOfDepth(*entry.screenDepth);
 	if (entry.multipleScan) screen["multipleScan"] = true;
 	return screen;
+}
+
+/* "gray" is also written where a size alone would mean gray */
+static Json MonitorOf(const MacFileEntry &entry, const Json &current)
+{
+	Json monitor = SizeOf(entry, current);
+	if (monitor.is_null()) return monitor;
+	const bool isPortrait = entry.screenW == 640 && entry.screenH == 870 && !entry.multipleScan;
+	Set(monitor, "gray", entry.isMonitorGray || isPortrait ? Json(entry.isMonitorGray) : Json());
+	return monitor;
+}
+
+static Json ColorsJson(const MacFileEntry &entry)
+{
+	return entry.screenDepth ? Json(ColorsOfDepth(*entry.screenDepth)) : Json();
+}
+
+static Json ScreenOf(const MacFileEntry &entry, const Json &current)
+{
+	if (HasVideo(entry)) return {};
+	Json screen = SizeOf(entry, current);
+	if (!screen.is_null()) Set(screen, "colors", ColorsJson(entry));
+	return screen;
+}
+
+/* "screen" is where older files have the monitor */
+static Json VideoOf(const MacFileEntry &entry, const Json &current, const Json &screen)
+{
+	if (!HasVideo(entry)) return {};
+	Json video = current.is_array() && !current.empty() ? current[0] : Json::object();
+	const Json monitor = video.contains("monitor") ? video["monitor"] : screen;
+	Set(video, "memory", entry.videoMemoryKB ? Json(MemorySizeText(entry.videoMemoryKB)) : Json());
+	Set(video, "colors", ColorsJson(entry));
+	Set(video, "monitor", MonitorOf(entry, monitor));
+	return video.empty() ? Json() : Json::array({video});
 }
 
 static void SetAll(Json &file, const MacFileEntry &entry)
@@ -177,8 +218,11 @@ static void SetAll(Json &file, const MacFileEntry &entry)
 	Set(file, "description", entry.description);
 	file["model"] = std::string(ModelDefFor(entry.model)->slug);
 	Set(file, "memory", entry.memoryKB ? Json(MemorySizeText(entry.memoryKB)) : Json());
-	Set(file, "screen", ScreenOf(entry, part("screen")));
+	const Json screen = part("screen");
+	Set(file, "screen", ScreenOf(entry, screen));
+	Set(file, "video", VideoOf(entry, part("video"), screen));
 	Set(file, "drives", DrivesOf(entry, part("drives")));
+	Set(file, "driveCount", entry.driveCount ? Json(entry.driveCount) : Json());
 	Set(file, "scsi", ScsiOf(entry, part("scsi")));
 	Set(file, "network", NetworkOf(entry, part("network")));
 	Set(file, "sharedFolders", Json(entry.sharedDirs));
@@ -202,11 +246,15 @@ static std::string TextWith(const std::string &current, const MacFileEntry *befo
 	SetAll(is, entry);
 	SetAll(all, entry);
 	Json edited = file;
-	for (const char *key : {"description", "model", "memory", "screen", "drives", "scsi", "network",
-							"sharedFolders", "modemPort", "case", "speed", "overlayKey"})
+	const auto valueIn = [](const Json &json, const char *key) { return json.contains(key) ? json[key] : Json(); };
+	const auto isChanged = [&](const char *key) { return valueIn(was, key) != valueIn(is, key); };
+	/* The monitor is in one or the other */
+	const bool isMonitorChanged = isChanged("screen") || isChanged("video");
+	for (const char *key : {"description", "model", "memory", "screen", "video", "drives", "driveCount", "scsi",
+							"network", "sharedFolders", "modemPort", "case", "speed", "overlayKey"})
 	{
-		const auto valueIn = [key](const Json &json) { return json.contains(key) ? json[key] : Json(); };
-		if (valueIn(was) != valueIn(is)) Set(edited, key, valueIn(all));
+		const bool isMonitor = key == std::string_view("screen") || key == std::string_view("video");
+		if (isMonitor ? isMonitorChanged : isChanged(key)) Set(edited, key, valueIn(all, key));
 	}
 	return Format(edited) + "\n";
 }

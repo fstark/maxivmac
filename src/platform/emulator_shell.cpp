@@ -227,8 +227,7 @@ bool EmulatorShell::initMachine()
 
 	/* Query host desktop size (SDL is initialized by initPlatform)
 	   and inform the video subsystem so it can add host-derived
-	   resolutions.  Then bump VRAM if the host desktop at 32 bpp
-	   exceeds the current allocation. */
+	   resolutions. */
 	if (g_rig->config().emVidCard)
 	{
 		PlatformDisplayBounds db;
@@ -236,21 +235,6 @@ bool EmulatorShell::initMachine()
 		{
 			Vid_SetHostDesktop((uint16_t)db.w, (uint16_t)db.h);
 		}
-		uint32_t maxW, maxH;
-		Vid_MaxResolutionSize(&maxW, &maxH);
-		uint32_t fbSize = maxW * maxH * 4;
-		/* Round up to next power of two */
-		fbSize--;
-		fbSize |= fbSize >> 1;
-		fbSize |= fbSize >> 2;
-		fbSize |= fbSize >> 4;
-		fbSize |= fbSize >> 8;
-		fbSize |= fbSize >> 16;
-		fbSize++;
-		/* Cap to NuBus slot 9 address-space limit */
-		uint32_t vramCap = Vid_MaxVRAM();
-		if (fbSize > vramCap) fbSize = vramCap;
-		if (fbSize > g_rig->config().vidMemSize) g_rig->configMut().vidMemSize = fbSize;
 	}
 
 	if (!allocMyMemory()) return false;
@@ -680,15 +664,8 @@ void EmulatorShell::drawChangesAndClear()
 {
 	if (display_.screenChanged)
 	{
-		int depth = (display_.useColorMode && g_screenDepth > 0) ? g_screenDepth : 0;
-
-		if (depth < 4) BuildPalette();
-
-		const uint32_t *pal = (depth < 4) ? display_.clut32 : nullptr;
-
-		ConvertScreen(g_screenCompareBuff, reinterpret_cast<uint32_t *>(argbBuffer_), pal, depth,
-					  g_screenWidth, g_screenHeight);
-
+		BuildPalette();
+		convertFramebuffer();
 		display_.screenChanged = false;
 		framebufferDirty_ = true;
 	}
@@ -699,8 +676,9 @@ void EmulatorShell::convertFramebuffer()
 	int depth = (display_.useColorMode && g_screenDepth > 0) ? g_screenDepth : 0;
 	const uint32_t *pal = (depth < 4) ? display_.clut32 : nullptr;
 
-	ConvertScreen(g_screenCompareBuff, reinterpret_cast<uint32_t *>(argbBuffer_), pal, depth,
-				  g_screenWidth, g_screenHeight);
+	uint32_t *pixels = reinterpret_cast<uint32_t *>(argbBuffer_);
+	ConvertScreen(g_screenCompareBuff, pixels, pal, depth, g_screenWidth, g_screenHeight);
+	if (g_rig->config().isMonitorGray) TurnGray(pixels, size_t{g_screenWidth} * g_screenHeight);
 }
 
 /* --- Mouse --- */

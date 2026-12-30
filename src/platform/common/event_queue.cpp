@@ -147,12 +147,12 @@ bool EventQ_Empty()
 	return s_queue.empty();
 }
 
-ScaledCycleCount EventQ_LatestKeyTime()
+ScaledCycleCount EventQ_LatestTime(EvtQElKind kind)
 {
 	ScaledCycleCount latest = g_ict.nextCount;
 	for (const auto &e : s_queue)
 	{
-		if (e.kind == EvtQElKind::Key && e.fireCycle > latest) latest = e.fireCycle;
+		if (e.kind == kind && e.fireCycle > latest) latest = e.fireCycle;
 	}
 	return latest;
 }

@@ -6,6 +6,7 @@
 */
 
 #include "platform/screen_convert.h"
+#include "core/gray.h"
 #include "platform/display_state.h"
 #include "platform/platform.h"
 
@@ -116,5 +117,15 @@ void ConvertScreen(const uint8_t *src, uint32_t *dst, const uint32_t *palette, i
 			break;
 		default:
 			break;
+	}
+}
+
+void TurnGray(uint32_t *pixels, size_t count)
+{
+	for (size_t i = 0; i < count; ++i)
+	{
+		const uint32_t rgb = pixels[i];
+		const uint32_t gray = GrayOf(static_cast<uint8_t>(rgb >> 16), static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb));
+		pixels[i] = 0xFF000000u | (gray << 16) | (gray << 8) | gray;
 	}
 }

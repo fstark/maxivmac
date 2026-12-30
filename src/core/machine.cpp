@@ -1186,7 +1186,7 @@ static void SetUp_address32()
 	   when it is 32-bit clean (MODE32).  The declaration ROM is at 0xF9F00000. */
 	{
 		constexpr uint32_t kBank = 0x00100000;
-		uint32_t banks = std::clamp<uint32_t>((cfg.vidMemSize + kBank - 1) / kBank, 1, 6);
+		uint32_t banks = std::clamp<uint32_t>((cfg.vidMemSize + kBank - 1) / kBank, 1, 4);
 		for (uint32_t base : {0xF9900000u, 0xF9000000u})
 			for (uint32_t b = 0; b < banks; b++)
 			{
@@ -1466,8 +1466,9 @@ static void SetUp_address_LC()
 
 	constexpr uint32_t kVideoAt = 0x00F40000;
 	constexpr uint32_t kVideoBank = 0x00040000;
-	for (uint32_t at = 0; at < cfg.vidMemSize; at += kVideoBank)
-		add(kVideoAt + at, kVideoBank, g_vidMem + at, kVideoBank, false);
+	/* 256 KB are there twice: the ROM writes at the end of both halves to see which size it has */
+	for (uint32_t at = 0; at < 2 * kVideoBank; at += kVideoBank)
+		add(kVideoAt + at, kVideoBank, g_vidMem + at % cfg.vidMemSize, kVideoBank, false);
 
 	const auto addDevice = [&](uint32_t at, uint8_t mmdv, Device *device)
 	{

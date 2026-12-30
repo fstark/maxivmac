@@ -70,31 +70,19 @@ constexpr bool operator>=(MacModel a, MacModel b)
 	return static_cast<MacModel_ut>(a) >= static_cast<MacModel_ut>(b);
 }
 
-/*
-	The memory of the Mac II's video card.  In 32-bit mode its banks of 1 MB span 0xF9900000 to
-	0xF9E00000, and its ROM is right after.  In 24-bit mode only the first 4 MB are mapped.
-*/
-inline constexpr uint32_t kMaxCardMemory = 6u * 1024 * 1024;
-inline constexpr uint32_t kCardMemoryIn24Bits = 4u * 1024 * 1024;
+// The most video memory of a Mac II's card.  In 24-bit mode, the Mac can't reach more.
+inline constexpr uint32_t kMaxCardMemory = 4u * 1024 * 1024;
 
 constexpr uint64_t ScreenBytes(uint32_t width, uint32_t height, int depth)
 {
 	return (static_cast<uint64_t>(width) * height << depth) / 8;
 }
 
-/*
-	The most colors that a screen can have with this memory: 0 = 1 bpp, 3 = 8 bpp, 5 = 32 bpp.
-	The Mac may be in 24-bit mode up to 8 bpp.  More requires 32-Bit QuickDraw (= 32-bit addressing).
-*/
+// The most colors that a screen can have with this memory: 0 = 1 bpp, 3 = 8 bpp, 5 = 32 bpp
 constexpr int DeepestDepth(uint32_t width, uint32_t height, uint32_t memory)
 {
-	const auto fits = [&](int depth)
-	{
-		const uint32_t usable = depth <= 3 && memory > kCardMemoryIn24Bits ? kCardMemoryIn24Bits : memory;
-		return ScreenBytes(width, height, depth) <= usable;
-	};
 	int depth = 5;
-	while (depth > 0 && !fits(depth)) depth--;
+	while (depth > 0 && ScreenBytes(width, height, depth) > memory) depth--;
 	return depth;
 }
 
@@ -143,12 +131,21 @@ struct MachineConfig
 	uint16_t screenHeight = 480;
 	uint8_t screenDepth = 3;  // log2 bpp: 0=1bpp, 3=8bpp
 	bool multipleScan = true; // the video card offers every size, not only this one
+	bool isMonitorGray = false;
 
 	// VIA port configuration (populated by model factory)
 	VIAConfig via1Config;
 	VIAConfig via2Config;
 
 	// Helper predicates
+
+	// The video card knows its monitor by its pins.  Those of Apple's gray 12-inch are the same as those
+	// of the 13-inch, so it looks like a color monitor.
+	bool isMonitorKnownGray() const
+	{
+		return isMonitorGray && !(screenWidth == 640 && screenHeight == 480);
+	}
+
 	bool isIIFamily() const { return model == MacModel::II || model == MacModel::IIFDHD; }
 	// The address space of the Mac II, with its I/O chips at the same places
 	bool hasIILayout() const { return isIIFamily() || model == MacModel::LC; }

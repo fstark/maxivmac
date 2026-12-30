@@ -19,33 +19,92 @@ TEST_CASE("machine text: memory")
 	CHECK(MemoryKB(entry) == 4096);
 }
 
-TEST_CASE("machine text: screen")
+static MacFileEntry WithScreen(MacModel model, uint16_t width, uint16_t height, uint32_t videoMemoryKB = 0)
 {
 	MacFileEntry entry;
-	entry.model = MacModel::Plus;
-	CHECK(ScreenText(entry) == "512 × 342, black and white");
-	entry.model = MacModel::II;
-	CHECK(ScreenText(entry) == "640 × 480, up to millions of colors");
-	entry.screenW = 832;
-	entry.screenH = 624;
-	CHECK(ScreenText(entry) == "832 × 624, up to millions of colors");
-	entry.screenW = 1600; // the card has 6 MB at most
-	entry.screenH = 1200;
-	CHECK(ScreenText(entry) == "1600 × 1200, up to thousands of colors");
-	entry.screenW = 2560;
-	entry.screenH = 1440;
-	CHECK(ScreenText(entry) == "2560 × 1440, up to 256 colors");
-	entry.screenW = 2880;
-	entry.screenH = 1800;
-	CHECK(ScreenText(entry) == "2880 × 1800, up to 16 colors");
+	entry.model = model;
+	entry.screenW = width;
+	entry.screenH = height;
+	entry.videoMemoryKB = videoMemoryKB;
+	return entry;
+}
+
+TEST_CASE("machine text: screen")
+{
+	const auto text = [](const MacFileEntry &entry) { return ScreenText(entry, {3008, 1692}); }; // one size, whatever the host's
+	CHECK(text(WithScreen(MacModel::Plus, 0, 0)) == "512 × 342, black and white");
+	CHECK(text(WithScreen(MacModel::PB100, 0, 0)) == "640 × 400, black and white");
+	CHECK(text(WithScreen(MacModel::II, 0, 0)) == "640 × 480, millions of colors");
+	CHECK(text(WithScreen(MacModel::II, 0, 0, 1024)) == "640 × 480, thousands of colors");
+	CHECK(text(WithScreen(MacModel::II, 0, 0, 512)) == "640 × 480, 256 colors");
+	CHECK(text(WithScreen(MacModel::II, 1152, 870)) == "1152 × 870, millions of colors");
+	CHECK(text(WithScreen(MacModel::II, 1152, 870, 512)) == "1152 × 870, 16 colors");
+	CHECK(text(WithScreen(MacModel::II, 1600, 1200)) == "1600 × 1200, thousands of colors");
+	CHECK(text(WithScreen(MacModel::II, 2880, 1800)) == "2880 × 1800, 16 colors");
+	CHECK(text(WithScreen(MacModel::LC, 0, 0)) == "512 × 384, 256 colors");
+	CHECK(text(WithScreen(MacModel::LC, 0, 0, 512)) == "512 × 384, thousands of colors");
+	CHECK(text(WithScreen(MacModel::LC, 640, 480)) == "640 × 480, 16 colors");
+	CHECK(text(WithScreen(MacModel::LC, 640, 480, 512)) == "640 × 480, 256 colors");
+	CHECK(VideoMemoryKB(WithScreen(MacModel::II, 0, 0)) == 4096);
+	CHECK(VideoMemoryKB(WithScreen(MacModel::LC, 0, 0)) == 256);
+	CHECK(VideoMemoryKB(WithScreen(MacModel::Plus, 0, 0)) == 0);
+	CHECK(VideoMemoryKB(WithScreen(MacModel::PB100, 0, 0)) == 0);
+}
+
+TEST_CASE("machine text: a gray monitor has 256 grays at most")
+{
+	const auto text = [](uint16_t width, uint16_t height, uint32_t videoMemoryKB)
+	{
+		MacFileEntry entry = WithScreen(MacModel::II, width, height, videoMemoryKB);
+		entry.isMonitorGray = true;
+		return ScreenText(entry, {3008, 1692});
+	};
+	CHECK(text(640, 870, 4096) == "640 × 870, 256 grays");
+	CHECK(text(640, 870, 1024) == "640 × 870, 256 grays");
+	CHECK(text(640, 870, 512) == "640 × 870, 16 grays");
+	CHECK(text(640, 480, 512) == "640 × 480, 256 grays");
+	CHECK(text(2048, 2000, 512) == "2048 × 2000, black and white");
+}
+
+static MacFileEntry MultipleScan(uint32_t videoMemoryKB, uint16_t width = 0, uint16_t height = 0)
+{
+	MacFileEntry entry = WithScreen(MacModel::II, width, height, videoMemoryKB);
 	entry.multipleScan = true;
-	CHECK(ScreenText(entry) == "Multiple Scan, up to millions of colors");
-	MacFileEntry lc;
-	lc.model = MacModel::LC;
-	CHECK(ScreenText(lc) == "512 × 384, up to thousands of colors");
-	lc.screenW = 640;
-	lc.screenH = 480;
-	CHECK(ScreenText(lc) == "640 × 480, up to 256 colors");
+	return entry;
+}
+
+TEST_CASE("machine text: Multiple Scan is the largest size with 256 colors")
+{
+	CHECK(ScreenText(MultipleScan(4096), {}) == "1152 × 870, millions of colors");
+	CHECK(ScreenText(MultipleScan(2048), {}) == "1152 × 870, thousands of colors");
+	CHECK(ScreenText(MultipleScan(1024), {}) == "1152 × 870, 256 colors");
+	CHECK(ScreenText(MultipleScan(512), {}) == "832 × 624, 256 colors");
+	CHECK(ScreenText(MultipleScan(4096, 1600, 1200), {}) == "1600 × 1200, thousands of colors"); // the size that it starts in
+	CHECK(ScreenText(MultipleScan(4096, 2880, 1800), {}) == "1152 × 870, millions of colors");
+	CHECK(ScreenText(MultipleScan(4096), {1728, 1117}) == "1728 × 1117, thousands of colors");
+	CHECK(ScreenText(MultipleScan(1024), {1728, 1117}) == "1152 × 870, 256 colors");
+	CHECK(ScreenText(MultipleScan(4096), {3008, 1692}) == "1504 × 846, thousands of colors"); // half of it
+}
+
+TEST_CASE("machine text: the largest size for each number of colors")
+{
+	using Screens = std::vector<ScreenSize>;
+	const MonitorSize host{1728, 1117};
+	CHECK(LargestScreens(MultipleScan(4096), host) == Screens{{1152, 870, 5}, {1728, 1117, 4}});
+	CHECK(LargestScreens(MultipleScan(2048), host) == Screens{{832, 624, 5}, {1152, 870, 4}, {1728, 1117, 3}});
+	CHECK(LargestScreens(MultipleScan(512), host) == Screens{{512, 384, 4}, {832, 624, 3}, {1152, 870, 2}, {1728, 1117, 1}});
+	CHECK(LargestScreens(MultipleScan(4096), {}) == Screens{{1152, 870, 5}});
+	CHECK(LargestScreens(WithScreen(MacModel::LC, 0, 0), host) == Screens{{512, 384, 3}});
+}
+
+TEST_CASE("the sizes of a Multiple Scan monitor")
+{
+	const auto count = [](MonitorSize host, uint32_t kilobytes) { return MultipleScanSizes(host, kilobytes * 1024).size(); };
+	CHECK(count({}, 4096) == 6);
+	CHECK(count({1728, 1117}, 4096) == 8);
+	CHECK(count({1150, 868}, 4096) == 7); // nearly one of Apple's, so only its half
+	CHECK(count({800, 600}, 4096) == 7);   // half of it is too small
+	CHECK(count({3008, 1692}, 512) == 7);  // too large, even in black and white
 }
 
 TEST_CASE("machine text: capacity")

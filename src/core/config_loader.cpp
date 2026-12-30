@@ -5,6 +5,7 @@
 */
 
 #include "core/config_loader.h"
+#include "core/emulation_config.h"
 #include "core/model_defs.h"
 #include "core/diag.h"
 #include "core/memory_size.h"
@@ -190,6 +191,24 @@ static uint32_t ReadMemoryOption(const char *text)
 	exit(kExitBadOption);
 }
 
+static uint32_t ReadVideoMemoryOption(const char *text)
+{
+	if (const std::optional<uint32_t> kilobytes = ParseMemorySize(text)) return *kilobytes;
+	fprintf(stderr, "Error: --video-memory takes a size, such as 512K or 1M, not '%s'\n", text);
+	exit(kExitBadOption);
+}
+
+static uint32_t ReadDrivesOption(const char *text)
+{
+	char *end = nullptr;
+	const unsigned long count = strtoul(text, &end, 10);
+	const bool isNumber = *text >= '0' && *text <= '9' && *end == '\0';
+	if (isNumber && count >= 1 && count <= kMostDrives) return static_cast<uint32_t>(count);
+	fprintf(stderr, "Error: --drives takes a number of disk drives from 1 to %u, not '%s'\n",
+			kMostDrives, text);
+	exit(kExitBadOption);
+}
+
 // Parse screen spec "WxHxD" (e.g. "640x480x8")
 static bool parseScreenSpec(const char *s, uint16_t &w, uint16_t &h, uint8_t &d)
 {
@@ -257,7 +276,10 @@ void PrintUsage(const char *progname)
 			"                   its folder in your account)\n"
 			"  --pram=FILE      Keep the PRAM in this file.  A machine of yours has its own\n"
 			"  --ram=SIZE       RAM size, such as 1M, 2.5M or 4M (default: model-specific)\n"
+			"  --drives=N       Disk drives, from 1 to 32 (default: 6)\n"
 			"  --screen=WxHxD   Screen size: 512x342x1, 640x480x8, etc.\n"
+			"  --video-memory=SIZE  How many colors fit: 512K, 1M, 2M or 4M (default) for a\n"
+			"                   MacII or MacIIFDHD, 256K (default) or 512K for a MacLC\n"
 			"  --speed=Nx       CPU speed, compared with a real Mac: 1x to 32x, or max\n"
 			"                   (default: 16x)\n"
 			"  --scale=N        Window scale factor (default: 2)\n"
@@ -431,6 +453,16 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--ram=", 6) == 0)
 		{
 			lc.memoryKB = ReadMemoryOption(arg + 6);
+			continue;
+		}
+		if (strncmp(arg, "--video-memory=", 15) == 0)
+		{
+			lc.videoMemoryKB = ReadVideoMemoryOption(arg + 15);
+			continue;
+		}
+		if (strncmp(arg, "--drives=", 9) == 0)
+		{
+			lc.driveCount = ReadDrivesOption(arg + 9);
 			continue;
 		}
 		if (strncmp(arg, "--screen=", 9) == 0)
@@ -743,12 +775,18 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 
 /*
 	A 68000 reads and writes words at even addresses only, so each line of the screen
-	must start at one: 16 pixels are a word.  The PB100 keeps the screen that it was built
-	with, and the Mac II has its own list of sizes.  The LC knows two monitors.
-	A width of 0 is the screen that the Mac comes with.
+	must start at one: 16 pixels are a word.  The PB100 keeps the screen that it was
+	built with.  A Mac II can have any size that fits in its video memory.  The LC knows
+	two monitors.
+	A width of 0 is the screen that the Mac comes with, and a memory of 0 the standard one.
 */
-std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height)
+std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height, uint32_t videoMemoryKB)
 {
+	if (std::string problem = VideoMemoryProblem(model, videoMemoryKB); !problem.empty()) return problem;
+	const uint32_t videoMemory = videoMemoryKB ? videoMemoryKB : StandardVideoMemory(model);
+	if (videoMemory && ScreenBytes(width, height, 0) > videoMemory * 1024)
+		return "a screen of " + std::to_string(width) + "x" + std::to_string(height) + " needs more than " +
+			   MemorySizeText(videoMemory) + " of video memory, even in black and white";
 	const bool isMonitorOfLC = (width == 512 && height == 384) || (width == 640 && height == 480);
 	if (model == MacModel::LC && width != 0 && !isMonitorOfLC)
 		return "a MacLC can't have a screen of " + std::to_string(width) + "x" + std::to_string(height) +
@@ -781,12 +819,14 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		config.screenDepth = launch.screenDepth;
 	}
 	config.multipleScan = launch.multipleScan;
+	config.isMonitorGray = launch.isMonitorGray;
 
-	/* The LC has thousands of colors on its 12-inch monitor only, and never millions */
-	while (config.emV8 && config.screenDepth > 0 &&
-		   (config.screenDepth > 4 || ((static_cast<uint32_t>(config.screenWidth) * config.screenHeight)
-									   << config.screenDepth) / 8 > config.vidMemSize))
-		config.screenDepth--;
+	if (launch.videoMemoryKB) config.vidMemSize = launch.videoMemoryKB * 1024;
+	if (config.emV8)
+	{
+		const int deepest = DeepestDepth(config.screenWidth, config.screenHeight, config.vidMemSize);
+		config.screenDepth = std::min(config.screenDepth, static_cast<uint8_t>(deepest));
+	}
 
 	/*
 		Compact Macs (128K through Classic) normally share the
@@ -815,34 +855,6 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 			config.includeVidMem = true;
 			config.vidMemSize = fbSize;
 		}
-	}
-
-	/*
-		Mac II family: ensure vidMemSize is large enough for the
-		largest classic resolution (1152×870) at 32 bpp, and for the
-		one that was asked, as far as the card can.
-		All resolutions share a single VRAM pool; the card
-		advertises multiple resolutions and the user can switch
-		between them at runtime.
-	*/
-	if (config.includeVidMem && config.isIIFamily())
-	{
-		/* Largest classic resolution the card will advertise */
-		const uint32_t maxResW = 1152;
-		const uint32_t maxResH = 870;
-		/* Always size for 32 bpp (depth 5) so all depths fit */
-		const uint64_t asked = ScreenBytes(config.screenWidth, config.screenHeight, 5);
-		uint32_t fbSize = static_cast<uint32_t>(std::clamp<uint64_t>(asked, maxResW * maxResH * 4, kMaxCardMemory));
-		/* Round up to next power of two */
-		fbSize--;
-		fbSize |= fbSize >> 1;
-		fbSize |= fbSize >> 2;
-		fbSize |= fbSize >> 4;
-		fbSize |= fbSize >> 8;
-		fbSize |= fbSize >> 16;
-		fbSize++;
-		fbSize = std::min(fbSize, kMaxCardMemory);
-		if (fbSize > config.vidMemSize) config.vidMemSize = fbSize;
 	}
 
 	return config;
@@ -921,10 +933,13 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.modelExplicit = true;
 	lc.romPath = entry.romPath;
 	lc.memoryKB = entry.memoryKB;
+	lc.driveCount = entry.driveCount;
 	lc.screenW = entry.screenW;
 	lc.screenH = entry.screenH;
 	lc.screenDepth = entry.screenDepth.value_or(LaunchConfig::kScreenDepthDefault);
 	lc.multipleScan = entry.multipleScan;
+	lc.isMonitorGray = entry.isMonitorGray;
+	lc.videoMemoryKB = entry.videoMemoryKB;
 	lc.serialA = entry.serialA;
 	lc.macFilePath = entry.filePath;
 	lc.title = entry.name;

@@ -22,7 +22,9 @@
 #include "cpu/m68k.h"
 #include "devices/sony.h"
 #include "core/abnormal_ids.h"
+#include "core/monitor_sizes.h"
 
+#include <algorithm>
 #include <cstring>
 #include <cstdio>
 
@@ -73,7 +75,6 @@ static uint16_t s_hostDesktopH = 0;
    sResource card has to tell the Graphics Device Manager about a
    resolution change — Basilisk II does the same thing. */
 static size_t s_vpBlockROMOffset[kMaxModes];
-static int s_numVPBlocks = 0;
 
 static const uint8_t VidDrvr_contents[] = {
 	0x4C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A, 0x00, 0x00, 0x00, 0xE2, 0x00, 0xEC,
@@ -143,27 +144,52 @@ static void ChecksumSlotROM()
 	do_put_mem_long(p - 12, crc);
 }
 
-/* The first mode with thousands of colors, in the list of modes: where it is, or 0, and its entry.
-   While these modes are hidden, the list ends there. */
+/* The list of modes in the ROM, from black and white to millions.  It ends after those that the
+   card can show now: at this size, with its memory, and once the System can draw in them. */
 static constexpr int kFirstDirectDepth = 4;
 static constexpr uint32_t kEndOfList = 0xFF000000;
-static size_t s_directModesROMOffset = 0;
-static uint32_t s_directModesEntry = 0;
+static size_t s_modesROMOffset = 0;
+static uint32_t s_modeEntries[kMaxModes];
 static bool s_areDirectModesShown = false;
+
+/* A gray monitor has no thousands or millions */
+static int DeepestOnCard(uint16_t width, uint16_t height)
+{
+	const MachineConfig &cfg = g_rig->config();
+	const int most = cfg.isMonitorKnownGray() ? kFirstDirectDepth - 1 : kMaxModes - 1;
+	return std::min(DeepestDepth(width, height, cfg.vidMemSize), most);
+}
+
+static int DeepestDepthNow()
+{
+	return DeepestOnCard(s_currentWidth, s_currentHeight);
+}
+
+static void ListModes()
+{
+	if (s_modesROMOffset == 0) return; // this Mac has no card
+	const int deepest = std::min(DeepestDepthNow(), s_areDirectModesShown ? kMaxModes - 1 : kFirstDirectDepth - 1);
+	for (int d = 0; d < kMaxModes; d++)
+		do_put_mem_long(g_vidROM + s_modesROMOffset + 4 * d, d == deepest + 1 ? kEndOfList : s_modeEntries[d]);
+	do_put_mem_long(g_vidROM + g_rig->config().vidROMSize - 12, 0);
+	ChecksumSlotROM();
+}
 
 static void ShowDirectModes(bool isShown)
 {
 	s_areDirectModesShown = isShown;
-	if (s_directModesROMOffset == 0) return; // not enough memory for them
-	do_put_mem_long(g_vidROM + s_directModesROMOffset, isShown ? s_directModesEntry : kEndOfList);
-	do_put_mem_long(g_vidROM + g_rig->config().vidROMSize - 12, 0);
-	ChecksumSlotROM();
+	ListModes();
 	VID_LOG("thousands and millions of colors: %s", isShown ? "shown" : "hidden");
 }
 
 void VideoDevice::reset()
 {
 	ShowDirectModes(false);
+}
+
+int Vid_DeepestIndexedDepth()
+{
+	return std::min(DeepestDepthNow(), kFirstDirectDepth - 1);
 }
 
 /*
@@ -184,17 +210,14 @@ static void patchSlotROMVPBlocks(uint16_t newW, uint16_t newH)
 	const auto &cfg = g_rig->config();
 	SlotROMWriter w(g_vidROM, cfg.vidROMSize);
 
-	for (int d = 0; d < s_numVPBlocks; d++)
+	for (int d = 0; d < kMaxModes; d++)
 	{
 		w.seek(s_vpBlockROMOffset[d]);
 		VPBlock::forMode(d, newW, newH).writeTo(w);
 	}
+	ListModes();
 
-	/* Zero the CRC field before recomputing */
-	do_put_mem_long(g_vidROM + cfg.vidROMSize - 12, 0);
-	ChecksumSlotROM();
-
-	VID_LOG("patchSlotROMVPBlocks → %ux%u (%d modes)", newW, newH, s_numVPBlocks);
+	VID_LOG("patchSlotROMVPBlocks → %ux%u, up to depth %d", newW, newH, DeepestDepthNow());
 }
 
 /* Return the CLUT size for a given depth (0 for direct modes) */
@@ -235,84 +258,20 @@ static const ResolutionEntry *nextResolution(uint32_t prevID)
 	return nullptr;
 }
 
-/* Build the classic resolution table.  Called during init().
-   If host desktop dimensions were set via Vid_SetHostDesktop(),
-   append host-derived resolutions (IDs 100, 101) provided they
-   differ from the classic set and fit within 15 MB VRAM. */
 static void AddResolution(uint32_t id, uint16_t width, uint16_t height)
 {
 	for (int i = 0; i < s_numResolutions; i++)
 		if (s_resolutions[i].width == width && s_resolutions[i].height == height) return;
-	if (s_numResolutions >= kMaxResolutions || ScreenBytes(width, height, 0) > kCardMemoryIn24Bits) return;
+	const bool isTooLarge = ScreenBytes(width, height, 0) > g_rig->config().vidMemSize;
+	if (s_numResolutions >= kMaxResolutions || isTooLarge) return;
 	s_resolutions[s_numResolutions++] = {id, width, height};
 }
 
 static void buildResolutionTable()
 {
-	static const struct
-	{
-		uint32_t id;
-		uint16_t w, h;
-	} kClassic[] = {
-		{1, 512, 342}, {2, 512, 384}, {3, 640, 480}, {4, 832, 624}, {5, 1024, 768}, {6, 1152, 870},
-	};
 	s_numResolutions = 0;
-	for (int i = 0; i < (int)(sizeof(kClassic) / sizeof(kClassic[0])); i++)
-	{
-		if (s_numResolutions >= kMaxResolutions) break;
-		s_resolutions[s_numResolutions].displayModeID = kClassic[i].id;
-		s_resolutions[s_numResolutions].width = kClassic[i].w;
-		s_resolutions[s_numResolutions].height = kClassic[i].h;
-		s_numResolutions++;
-	}
-
-	/* Host-derived resolutions: full desktop (ID 100) and half (ID 101).
-	   Only added if they differ from every classic entry (±8 px tolerance)
-	   and fit in VRAM at 1 bpp minimum.  Higher depths are gated per-
-	   resolution by DeepestDepth() which checks VRAM capacity
-	   (capped at kMaxCardMemory by the NuBus slot 9 address space). */
-	struct
-	{
-		uint32_t id;
-		uint16_t w, h;
-	} hostRes[2];
-	int hostCount = 0;
-
-	if (s_hostDesktopW > 0 && s_hostDesktopH > 0)
-	{
-		hostRes[0] = {100, s_hostDesktopW, s_hostDesktopH};
-		hostRes[1] = {101, (uint16_t)(s_hostDesktopW / 2), (uint16_t)(s_hostDesktopH / 2)};
-		hostCount = 2;
-	}
-
-	for (int hi = 0; hi < hostCount; hi++)
-	{
-		uint16_t hw = hostRes[hi].w, hh = hostRes[hi].h;
-		if (hw < 512 || hh < 342) continue; /* too small */
-
-		/* Must fit in VRAM at least at 1 bpp (depth 0) */
-		if (ScreenBytes(hw, hh, 0) > kCardMemoryIn24Bits) continue;
-
-		/* Check for near-duplicate of a classic entry */
-		bool dup = false;
-		for (int ci = 0; ci < s_numResolutions; ci++)
-		{
-			int dw = (int)hw - (int)s_resolutions[ci].width;
-			int dh = (int)hh - (int)s_resolutions[ci].height;
-			if (dw >= -8 && dw <= 8 && dh >= -8 && dh <= 8)
-			{
-				dup = true;
-				break;
-			}
-		}
-		if (dup) continue;
-
-		if (s_numResolutions >= kMaxResolutions) break;
-		s_resolutions[s_numResolutions].displayModeID = hostRes[hi].id;
-		s_resolutions[s_numResolutions].width = hw;
-		s_resolutions[s_numResolutions].height = hh;
-		s_numResolutions++;
-	}
+	for (const OfferedSize &size : MultipleScanSizes({s_hostDesktopW, s_hostDesktopH}, g_rig->config().vidMemSize))
+		AddResolution(size.id, size.width, size.height);
 }
 
 /*
@@ -327,7 +286,6 @@ bool VideoDevice::init()
 	uint16_t bootWidth = cfg.screenWidth;
 	uint16_t bootHeight = cfg.screenHeight;
 
-	/* Build resolution table (classic resolutions only for now) */
 	buildResolutionTable();
 
 	/* Find the boot resolution — the entry matching the configured screen size.
@@ -387,7 +345,7 @@ bool VideoDevice::init()
 		The user can switch to Thousands / Millions via Monitors once
 		the desktop is up.
 	*/
-	int bootResMaxDepth = DeepestDepth(bootRes->width, bootRes->height, cfg.vidMemSize);
+	int bootResMaxDepth = DeepestOnCard(bootRes->width, bootRes->height);
 	int maxClutDepth = (bootResMaxDepth >= 4) ? 3 : bootResMaxDepth;
 	int bootDepth;
 	int requestedDepth = cfg.screenDepth; /* from --screen or model default */
@@ -480,8 +438,6 @@ bool VideoDevice::init()
 	   Contains depth mode entries for the boot resolution.
 	   Other resolutions are exposed via GetNextResolution. */
 	{
-		int bootMaxDepth = DeepestDepth(bootRes->width, bootRes->height, cfg.vidMemSize);
-
 		w.patchOffset(rVideo, 0x80);
 
 		auto rVideoType = w.reserve();
@@ -493,8 +449,8 @@ bool VideoDevice::init()
 
 		/* Reserve one entry per depth mode */
 		size_t rModes[kMaxModes];
-		for (int d = 0; d <= bootMaxDepth; d++)
-			rModes[d] = w.reserve();
+		for (size_t &mode : rModes)
+			mode = w.reserve();
 		w.writeEndOfList();
 
 		w.patchOffset(rVideoType, 0x01);
@@ -525,7 +481,7 @@ bool VideoDevice::init()
 		w.writeLong(cfg.extnBlockBase);
 
 		/* Mode entries and VPBlocks for the boot resolution */
-		for (int d = 0; d <= bootMaxDepth; d++)
+		for (int d = 0; d < kMaxModes; d++)
 		{
 			w.patchOffset(rModes[d], 0x80 + d);
 			auto rVP = w.reserve();
@@ -537,9 +493,9 @@ bool VideoDevice::init()
 			s_vpBlockROMOffset[d] = w.pos();
 			VPBlock::forMode(d, bootRes->width, bootRes->height).writeTo(w);
 		}
-		s_numVPBlocks = bootMaxDepth + 1;
-		s_directModesROMOffset = bootMaxDepth >= kFirstDirectDepth ? rModes[kFirstDirectDepth] : 0;
-		if (s_directModesROMOffset) s_directModesEntry = do_get_mem_long(g_vidROM + s_directModesROMOffset);
+		s_modesROMOffset = rModes[0];
+		for (int d = 0; d < kMaxModes; d++)
+			s_modeEntries[d] = do_get_mem_long(g_vidROM + rModes[d]);
 	}
 
 	/* --- Pad + trailer --- */
@@ -567,7 +523,6 @@ bool VideoDevice::init()
 	w.writeByte(0x0F);		 /* byte lanes */
 
 	ShowDirectModes(false);
-	if (s_directModesROMOffset == 0) ChecksumSlotROM();
 
 	/* Initialize CLUT for the boot depth (indexed modes only) */
 	if (bootDepth > 0 && bootDepth < 4)
@@ -605,7 +560,7 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 	if (newDepth >= kFirstDirectDepth && !s_areDirectModesShown) return tMacErr::paramErr;
 
 	/* Verify the current resolution fits in VRAM at this depth */
-	if (newDepth > DeepestDepth(s_currentWidth, s_currentHeight, g_rig->config().vidMemSize))
+	if (newDepth > DeepestDepthNow())
 		return tMacErr::paramErr;
 	if (newDepth == s_currentDepth) return tMacErr::noErr;
 
@@ -1000,7 +955,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						}
 
 						/* Validate VRAM fits */
-						if (newDepth > DeepestDepth(res->width, res->height, g_rig->config().vidMemSize))
+						if (newDepth > DeepestOnCard(res->width, res->height))
 						{
 							result = tMacErr::paramErr;
 							break;
@@ -1233,8 +1188,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						const ResolutionEntry *next = nextResolution(prevID);
 						if (next)
 						{
-							int resMax = DeepestDepth(next->width, next->height,
-															   g_rig->config().vidMemSize);
+							int resMax = DeepestOnCard(next->width, next->height);
 							put_vm_long(csParam + VDResInfo_csRIDisplayModeID, next->displayModeID);
 							put_vm_long(csParam + VDResInfo_csHorizontalPixels, next->width);
 							put_vm_long(csParam + VDResInfo_csVerticalLines, next->height);
@@ -1272,9 +1226,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						dbglog_writelnNum("  depthMode", depthMode);
 						int depth = depthMode - 0x80;
 						const ResolutionEntry *res = findResolution(displayModeID);
-						int resMaxDepth = res ? DeepestDepth(res->width, res->height,
-																	  g_rig->config().vidMemSize)
-											  : -1;
+						int resMaxDepth = res ? DeepestOnCard(res->width, res->height) : -1;
 						if (!res || depth < 0 || depth > resMaxDepth)
 						{
 							VID_LOG("GetVideoParameters modeID=%u depth=0x%02X → paramErr (res=%p "
@@ -1347,7 +1299,7 @@ void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH)
 	   fits in VRAM at 1 bpp; deeper modes are gated per-resolution. */
 	if (s_hostDesktopW > 0 && s_hostDesktopH > 0)
 	{
-		if (ScreenBytes(s_hostDesktopW, s_hostDesktopH, 0) <= kCardMemoryIn24Bits)
+		if (ScreenBytes(s_hostDesktopW, s_hostDesktopH, 0) <= g_rig->config().vidMemSize)
 		{
 			if (s_hostDesktopW > maxW) maxW = s_hostDesktopW;
 			if (s_hostDesktopH > maxH) maxH = s_hostDesktopH;
@@ -1356,9 +1308,4 @@ void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH)
 
 	*outW = maxW;
 	*outH = maxH;
-}
-
-uint32_t Vid_MaxVRAM()
-{
-	return kMaxCardMemory;
 }

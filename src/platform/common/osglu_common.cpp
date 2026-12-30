@@ -23,6 +23,7 @@ uint8_t *g_rom = nullptr;
 
 uint32_t g_sonyWritableMask = 0;
 uint32_t g_sonyInsertedMask = 0;
+uint32_t g_driveCount = kStandardDrives;
 
 bool g_sonyRawMode = false;
 
@@ -131,7 +132,7 @@ bool FirstFreeDisk(DriveIndex *driveNo)
 {
 	DriveIndex i;
 
-	for (i = 0; i < NumDrives; ++i)
+	for (i = 0; i < g_driveCount; ++i)
 	{
 		if (!vSonyIsInserted(i))
 		{

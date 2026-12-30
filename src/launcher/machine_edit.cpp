@@ -9,6 +9,7 @@
 #include "config/pram_file.h"
 #include "core/config_loader.h"
 #include "core/emulator_config.h"
+#include "core/memory_size.h"
 #include "core/model_defs.h"
 #include "launcher/tips.h"
 
@@ -71,18 +72,21 @@ bool CanHaveAnySize(MacModel model)
 std::span<const Monitor> Monitors(MacModel model)
 {
 	/* Those that existed.  A file can ask for any other size. */
-	static constexpr std::array<Monitor, 7> kColor = {{{"12-inch", 512, 384},
+	static constexpr std::array<Monitor, 9> kMacII = {{{"12-inch", 512, 384},
+													   {"12-inch", 640, 480, false, true},
 													   {"13-inch", 640, 480},
-													   {"15-inch Portrait", 640, 870},
+													   {"15-inch Portrait", 640, 870, false, true},
 													   {"16-inch", 832, 624},
 													   {"19-inch", 1024, 768},
 													   {"21-inch", 1152, 870},
+													   {"21-inch Two-Page", 1152, 870, false, true},
 													   {"Multiple Scan", 640, 480, true}}};
+	static constexpr std::array<Monitor, 2> kLC = {{{"12-inch", 512, 384}, {"13-inch", 640, 480}}};
 	static constexpr std::array<Monitor, 3> kCompact = {
 		{{"Built in", 512, 342}, {"Larger", 640, 480}, {"Fits a MacBook Pro", 736, 474}}};
 	static constexpr std::array<Monitor, 1> kPowerBook = {{{"Built in", 640, 400}}};
-	if (model == MacModel::LC) return std::span(kColor).first(2);
-	if (HasMonitor(model)) return kColor;
+	if (model == MacModel::LC) return kLC;
+	if (HasMonitor(model)) return kMacII;
 	if (model == MacModel::PB100) return kPowerBook;
 	return std::span(kCompact).first(CanHaveAnySize(model) ? kCompact.size() : 1);
 }
@@ -146,9 +150,10 @@ static std::string FitMemory(MacFileEntry &entry)
 /* Of the other model: is it one that this Mac can have too? */
 static bool FitsScreen(const MacFileEntry &entry)
 {
-	const bool isMultipleScanPossible = Monitors(entry.model).back().isMultipleScan;
-	return ScreenProblem(entry.model, entry.screenW, entry.screenH).empty() &&
-		   (!entry.multipleScan || isMultipleScanPossible);
+	const std::span<const Monitor> monitors = Monitors(entry.model);
+	return ScreenProblem(entry.model, entry.screenW, entry.screenH, entry.videoMemoryKB).empty() &&
+		   (!entry.multipleScan || std::ranges::any_of(monitors, &Monitor::isMultipleScan)) &&
+		   (!entry.isMonitorGray || std::ranges::any_of(monitors, &Monitor::isGray));
 }
 
 /* "12-inch" */
@@ -156,8 +161,18 @@ static std::string MonitorName(const MacFileEntry &entry)
 {
 	const ScreenSize screen = ScreenOf(entry);
 	for (const Monitor &monitor : Monitors(entry.model))
-		if (monitor.width == screen.width && monitor.height == screen.height) return monitor.name;
+		if (monitor.width == screen.width && monitor.height == screen.height && monitor.isGray == screen.isGray)
+			return monitor.name;
 	return {};
+}
+
+/* It stays the default if it was, although each Mac has its own */
+static std::string FitVideoMemory(MacFileEntry &entry)
+{
+	if (VideoMemoryProblem(entry.model, entry.videoMemoryKB).empty()) return {};
+	entry.videoMemoryKB = 0;
+	if (!HasMonitor(entry.model)) return {};
+	return "It now has " + MemoryText(VideoMemoryKB(entry)) + " of video memory.";
 }
 
 std::string MachineEdit::setModel(MacModel model)
@@ -172,12 +187,13 @@ std::string MachineEdit::setModel(MacModel model)
 	if (note.empty() && entry_.memoryKB == 0 && MemoryKB(entry_) != memoryBefore)
 		note = "Memory is now " + MemoryText(MemoryKB(entry_)) + ".";
 
+	const std::string videoNote = FitVideoMemory(entry_);
 	const bool isSameKind = HasMonitor(before) == HasMonitor(model) && CanHaveAnySize(before) == CanHaveAnySize(model);
 	if (!isSameKind || !FitsScreen(entry_))
 	{
 		entry_.screenW = entry_.screenH = 0;
 		entry_.screenDepth.reset();
-		entry_.multipleScan = false;
+		entry_.multipleScan = entry_.isMonitorGray = false;
 	}
 	if (HasMonitor(before) && !HasMonitor(model))
 		note = WithSpace(note) + "It has its own screen, so the monitor is gone.";
@@ -187,6 +203,7 @@ std::string MachineEdit::setModel(MacModel model)
 		note = WithSpace(note) + "It now has a " + MonitorName(entry_) + " monitor.";
 	else if (ScreenOf(entry_) != screenBefore)
 		note = WithSpace(note) + "It has its original screen.";
+	if (!videoNote.empty()) note = WithSpace(note) + videoNote;
 
 	if (hasDevices() && !HasScsi(model))
 	{
@@ -209,7 +226,7 @@ void MachineEdit::setMemory(uint32_t kilobytes)
 static void SetSize(MacFileEntry &entry, uint16_t width, uint16_t height)
 {
 	const ScreenDef &original = ModelDefFor(entry.model)->screen;
-	const bool isOriginal = width == original.width && height == original.height && !entry.screenDepth;
+	const bool isOriginal = width == original.width && height == original.height && !entry.screenDepth && !entry.isMonitorGray;
 	entry.screenW = isOriginal ? 0 : width;
 	entry.screenH = isOriginal ? 0 : height;
 }
@@ -217,14 +234,20 @@ static void SetSize(MacFileEntry &entry, uint16_t width, uint16_t height)
 void MachineEdit::setMonitor(const Monitor &monitor)
 {
 	entry_.multipleScan = monitor.isMultipleScan;
+	entry_.isMonitorGray = monitor.isGray;
 	SetSize(entry_, monitor.width, monitor.height);
+}
+
+void MachineEdit::setVideoMemory(uint32_t kilobytes)
+{
+	entry_.videoMemoryKB = kilobytes == StandardVideoMemory(entry_.model) ? 0 : kilobytes;
 }
 
 bool MachineEdit::isMonitor(const Monitor &monitor) const
 {
 	if (monitor.isMultipleScan || entry_.multipleScan) return monitor.isMultipleScan == entry_.multipleScan;
 	const ScreenSize screen = ScreenOf(entry_);
-	return monitor.width == screen.width && monitor.height == screen.height;
+	return monitor.width == screen.width && monitor.height == screen.height && monitor.isGray == screen.isGray;
 }
 
 std::string MachineEdit::setScreenSize(uint16_t width, uint16_t height)
@@ -331,10 +354,25 @@ std::string MachineEdit::setScsiKeepsChanges(int id, bool keeps)
 	return {};
 }
 
+size_t MachineEdit::mostDrives() const
+{
+	return entry_.driveCount == 0 ? kMostDrives : std::min<size_t>(kMostDrives, entry_.driveCount);
+}
+
+std::string MachineEdit::whyNoFreeDrive() const
+{
+	if (entry_.drives.size() < mostDrives()) return {};
+	if (entry_.driveCount > kMostDrives)
+		return "There is only room for six floppies here. Add the others to the file of this Mac.";
+	if (mostDrives() == 1) return "The floppy drive of this Mac is full.";
+	static constexpr const char *kNumbers[] = {"two", "three", "four", "five", "six"};
+	return std::string("The ") + kNumbers[mostDrives() - 2] + " floppy drives of this Mac are full.";
+}
+
 std::string MachineEdit::whyNotInADrive(const std::string &path) const
 {
 	if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
-	if (entry_.drives.size() >= kMostDrives) return "The six floppy drives of this Mac are full.";
+	if (std::string problem = whyNoFreeDrive(); !problem.empty()) return problem;
 	if (look(path).size == 0) return Quoted(path) + " is empty, or can't be read.";
 	return {};
 }
@@ -404,7 +442,7 @@ std::string MachineEdit::nameNewImage(const std::string &base) const
 
 std::string MachineEdit::addNewFloppy(uint64_t size)
 {
-	if (entry_.drives.size() >= kMostDrives) return "The six floppy drives of this Mac are full.";
+	if (std::string problem = whyNoFreeDrive(); !problem.empty()) return problem;
 	const std::string image = nameNewImage("Floppy");
 	newImages_[image] = size;
 	entry_.drives.push_back({image, true});

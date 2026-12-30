@@ -5,11 +5,12 @@ wait for 20s
 guest drag 20 10 50 124
 wait for 30s
 # Monitors, then the line below 256, where Thousands was
-guest click 197 295
+guest click 134 260
 wait for 20s
-guest click 350 158
+guest click 286 123
 wait for 20s
-guest click 173 77
+guest screenshot "monitors.png"
+guest click 109 42
 wait for 10s
 guest menu "Special" "Restart"
 wait text "Special"

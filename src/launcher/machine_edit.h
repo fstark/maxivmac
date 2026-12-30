@@ -37,6 +37,7 @@ struct Monitor
 	const char *name;
 	uint16_t width, height;
 	bool isMultipleScan = false; // every size: the Mac chooses
+	bool isGray = false;
 };
 std::span<const Monitor> Monitors(MacModel model);
 bool CanHaveAnySize(MacModel model); // of screen
@@ -70,6 +71,8 @@ public:
 	static MachineEdit empty();
 
 	const MacFileEntry &entry() const { return entry_; }
+	// The most that the panel can fill: it has room for kMostDrives, and the Mac may have fewer
+	size_t mostDrives() const;
 	bool isNew() const { return origin_ != Origin::Existing; }
 	bool isPlainFile() const { return origin_ == Origin::Existing && entry_.folder.empty(); }
 	bool isChanged() const;
@@ -81,6 +84,7 @@ public:
 	void setMemory(uint32_t kilobytes);
 	std::string setScreenSize(uint16_t width, uint16_t height);
 	void setMonitor(const Monitor &monitor); // one of Monitors()
+	void setVideoMemory(uint32_t kilobytes); // one of VideoMemorySizes()
 	bool isMonitor(const Monitor &monitor) const;
 	void setSpeed(uint8_t speed);
 	uint8_t speed() const;
@@ -146,6 +150,7 @@ private:
 	std::string portable(const std::string &path) const; // as it is written in the file
 	int usesOf(const std::string &path) const;
 	std::string whyNotTwice(const std::string &path) const;
+	std::string whyNoFreeDrive() const;
 	std::string nameNewImage(const std::string &base) const;
 	std::string createImages(const std::string &folder) const;
 	std::string whyNotInADrive(const std::string &path) const;

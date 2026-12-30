@@ -442,7 +442,7 @@ static ScaledCycleCount PushRelease(ScaledCycleCount t, const KeySpec &ks, Scale
 // queued, so that keys from successive commands follow each other.
 static ScaledCycleCount NextKeyTime(ScaledCycleCount gap)
 {
-	const ScaledCycleCount latest = EventQ_LatestKeyTime();
+	const ScaledCycleCount latest = EventQ_LatestTime(EvtQElKind::Key);
 	return latest > g_ict.nextCount ? latest + gap : latest;
 }
 
@@ -605,6 +605,21 @@ void CmdReset(Debugger &, const std::vector<Token> &)
 
 /* ── Mouse: press, move, release, drag (#15) ───────── */
 
+static ScaledCycleCount s_clickRelease = 0; // when the button of the last click goes up
+
+/*
+	When the next gesture may start: now, or once the button of a click is up again, with the
+	time that the Mac takes to see it.  A click doesn't wait for that itself.
+*/
+static ScaledCycleCount NextMouseTime()
+{
+	const ScaledCycleCount now = g_ict.getCurrent(), margin = 5 * CyclesPerGuestTick();
+	const ScaledCycleCount latest = EventQ_LatestTime(EvtQElKind::MouseButton);
+	if (latest > g_ict.nextCount) return latest + margin;
+	const bool isJustUp = s_clickRelease <= now && now - s_clickRelease < margin;
+	return isJustUp ? s_clickRelease + margin : now;
+}
+
 static void PushMousePos(ScaledCycleCount t, int h, int v)
 {
 	EventQ_Push(
@@ -646,7 +661,7 @@ static bool ParseOptionalPoint(Debugger &dbg, const std::vector<Token> &args, bo
 void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args)
 {
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	int h = 0, v = 0;
 	bool given;
 	if (!ParseOptionalPoint(dbg, args, given, h, v)) return;
@@ -673,7 +688,7 @@ void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args)
 	}
 	if (!ExpectEnd(dbg, args, 2)) return;
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	PushMousePos(t, h, v);
 	char what[64];
 	std::snprintf(what, sizeof(what), "mousemove to (%d,%d)", h, v);
@@ -683,7 +698,7 @@ void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args)
 void CmdMouseUp(Debugger &dbg, const std::vector<Token> &args)
 {
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	int h = 0, v = 0;
 	bool given;
 	if (!ParseOptionalPoint(dbg, args, given, h, v)) return;
@@ -727,7 +742,7 @@ void DragMouse(Debugger &dbg, guest::Point from, guest::Point to, int steps, int
 			   const std::string &what)
 {
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	PushMousePos(t, from.h, from.v);
 	t += tick;
 	PushMouseButton(t, true);
@@ -742,15 +757,21 @@ void DragMouse(Debugger &dbg, guest::Point from, guest::Point to, int steps, int
 	SettleUntil(dbg, t + 5 * tick, what.c_str());
 }
 
+/*
+	The button stays down for 5 ticks, about 80 ms, like a quick click by hand: programs that
+	look at the button once per tick would miss a shorter one.  A single click doesn't suspend
+	the script, so that a "wait text" after it sees everything that the click does.
+*/
 void ClickMouse(Debugger &dbg, guest::Point at, bool twice)
 {
-	ScaledCycleCount t = g_ict.getCurrent();
+	const ScaledCycleCount tick = CyclesPerGuestTick();
+	ScaledCycleCount t = NextMouseTime();
 	PushMousePos(t, at.h, at.v);
 	PushMouseButton(t + 40000, true);
-	PushMouseButton(t + 120000, false);
+	s_clickRelease = t + 5 * tick;
+	PushMouseButton(s_clickRelease, false);
 	if (!twice) return;
 
-	const ScaledCycleCount tick = CyclesPerGuestTick();
 	PushMouseButton(t + 10 * tick, true); // each change locks the queue for 4 ticks
 	PushMouseButton(t + 15 * tick, false);
 	SettleUntil(dbg, t + 20 * tick, "double-click");

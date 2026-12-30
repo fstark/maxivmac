@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "core/monitor_sizes.h"
+
 #include <SDL3/SDL.h>
 #include <functional>
 #include <string>
@@ -18,6 +20,9 @@ class Ui;
 
 // What was drawn in the current GL context, as a PNG.  Before the buffers are swapped.
 void SaveFrame(const std::string &path, int width, int height);
+
+// What a Mac II with a Multiple Scan monitor will be offered, or 0 × 0
+MonitorSize HostScreenSize();
 
 class DeskWindow
 {

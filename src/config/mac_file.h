@@ -71,10 +71,13 @@ struct MacFileEntry
 
 	// Overrides (0 = use model default)
 	uint32_t memoryKB = 0;
+	uint32_t driveCount = 0;
 	uint16_t screenW = 0;
 	uint16_t screenH = 0;
 	std::optional<uint8_t> screenDepth; // what the Mac starts in: the System then has its own setting
 	bool multipleScan = false;			// a monitor with every size: the Mac chooses
+	bool isMonitorGray = false;			// it shows only how bright a color is
+	uint32_t videoMemoryKB = 0;			// on the card of a Mac II, or in an LC
 	std::optional<uint8_t> speed;
 	std::optional<OverlayKey> overlayKey;
 

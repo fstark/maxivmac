@@ -61,8 +61,51 @@ TEST_CASE("Writing a .mac file: monitors")
 	CHECK(text.find(R"("multipleScan": true)") != std::string::npos);
 	CHECK(text.find("width") == std::string::npos);
 	CHECK(Parsed(text).multipleScan);
+	CHECK(text.find("screen") == std::string::npos); // the old name
 	entry.multipleScan = false;
 	CHECK(MacFileText(old, entry).find("screen") == std::string::npos);
+}
+
+TEST_CASE("Writing a .mac file: a gray monitor")
+{
+	MacFileEntry entry = Parsed(R"({ "model": "II", "screen": { "width": 640, "height": 870 } })");
+	const std::string gray = MacFileText("", entry);
+	CHECK(gray.find(R"("monitor": { "width": 640, "height": 870, "gray": true })") != std::string::npos);
+	/* In color, only by hand: it must stay so */
+	entry.isMonitorGray = false;
+	const std::string color = MacFileText(gray, entry);
+	CHECK(color.find(R"("gray": false)") != std::string::npos);
+	CHECK_FALSE(Parsed(color).isMonitorGray);
+	entry.screenW = 832;
+	entry.screenH = 624;
+	CHECK(MacFileText(color, entry).find("gray") == std::string::npos);
+}
+
+TEST_CASE("Writing a .mac file: video memory")
+{
+	const std::string old = R"({ "format": 1, "model": "II", "video": [ { "memory": "2M", "slot": 9 } ], "speed": "8x" })";
+	MacFileEntry entry = Parsed(old);
+	entry.videoMemoryKB = 512;
+	entry.screenW = 832;
+	entry.screenH = 624;
+	const std::string text = MacFileText(old, entry);
+	CHECK(text.find(R"("memory": "512K")") != std::string::npos);
+	CHECK(text.find(R"("slot": 9)") != std::string::npos);
+	CHECK(text.find(R"("monitor": { "width": 832, "height": 624 })") != std::string::npos);
+	CHECK(text.find("video") < text.find("speed"));
+	CHECK(Parsed(text).videoMemoryKB == 512);
+
+	/* A Mac with its own screen has "screen" */
+	entry.model = MacModel::Plus;
+	entry.videoMemoryKB = 0;
+	entry.screenW = 640;
+	entry.screenH = 480;
+	const std::string compact = MacFileText(text, entry);
+	CHECK(compact.find("video") == std::string::npos);
+	CHECK(compact.find(R"("screen": { "width": 640, "height": 480 })") != std::string::npos);
+	entry.model = MacModel::LC;
+	CHECK(MacFileText(compact, entry).find("screen") == std::string::npos);
+	CHECK(Parsed(MacFileText(compact, entry)).screenW == 640);
 }
 
 TEST_CASE("Writing a .mac file: the rest stays")
@@ -94,7 +137,12 @@ TEST_CASE("Writing a .mac file: the rest stays")
   },
   "sharedFolders": [],
   "memory": "8M",
-  "screen": { "width": 640, "height": 480, "colors": 256 }
+  "video": [
+    {
+      "colors": 256,
+      "monitor": { "width": 640, "height": 480 }
+    }
+  ]
 }
 )");
 	CHECK(MacFileText(text, Parsed(text)) == text);
@@ -115,6 +163,7 @@ TEST_CASE("Writing a .mac file: every setting comes back")
 	entry.caseId = CaseId::SEHD;
 	entry.speed = kMaxSpeed;
 	entry.overlayKey = OverlayKey::RightCtrl;
+	entry.driveCount = 20;
 	const MacFileEntry back = Parsed(MacFileText("", entry));
 	CHECK(back.unknownFields.empty());
 	CHECK(back.model == entry.model);
@@ -128,6 +177,7 @@ TEST_CASE("Writing a .mac file: every setting comes back")
 	CHECK(back.caseId == entry.caseId);
 	CHECK(back.speed == entry.speed);
 	CHECK(back.overlayKey == entry.overlayKey);
+	CHECK(back.driveCount == entry.driveCount);
 
 	entry = MacFileEntry{};
 	entry.model = MacModel::Plus;

@@ -1,0 +1,8 @@
+# Eight disks in as many drives.  The SCSI disk takes the first free number after them.
+set default-timeout 90s
+wait text "Trash"
+wait for 20s
+guest disk list
+# Their names on the desk: the Finder has them all
+guest screen
+exit 0

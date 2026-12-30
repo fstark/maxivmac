@@ -418,7 +418,7 @@ that isn't there, is there several times, or is disabled is an error.
 
 ```
 guest click button "OK"          # a button, by title
-guest click 100 50               # press and release at once
+guest click 100 50               # press, and release 5 ticks later
 guest click 100 50 double        # double-click
 guest drag 20 10 40 28           # press, move with the button held, release
 guest drag 20 10 40 28 16        #   ... in 16 steps (default 8)
@@ -427,10 +427,14 @@ guest mousemove 40 28            #   move
 guest mouseup                    #   release (moving first if x y given)
 ```
 
-`guest click` releases the button right after pressing it: fine for
+`guest click` holds the button for 5 ticks (80 ms) without moving: fine for
 buttons, but it can't choose a menu item.  To choose one, press on the
 menu title and release on the item: `guest drag 20 10 40 28` chooses
-the first item of the Apple menu.  `guest menu` does that by name.  The guest receives mouse events at
+the first item of the Apple menu.  `guest menu` does that by name.
+
+A click doesn't suspend the script, so a `wait text` right after it misses nothing.  Another mouse
+command does wait until the button is up and the Mac has seen it, 10 ticks after the click: 170 ms
+at 1×, but almost 3 seconds of `wait for` at 16×.  The guest receives mouse events at
 most once per tick, so these commands space their events in guest
 ticks and suspend the script until the last one has been delivered.
 
@@ -537,7 +541,8 @@ guest screenshot "label"
 
 Save the current framebuffer to `<script-dir>/label.png` (a relative
 name is relative to the script's directory; outside a script, to the
-current directory).
+current directory).  The picture is what the glass shows: all in gray with a
+[gray monitor](VIDEO.md#gray-monitors).  `wait screen` compares the same.
 
 Also saved automatically on timeout/failure (`<script-dir>/fail-<line>.png`).
 

@@ -2,11 +2,14 @@
 	test_machine_edit.cpp — the rules of the edit panel, and what a disk image is
 */
 
+#include "config/mac_file_write.h"
 #include "config/machine_folder.h"
 #include "launcher/machine_edit.h"
 #include "storage_test_utils.h"
 
 #include "doctest/doctest.h"
+
+#include <algorithm>
 
 namespace fs = std::filesystem;
 using namespace storage_test;
@@ -127,6 +130,14 @@ TEST_CASE("machine edit: screen")
 	CHECK_FALSE(edit.isChanged());
 }
 
+static const Monitor &MonitorCalled(std::string_view name, bool isGray = false)
+{
+	const std::span<const Monitor> monitors = Monitors(MacModel::II);
+	const auto it = std::ranges::find_if(monitors, [&](const Monitor &m) { return m.name == name && m.isGray == isGray; });
+	REQUIRE(it != monitors.end());
+	return *it;
+}
+
 TEST_CASE("machine edit: the LC knows two monitors")
 {
 	CHECK(Monitors(MacModel::LC).size() == 2);
@@ -136,7 +147,8 @@ TEST_CASE("machine edit: the LC knows two monitors")
 	CHECK(edit.setModel(MacModel::II) == "Memory is now 8 MB.");
 	CHECK(ScreenOf(edit.entry()) == ScreenSize{640, 480, 3});
 
-	edit.setMonitor(Monitors(MacModel::II).back());
+	edit.setMonitor(MonitorCalled("Multiple Scan"));
+	CHECK(edit.entry().multipleScan);
 	CHECK(edit.setModel(MacModel::LC) == "Memory is now 2 MB. It now has a 12-inch monitor.");
 	CHECK_FALSE(edit.entry().multipleScan);
 	CHECK(edit.setModel(MacModel::Plus).ends_with("It has its own screen, so the monitor is gone."));
@@ -153,13 +165,36 @@ TEST_CASE("machine edit: the PowerBook 100 has its own screen, and one card of m
 	CHECK(ScreenOf(edit.entry()) == ScreenSize{640, 400, 0});
 	CHECK(edit.entry().scsi[0].has_value());
 	CHECK(edit.setModel(MacModel::Plus) == "Memory is now 4 MB, the most this Mac can have. It has its original screen.");
+
+	MachineEdit gray(Parsed(R"({ "model": "II", "video": [ { "memory": "512K",
+		"monitor": { "width": 640, "height": 870, "gray": true } } ] })"));
+	CHECK(gray.setModel(MacModel::PB100) == "Memory is now 4 MB. It has its own screen, so the monitor is gone.");
+	CHECK(gray.entry().videoMemoryKB == 0);
+	CHECK(ScreenOf(gray.entry()) == ScreenSize{640, 400, 0});
+}
+
+TEST_CASE("machine edit: video memory")
+{
+	MachineEdit edit(Parsed(R"({ "model": "II" })"));
+	edit.setVideoMemory(4096);
+	CHECK_FALSE(edit.isChanged()); // as it was
+	edit.setVideoMemory(512);
+	CHECK(edit.entry().videoMemoryKB == 512);
+	CHECK(edit.setModel(MacModel::IIFDHD).empty());
+	CHECK(edit.entry().videoMemoryKB == 512);
+	edit.setVideoMemory(1024);
+	CHECK(edit.setModel(MacModel::LC).ends_with("It now has 256 KB of video memory."));
+	CHECK(edit.entry().videoMemoryKB == 0);
+	edit.setVideoMemory(512);
+	edit.setModel(MacModel::Plus);
+	CHECK(edit.entry().videoMemoryKB == 0);
 }
 
 TEST_CASE("machine edit: monitors")
 {
 	MachineEdit edit(Parsed(R"({ "model": "II" })"));
-	const std::span<const Monitor> monitors = Monitors(MacModel::II);
-	const Monitor &standard = monitors[1], &large = monitors[3], &multipleScan = monitors.back();
+	const Monitor &standard = MonitorCalled("13-inch"), &large = MonitorCalled("16-inch"),
+				  &multipleScan = MonitorCalled("Multiple Scan");
 	CHECK(edit.isMonitor(standard));
 	CHECK_FALSE(edit.isMonitor(multipleScan)); // it starts in the same size
 
@@ -178,6 +213,39 @@ TEST_CASE("machine edit: monitors")
 
 	edit.setModel(MacModel::II);
 	CHECK(edit.isMonitor(standard));
+}
+
+TEST_CASE("machine edit: gray monitors")
+{
+	MachineEdit edit(Parsed(R"({ "model": "II" })"));
+	const Monitor &color13 = MonitorCalled("13-inch"), &gray12 = MonitorCalled("12-inch", true),
+				  &portrait = MonitorCalled("15-inch Portrait", true);
+	CHECK(std::ranges::count_if(Monitors(MacModel::II), &Monitor::isGray) == 3);
+	CHECK(std::ranges::none_of(Monitors(MacModel::LC), &Monitor::isGray));
+
+	/* Of the same size as the 13-inch */
+	edit.setMonitor(gray12);
+	CHECK(edit.isMonitor(gray12));
+	CHECK_FALSE(edit.isMonitor(color13));
+	CHECK(edit.isChanged());
+	const MacFileEntry saved = Parsed(MacFileText("", edit.entry()));
+	CHECK(saved.isMonitorGray);
+	CHECK(ScreenOf(saved) == ScreenSize{640, 480, 3, true});
+
+	edit.setMonitor(portrait);
+	CHECK(edit.setModel(MacModel::IIFDHD).empty());
+	CHECK(edit.isMonitor(portrait));
+	edit.setMonitor(gray12);
+	CHECK(edit.setModel(MacModel::LC).contains("It now has a 12-inch monitor."));
+	CHECK_FALSE(edit.entry().isMonitorGray);
+	edit.setModel(MacModel::II);
+	edit.setMonitor(gray12);
+	edit.setModel(MacModel::Plus);
+	CHECK_FALSE(edit.entry().isMonitorGray);
+	edit.setModel(MacModel::II);
+	edit.setMonitor(gray12);
+	edit.setMonitor(color13);
+	CHECK(edit.isMonitor(color13));
 }
 
 TEST_CASE("machine edit: an image goes where the Mac can use it")
@@ -265,6 +333,14 @@ TEST_CASE("machine edit: drives and IDs")
 	while (edit.entry().drives.size() < MachineEdit::kMostDrives)
 		CHECK(edit.addNewFloppy(819200).empty());
 	CHECK(edit.addImage(place.floppy.string()).starts_with("The six floppy drives"));
+
+	MachineEdit small(Parsed(R"({ "model": "Plus", "driveCount": 2, "drives": [ { "image": "a" } ] })"));
+	CHECK(small.addNewFloppy(819200).empty());
+	CHECK(small.addNewFloppy(819200) == "The two floppy drives of this Mac are full.");
+	MachineEdit large(Parsed(R"({ "model": "Plus", "driveCount": 20 })"));
+	while (large.entry().drives.size() < MachineEdit::kMostDrives)
+		CHECK(large.addNewFloppy(819200).empty());
+	CHECK(large.addNewFloppy(819200).starts_with("There is only room for six"));
 }
 
 TEST_CASE("machine edit: network")
