@@ -196,10 +196,8 @@ uint32_t V8Device::accessPalette(uint32_t data, bool writeMem, uint32_t reg)
 // The sense lines of the monitor's cable
 uint8_t V8Device::monitor() const
 {
-	const auto &cfg = rig_->config();
-	if (cfg.screenWidth == 512) return 2; // 12-inch, 512 x 384
-	if (cfg.screenHeight == 870) return 1; // portrait, 640 x 870
-	return 6;							  // 13-inch, 640 x 480
+	constexpr uint8_t k12Inch = 2, k13Inch = 6;
+	return rig_->config().screenWidth == 512 ? k12Inch : k13Inch;
 }
 
 // Each pixel value is an entry of the palette: in its high bits, with 1 in the others

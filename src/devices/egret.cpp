@@ -64,7 +64,7 @@ void EgretDevice::reset()
 	command_.clear();
 	replies_.clear();
 	sent_ = 0;
-	isSending_ = isSessionSeen_ = wasFull_ = isByteDue_ = false;
+	isSending_ = isSessionSeen_ = wasFull_ = isByteDue_ = isByteWaiting_ = false;
 	isAutoPolling_ = false;
 	secondMode_ = 0;
 	g_wires.set(Wire_VIA1_iB3, 1);
@@ -80,8 +80,18 @@ static void Schedule()
 	g_ict.add(kICT_Egret, kMicroseconds * 8 * kCycleScale * g_rig->config().clockMult);
 }
 
+// A pulse can be shorter than the time that the chip takes to look at it
 void EgretDevice::lineChangeNtfy()
 {
+	const bool isFull = g_wires.get(Wire_VIA1_iB4) != 0;
+	if (isFull != wasFull_)
+	{
+		if (!isSending_)
+			isByteWaiting_ |= isFull && g_wires.get(Wire_VIA1_iB5);
+		else if (isSessionSeen_)
+			isByteDue_ |= !isFull;
+		wasFull_ = isFull;
+	}
 	Schedule();
 }
 
@@ -104,13 +114,11 @@ void EgretDevice::doTask()
 		}
 		else if (!isSession)
 			endSending();
-		else if (wasFull_ && !isFull)
-			isByteDue_ = true;
 		if (isSending_ && isByteDue_) send();
 	}
 	else if (isSession)
 	{
-		if (isFull && !wasFull_) receive();
+		if (isByteWaiting_) receive();
 	}
 	else if (!command_.empty())
 	{
@@ -118,12 +126,12 @@ void EgretDevice::doTask()
 		command_.clear();
 		run(command);
 	}
-	wasFull_ = isFull;
 	if (!isSending_ && !isSession) startSending();
 }
 
 void EgretDevice::receive()
 {
+	isByteWaiting_ = false;
 	command_.push_back(rig_->findDevice<VIA1Device>()->shiftOutData());
 }
 
@@ -149,7 +157,7 @@ void EgretDevice::startSending()
 		return;
 	}
 	isSending_ = true;
-	isSessionSeen_ = isByteDue_ = false;
+	isSessionSeen_ = isByteDue_ = isByteWaiting_ = false;
 	sent_ = 0;
 }
 
@@ -287,6 +295,7 @@ void EgretDevice::runPseudo(const Packet &command)
 
 void EgretDevice::update()
 {
+	if (isAutoPolling_) ADBMouseDisabled = 0; // the memory test is over
 	if (!isAutoPolling_ || !replies_.empty() || !command_.empty() || g_wires.get(Wire_VIA1_iB5)) return;
 	if (!CheckForADBanyEvt()) return;
 	const TimedEvent *event = EventQ_Peek(g_ict.nextCount);

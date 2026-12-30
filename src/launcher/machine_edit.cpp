@@ -27,7 +27,7 @@ using storage::ImageKind;
 std::span<const MacModel> OfferedModels()
 {
 	using enum MacModel;
-	static constexpr std::array kModels = {Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD, Classic, II, IIFDHD};
+	static constexpr std::array kModels = {Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD, Classic, LC, II, IIFDHD};
 	return kModels;
 }
 
@@ -50,6 +50,8 @@ std::vector<uint32_t> MemoryChoices(MacModel model)
 		/* Two equal banks, each of 1, 4, 16 or 64 MB.  The first ROM of the II stops at 4. */
 		case MacModel::II: return {2 * kMB, 8 * kMB};
 		case MacModel::IIFDHD: return {2 * kMB, 8 * kMB, 32 * kMB, 128 * kMB};
+		/* 2 MB that can't be removed, and two equal modules */
+		case MacModel::LC: return {2 * kMB, 4 * kMB, 6 * kMB, 10 * kMB};
 		default:
 		{
 			MacFileEntry entry;
@@ -77,6 +79,7 @@ std::span<const Monitor> Monitors(MacModel model)
 	static constexpr std::array<Monitor, 3> kCompact = {
 		{{"Built in", 512, 342}, {"Larger", 640, 480}, {"Fits a MacBook Pro", 736, 474}}};
 	static constexpr std::array<Monitor, 1> kPowerBook = {{{"Built in", 640, 400}}};
+	if (model == MacModel::LC) return std::span(kColor).first(2);
 	if (HasMonitor(model)) return kColor;
 	if (model == MacModel::PB100) return kPowerBook;
 	return std::span(kCompact).first(CanHaveAnySize(model) ? kCompact.size() : 1);
@@ -208,7 +211,7 @@ std::string MachineEdit::setScreenSize(uint16_t width, uint16_t height)
 	static constexpr uint16_t kLeast = 128, kMost = 4096;
 	if (width < kLeast || height < kLeast || width > kMost || height > kMost)
 		return "A screen has from 128 to 4096 pixels in each direction.";
-	if (!ScreenWidthProblem(entry_.model, width).empty())
+	if (!ScreenProblem(entry_.model, width, height).empty())
 	{
 		const int below = width / 16 * 16;
 		return "The width must be a multiple of 16, such as " + std::to_string(below) + " or " +

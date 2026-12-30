@@ -23,6 +23,9 @@ public:
 	// where the memory modules come first, then the 2 MB that are soldered.
 	int64_t ramOffset(uint32_t addr) const;
 
+	// The sense lines of the monitor's cable
+	uint8_t monitor() const;
+
 	// Vertical blanking: once per tick
 	void update();
 
@@ -37,7 +40,6 @@ private:
 	uint32_t accessPalette(uint32_t data, bool writeMem, uint32_t reg);
 	void updateInterrupts();
 	void updatePalette();
-	uint8_t monitor() const;
 
 	uint8_t outputs_ = 0;
 	uint8_t ramConfig_ = 0;

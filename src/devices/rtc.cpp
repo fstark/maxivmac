@@ -17,6 +17,7 @@
 
 #include "devices/rtc.h"
 #include "devices/egret.h"
+#include "devices/v8.h"
 #include "core/wire_bus.h"
 #include "core/rig.h"
 #include "core/abnormal_ids.h"
@@ -280,6 +281,17 @@ bool RTCDevice::init()
 		/* boot mode = 0x80 + boot depth (cap at 8 bpp for direct modes) */
 		uint8_t bootDepth = (VMAC_SCREEN_DEPTH >= 4) ? 3 : (uint8_t)VMAC_SCREEN_DEPTH;
 		s_rtc.PARAMRAM[0x48] = 0x80 + bootDepth;
+	}
+
+	if (auto *v8 = rig_->findDevice<V8Device>())
+	{
+		/* What the ROM keeps about its own video: without it, it starts in black and white */
+		constexpr uint8_t kVideoAt = 0x56;
+		constexpr uint8_t kBoardOfLC = 0x29;
+		s_rtc.PARAMRAM[kVideoAt + 1] = kBoardOfLC;
+		s_rtc.PARAMRAM[kVideoAt + 2] = static_cast<uint8_t>(0x80 + VMAC_SCREEN_DEPTH);
+		s_rtc.PARAMRAM[kVideoAt + 3] = static_cast<uint8_t>(0xA0 | v8->monitor());
+		s_rtc.PARAMRAM[kVideoAt + 4] = v8->monitor();
 	}
 
 	if (g_rig->config().hasIILayout())

@@ -53,7 +53,8 @@ private:
 	bool isSending_ = false;
 	bool isSessionSeen_ = false; // the Mac answered that it listens
 	bool wasFull_ = false;
-	bool isByteDue_ = false;
+	bool isByteDue_ = false;     // the Mac waits for the next byte
+	bool isByteWaiting_ = false; // the Mac sent one
 	bool isAutoPolling_ = false;
 	uint8_t secondMode_ = 0;
 	uint8_t pollRate_ = 11;

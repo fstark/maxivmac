@@ -743,10 +743,15 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 /*
 	A 68000 reads and writes words at even addresses only, so each line of the screen
 	must start at one: 16 pixels are a word.  The PB100 keeps the screen of its ROM, and
-	the Mac II has its own list of sizes.
+	the Mac II has its own list of sizes.  The LC knows two monitors.
+	A width of 0 is the screen that the Mac comes with.
 */
-std::string ScreenWidthProblem(MacModel model, uint16_t width)
+std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height)
 {
+	const bool isMonitorOfLC = (width == 512 && height == 384) || (width == 640 && height == 480);
+	if (model == MacModel::LC && width != 0 && !isMonitorOfLC)
+		return "a MacLC can't have a screen of " + std::to_string(width) + "x" + std::to_string(height) +
+			   ": use 512x384 or 640x480";
 	if (model > MacModel::Classic || width % 16 == 0) return {};
 	const int below = width / 16 * 16;
 	return "a screen can't be " + std::to_string(width) + " pixels wide on a " +
@@ -772,6 +777,12 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		config.screenDepth = launch.screenDepth;
 	}
 	config.multipleScan = launch.multipleScan;
+
+	/* The LC has thousands of colors on its 12-inch monitor only, and never millions */
+	while (config.emV8 && config.screenDepth > 0 &&
+		   (config.screenDepth > 4 || ((static_cast<uint32_t>(config.screenWidth) * config.screenHeight)
+									   << config.screenDepth) / 8 > config.vidMemSize))
+		config.screenDepth--;
 
 	/*
 		Compact Macs (128K through Classic) normally share the

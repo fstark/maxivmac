@@ -27,7 +27,8 @@
 
 	On Mac II (emADB, !emClassicKbrd): the original code used
 	!ADBMouseDisabled.  ADBMouseDisabled starts at 1 (wire default)
-	and is cleared to 0 when the ADB manager first polls the mouse.
+	and is cleared to 0 when the ADB manager first polls the mouse,
+	or, on the LC, when it tells the Egret to do it.
 */
 static bool s_mouseEnabledLatch = false;
 
