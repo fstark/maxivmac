@@ -433,8 +433,8 @@ menu title and release on the item: `guest drag 20 10 40 28` chooses
 the first item of the Apple menu.  `guest menu` does that by name.
 
 A click doesn't suspend the script, so a `wait text` right after it misses nothing.  Another mouse
-command does wait until the button is up again: 5 ticks are 80 ms at 1×, but over a second
-of `wait for` at 16×.  The guest receives mouse events at
+command does wait until the button is up and the Mac has seen it, 10 ticks after the click: 170 ms
+at 1×, but almost 3 seconds of `wait for` at 16×.  The guest receives mouse events at
 most once per tick, so these commands space their events in guest
 ticks and suspend the script until the last one has been delivered.
 

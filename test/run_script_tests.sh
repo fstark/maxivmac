@@ -2217,9 +2217,13 @@ t_click_hold() {
 }
 for model in MacPlus MacSE; do run click_hold-$model t_click_hold $model; done
 
-# What follows a click waits until the button is up: at once at 1x, or 1 s later at 16x
+# What follows a click waits until the button is up: at once, just as it goes up (5 ticks are
+# 83 ms at 1x), or 1 s later at 16x
 t_after_click() {
 	begin "after_click-$1" after_click
+	emu "$1" after_click
+	expect_rc 0
+	sed 's/^guest click 300 200$/&\nwait for 88ms/' "$SCRIPTS/after_click.dbg" >"$T/after_click.dbg"
 	emu "$1" after_click
 	expect_rc 0
 	sed 's/^guest click 300 200$/&\nwait for 1s/' "$SCRIPTS/after_click.dbg" >"$T/after_click.dbg"

@@ -605,14 +605,19 @@ void CmdReset(Debugger &, const std::vector<Token> &)
 
 /* ── Mouse: press, move, release, drag (#15) ───────── */
 
+static ScaledCycleCount s_clickRelease = 0; // when the button of the last click goes up
+
 /*
 	When the next gesture may start: now, or once the button of a click is up again, with the
 	time that the Mac takes to see it.  A click doesn't wait for that itself.
 */
 static ScaledCycleCount NextMouseTime()
 {
+	const ScaledCycleCount now = g_ict.getCurrent(), margin = 5 * CyclesPerGuestTick();
 	const ScaledCycleCount latest = EventQ_LatestTime(EvtQElKind::MouseButton);
-	return latest > g_ict.nextCount ? latest + 5 * CyclesPerGuestTick() : g_ict.getCurrent();
+	if (latest > g_ict.nextCount) return latest + margin;
+	const bool isJustUp = s_clickRelease <= now && now - s_clickRelease < margin;
+	return isJustUp ? s_clickRelease + margin : now;
 }
 
 static void PushMousePos(ScaledCycleCount t, int h, int v)
@@ -763,7 +768,8 @@ void ClickMouse(Debugger &dbg, guest::Point at, bool twice)
 	ScaledCycleCount t = NextMouseTime();
 	PushMousePos(t, at.h, at.v);
 	PushMouseButton(t + 40000, true);
-	PushMouseButton(t + 5 * tick, false);
+	s_clickRelease = t + 5 * tick;
+	PushMouseButton(s_clickRelease, false);
 	if (!twice) return;
 
 	PushMouseButton(t + 10 * tick, true); // each change locks the queue for 4 ticks
