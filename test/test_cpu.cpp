@@ -2096,6 +2096,23 @@ TEST_CASE("disassembler: numbers are hexadecimal, and offsets have a sign")
 	CHECK(disassembled({0x4C41, 0x0802}) == "DIVSL.L D1, D2:D0");
 }
 
+TEST_CASE("disassembler: the MMU of the 68030")
+{
+	CHECK(disassembled({0xF010, 0x4200}) == "PMOVE TC, (A0)");
+	CHECK(disassembled({0xF038, 0x4000, 0x0CB1}) == "PMOVE $CB1, TC");
+	CHECK(disassembled({0xF010, 0x4C00}) == "PMOVE (A0), CRP");
+	CHECK(disassembled({0xF028, 0x4900, 0x0008}) == "PMOVEFD $8(A0), SRP");
+	CHECK(disassembled({0xF010, 0x0E00}) == "PMOVE TT1, (A0)");
+	CHECK(disassembled({0xF010, 0x6200}) == "PMOVE MMUSR, (A0)");
+	CHECK(disassembled({0xF000, 0x2400}) == "PFLUSHA");
+	CHECK(disassembled({0xF000, 0x30F5}) == "PFLUSH #$5, #$7");
+	CHECK(disassembled({0xF011, 0x3889}) == "PFLUSH D1, #$4, (A1)");
+	CHECK(disassembled({0xF011, 0x2000}) == "PLOADW SFC, (A1)");
+	CHECK(disassembled({0xF011, 0x2201}) == "PLOADR DFC, (A1)");
+	CHECK(disassembled({0xF011, 0x9F55}) == "PTESTR #$5, (A1), #$7, A2");
+	CHECK(disassembled({0xF011, 0x8011}) == "PTESTW #$1, (A1), #$0");
+}
+
 TEST_CASE("disassembler: every index is as long as for the processor")
 {
 	BareMachine m(true);

@@ -9422,6 +9422,16 @@ bool m68k_peekByte(uint32_t addr, uint8_t &out)
 	return ok;
 }
 
+Mmu68030 *m68k_getMMU()
+{
+	return s_is68030 ? &s_mmu : nullptr;
+}
+
+unsigned m68k_getDataFunctionCode()
+{
+	return DataFunctionCode();
+}
+
 uint32_t m68k_getUSP()
 {
 	return V_regs.usp;

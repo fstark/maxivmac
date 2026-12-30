@@ -242,6 +242,13 @@ Mmu68030::Translation Mmu68030::peek(uint32_t addr, unsigned functionCode)
 	return withTables(s.physical, s.blockMask);
 }
 
+Mmu68030::Inspection Mmu68030::inspect(uint32_t addr, unsigned functionCode)
+{
+	if (isTransparent(addr, functionCode, Access::Read)) return {kTransparent, addr, 0, true};
+	const Search s = search(addr, functionCode, History::Keep, kNumIndexes + 2);
+	return {s.status, s.physical, s.lastDescriptor, false};
+}
+
 /* ── The search in the tables (figures 9-25 to 9-29) ──── */
 
 bool Mmu68030::fetch(uint32_t addr, bool isLong, Descriptor &d)

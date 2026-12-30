@@ -63,9 +63,17 @@ extern void m68k_InvalidateMATC();
 
 /* --- Debug accessors --- */
 
+// All these addresses are logical: those that the program uses, before the MMU of a 68030.
+
 // Read a byte of RAM or ROM without side effects.  False if a device, or
 // nothing, is at the address.
 extern bool m68k_peekByte(uint32_t addr, uint8_t &out);
+
+// The MMU of a 68030, or nullptr.
+extern class Mmu68030 *m68k_getMMU();
+
+// What the CPU has now for its data: 5 for the supervisor, 1 for the user.
+extern unsigned m68k_getDataFunctionCode();
 
 // Change registers from the debugger.  n: 0-7 = D0-D7, 8-15 = A0-A7.
 extern void m68k_setReg(int n, uint32_t value);

@@ -179,6 +179,7 @@ static CmdEntry s_commands[] = {
 	{"info", "i", CmdInfo, "Show info about debugger state",
 	 "info <break|reg|traps|globals|symbol|insn|via|scrap|console|time>\n  Show various debugger "
 	 "information.\n"
+	 "  info mmu [addr]: the MMU of a 68030, or the physical address of a logical one.\n"
 	 "  info time: CPU cycles since the start, Ticks, and cycles since the last info time.\n",
 	 "Information"},
 	{"log", "", CmdLog, "Show guest log / log to file",

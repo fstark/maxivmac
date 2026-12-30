@@ -90,6 +90,15 @@ public:
 	/* For the debugger: nothing changes, neither in the tables nor here */
 	Translation peek(uint32_t addr, unsigned functionCode);
 
+	struct Inspection
+	{
+		uint16_t status = 0; /* as PTEST gives it */
+		uint32_t physical = 0;
+		uint32_t lastDescriptor = 0; /* where it is, or 0 */
+		bool isTransparent = false;
+	};
+	Inspection inspect(uint32_t addr, unsigned functionCode);
+
 	/* PFLUSHA, and the two PFLUSH: a bit of the mask at 1 is a bit of the function code to
 	   compare */
 	void flushAll();
