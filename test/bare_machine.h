@@ -19,6 +19,8 @@
 extern std::string g_deviceLog;
 /* What it answers: 0, or a different value each time */
 extern bool g_isDeviceCounting;
+/* What it does when the program writes to it */
+extern std::function<void(uint32_t data)> g_onDeviceWrite;
 
 constexpr uint32_t kCode = 0x1000;
 constexpr uint32_t kData = 0x4000;

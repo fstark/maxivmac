@@ -18,6 +18,7 @@
 #include "core/machine_config.h"
 #include "core/state_recorder.hpp"
 #include "core/abnormal_ids.h"
+#include "core/diag.h"
 
 #include <algorithm>
 #include <array>
@@ -9187,6 +9188,60 @@ void put_vm_long(uint32_t addr, uint32_t l)
 	Em_Enter();
 	put_long(addr, static_cast<uint32_t>(l));
 	Em_Exit();
+}
+
+void get_vm_block(uint32_t addr, std::span<uint8_t> to)
+{
+	size_t done = 0;
+	const auto readRest = [&](auto &&keep)
+	{
+		for (; done < to.size(); done++)
+			keep(get_vm_byte(addr + static_cast<uint32_t>(done)));
+	};
+	if (!s_is68030 || !s_isHostCommand)
+	{
+		readRest([&](uint8_t b) { to[done] = b; });
+		return;
+	}
+	if (s_command.inputAddr != addr || s_command.inputSize != to.size())
+	{
+		s_command.input.clear();
+		s_command.inputAddr = addr;
+		s_command.inputSize = to.size();
+	}
+	done = s_command.input.size();
+	readRest([](uint8_t b) { s_command.input.push_back(b); });
+	std::ranges::copy(s_command.input, to.begin());
+}
+
+bool m68k_translate(uint32_t addr, bool isWrite, uint32_t &size, uint32_t &physical)
+{
+	physical = addr;
+	if (!s_is68030) return true;
+	const HostAccess host;
+	const auto access = isWrite ? Mmu68030::Access::Write : Mmu68030::Access::Read;
+	const auto t = Translate(addr, DataFunctionCode(), access);
+	if (!t.isValid)
+	{
+		if (CanFault()) RaiseAccessFault(addr, 1, isWrite, 0);
+		return false;
+	}
+	physical = t.physical;
+	const uint32_t offset = addr & t.blockMask;
+	if (size > t.blockMask - offset) size = t.blockMask - offset + 1;
+	return true;
+}
+
+GuestCommandScope::GuestCommandScope()
+{
+	s_isHostCommand = true;
+	/* Those of a first try that didn't end */
+	s_command.lateWrites.clear();
+}
+
+GuestCommandScope::~GuestCommandScope()
+{
+	s_isHostCommand = false;
 }
 
 void SetHeadATTel(ATTEntryPtr p)

@@ -695,3 +695,122 @@ TEST_CASE("68030: the vectors and the frames are the supervisor's (8-5)")
 	m.word_(0x3000, 0x4EF9);
 	CHECK(m.run().exception == 2);
 }
+
+/* ── Commands to the host ─────────────────────────────── */
+
+namespace
+{
+
+/* The program writes to the device, which does the command.  Returns how often it ran. */
+class CommandMachine : public PagedMachine
+{
+public:
+	Result command(std::function<void()> what)
+	{
+		begin();
+		enable().op({0x33FC, 0x0001, 0x0000, kDevicePage}); /* MOVE.W #1,device */
+		device();
+		onBusError = [this](uint32_t frame)
+		{
+			faults.push_back(faultAddress(*this, frame));
+			if (hasRoomForOne && faults.size() > 1) remove(faults[faults.size() - 2] >> 12);
+			restore(faults.back() >> 12);
+		};
+		g_onDeviceWrite = [&, what](uint32_t)
+		{
+			const GuestCommandScope scope;
+			numStarted++;
+			what();
+			numEnded++;
+		};
+		const Result r = run();
+		g_onDeviceWrite = nullptr;
+		onBusError = nullptr;
+		return r;
+	}
+
+	int numStarted = 0, numEnded = 0;
+	bool hasRoomForOne = false; /* a page that comes in takes the place of the latest one */
+	std::vector<uint32_t> faults;
+};
+
+} // namespace
+
+TEST_CASE("68030 host commands: what they read can be missing")
+{
+	CommandMachine m;
+	m.long_(0x5000, 0x12345678);
+	m.remove(5);
+	uint32_t v = 0;
+	CHECK(m.command([&] { v = get_vm_long(0x5000); }).exception == 0);
+	CHECK(v == 0x12345678);
+	CHECK(m.numStarted == 2);
+	CHECK(m.numEnded == 1);
+	CHECK(m.faults == std::vector<uint32_t>{0x5000});
+}
+
+TEST_CASE("68030 host commands: they aren't done again if the results have no place yet")
+{
+	CommandMachine m;
+	m.remove(5);
+	m.remove(6);
+	const Result r = m.command(
+		[]
+		{
+			put_vm_long(0x5FFE, 0x12345678);
+			put_vm_word(0x4000, 0xABCD);
+			put_vm_byte(0x6FFF, 0x99);
+		});
+	CHECK(r.exception == 0);
+	CHECK(m.numStarted == 1);
+	CHECK(m.longAt(0x5FFE) == 0x12345678);
+	CHECK(m.wordAt(0x4000) == 0xABCD);
+	CHECK(m.byteAt(0x6FFF) == 0x99);
+	CHECK(m.faults == std::vector<uint32_t>{0x5FFE, 0x6000});
+	CHECK(g_deviceLog == "W");
+}
+
+TEST_CASE("68030 host commands: a large read goes on where it was")
+{
+	CommandMachine m;
+	m.hasRoomForOne = true;
+	for (uint32_t page = 4; page < 8; page++)
+	{
+		m.byte_(page << 12, static_cast<uint8_t>(page));
+		m.remove(page);
+	}
+	std::vector<uint8_t> v(0x4000);
+	const Result r = m.command(
+		[&]
+		{
+			get_vm_block(0x4000, v);
+			put_vm_byte(0x4001, 0x77);
+			put_vm_byte(0x3000, v[0x3000]);
+		});
+	CHECK(r.exception == 0);
+	CHECK(m.faults == std::vector<uint32_t>{0x4000, 0x5000, 0x6000, 0x7000, 0x4001});
+	CHECK(m.numEnded == 1);
+	CHECK(v[0] == 4);
+	CHECK(v[0x3000] == 7);
+	CHECK(m.byteAt(0x3000) == 7);
+	CHECK(m.byteAt(0x4001) == 0x77);
+}
+
+TEST_CASE("68030 host commands: where a logical address is, and how far")
+{
+	CommandMachine m;
+	m.long_(kPageTable + 5 * 4, 0x8000 | kPage);
+	m.remove(6);
+	uint32_t size = 0x4000, physical = 0;
+	const Result r = m.command([&] { CHECK(m68k_translate(0x5432, false, size, physical)); });
+	CHECK(r.exception == 0);
+	CHECK(physical == 0x8432);
+	CHECK(size == 0x1000 - 0x432);
+
+	/* Without a command, nothing can fault */
+	CHECK_FALSE(m68k_translate(0x6000, false, size, physical));
+	CHECK(get_vm_long(0x6000) == 0);
+
+	CHECK(m.command([&] { m68k_translate(0x6000, true, size, physical); }).exception == 0);
+	CHECK(m.faults == std::vector<uint32_t>{0x6000});
+}

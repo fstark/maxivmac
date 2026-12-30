@@ -13,6 +13,7 @@
 #include "core/diag.h"
 #include "debugger/debugger.h"
 #include "cpu/trap_counter.h"
+#include "cpu/m68k.h"
 #include "cpu/disasm.h"
 #include "core/machine.h"
 #include "platform/common/path_utils.h"
@@ -33,8 +34,6 @@
 #include <utility>
 
 /* Guest RAM access */
-extern uint8_t get_vm_byte(uint32_t addr);
-extern void put_vm_byte(uint32_t addr, uint8_t b);
 
 /* ── Command codes ────────────────────────────────── */
 
@@ -1252,8 +1251,7 @@ static void RegWrite(uint32_t regParam[], uint16_t &regResult)
 	DIAG(ExtFS, "Write h=%u(s%d l%u) off=%u cnt=%u\n", handle, vol->slot(), local, offset, count);
 
 	std::vector<uint8_t> data(count);
-	for (uint32_t i = 0; i < count; i++)
-		data[i] = get_vm_byte(guestBuf + i);
+	get_vm_block(guestBuf, data);
 
 	uint32_t written = 0;
 	auto err = vol->writeFork(local, offset, data, written);

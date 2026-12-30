@@ -7,6 +7,10 @@
 */
 #pragma once
 
+#include <cstdint>
+#include <span>
+
+struct ATTer;
 struct MachineConfig;
 
 /* --- Initialization and control --- */
@@ -47,13 +51,37 @@ extern void put_vm_byte(uint32_t addr, uint8_t b);
 extern void put_vm_word(uint32_t addr, uint16_t w);
 extern void put_vm_long(uint32_t addr, uint32_t l);
 
+// Read a lot of memory.  A command must use it for what can be larger than the real memory of a
+// Mac with virtual memory: it goes on from where it was when a page was missing.
+extern void get_vm_block(uint32_t addr, std::span<uint8_t> to);
+
+// Where a logical address is, after the MMU of a 68030, and how many bytes after it are
+// contiguous, up to size.  False if nothing is there.
+extern bool m68k_translate(uint32_t addr, bool isWrite, uint32_t &size, uint32_t &physical);
+
+// While one lives, memory is accessed for a command that the Mac gives to the host by writing to
+// a device.  On a 68030, a missing page then makes a bus error, as if the instruction had needed
+// it, and the instruction starts again when the page is there:
+// - If the command was reading, all of it is done again.  So it must read what it needs before it
+//   changes anything on the host.
+// - What it couldn't write waits.  The command isn't done again, only these writes.
+// Other accesses for the host read 0 and write nothing where a page is missing.
+class GuestCommandScope
+{
+public:
+	GuestCommandScope();
+	~GuestCommandScope();
+	GuestCommandScope(const GuestCommandScope &) = delete;
+	GuestCommandScope &operator=(const GuestCommandScope &) = delete;
+};
+
 /* --- Address Translation Table (ATT) --- */
 
 // Install a new ATT list head and invalidate the translation cache.
-extern void SetHeadATTel(ATTEntryPtr p);
+extern void SetHeadATTel(ATTer *p);
 
 // Search ATT for the entry matching addr, with LRU reordering.
-extern ATTEntryPtr FindATTel(uint32_t addr);
+extern ATTer *FindATTel(uint32_t addr);
 
 /* --- MATC (Memory Address Translation Cache) control --- */
 

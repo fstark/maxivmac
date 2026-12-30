@@ -666,8 +666,6 @@ static uint32_t extnAccess(uint32_t Data, bool writeMem, uint32_t addr)
 			s_paramAddrHi = (uint16_t)-1;
 			if (kcom_callcheck == get_vm_word(p + EXTN_DAT_CHECKVAL))
 			{
-				put_vm_word(p + EXTN_DAT_CHECKVAL, 0);
-
 				switch (get_vm_word(p + EXTN_DAT_EXTENSION))
 				{
 					case kExtnFindExtn:
@@ -693,6 +691,8 @@ static uint32_t extnAccess(uint32_t Data, bool writeMem, uint32_t addr)
 									static_cast<uint16_t>(tMacErr::controlErr));
 						break;
 				}
+				/* Last: with a 68030, the command can start again */
+				put_vm_word(p + EXTN_DAT_CHECKVAL, 0);
 			}
 		}
 		break;
@@ -713,6 +713,7 @@ class ExtnDevice : public Device
 public:
 	uint32_t access(uint32_t data, bool writeMem, uint32_t addr) override
 	{
+		const GuestCommandScope command;
 		return extnAccess(data, writeMem, addr);
 	}
 	void reset() override {}
@@ -1903,9 +1904,9 @@ uint8_t *get_real_address0(uint32_t L, bool WritableMem, uint32_t addr, uint32_t
 {
 	uint32_t bankleft;
 	uint8_t *p;
-	ATTEntryPtr q;
+	ATTEntryPtr q = nullptr;
 
-	q = get_address_realblock1(WritableMem, addr);
+	if (m68k_translate(addr, WritableMem, L, addr)) q = get_address_realblock1(WritableMem, addr);
 	if (nullptr == q)
 	{
 		*actL = 0;

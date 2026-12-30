@@ -6,6 +6,7 @@
 	aren't needed for unit testing the debugger modules.
 */
 
+#include <span>
 #include <cstdint>
 #include <cstring>
 #include <cstdarg>
@@ -29,6 +30,12 @@ uint8_t get_vm_byte(uint32_t addr)
 {
 	if (addr < sizeof(g_ram)) return g_ram[addr];
 	return 0;
+}
+
+void get_vm_block(uint32_t addr, std::span<uint8_t> to)
+{
+	for (uint8_t &b : to)
+		b = get_vm_byte(addr++);
 }
 
 uint16_t get_vm_word(uint32_t addr)

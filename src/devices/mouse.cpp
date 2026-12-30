@@ -11,6 +11,7 @@
 #include "core/rig.h"
 #include "core/wire_bus.h"
 #include "core/wire_ids.h"
+#include "cpu/m68k.h"
 #include "devices/scc.h"
 #include "platform/common/event_queue.h"
 
@@ -88,9 +89,9 @@ void MouseDevice::update()
 				{
 					if ((p->u.pos.h != 0) || (p->u.pos.v != 0))
 					{
-						put_ram_word(0x0828, get_ram_word(0x0828) + p->u.pos.v);
-						put_ram_word(0x082A, get_ram_word(0x082A) + p->u.pos.h);
-						put_ram_byte(0x08CE, get_ram_byte(0x08CF));
+						put_vm_word(0x0828, get_vm_word(0x0828) + p->u.pos.v);
+						put_vm_word(0x082A, get_vm_word(0x082A) + p->u.pos.h);
+						put_vm_byte(0x08CE, get_vm_byte(0x08CF));
 						/* Tell MacOS to redraw the Mouse */
 					}
 					EventQ_Pop();
@@ -99,20 +100,20 @@ void MouseDevice::update()
 				{
 					uint32_t NewMouse = (p->u.pos.v << 16) | p->u.pos.h;
 
-					if (get_ram_long(0x0828) != NewMouse)
+					if (get_vm_long(0x0828) != NewMouse)
 					{
-						put_ram_long(0x0828, NewMouse);
+						put_vm_long(0x0828, NewMouse);
 						/* Set Mouse Position */
-						put_ram_long(0x082C, NewMouse);
+						put_vm_long(0x082C, NewMouse);
 						if (g_rig->config().emClassicKbrd)
 						{
-							put_ram_byte(0x08CE, get_ram_byte(0x08CF));
+							put_vm_byte(0x08CE, get_vm_byte(0x08CF));
 							/* Tell MacOS to redraw the Mouse */
 						}
 						else
 						{
-							put_ram_long(0x0830, NewMouse);
-							put_ram_byte(0x08CE, 0xFF);
+							put_vm_long(0x0830, NewMouse);
+							put_vm_byte(0x08CE, 0xFF);
 							/* Tell MacOS to redraw the Mouse */
 						}
 					}
@@ -144,7 +145,7 @@ void MouseDevice::endTickNotify()
 	if (Mouse_Enabled())
 	{
 		/* tell platform specific code where the mouse went */
-		g_curMouseV = get_ram_word(0x082C);
-		g_curMouseH = get_ram_word(0x082E);
+		g_curMouseV = get_vm_word(0x082C);
+		g_curMouseH = get_vm_word(0x082E);
 	}
 }

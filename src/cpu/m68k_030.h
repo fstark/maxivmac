@@ -120,6 +120,28 @@ private:
 	int num_ = 0;
 };
 
+struct LateWrite
+{
+	uint32_t addr;
+	uint32_t value;
+	uint8_t size;
+};
+
+/* What is left of a command that the Mac gave to the host (see GuestCommandScope) */
+struct HostCommand
+{
+	/* What it wrote where no page was */
+	std::vector<LateWrite> lateWrites;
+	size_t numDone = 0; /* of them */
+
+	/* What get_vm_block() already read */
+	uint32_t inputAddr = 0;
+	size_t inputSize = 0;
+	std::vector<uint8_t> input;
+
+	bool isEmpty() const { return lateWrites.empty() && inputSize == 0; }
+};
+
 /* What the stack frame of a bus error can't hold.  It has our number for it. */
 struct SuspendedState
 {
@@ -128,6 +150,7 @@ struct SuspendedState
 	bool isTracePending = false; /* the fault was while stacking the frame of a trace */
 	uint32_t tracedPC = 0;
 	std::optional<uint32_t> oldValue; /* where a write was refused */
+	HostCommand command;
 };
 
 } // namespace
@@ -137,6 +160,7 @@ static std::array<SuspendedState, 64> s_suspended;
 static uint32_t s_lastToken = 0;
 
 static CompletedAccesses s_completed;
+static HostCommand s_command;
 /* The next instruction, or the current one, comes from the RTE of a bus error */
 static bool s_isResuming = false;
 /* The handler did the whole TAS, CAS or CAS2: nothing goes to memory */
@@ -149,6 +173,7 @@ static int s_forcedFunctionCode = -1;
 static void LeaveResumedInstruction()
 {
 	s_completed.clear();
+	if (!s_command.isEmpty()) s_command = {};
 	s_isResuming = false;
 	s_isDiscarding = false;
 	s_isSlowPathForced = false;
@@ -304,6 +329,22 @@ static uint32_t ReadPiece(uint32_t addr, unsigned size)
 	return 0;
 }
 
+static void WritePiece(uint32_t addr, unsigned size, uint32_t v);
+
+/* The command itself is over */
+static void FinishHostCommand()
+{
+	if (s_command.isEmpty()) return;
+	while (s_command.numDone < s_command.lateWrites.size())
+	{
+		const LateWrite w = s_command.lateWrites[s_command.numDone];
+		WritePiece(w.addr, w.size, w.value);
+		s_command.numDone++;
+	}
+	s_command = {};
+}
+
+/* All in one page */
 static void WritePiece(uint32_t addr, unsigned size, uint32_t v)
 {
 	if (s_cpuAccess)
@@ -312,6 +353,7 @@ static void WritePiece(uint32_t addr, unsigned size, uint32_t v)
 		if (CompletedAccess *a = s_completed.find(addr, size, true, false))
 		{
 			a->isUsed = true;
+			FinishHostCommand();
 			return;
 		}
 	}
@@ -345,12 +387,17 @@ static void WritePiece(uint32_t addr, unsigned size, uint32_t v)
 			WriteDevice(p, t.physical, size, v);
 			/* Only now: it can fault too, if it's a command for the host */
 			if (s_cpuAccess)
+			{
 				s_completed.add({addr, v, static_cast<uint8_t>(size), true, false, true});
+				FinishHostCommand();
+			}
 			return;
 		}
 		if ((p->Access & kATTA_readreadymask) != 0) return; /* ROM */
 	}
-	if (CanFault()) RaiseAccessFault(addr, size, true, v);
+	if (s_cpuAccess) RaiseAccessFault(addr, size, true, v);
+	if (s_isHostCommand)
+		s_command.lateWrites.push_back({addr, v, static_cast<uint8_t>(size)});
 }
 
 /* How much of it is in the page of its first byte */
@@ -862,7 +909,7 @@ static std::optional<uint32_t> OldValue(const AccessFault &fault)
 /* 0, without any state to keep */
 static uint32_t Suspend(bool isTracePending, std::optional<uint32_t> oldValue)
 {
-	if (s_completed.isEmpty() && !isTracePending && !oldValue) return 0;
+	if (s_completed.isEmpty() && s_command.isEmpty() && !isTracePending && !oldValue) return 0;
 	if (++s_lastToken == 0) s_lastToken = 1;
 	SuspendedState &state = s_suspended[s_lastToken % s_suspended.size()];
 	state.token = s_lastToken;
@@ -870,6 +917,8 @@ static uint32_t Suspend(bool isTracePending, std::optional<uint32_t> oldValue)
 	state.isTracePending = isTracePending;
 	state.tracedPC = s_instructionPC;
 	state.oldValue = oldValue;
+	state.command = std::move(s_command);
+	s_command = {};
 	return s_lastToken;
 }
 
@@ -905,6 +954,8 @@ static void TakeAccessFault(const AccessFault &fault)
 				  : fault.isWrite ? "write at"
 								  : "read at",
 				  fault.addr);
+	DIAG(BUS, "%s, PC $%08X, function code %u%s\n", what, s_start.pc, fault.functionCode,
+		 s_phase == Phase::Between ? ", between two instructions" : "");
 	if (fault.isFetch && s_isHandlerStarting && s_phase != Phase::Between)
 	{
 		Halt("a", what);
@@ -914,7 +965,11 @@ static void TakeAccessFault(const AccessFault &fault)
 	const bool isBetween = s_phase == Phase::Between;
 	const bool isReadModifyWrite =
 		s_phase == Phase::Instruction && IsReadModifyWriteOpcode(CurrentOpcode());
-	if (isBetween) s_completed.clear(); /* they are of the instruction before */
+	if (isBetween) /* they are of the instruction before */
+	{
+		s_completed.clear();
+		s_command = {};
+	}
 	const uint32_t token = Suspend(isBetween && V_regs.TracePending, OldValue(fault));
 
 	RestoreState(s_start);
@@ -967,7 +1022,7 @@ static void ResumeFrom(const ReturnFrame &f, uint32_t pc)
 	if (pc != f.pc) return;
 
 	LeaveResumedInstruction();
-	const SuspendedState &state = s_suspended[f.token % s_suspended.size()];
+	SuspendedState &state = s_suspended[f.token % s_suspended.size()];
 	std::optional<uint32_t> oldValue;
 	if (f.token != 0 && state.token == f.token)
 	{
@@ -980,6 +1035,7 @@ static void ResumeFrom(const ReturnFrame &f, uint32_t pc)
 		s_completed = state.completed;
 		s_completed.rewind();
 		oldValue = state.oldValue;
+		s_command = std::exchange(state.command, {});
 	}
 
 	const uint16_t cleared = f.oldStatus & ~f.status;

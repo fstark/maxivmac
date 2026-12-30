@@ -1,6 +1,7 @@
 #include "core/extn_clip.h"
 #include "core/extn_clip_pict.h"
 #include "core/diag.h"
+#include "cpu/m68k.h"
 #include "debugger/debugger.h"
 #include "platform/host_pasteboard.h"
 
@@ -13,8 +14,6 @@
 #include <unordered_map>
 
 /* Guest RAM access — just need these four functions from m68k */
-extern uint8_t get_vm_byte(uint32_t addr);
-extern void put_vm_byte(uint32_t addr, uint8_t b);
 
 static constexpr uint16_t kClipVersion = 0x100;
 static constexpr uint16_t kClipExport = 0x101;
@@ -250,11 +249,9 @@ void ExtnClipDispatch(uint16_t cmd, uint32_t regParam[], uint16_t &regResult)
 				regResult = 1;
 				break;
 			}
-			std::string text(count, '\0');
-			for (uint32_t i = 0; i < count; i++)
-			{
-				text[i] = static_cast<char>(get_vm_byte(guestAddr + i));
-			}
+			std::vector<uint8_t> bytes(count);
+			get_vm_block(guestAddr, bytes);
+			const std::string text(bytes.begin(), bytes.end());
 			pb.setGuestText(text);
 			regResult = 0;
 		}

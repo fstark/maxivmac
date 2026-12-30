@@ -51,8 +51,10 @@ void Debugger::haltHook(const std::string &) {}
 void CustomReset() {}
 std::string g_deviceLog;
 bool g_isDeviceCounting = false;
-uint32_t MMDV_Access(ATTEntryPtr, uint32_t, bool writeMem, bool, uint32_t)
+std::function<void(uint32_t)> g_onDeviceWrite;
+uint32_t MMDV_Access(ATTEntryPtr, uint32_t data, bool writeMem, bool, uint32_t)
 {
+	if (writeMem && g_onDeviceWrite) g_onDeviceWrite(data);
 	g_deviceLog += writeMem ? 'W' : 'R';
 	return g_isDeviceCounting ? static_cast<uint32_t>(g_deviceLog.size() * 0x0123) & 0xFFFF : 0;
 }
