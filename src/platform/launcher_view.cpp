@@ -5,6 +5,7 @@
 #include "platform/launcher_view.h"
 #include "launcher/machine_text.h"
 #include "platform/desk_icons.h"
+#include "platform/desk_window.h"
 #include "platform/host_shell.h"
 
 #include <algorithm>
@@ -244,7 +245,7 @@ float LauncherView::drawRows(Frame &frame, const ShelfMachine &machine, float y)
 	};
 	const auto gap = [&] { y += 8; };
 
-	row("Screen", ScreenText(entry), "");
+	row("Screen", ScreenText(entry, HostScreenSize()), "");
 	gap();
 	for (const MacDrive &drive : entry.drives)
 		row(&drive == &entry.drives.front() ? "Floppies" : "", ImageName(drive.image), CapacityOf(entry, drive.image),

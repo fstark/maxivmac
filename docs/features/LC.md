@@ -9,8 +9,9 @@ It works with Systems 6.0.8, 7.1 and 7.5.3, with floppies, SCSI disks and CDs, t
 | | | |
 |---|---|---|
 | Memory | 2, 4, 6 or 10 MB | 2 MB are soldered. The rest is a pair of modules, of 0, 2, 4 or 8 MB together |
-| Monitor | 12-inch, 512 × 384 | Up to 256 colors, and thousands with System 7 |
-| | 13-inch, 640 × 480 | Up to 256 colors |
+| Video memory | 256 or 512 KB | It was sold with 256 KB, and that is the default |
+| Monitor | 12-inch, 512 × 384 | 256 colors. With 512 KB, thousands with System 7 |
+| | 13-inch, 640 × 480 | 16 colors. With 512 KB, 256 |
 
 - **Another size of screen is refused.** The ROM has the timings of these two only. It also knows a portrait monitor, but
   with tables that fit another Mac with the same ROM: with them, an LC writes after the end of its video memory.
@@ -45,12 +46,19 @@ The V8 only looks at bits 0 to 23, and at bit 31.
 | `$F06000`, `$F10000`, `$F12000` | SCSI |
 | `$F14000`, `$F16000` | Sound, floppies |
 | `$F24000`, `$F26000` | Palette, registers of the V8 |
-| `$F40000` | Video memory, 512 KB |
+| `$F40000` | Video memory, 256 KB, there twice, or 512 KB |
 
 Our own calls, those of the INIT and of the floppy driver, are at `$F0C000`.
 
-**A line of the screen takes 1,024 bytes,** also when it shows fewer. With thousands of colors, there is no space
-between the lines.
+**A line of the screen takes 1,024 bytes with 512 KB of video memory, and 512 with 256 KB,** also when it shows fewer.
+With thousands of colors, there is no space between the lines.
+
+**The ROM finds the size of the video memory** by writing at the end of the 512 KB, then at the end of the first 256, and
+reading them back. With 256 KB, ours is there twice, as we think that the V8 does. We couldn't check it on a real one.
+
+**The ROM notes the monitor and the size of the memory** in the PRAM, at `$59` and `$5A`. If one has changed since the last
+start, the Mac starts in black and white, with any System. That is the ROM's own choice: choose the colors again in
+Monitors.
 
 ### The Egret
 

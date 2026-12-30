@@ -227,8 +227,7 @@ bool EmulatorShell::initMachine()
 
 	/* Query host desktop size (SDL is initialized by initPlatform)
 	   and inform the video subsystem so it can add host-derived
-	   resolutions.  Then bump VRAM if the host desktop at 32 bpp
-	   exceeds the current allocation. */
+	   resolutions. */
 	if (g_rig->config().emVidCard)
 	{
 		PlatformDisplayBounds db;
@@ -236,21 +235,6 @@ bool EmulatorShell::initMachine()
 		{
 			Vid_SetHostDesktop((uint16_t)db.w, (uint16_t)db.h);
 		}
-		uint32_t maxW, maxH;
-		Vid_MaxResolutionSize(&maxW, &maxH);
-		uint32_t fbSize = maxW * maxH * 4;
-		/* Round up to next power of two */
-		fbSize--;
-		fbSize |= fbSize >> 1;
-		fbSize |= fbSize >> 2;
-		fbSize |= fbSize >> 4;
-		fbSize |= fbSize >> 8;
-		fbSize |= fbSize >> 16;
-		fbSize++;
-		/* Cap to NuBus slot 9 address-space limit */
-		uint32_t vramCap = Vid_MaxVRAM();
-		if (fbSize > vramCap) fbSize = vramCap;
-		if (fbSize > g_rig->config().vidMemSize) g_rig->configMut().vidMemSize = fbSize;
 	}
 
 	if (!allocMyMemory()) return false;

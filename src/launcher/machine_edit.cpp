@@ -9,6 +9,7 @@
 #include "config/pram_file.h"
 #include "core/config_loader.h"
 #include "core/emulator_config.h"
+#include "core/memory_size.h"
 #include "core/model_defs.h"
 #include "launcher/tips.h"
 
@@ -145,7 +146,7 @@ static std::string FitMemory(MacFileEntry &entry)
 static bool FitsScreen(const MacFileEntry &entry)
 {
 	const bool isMultipleScanPossible = Monitors(entry.model).back().isMultipleScan;
-	return ScreenProblem(entry.model, entry.screenW, entry.screenH).empty() &&
+	return ScreenProblem(entry.model, entry.screenW, entry.screenH, entry.videoMemoryKB).empty() &&
 		   (!entry.multipleScan || isMultipleScanPossible);
 }
 
@@ -156,6 +157,15 @@ static std::string MonitorName(const MacFileEntry &entry)
 	for (const Monitor &monitor : Monitors(entry.model))
 		if (monitor.width == screen.width && monitor.height == screen.height) return monitor.name;
 	return {};
+}
+
+/* It stays the default if it was, although each Mac has its own */
+static std::string FitVideoMemory(MacFileEntry &entry)
+{
+	if (VideoMemoryProblem(entry.model, entry.videoMemoryKB).empty()) return {};
+	entry.videoMemoryKB = 0;
+	if (!HasMonitor(entry.model)) return {};
+	return "It now has " + MemoryText(VideoMemoryKB(entry)) + " of video memory.";
 }
 
 std::string MachineEdit::setModel(MacModel model)
@@ -170,6 +180,7 @@ std::string MachineEdit::setModel(MacModel model)
 	if (note.empty() && entry_.memoryKB == 0 && MemoryKB(entry_) != memoryBefore)
 		note = "Memory is now " + MemoryText(MemoryKB(entry_)) + ".";
 
+	const std::string videoNote = FitVideoMemory(entry_);
 	const bool isSameKind = HasMonitor(before) == HasMonitor(model) && CanHaveAnySize(before) == CanHaveAnySize(model);
 	if (!isSameKind || !FitsScreen(entry_))
 	{
@@ -185,6 +196,7 @@ std::string MachineEdit::setModel(MacModel model)
 		note = WithSpace(note) + "It now has a " + MonitorName(entry_) + " monitor.";
 	else if (ScreenOf(entry_) != screenBefore)
 		note = WithSpace(note) + "It has its original screen.";
+	if (!videoNote.empty()) note = WithSpace(note) + videoNote;
 
 	if (hasDevices() && !HasScsi(model))
 	{
@@ -216,6 +228,11 @@ void MachineEdit::setMonitor(const Monitor &monitor)
 {
 	entry_.multipleScan = monitor.isMultipleScan;
 	SetSize(entry_, monitor.width, monitor.height);
+}
+
+void MachineEdit::setVideoMemory(uint32_t kilobytes)
+{
+	entry_.videoMemoryKB = kilobytes == StandardVideoMemory(entry_.model) ? 0 : kilobytes;
 }
 
 bool MachineEdit::isMonitor(const Monitor &monitor) const

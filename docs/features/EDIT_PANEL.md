@@ -10,7 +10,8 @@ outlines what can be clicked.
 
 | You click | You can change |
 |---|---|
-| The monitor, or the text about the screen | The monitor. Each has one size, except **Multiple Scan**, where the Mac chooses. The colors are chosen in the Mac, in Monitors. On a compact Mac, the size of its screen |
+| The monitor, or the text about the screen | The monitor, and the video memory. Each monitor has one size, except **Multiple Scan**, where the Mac chooses. The memory decides how many colors there can be: the list shows it for each amount. The colors are then chosen in the Mac, in Monitors. On a compact Mac, the size of its screen |
+| The **i** beside that text, with a Multiple Scan monitor | Nothing: it lists the largest size for each number of colors |
 | The Mac, or the text about it | The model and the memory |
 | A floppy | Whether what the Mac writes is kept, and which one the Mac tries first |
 | **Saves** or **Forgets** on a floppy or a hard disk | The same, in one click |
@@ -74,6 +75,7 @@ The text. An empty line starts a new paragraph.
 | `cd-drive` | There is a CD-ROM drive |
 | `more-than-8-mb` | It has more than 8 MB of memory |
 | `faster-than-real` | Its speed isn't 1× |
+| `12-inch-monitor` | It has the 12-inch monitor |
 
 A tip protects the user from a known problem first, and teaches something second. In this order:
 
