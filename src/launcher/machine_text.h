@@ -24,6 +24,7 @@ struct ScreenSize
 {
 	uint16_t width, height;
 	uint8_t depth; // log2 of the bits per pixel
+	bool isGray = false;
 	bool operator==(const ScreenSize &) const = default;
 };
 ScreenSize ScreenOf(const MacFileEntry &entry);
@@ -40,7 +41,8 @@ std::vector<ScreenSize> LargestScreens(const MacFileEntry &entry, MonitorSize ho
 bool HasDirectColors(const MacFileEntry &entry); // thousands or millions: not with System 6 alone
 
 std::string SizeText(int width, int height); // "640 × 480"
-std::string ColorsText(int depth);			 // "millions of colors", "256 colors", "black and white"
+// "millions of colors", "256 colors", "256 grays", "black and white"
+std::string ColorsText(int depth, bool isGray = false);
 std::string ShortColorsText(int depth);		 // "millions", "256", "black and white"
 // The best it can do: "640 × 480, millions of colors", or "512 × 342, black and white"
 std::string ScreenText(const ScreenSize &screen);

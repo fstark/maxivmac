@@ -177,6 +177,16 @@ static Json SizeOf(const MacFileEntry &entry, const Json &current)
 	return screen;
 }
 
+/* "gray" is also written where a size alone would mean gray */
+static Json MonitorOf(const MacFileEntry &entry, const Json &current)
+{
+	Json monitor = SizeOf(entry, current);
+	if (monitor.is_null()) return monitor;
+	const bool isPortrait = entry.screenW == 640 && entry.screenH == 870 && !entry.multipleScan;
+	Set(monitor, "gray", entry.isMonitorGray || isPortrait ? Json(entry.isMonitorGray) : Json());
+	return monitor;
+}
+
 static Json ColorsJson(const MacFileEntry &entry)
 {
 	return entry.screenDepth ? Json(ColorsOfDepth(*entry.screenDepth)) : Json();
@@ -198,7 +208,7 @@ static Json VideoOf(const MacFileEntry &entry, const Json &current, const Json &
 	const Json monitor = video.contains("monitor") ? video["monitor"] : screen;
 	Set(video, "memory", entry.videoMemoryKB ? Json(MemorySizeText(entry.videoMemoryKB)) : Json());
 	Set(video, "colors", ColorsJson(entry));
-	Set(video, "monitor", SizeOf(entry, monitor));
+	Set(video, "monitor", MonitorOf(entry, monitor));
 	return video.empty() ? Json() : Json::array({video});
 }
 

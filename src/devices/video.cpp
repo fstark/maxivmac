@@ -152,9 +152,17 @@ static size_t s_modesROMOffset = 0;
 static uint32_t s_modeEntries[kMaxModes];
 static bool s_areDirectModesShown = false;
 
+/* A gray monitor has no thousands or millions */
+static int DeepestOnCard(uint16_t width, uint16_t height)
+{
+	const MachineConfig &cfg = g_rig->config();
+	const int most = cfg.isMonitorKnownGray() ? kFirstDirectDepth - 1 : kMaxModes - 1;
+	return std::min(DeepestDepth(width, height, cfg.vidMemSize), most);
+}
+
 static int DeepestDepthNow()
 {
-	return DeepestDepth(s_currentWidth, s_currentHeight, g_rig->config().vidMemSize);
+	return DeepestOnCard(s_currentWidth, s_currentHeight);
 }
 
 static void ListModes()
@@ -337,7 +345,7 @@ bool VideoDevice::init()
 		The user can switch to Thousands / Millions via Monitors once
 		the desktop is up.
 	*/
-	int bootResMaxDepth = DeepestDepth(bootRes->width, bootRes->height, cfg.vidMemSize);
+	int bootResMaxDepth = DeepestOnCard(bootRes->width, bootRes->height);
 	int maxClutDepth = (bootResMaxDepth >= 4) ? 3 : bootResMaxDepth;
 	int bootDepth;
 	int requestedDepth = cfg.screenDepth; /* from --screen or model default */
@@ -552,7 +560,7 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 	if (newDepth >= kFirstDirectDepth && !s_areDirectModesShown) return tMacErr::paramErr;
 
 	/* Verify the current resolution fits in VRAM at this depth */
-	if (newDepth > DeepestDepth(s_currentWidth, s_currentHeight, g_rig->config().vidMemSize))
+	if (newDepth > DeepestDepthNow())
 		return tMacErr::paramErr;
 	if (newDepth == s_currentDepth) return tMacErr::noErr;
 
@@ -947,7 +955,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						}
 
 						/* Validate VRAM fits */
-						if (newDepth > DeepestDepth(res->width, res->height, g_rig->config().vidMemSize))
+						if (newDepth > DeepestOnCard(res->width, res->height))
 						{
 							result = tMacErr::paramErr;
 							break;
@@ -1180,8 +1188,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						const ResolutionEntry *next = nextResolution(prevID);
 						if (next)
 						{
-							int resMax = DeepestDepth(next->width, next->height,
-															   g_rig->config().vidMemSize);
+							int resMax = DeepestOnCard(next->width, next->height);
 							put_vm_long(csParam + VDResInfo_csRIDisplayModeID, next->displayModeID);
 							put_vm_long(csParam + VDResInfo_csHorizontalPixels, next->width);
 							put_vm_long(csParam + VDResInfo_csVerticalLines, next->height);
@@ -1219,9 +1226,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						dbglog_writelnNum("  depthMode", depthMode);
 						int depth = depthMode - 0x80;
 						const ResolutionEntry *res = findResolution(displayModeID);
-						int resMaxDepth = res ? DeepestDepth(res->width, res->height,
-																	  g_rig->config().vidMemSize)
-											  : -1;
+						int resMaxDepth = res ? DeepestOnCard(res->width, res->height) : -1;
 						if (!res || depth < 0 || depth > resMaxDepth)
 						{
 							VID_LOG("GetVideoParameters modeID=%u depth=0x%02X → paramErr (res=%p "

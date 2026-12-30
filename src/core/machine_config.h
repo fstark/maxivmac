@@ -131,12 +131,21 @@ struct MachineConfig
 	uint16_t screenHeight = 480;
 	uint8_t screenDepth = 3;  // log2 bpp: 0=1bpp, 3=8bpp
 	bool multipleScan = true; // the video card offers every size, not only this one
+	bool isMonitorGray = false;
 
 	// VIA port configuration (populated by model factory)
 	VIAConfig via1Config;
 	VIAConfig via2Config;
 
 	// Helper predicates
+
+	// The video card knows its monitor by its pins.  Those of Apple's gray 12-inch are the same as those
+	// of the 13-inch, so it looks like a color monitor.
+	bool isMonitorKnownGray() const
+	{
+		return isMonitorGray && !(screenWidth == 640 && screenHeight == 480);
+	}
+
 	bool isIIFamily() const { return model == MacModel::II || model == MacModel::IIFDHD; }
 	// The address space of the Mac II, with its I/O chips at the same places
 	bool hasIILayout() const { return isIIFamily() || model == MacModel::LC; }

@@ -119,6 +119,14 @@ TEST_CASE("tips: an LC with the 12-inch monitor")
 	CHECK(TitlesFor(R"({ "model": "II", "screen": { "width": 512, "height": 384 } })").empty());
 }
 
+TEST_CASE("tips: a gray 12-inch monitor")
+{
+	const std::string monitor = R"({ "model": "II", "video": [ { "monitor": { "width": 640, "height": )";
+	CHECK(TitlesFor(monitor + R"(480, "gray": true } } ] })") == Titles{"Colors"});
+	CHECK(TitlesFor(monitor + "480 } } ] }").empty());
+	CHECK(TitlesFor(monitor + "870 } } ] }").empty()); // the Mac knows that one
+}
+
 TEST_CASE("tips: more than 8 MB in a Mac II or an LC")
 {
 	CHECK(TitlesFor(R"({ "model": "LC", "memory": "10M" })") == Titles{"Turn"});

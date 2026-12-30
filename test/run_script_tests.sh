@@ -1810,6 +1810,32 @@ t_less_video_memory() {
 }
 run less_video_memory t_less_video_memory
 
+# t_gray_monitor WIDTH HEIGHT COLORS: Monitors in 7.1, with a gray monitor and with a color one of the same size.
+# The card knows some gray monitors, and offers COLORS at most.  All show the colors of the Mac as grays.
+t_gray_monitor() {
+	begin "gray_monitor-$1x$2" lc_monitor no-disk
+	mac="$T/Mine.mac"
+	mkdir -p "$mac"
+	cp "$DIR/extras/disks/7.1.hfs" "$mac/system.hfs"
+	for gray in true false; do
+		printf '{"model": "II", "video": [{"monitor": {"width": %s, "height": %s, "gray": %s}}], %s}\n' \
+			"$1" "$2" $gray '"drives": [{"image": "system.hfs"}]' >"$mac/machine.json"
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --discard-disks \
+			--dbg-script="$T/lc_monitor.dbg" "$mac" </dev/null >"$T/$gray.txt" 2>&1)
+		expect_out 'Exiting with code 0' "$T/$gray.txt"
+		expect_file "$T/16.png"
+		mv "$T/16.png" "$T/$gray.png"
+		colors="$(sed -nE 's/^ .* "(16|256|Thousands|Millions)"$/\1/p' "$T/$gray.txt" | tail -n 1)"
+		most=Thousands # the last one in view
+		[ $gray = false ] || most="$3"
+		[ "$colors" = "$most" ] || fail "with gray $gray, the most colors are '$colors', not '$most'"
+	done
+	cmp -s "$T/true.png" "$T/false.png" && fail "the gray monitor shows the colors"
+	end
+}
+run gray_monitor-640x870 t_gray_monitor 640 870 256
+run gray_monitor-640x480 t_gray_monitor 640 480 Thousands
+
 t_shut_down() {
 	begin "shut_down-$1" shut_down
 	emu "$1" shut_down

@@ -70,18 +70,20 @@ bool CanHaveAnySize(MacModel model)
 std::span<const Monitor> Monitors(MacModel model)
 {
 	/* Those that existed.  A file can ask for any other size. */
-	static constexpr std::array<Monitor, 7> kColor = {{{"12-inch", 512, 384},
+	static constexpr std::array<Monitor, 9> kMacII = {{{"12-inch", 512, 384},
 													   {"13-inch", 640, 480},
-													   {"15-inch Portrait", 640, 870},
 													   {"16-inch", 832, 624},
 													   {"19-inch", 1024, 768},
 													   {"21-inch", 1152, 870},
-													   {"Multiple Scan", 640, 480, true}}};
+													   {"Multiple Scan", 640, 480, true},
+													   {"12-inch Monochrome", 640, 480, false, true},
+													   {"15-inch Portrait", 640, 870, false, true},
+													   {"21-inch Two-Page", 1152, 870, false, true}}};
 	static constexpr std::array<Monitor, 3> kCompact = {
 		{{"Built in", 512, 342}, {"Larger", 640, 480}, {"Fits a MacBook Pro", 736, 474}}};
 	static constexpr std::array<Monitor, 1> kPowerBook = {{{"Built in", 640, 400}}};
-	if (model == MacModel::LC) return std::span(kColor).first(2);
-	if (HasMonitor(model)) return kColor;
+	if (model == MacModel::LC) return std::span(kMacII).first(2);
+	if (HasMonitor(model)) return kMacII;
 	if (model == MacModel::PB100) return kPowerBook;
 	return std::span(kCompact).first(CanHaveAnySize(model) ? kCompact.size() : 1);
 }
@@ -145,9 +147,10 @@ static std::string FitMemory(MacFileEntry &entry)
 /* Of the other model: is it one that this Mac can have too? */
 static bool FitsScreen(const MacFileEntry &entry)
 {
-	const bool isMultipleScanPossible = Monitors(entry.model).back().isMultipleScan;
+	const std::span<const Monitor> monitors = Monitors(entry.model);
 	return ScreenProblem(entry.model, entry.screenW, entry.screenH, entry.videoMemoryKB).empty() &&
-		   (!entry.multipleScan || isMultipleScanPossible);
+		   (!entry.multipleScan || std::ranges::any_of(monitors, &Monitor::isMultipleScan)) &&
+		   (!entry.isMonitorGray || std::ranges::any_of(monitors, &Monitor::isGray));
 }
 
 /* "12-inch" */
@@ -155,7 +158,8 @@ static std::string MonitorName(const MacFileEntry &entry)
 {
 	const ScreenSize screen = ScreenOf(entry);
 	for (const Monitor &monitor : Monitors(entry.model))
-		if (monitor.width == screen.width && monitor.height == screen.height) return monitor.name;
+		if (monitor.width == screen.width && monitor.height == screen.height && monitor.isGray == screen.isGray)
+			return monitor.name;
 	return {};
 }
 
@@ -186,7 +190,7 @@ std::string MachineEdit::setModel(MacModel model)
 	{
 		entry_.screenW = entry_.screenH = 0;
 		entry_.screenDepth.reset();
-		entry_.multipleScan = false;
+		entry_.multipleScan = entry_.isMonitorGray = false;
 	}
 	if (HasMonitor(before) && !HasMonitor(model))
 		note = WithSpace(note) + "It has its own screen, so the monitor is gone.";
@@ -219,7 +223,7 @@ void MachineEdit::setMemory(uint32_t kilobytes)
 static void SetSize(MacFileEntry &entry, uint16_t width, uint16_t height)
 {
 	const ScreenDef &original = ModelDefFor(entry.model)->screen;
-	const bool isOriginal = width == original.width && height == original.height && !entry.screenDepth;
+	const bool isOriginal = width == original.width && height == original.height && !entry.screenDepth && !entry.isMonitorGray;
 	entry.screenW = isOriginal ? 0 : width;
 	entry.screenH = isOriginal ? 0 : height;
 }
@@ -227,6 +231,7 @@ static void SetSize(MacFileEntry &entry, uint16_t width, uint16_t height)
 void MachineEdit::setMonitor(const Monitor &monitor)
 {
 	entry_.multipleScan = monitor.isMultipleScan;
+	entry_.isMonitorGray = monitor.isGray;
 	SetSize(entry_, monitor.width, monitor.height);
 }
 
@@ -239,7 +244,7 @@ bool MachineEdit::isMonitor(const Monitor &monitor) const
 {
 	if (monitor.isMultipleScan || entry_.multipleScan) return monitor.isMultipleScan == entry_.multipleScan;
 	const ScreenSize screen = ScreenOf(entry_);
-	return monitor.width == screen.width && monitor.height == screen.height;
+	return monitor.width == screen.width && monitor.height == screen.height && monitor.isGray == screen.isGray;
 }
 
 std::string MachineEdit::setScreenSize(uint16_t width, uint16_t height)

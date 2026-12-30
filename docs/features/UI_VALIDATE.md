@@ -31,6 +31,7 @@ Launch without arguments unless stated otherwise.
 | A12 | **Manage** a Mac II, and move the mouse over the page. | What can be clicked gets a blue outline. |
 | A12b | On a Mac II with System 7.5, choose the 16-inch monitor and start it. Then choose Multiple Scan, start it, and change the size in the Mac. | The first can only be 832 × 624. The second changes, and comes back to that size at the next start. |
 | A12c | On a Mac II, click the monitor and choose 512 KB, then Multiple Scan. Click the **i** beside the text under the Mac. | The text says "640 × 480, 256 colors", then "832 × 624, 256 colors". The list goes from thousands of colors to the size of your own screen. |
+| A12d | On a Mac II, choose the 15-inch Portrait, then start 7.1 and open Monitors. | The panel says "640 × 870, 256 grays", and the drawing is gray. In the Mac, everything is gray, even the Apple menu, and the list ends at 256. |
 | A13 | Click the Mac, and choose a Macintosh Plus. | The monitor is gone, the memory is 4 MB, and a yellow note says so. |
 | A14 | Drop a disk image on the page, then one of a CD on an empty SCSI ID. | The first is in a drive, the second in a CD-ROM drive at that ID. |
 | A15 | Click **Cancel**. | The Mac is as before. |

@@ -49,6 +49,22 @@ TEST_CASE("machine text: screen")
 	CHECK(VideoMemoryKB(WithScreen(MacModel::Plus, 0, 0)) == 0);
 }
 
+TEST_CASE("machine text: a gray monitor has 256 grays at most")
+{
+	const auto text = [](uint16_t width, uint16_t height, uint32_t videoMemoryKB)
+	{
+		MacFileEntry entry = WithScreen(MacModel::II, width, height, videoMemoryKB);
+		entry.isMonitorGray = true;
+		CHECK_FALSE(HasDirectColors(entry));
+		return ScreenText(entry, {3008, 1692});
+	};
+	CHECK(text(640, 870, 4096) == "640 × 870, 256 grays");
+	CHECK(text(640, 870, 1024) == "640 × 870, 256 grays");
+	CHECK(text(640, 870, 512) == "640 × 870, 16 grays");
+	CHECK(text(640, 480, 512) == "640 × 480, 256 grays");
+	CHECK(text(2048, 2000, 512) == "2048 × 2000, black and white");
+}
+
 static MacFileEntry MultipleScan(uint32_t videoMemoryKB, uint16_t width = 0, uint16_t height = 0)
 {
 	MacFileEntry entry = WithScreen(MacModel::II, width, height, videoMemoryKB);
