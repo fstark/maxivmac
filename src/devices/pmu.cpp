@@ -481,6 +481,13 @@ void PMUDevice::runPower(uint8_t code, const Packet &data)
 	}
 }
 
+// It keeps power, and the settings of the Mac.  Only the exchange with it starts again.
+void PMUDevice::wakeNtfy()
+{
+	DIAG(PMU, "the Mac wakes\n");
+	freeBus();
+}
+
 /* A key or a click wakes the Mac.  It doesn't see them, nor what came before. */
 bool PMUDevice::isTimeToWake()
 {
@@ -491,7 +498,6 @@ bool PMUDevice::isTimeToWake()
 		isTime |= event->kind == EvtQElKind::MouseButton && event->u.press.down;
 		EventQ_Pop();
 	}
-	if (isTime) DIAG(PMU, "the Mac wakes\n");
 	return isTime;
 }
 

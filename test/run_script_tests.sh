@@ -1985,6 +1985,22 @@ run close_window-MacII t_close_window MacII
 run close_window-LC t_close_window LC
 run close_window-PB100 t_close_window PB100
 
+# The same while the Mac sleeps: it has to wake, or it never writes what it has in memory
+t_close_asleep() {
+	begin "$1" close_window
+	never_opened "$IMAGE"
+	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
+	sed 's/^close$/guest menu "Special" "Sleep"\nwait for 5s\nprint pc\nclose/' "$T/close_window.dbg" >"$T/asleep.dbg"
+	emu PB100 asleep --diag=extfs
+	expect_rc 0
+	expect_out '^\$009046BE ' # it slept
+	expect_out 'FlushVol(-1) -> 0'
+	emu PB100 again
+	expect_rc 0
+	end
+}
+run close_asleep-PB100 t_close_asleep
+
 # The same as a power cut, or the test above proves nothing
 t_power_cut() {
 	begin power_cut close_window
@@ -2024,6 +2040,36 @@ t_reboot() {
 }
 run reboot t_reboot reboot reboot 0
 run reset_cuts t_reboot reset_cuts reset 4
+
+# Both restart a Mac that sleeps, instead of only waking it.  Reboot flushes the disks first.
+t_restart_asleep() {
+	begin "$2" restart_asleep
+	sed "s/^guest reboot\$/guest $1/" "$SCRIPTS/restart_asleep.dbg" >"$T/restart_asleep.dbg"
+	emu PB100 restart_asleep --diag=extfs
+	expect_rc 0
+	expect_out '^\$009046BE ' # it slept
+	expect_out 'text match "Welcome to Macintosh"'
+	if [ "$1" = reboot ]; then
+		expect_out 'FlushVol(-1) -> 0'
+	else
+		grep FlushVol "$T/out.txt" && fail "a reset doesn't flush"
+	fi
+	end
+}
+run reboot_asleep-PB100 t_restart_asleep reboot
+run reset_asleep-PB100 t_restart_asleep reset
+
+# The Mac has told the PMU that it sleeps, and the PMU still leaves it 50 ms
+t_reset_falling_asleep() {
+	begin "$1" restart_asleep
+	sed 's/^guest reboot$/guest reset/; s/^wait for 5s$/wait $9046BE/' "$SCRIPTS/restart_asleep.dbg" >"$T/restart_asleep.dbg"
+	emu PB100 restart_asleep --diag=pmu
+	expect_rc 0
+	expect_out 'text match "Welcome to Macintosh"'
+	grep 'the Mac sleeps' "$T/out.txt" && fail "it was already asleep"
+	end
+}
+run reset_falling_asleep-PB100 t_reset_falling_asleep
 
 # After Shut Down, a Plus waits for the user to switch it off: there is nothing to flush
 t_close_after_shutdown() {

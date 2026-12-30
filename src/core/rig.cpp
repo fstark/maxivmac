@@ -5,6 +5,7 @@
 */
 
 #include "core/rig.h"
+#include "core/endian.h"
 #include "core/machine.h"
 #include "cpu/cpu.h"
 #include "cpu/m68k.h"
@@ -124,10 +125,11 @@ void Rig::reset()
 	ExtnReset();
 }
 
+/* Low memory: what the ROM must do when the processor starts.  0 before Shut Down. */
+static constexpr uint32_t kWarmStart = 0xCFC;
+
 void Rig::sleep()
 {
-	/* Before a sleep, the ROM writes here what to do after it: nothing for Shut Down */
-	constexpr uint32_t kWarmStart = 0xCFC;
 	if (get_vm_long(kWarmStart) == 0) return PowerOff();
 	isAsleep_ = true;
 	resetChipsWithoutPower();
@@ -153,9 +155,20 @@ void Rig::resetChipsWithoutPower()
 	findDevice<SCSIDevice>()->reset();
 }
 
+/* What the ROM wrote before a sleep would make it wake up, even after a reset of its chips.  It
+   replaced the value of a Mac that is awake. */
+void Rig::forgetSleep()
+{
+	constexpr uint32_t kWakeUp = 0x53415241;	  // 'SARA'
+	constexpr uint32_t kRestart = 0x574C5343; // 'WLSC'
+	isAsleep_ = false;
+	/* In the RAM itself: the ROM may be at 0 */
+	if (config_.emPMU && get_ram_long(kWarmStart) == kWakeUp) put_ram_long(kWarmStart, kRestart);
+}
+
 void Rig::start()
 {
-	isAsleep_ = false;
+	forgetSleep();
 	/* The devices first: the output lines of the VIAs select the Mac II's memory layout, among
 	   others, and its ROM fails its RAM test on the old one. */
 	reset();

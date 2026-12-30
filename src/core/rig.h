@@ -84,6 +84,7 @@ private:
 	uint8_t curIPL_ = 0;
 
 	void resetChipsWithoutPower();
+	void forgetSleep();
 	bool isAsleep_ = false;
 };
 

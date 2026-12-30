@@ -26,8 +26,7 @@ public:
 
 	// Once per tick of a Mac that sleeps: true to wake it
 	bool isTimeToWake();
-	// It keeps power, and the settings of the Mac.  Only the exchange with it starts again.
-	void wakeNtfy() { freeBus(); }
+	void wakeNtfy();
 
 private:
 	using Packet = std::vector<uint8_t>;

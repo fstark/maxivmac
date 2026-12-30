@@ -27,6 +27,7 @@ sleep and Shut Down.
 | It sleeps | When the user chooses Sleep in the Special menu, when nobody used it for some minutes if the control panel allows it, and after two minutes without a disk to start from |
 | Asleep | The window is black, and the processor doesn't run |
 | It wakes | With a key, a click, the wake-up time of the control panel, or a new disk |
+| Closing the window, Reboot | It wakes first, for a moment, to write its files |
 | Shut Down | Switches it off, as on a Mac II |
 
 The Mac doesn't see the key that wakes it. A real one doesn't wake for a disk. Ours does, or a user who adds one would
@@ -38,6 +39,9 @@ of the processor. The memory keeps its power. What tells them apart is `$CFC`:
 - **Sleep:** the ROM saves the registers, writes `SARA` there, and waits at `$9046BE`. To wake is to start the processor
   again, with the ROM at 0. The ROM finds `SARA` and goes on where it was.
 - **Shut Down:** it writes 0 there.
+
+The ROM looks at `$CFC` whenever the processor starts, and can't tell a reset from the end of a sleep. So before we
+restart the Mac, a `SARA` there becomes `WLSC` again, the value that it replaced (`Rig::forgetSleep()`).
 
 The ROM writes `$CFC` after the command, so our PMU leaves it 50 ms before it cuts the power.
 

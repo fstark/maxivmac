@@ -50,6 +50,7 @@
 #include "cpu/cpu.h"
 #include "cpu/m68k.h"
 #include "cpu/trap_tracer.h"
+#include "guest/flush_volumes.h"
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
 #include "debugger/bp_screen.h"
@@ -177,7 +178,9 @@ static void SixtiethSecondNotify()
 		SavePramAfterChange();
 		/* A real one doesn't wake for a disk, but our user expects a black screen to react */
 		const bool hasNewDisk = g_rig->findDevice<SonyDevice>()->hasNewDisk();
-		if (g_rig->findDevice<PMUDevice>()->isTimeToWake() || hasNewDisk) g_rig->wake();
+		const bool isTime = g_rig->findDevice<PMUDevice>()->isTimeToWake();
+		/* To quit or to reboot, the Mac has to write its files first */
+		if (isTime || hasNewDisk || guest::IsFlushing()) g_rig->wake();
 		SubTickTaskStart();
 		return;
 	}
