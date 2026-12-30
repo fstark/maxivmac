@@ -115,6 +115,7 @@ TEST_CASE("Writing a .mac file: every setting comes back")
 	entry.caseId = CaseId::SEHD;
 	entry.speed = kMaxSpeed;
 	entry.overlayKey = OverlayKey::RightCtrl;
+	entry.driveCount = 20;
 	const MacFileEntry back = Parsed(MacFileText("", entry));
 	CHECK(back.unknownFields.empty());
 	CHECK(back.model == entry.model);
@@ -128,6 +129,7 @@ TEST_CASE("Writing a .mac file: every setting comes back")
 	CHECK(back.caseId == entry.caseId);
 	CHECK(back.speed == entry.speed);
 	CHECK(back.overlayKey == entry.overlayKey);
+	CHECK(back.driveCount == entry.driveCount);
 
 	entry = MacFileEntry{};
 	entry.model = MacModel::Plus;

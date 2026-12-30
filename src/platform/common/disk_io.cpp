@@ -20,12 +20,12 @@
 #include <utility>
 #include <vector>
 
-static std::array<std::shared_ptr<DiskImage>, NumDrives> s_disks;
+static std::array<std::shared_ptr<DiskImage>, kMostDrives> s_disks;
 
 /* The disk in a drive, or nullptr */
 static DiskImage *DiskIn(DriveIndex driveNo)
 {
-	DiskImage *disk = driveNo < NumDrives ? s_disks[driveNo].get() : nullptr;
+	DiskImage *disk = driveNo < g_driveCount ? s_disks[driveNo].get() : nullptr;
 	return disk && disk->isOpen() ? disk : nullptr;
 }
 
@@ -168,7 +168,7 @@ void InitDrives()
 
 void UnInitDrives()
 {
-	for (DriveIndex i = 0; i < NumDrives; ++i)
+	for (DriveIndex i = 0; i < g_driveCount; ++i)
 		if (vSonyIsInserted(i)) DiskEjectedNotify(i);
 	FlushAllDisks();
 }
@@ -178,7 +178,7 @@ void UnInitDrives()
 std::vector<MountedDisk> MountedDisks()
 {
 	std::vector<MountedDisk> disks;
-	for (DriveIndex i = 0; i < NumDrives; ++i)
+	for (DriveIndex i = 0; i < g_driveCount; ++i)
 		if (const DiskImage *disk = DiskIn(i))
 			disks.push_back({i, std::filesystem::path(disk->path()).filename().string(),
 							 disk->keepsChanges(), disk->isLocked(),
@@ -202,7 +202,7 @@ bool Sony_Insert1(const char *drivepath, bool silentfail)
 	if (!FirstFreeDisk(&driveNo))
 	{
 		NoteDiskProblem('"' + std::filesystem::path(path).filename().string() +
-						"\" can't be inserted: all " + std::to_string(NumDrives) +
+						"\" can't be inserted: all " + std::to_string(g_driveCount) +
 						" drives have a disk. Eject one, then try again.");
 		return false;
 	}

@@ -7,6 +7,7 @@
 
 #include "config/mac_file.h"
 #include "core/config_loader.h"
+#include "core/emulation_config.h"
 #include "core/memory_size.h"
 #include "core/model_defs.h"
 #include "core/md5.h"
@@ -291,6 +292,7 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 	}
 	if (const Json *screen = file.find("screen")) ReadScreen(*screen, out);
 	ReadDrives(file.list("drives"), out);
+	out.driveCount = file.number("driveCount", kMostDrives).value_or(0);
 	if (const Json *scsi = file.find("scsi")) ReadScsi(*scsi, out);
 	if (const Json *network = file.find("network")) ReadNetwork(*network, out);
 	for (const Json &folder : file.list("sharedFolders"))

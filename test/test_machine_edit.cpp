@@ -254,6 +254,14 @@ TEST_CASE("machine edit: drives and IDs")
 	while (edit.entry().drives.size() < MachineEdit::kMostDrives)
 		CHECK(edit.addNewFloppy(819200).empty());
 	CHECK(edit.addImage(place.floppy.string()).starts_with("The six floppy drives"));
+
+	MachineEdit small(Parsed(R"({ "model": "Plus", "driveCount": 2, "drives": [ { "image": "a" } ] })"));
+	CHECK(small.addNewFloppy(819200).empty());
+	CHECK(small.addNewFloppy(819200) == "The two floppy drives of this Mac are full.");
+	MachineEdit large(Parsed(R"({ "model": "Plus", "driveCount": 20 })"));
+	while (large.entry().drives.size() < MachineEdit::kMostDrives)
+		CHECK(large.addNewFloppy(819200).empty());
+	CHECK(large.addNewFloppy(819200).starts_with("There is only room for six"));
 }
 
 TEST_CASE("machine edit: network")
