@@ -828,7 +828,8 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		const uint32_t maxResW = 1152;
 		const uint32_t maxResH = 870;
 		/* Always size for 32 bpp (depth 5) so all depths fit */
-		uint32_t fbSize = std::max(maxResW * maxResH * 4, ScreenBytes(config.screenWidth, config.screenHeight, 5));
+		const uint64_t asked = ScreenBytes(config.screenWidth, config.screenHeight, 5);
+		uint32_t fbSize = static_cast<uint32_t>(std::clamp<uint64_t>(asked, maxResW * maxResH * 4, kMaxCardMemory));
 		/* Round up to next power of two */
 		fbSize--;
 		fbSize |= fbSize >> 1;

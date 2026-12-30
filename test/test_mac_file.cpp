@@ -187,7 +187,10 @@ TEST_CASE("BuildMachineConfig: the video card has the memory that its screen nee
 	CHECK(DeepestDepth(1400, 1100, 6u << 20) == 5);
 	CHECK(DeepestDepth(1600, 1200, 6u << 20) == 4);
 	CHECK(DeepestDepth(2560, 1440, 6u << 20) == 3);
-	CHECK(DeepestDepth(60000, 60000, 6u << 20) == 0);
+	/* The Mac may use 24-bit addresses with 256 colors: they only reach 4 MB */
+	CHECK(DeepestDepth(2880, 1800, 6u << 20) == 2);
+	CHECK(DeepestDepth(32768, 32768, 6u << 20) == 0);
+	CHECK(memoryFor(65535, 65535) == 6u << 20);
 }
 
 TEST_CASE("ParseMacFile: errors say what is wrong, and where")

@@ -243,7 +243,7 @@ static void AddResolution(uint32_t id, uint16_t width, uint16_t height)
 {
 	for (int i = 0; i < s_numResolutions; i++)
 		if (s_resolutions[i].width == width && s_resolutions[i].height == height) return;
-	if (s_numResolutions >= kMaxResolutions || ScreenBytes(width, height, 0) > kMaxCardMemory) return;
+	if (s_numResolutions >= kMaxResolutions || ScreenBytes(width, height, 0) > kCardMemoryIn24Bits) return;
 	s_resolutions[s_numResolutions++] = {id, width, height};
 }
 
@@ -291,7 +291,7 @@ static void buildResolutionTable()
 		if (hw < 512 || hh < 342) continue; /* too small */
 
 		/* Must fit in VRAM at least at 1 bpp (depth 0) */
-		if (ScreenBytes(hw, hh, 0) > kMaxCardMemory) continue;
+		if (ScreenBytes(hw, hh, 0) > kCardMemoryIn24Bits) continue;
 
 		/* Check for near-duplicate of a classic entry */
 		bool dup = false;
@@ -605,7 +605,7 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 	if (newDepth >= kFirstDirectDepth && !s_areDirectModesShown) return tMacErr::paramErr;
 
 	/* Verify the current resolution fits in VRAM at this depth */
-	if (ScreenBytes(s_currentWidth, s_currentHeight, newDepth) > g_rig->config().vidMemSize)
+	if (newDepth > DeepestDepth(s_currentWidth, s_currentHeight, g_rig->config().vidMemSize))
 		return tMacErr::paramErr;
 	if (newDepth == s_currentDepth) return tMacErr::noErr;
 
@@ -1000,8 +1000,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						}
 
 						/* Validate VRAM fits */
-						if (ScreenBytes(res->width, res->height, newDepth) >
-							g_rig->config().vidMemSize)
+						if (newDepth > DeepestDepth(res->width, res->height, g_rig->config().vidMemSize))
 						{
 							result = tMacErr::paramErr;
 							break;
@@ -1348,7 +1347,7 @@ void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH)
 	   fits in VRAM at 1 bpp; deeper modes are gated per-resolution. */
 	if (s_hostDesktopW > 0 && s_hostDesktopH > 0)
 	{
-		if (ScreenBytes(s_hostDesktopW, s_hostDesktopH, 0) <= kMaxCardMemory)
+		if (ScreenBytes(s_hostDesktopW, s_hostDesktopH, 0) <= kCardMemoryIn24Bits)
 		{
 			if (s_hostDesktopW > maxW) maxW = s_hostDesktopW;
 			if (s_hostDesktopH > maxH) maxH = s_hostDesktopH;

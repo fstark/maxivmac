@@ -532,12 +532,17 @@ static void UseGoldenModel(const StateRecorder::HeaderInfo &golden)
 	s_launchConfig.modelExplicit = true;
 }
 
+/* Before the machine is configured: the memory of the video card depends on it */
+static void UseGoldenScreen(const StateRecorder::HeaderInfo &golden)
+{
+	s_launchConfig.screenW = golden.screenWidth;
+	s_launchConfig.screenH = golden.screenHeight;
+	s_launchConfig.screenDepth = golden.screenDepth;
+}
+
 static void UseGoldenSettings(const StateRecorder::HeaderInfo &golden)
 {
 	SetMemory(s_machineConfig, golden.ramSize / 1024);
-	s_machineConfig.screenWidth = golden.screenWidth;
-	s_machineConfig.screenHeight = golden.screenHeight;
-	s_machineConfig.screenDepth = golden.screenDepth;
 	s_emulatorConfig.speed = golden.speed; /* where g_speed comes from */
 	g_skipThrottle = true;
 }
@@ -610,6 +615,7 @@ static void CreateMachine()
 			std::exit(kExitCannotStart);
 		}
 		UseGoldenModel(golden);
+		UseGoldenScreen(golden);
 	}
 
 	s_machineConfig = BuildMachineConfig(s_launchConfig);

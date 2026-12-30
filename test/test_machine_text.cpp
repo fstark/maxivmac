@@ -35,6 +35,9 @@ TEST_CASE("machine text: screen")
 	entry.screenW = 2560;
 	entry.screenH = 1440;
 	CHECK(ScreenText(entry) == "2560 × 1440, up to 256 colors");
+	entry.screenW = 2880;
+	entry.screenH = 1800;
+	CHECK(ScreenText(entry) == "2880 × 1800, up to 16 colors");
 	entry.multipleScan = true;
 	CHECK(ScreenText(entry) == "Multiple Scan, up to millions of colors");
 	MacFileEntry lc;
