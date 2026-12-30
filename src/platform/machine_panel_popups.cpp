@@ -7,6 +7,7 @@
 #include "launcher/battery.h"
 #include "launcher/machine_text.h"
 #include "launcher/tips.h"
+#include "platform/desk_icons.h"
 #include "platform/desk_window.h"
 #include "platform/host_shell.h"
 #include "platform/machine_panel.h"
@@ -95,7 +96,7 @@ void MachinePanel::drawPopups(Ui &ui, SDL_Window *window)
 	static constexpr float kBottom = 586;
 	const float deviceY = at_ >= 0 && at_ <= 6 ? scsiRect(at_).y - 10 : 122;
 	popup("monitor", 440, 92, 330, [&](float x, float y, float w) { return monitorPopup(ui, x, y, w); });
-	popup("sizes", 440, 330, 330, [&](float x, float y, float w) { return sizesPopup(ui, x, y, w); });
+	above("sizes", 480, 510, 330, [&](float x, float y, float w) { return sizesPopup(ui, x, y, w); });
 	popup("size", 440, 92, 330, [&](float x, float y, float w) { return sizePopup(ui, x, y, w); });
 	popup("mac", 440, 92, 330, [&](float x, float y, float w) { return macPopup(ui, x, y, w); });
 	above("floppy", disk.x, disk.y - 10, 320,
@@ -156,9 +157,8 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	{
 		const std::string size = monitor.isMultipleScan ? "Every size" : SizeText(monitor.width, monitor.height);
 		if (ui.choice(monitor.name, size, {x, y, width, kChoice}, edit_.isMonitor(monitor))) edit_.setMonitor(monitor);
-		static constexpr float kSizeColumn = 96;
-		if (monitor.isGray)
-			ui.text(x, y + (kChoice - ui.lineHeight(Font::Body)) / 2, "B&W", Font::Body, kQuiet, width - kSizeColumn, Align::Right);
+		static constexpr float kDotsFromRight = 108;
+		if (HasMonitor(model)) DrawScreenDots(ui.draw(), x + width - kDotsFromRight, y + kChoice / 2, monitor.isGray);
 		y += kRow;
 	}
 	if (CanHaveAnySize(model) || !isListed)

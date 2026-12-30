@@ -2475,6 +2475,45 @@ t_launcher() {
 }
 run launcher t_launcher
 
+# The "i" in the list of monitors opens on top of it: closing it goes back to the list
+t_popup_on_top() {
+	begin popup_on_top short no-disk
+	mkdir -p "$T/user/macs/Scan.mac"
+	echo '{ "model": "II", "video": [ { "monitor": { "multipleScan": true } } ] }' >"$T/user/macs/Scan.mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/popup_on_top.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		click Scan
+		wait 100
+		click Manage…
+		wait 100
+		click Monitor
+		wait 100
+		click Every size of this monitor
+		wait 100
+		absent 512 KB
+		key Escape
+		wait 100
+		click 512 KB
+		absent Save
+		key Escape
+		wait 100
+		click Save
+		wait 200
+		quit
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	grep -q 512 "$T/user/macs/Scan.mac/machine.json" || fail "the monitors were not back under the list of sizes"
+	end
+}
+run popup_on_top t_popup_on_top
+
 # "Make it mine" and "Keep this Mac" give the new machine its own copy of a shared disk
 t_template_mine() {
 	begin template_mine short no-disk

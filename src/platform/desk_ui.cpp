@@ -328,42 +328,58 @@ void Ui::plus(float x, float y, float size)
 void Ui::openPopup(std::string name)
 {
 	popupHeights_.erase(name);
+	popupBelow_.clear();
 	popup_ = std::move(name);
+}
+
+void Ui::openPopupOnTop(std::string name)
+{
+	std::string below = popup_;
+	openPopup(std::move(name));
+	popupBelow_ = std::move(below);
+}
+
+static void DrawPopupFrame(ImDrawList *draw, const Rect &r)
+{
+	for (int i = 8; i > 0; i--) // a shadow
+	{
+		const auto size = static_cast<float>(i);
+		draw->AddRectFilled({r.x - size, r.y + 6 - size}, {r.right() + size, r.bottom() + 6 + size},
+							Rgb(0x321e00, 9), 10 + size);
+	}
+	draw->AddRectFilled({r.x, r.y}, {r.right(), r.bottom()}, kPopup, 10);
 }
 
 void Ui::popup(std::string_view name, float x, float y, float width, const Content &content, Grows grows)
 {
-	static constexpr float kPadding = 16, kMargin = 10, kTitleBar = 0;
+	static constexpr float kPadding = 16, kMargin = 10;
 	/* The click that opened it was in this frame */
-	if (popup_ != name || popupBefore_ != name) return;
+	const bool isOnTop = popup_ == name && popupBefore_ == name;
+	if (!isOnTop && popupBelow_ != name) return;
 	const auto known = popupHeights_.find(name);
 	const bool isMeasured = known != popupHeights_.end();
 	const float height = (isMeasured ? known->second : 0) + 2 * kPadding;
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
 	Rect r{x, grows == Grows::Up ? y - height : y, width, height};
 	r.x = std::clamp(r.x, kMargin, std::max(kMargin, screen.x - width - kMargin));
-	r.y = std::clamp(r.y, kMargin + kTitleBar, std::max(kMargin, screen.y - height - kMargin));
+	r.y = std::clamp(r.y, kMargin, std::max(kMargin, screen.y - height - kMargin));
 
 	draw_->AddRectFilled({0, 0}, screen, Rgb(0x3c2300, 30));
-	for (int i = 8; isMeasured && i > 0; i--) // a shadow
-		draw_->AddRectFilled({r.x - static_cast<float>(i), r.y + 6 - static_cast<float>(i)},
-							 {r.right() + static_cast<float>(i), r.bottom() + 6 + static_cast<float>(i)},
-							 Rgb(0x321e00, 9), 10 + static_cast<float>(i));
-	if (isMeasured) draw_->AddRectFilled({r.x, r.y}, {r.right(), r.bottom()}, kPopup, 10);
+	if (isMeasured) DrawPopupFrame(draw_, r);
 
 	/* Its first frame only measures it */
 	if (!isMeasured) draw_->PushClipRect({0, 0}, {0, 0});
 	isInPopup_ = true;
-	isPopupReady_ = isMeasured;
+	isPopupReady_ = isMeasured && isOnTop;
 	const std::string opened(name);
 	const float used = content(r.x + kPadding, r.y + kPadding, width - 2 * kPadding);
 	isInPopup_ = false;
 	if (!isMeasured) draw_->PopClipRect();
-	if (popup_ == opened) popupHeights_[opened] = used;
+	if (isPopupOpen(opened)) popupHeights_[opened] = used;
 
 	const bool isOutside = !r.contains(ImGui::GetMousePos());
 	if (!UiScript::get().hasMouse() && isMeasured && isOutside && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-		popup_ == opened)
+		isOnTop && popup_ == opened)
 		closePopup();
 }
 } // namespace desk

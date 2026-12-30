@@ -216,7 +216,7 @@ void MachinePanel::sizesInfo(Ui &ui, const char *name, float middleX, float midd
 {
 	const Mouse mouse = ui.area(name, Rect{middleX, middleY, 0, 0}.grown(11));
 	InfoCircle(ui, middleX, middleY, mouse.isOver ? kRing : kInk, background);
-	if (mouse.isClicked) open(ui, "sizes");
+	if (mouse.isClicked) ui.openPopupOnTop("sizes");
 }
 
 /* ── Drives ───────────────────────────────────────────── */
@@ -475,7 +475,7 @@ void MachinePanel::drop(Ui &ui, const std::string &path, float x, float y)
 	if (!SDL_GetPathInfo(path.c_str(), &info)) return;
 	if (!ui.isPopupOpen("message"))
 	{
-		ui.closePopup();
+		ui.closeAllPopups();
 		note_.clear();
 	}
 	if (info.type == SDL_PATHTYPE_DIRECTORY) return say(ui, edit_.addFolder(path));

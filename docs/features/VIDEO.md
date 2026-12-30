@@ -352,8 +352,11 @@ picture gray (`TurnGray`), so the window, the pictures of `guest screenshot` and
 The formula is `GrayOf()` in `src/core/gray.h`, and only there: 30% red, 59% green, 11% blue. It is the one that Apple
 gives to the drivers of gray monitors (*Designing Cards and Drivers for the Macintosh Family*, 3rd edition, page 572).
 
+**On a real one:** a Portrait on the built-in video of a Macintosh IIsi, with System 7.0.1. Monitors offers up to 16, lets
+one choose "Colors" as well as "Grays", and the 16 colors show as grays. Ours does the same, up to 256.
+
 **Still to check on real ones:**
-- How many grays the first cards gave, and if Monitors still lets one choose "Colors" with a Portrait or a Two-Page. Ours does.
+- How many grays the first cards of the Mac II gave.
 - What a Portrait shows for a color. According to qa405, its cable only carries the blue signal, so the card must
   mix the colors itself. Ours keeps the colors, and the glass mixes them.
 

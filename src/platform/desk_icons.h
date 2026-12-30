@@ -23,6 +23,9 @@ void DrawFloppyIcon(ImDrawList *draw, float x, float y, bool isFat);
 void DrawHardDiskIcon(ImDrawList *draw, float x, float y);
 void DrawDiscIcon(ImDrawList *draw, float x, float y);
 
+// The three dots of a color screen, or three grays.  x, y is their center.
+void DrawScreenDots(ImDrawList *draw, float x, float y, bool isGray);
+
 /* If what the Mac writes to a disk is still there the next time */
 inline constexpr float kBadgeWidth = 66, kBadgeHeight = 17;
 void DrawKeepBadge(Ui &ui, float x, float y, bool keepsChanges, bool isOver = false);
