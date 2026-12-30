@@ -347,10 +347,9 @@ the active resolution:
    live-switching to the saved resolution.  The boot sequence is
    therefore: start at `--screen` resolution → DM2 reads disk
    preference → `SwitchMode` → resolution changes.
-2. **PRAM preference (partially implemented):** `vidReset()` checks
-   `s_preferredDisplayModeID` and can switch resolution before the
-   desktop appears.  It isn't in the PRAM, and always starts at -1
-   (= boot resolution).
+2. **PRAM preference (not implemented):** nothing switches the
+   resolution before the desktop appears. `s_preferredDisplayModeID`
+   isn't in the PRAM, and always starts at the boot resolution.
 3. **User action:** The user switches resolution via Monitors CP →
    Options during the current session.
 
@@ -488,7 +487,7 @@ the others.
 **The card hides the direct modes until the System can use them,** as a real one does in its declaration ROM (*Designing Cards and Drivers for the Macintosh
 Family*, 3rd edition, pages 177 to 180): PrimaryInit starts in an indexed mode, and SecondaryInit adds
 the direct ones once the System is loaded, if it finds 32-Bit QuickDraw (trap `$AB03`). Ours has no PrimaryInit:
-`VideoDevice::macWillStart()` hides the modes on each reset, by ending the list of modes in the ROM before
+`VideoDevice::reset()` hides the modes on each reset, by ending the list of modes in the ROM before
 them. Its SecondaryInit makes the same check, then asks the host to show them (`kCmndVideoShowDirectModes`).
 System 7 runs it. System 6 alone doesn't have it, so its Monitors ends at 256. With the extension of the same name,
 that is on the "Printing Tools" floppy of 6.0.8, it offers thousands and millions, and goes back to them after a

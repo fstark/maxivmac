@@ -39,8 +39,8 @@ Avoid: renderer, driver, platform layer
 ### Device
 
 A virtual hardware component implementing the `Device` interface.
-Each device has `access()` (memory-mapped I/O), `reset()`, and
-`zap()` methods.  Owned by the Rig.
+Each device has `access()` (memory-mapped I/O) and `reset()` methods.
+`Rig::reset()` resets them all.  Owned by the Rig.
 
 Code: `Device` base class in `src/devices/device.h`
 

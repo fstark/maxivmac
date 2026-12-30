@@ -22,8 +22,8 @@ public:
 
 	// Lifecycle
 	bool init();  // allocate buffers, create devices, build ATT
-	void reset(); // warm reset all devices
-	void zap();	  // cold start (power-on reset)
+	void reset(); // the RESET line: resets all devices, but not the memory or the processor
+	void start(); // power on, or restart
 
 	// Accessors
 	const MachineConfig &config() const { return config_; }

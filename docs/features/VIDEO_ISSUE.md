@@ -166,6 +166,5 @@ Display Manager internals (items R1–R4 above).
 ## Files affected
 
 - `src/devices/video.cpp` — `patchSlotROMVPBlocks()`, offset
-  recording in `s_vpBlockROMOffset[]`, calls from `SwitchMode`
-  and `vidReset`
+  recording in `s_vpBlockROMOffset[]`, call from `SwitchMode`
 - `src/devices/slot_rom.h` — `SlotROMWriter` (used for patching)

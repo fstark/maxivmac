@@ -71,34 +71,6 @@
 
 ICTScheduler g_ict;
 
-// Reset memory, scheduler, and all devices to power-on state.
-static void EmulatedHardwareZap()
-{
-	MemoryReset();
-	g_ict.zap();
-	if (auto *d = g_rig->findDevice<IWMDevice>()) d->reset();
-	if (auto *d = g_rig->findDevice<SCCDevice>()) d->reset();
-	if (auto *d = g_rig->findDevice<SCSIDevice>()) d->reset();
-	if (auto *d = g_rig->findDevice<VIA1Device>()) d->zap();
-	if (auto *d = g_rig->findDevice<VIA2Device>()) d->zap();
-	if (auto *d = g_rig->findDevice<SonyDevice>()) d->reset();
-	ExtnReset();
-	g_cpu.reset();
-}
-
-static void DoMacReset()
-{
-	if (auto *d = g_rig->findDevice<SonyDevice>()) d->unmountAllDisks();
-	/* Let go of the VIA output lines first.  Among other things they select the
-	   Mac II's memory layout, and its ROM fails its RAM test on the old one. */
-	if (auto *d = g_rig->findDevice<RTCDevice>()) d->reset();
-	if (auto *d = g_rig->findDevice<VideoDevice>()) d->macWillStart();
-	if (auto *d = g_rig->findDevice<VIA1Device>()) d->reset();
-	if (auto *d = g_rig->findDevice<VIA2Device>()) d->reset();
-	if (auto *d = g_rig->findDevice<KeyboardDevice>()) d->reset();
-	EmulatedHardwareZap();
-}
-
 // Process interrupt-button and reset-button requests once per tick.
 static void InterruptReset_Update()
 {
@@ -115,7 +87,7 @@ static void InterruptReset_Update()
 	}
 	if (g_wantMacReset)
 	{
-		DoMacReset();
+		g_rig->start();
 		g_wantMacReset = false;
 	}
 }
@@ -274,7 +246,7 @@ void EmulationFreeAlloc()
 /*
 	Wire the ICT scheduler to the CPU, register all device
 	task handlers, initialize RTC/g_rom/Video, build the
-	address space, and perform hardware zap.
+	address space, and start the Mac.
 */
 bool InitEmulation()
 {
@@ -397,7 +369,7 @@ bool InitEmulation()
 	if (ok) ok = AddrSpac_Init();
 	if (ok)
 	{
-		EmulatedHardwareZap();
+		g_rig->start();
 		return true;
 	}
 	return false;

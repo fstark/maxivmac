@@ -169,14 +169,14 @@ static void ShowDirectModes(bool isShown)
 	VID_LOG("thousands and millions of colors: %s", isShown ? "shown" : "hidden");
 }
 
-void VideoDevice::macWillStart()
+void VideoDevice::reset()
 {
 	ShowDirectModes(false);
 }
 
 /*
 	Rewrite all VPBlocks in g_vidROM to reflect a new resolution.
-	Called from SwitchMode and vidReset when the active resolution
+	Called from SwitchMode when the active resolution
 	changes.  The Slot Manager / Graphics Device Manager re-reads
 	these VPBlocks (via SReadStruct) after a mode switch to rebuild
 	the GDevice's pixMap bounds and rowBytes.  Without this, the
@@ -655,44 +655,6 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 	return tMacErr::noErr;
 }
 
-uint16_t VideoDevice::vidReset()
-{
-	int defDepth = (s_preferredDepth >= 0) ? s_preferredDepth : 0;
-	/* Clamp to what fits at current resolution */
-	int resMax = maxDepthForResolution(s_currentWidth, s_currentHeight, g_rig->config().vidMemSize);
-	if (defDepth > resMax) defDepth = resMax;
-
-	s_currentDepth = defDepth;
-	g_screenDepth = defDepth;
-	g_useColorMode = (defDepth > 0);
-
-	/* Restore preferred resolution (pre-DM2 reboot path).
-	   On older Systems the user selects a resolution in Monitors,
-	   then reboots; the System calls GetPreferredConfiguration
-	   on startup but the video card must also boot into the
-	   preferred resolution. */
-	if (s_preferredDisplayModeID >= 0)
-	{
-		const ResolutionEntry *res = findResolution((uint32_t)s_preferredDisplayModeID);
-		if (res)
-		{
-			uint32_t needBytes = VRAMForResolution(res->width, res->height, defDepth);
-			if (needBytes <= g_rig->config().vidMemSize)
-			{
-				s_currentWidth = res->width;
-				s_currentHeight = res->height;
-				s_currentDisplayModeID = (uint32_t)s_preferredDisplayModeID;
-				g_screenWidth = res->width;
-				g_screenHeight = res->height;
-				s_resolutionChanged = true;
-				patchSlotROMVPBlocks(res->width, res->height);
-			}
-		}
-	}
-
-	return 0x80 + defDepth;
-}
-
 #define kCmndVideoFeatures 1
 static constexpr int kCmndVideoGetIntEnbl = 2;
 static constexpr int kCmndVideoSetIntEnbl = 3;
@@ -809,11 +771,6 @@ static void FillScreenWithGrayPattern()
 			pat = ~pat;
 		}
 	}
-}
-
-void VideoDevice::reset()
-{
-	vidReset();
 }
 
 /*

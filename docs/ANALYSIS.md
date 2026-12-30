@@ -50,7 +50,7 @@ The weak points are elsewhere:
 | 5 | "Max" speed freezes the app, one click or key away ([#28](https://github.com/fstark/maxivmac/issues/28)) | C | S | [UI-1](#44-application-and-ui) |
 | 6 | Wrong CPU results: X flag after shifts, `BFFFO`, `CMP2`/`CHK2`, `STOP` | R | S-M | [CPU-1](#42-cpu-and-fpu) to CPU-4 (done) |
 | 7 | The guest Control key is unreachable, and a right-click types "a" | C | S | UI-2 |
-| 8 | Restart resets only some devices | C | M | [DEV-1](#43-devices-and-machine) |
+| 8 | ~~Restart resets only some devices~~ done | C | M | [DEV-1](#43-devices-and-machine) |
 | 9 | ~~The clock always starts on 14 March 1990, and PRAM is never saved~~ done | C | S-M | DEV-2, DEV-3 |
 | 10 | Mac II sound uses 8-bit constants in a 16-bit stream | C | S | DEV-4 |
 | 11 | The debugger shows a PC 2 bytes too high at every stop | R | S | [DBG-1](#45-debugger-and-scripting) |
@@ -224,7 +224,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 
 | ID | Problem | Fix | Ev. | Size |
 |----|---------|-----|:---:|:----:|
-| DEV-1 | **Restart is partial.** Only IWM, SCC, SCSI, the VIAs and Sony are reset (`src/core/main.cpp:58`). ASC, ADB, video, RTC and mouse keep old state. `Rig::reset()` exists but nothing calls it. | Reboot never worked on the Mac II, because the memory layout lines kept their old value; that and the keyboard are fixed. Route both reset paths through `Rig` | C | M |
+| DEV-1 | **Restart is partial.** Only IWM, SCC, SCSI, the VIAs and Sony are reset. ASC, ADB, video, RTC and mouse keep old state. | **Done.** `Rig::reset()` resets every device, and is the only list: `Rig::start()` (power on and restart) and the RESET instruction both use it. The mouse wrote in memory while the ROM tested it, if it moved during a restart. Left: the video card keeps its size and depth across a restart | C | M |
 | DEV-2 | **The clock always starts on 14 March 1990** (`tick_timer.cpp:176`) and gains about 3.5 minutes a day, counting 60 ticks per second instead of 60.147. | **Done.** Host time by default, in the host's time zone; the fixed date is kept for record, verify, traces and scripts. After a pause the guest catches up at 60 times normal speed | C | S |
 | DEV-3 | **PRAM is rebuilt at every launch** (`rtc.cpp:136`), so Control Panel settings are lost. | **Done.** One PRAM file per machine: see [PRAM.md](features/PRAM.md) | C | S-M |
 | DEV-4 | **Mac II sound is scaled wrongly.** Silence is written as `0x80` instead of `0x8000` (`asc.cpp:634, 685`), and wavetable output is `v >> 2` instead of `v << 6` (`asc.cpp:780`). *Inherited.* This may explain much of the "no sound" in `ROADMAP.md` (S). Mini vMac's setup defaults to 8-bit samples, for which these constants are right; this project uses 16-bit (`-sss 4`), so sound can have worked in stock Mini vMac. | **Done**, and listened to. The wavetable needed `v << 8`: each voice is stored at a quarter of the range. The ROM fades the startup sound with a CPU loop, so it now plays at 1x whatever the speed. Left: the Mac turns the chip off up to 10 ms before the end of some alerts; the emulator fades out instead of clicking | C | S |
@@ -530,7 +530,7 @@ it red.
 - [ ] Errors visible in the app (UI-3)
 - [ ] Devices: clock, sound constants, disks kept on restart, ~~checksums~~, local
       port forwards (DEV-2, DEV-4, DEV-5, ~~DEV-6~~, ~~DEV-8~~, DEV-9)
-- [ ] Full restart through `Rig` (DEV-1)
+- [x] ~~Full restart through `Rig` (DEV-1)~~ done
 - [ ] Disk writes flushed and checked (DEV-13), file dialogs on the main loop (UI-10)
 - [ ] Debugger PC and SIGTERM (DBG-1, DBG-9)
 

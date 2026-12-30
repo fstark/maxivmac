@@ -24,8 +24,9 @@ public:
 	virtual uint32_t access(uint32_t data, bool writeMem, uint32_t addr);
 
 	// Lifecycle
-	virtual void zap() {}	// Cold start (power-on)
-	virtual void reset() {} // Warm reset
+	// The RESET line: go back to the state of power on.  Rig::reset() calls it on each device, when
+	// the Mac starts, when it restarts, and when a program runs the RESET instruction.
+	virtual void reset() {}
 
 	// Identity
 	virtual const char *name() const = 0;

@@ -2,6 +2,9 @@
 	Apple Sound Chip EMulated DEVice
 */
 
+#include <algorithm>
+#include <iterator>
+
 #include "core/common.h"
 
 
@@ -97,6 +100,16 @@ static void ASC_ClearFIFO()
 	s_ascFifoInB = 0;
 	s_ascPlaying = false;
 	ASC_RecalcStatus();
+}
+
+void ASCDevice::reset()
+{
+	s_soundReg801 = s_soundReg802 = s_soundReg803 = s_soundReg804 = 0;
+	s_soundReg805 = s_soundRegVolume = s_soundReg807 = 0;
+	std::fill(std::begin(s_ascSampBuff), std::end(s_ascSampBuff), uint8_t{0});
+	std::fill(std::begin(s_ascChanA), std::end(s_ascChanA), ASCChannel{});
+	ASC_ClearFIFO();
+	// not s_lastSample: the sound fades out from there
 }
 
 /*

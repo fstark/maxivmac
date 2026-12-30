@@ -5,6 +5,8 @@
 */
 
 #include "core/rig.h"
+#include "core/machine.h"
+#include "cpu/cpu.h"
 #include "devices/device.h"
 #include "platform/platform.h"
 
@@ -109,14 +111,17 @@ void Rig::reset()
 	{
 		dev->reset();
 	}
+	ExtnReset();
 }
 
-void Rig::zap()
+void Rig::start()
 {
-	for (auto &dev : devices_)
-	{
-		dev->zap();
-	}
+	/* The devices first: the output lines of the VIAs select the Mac II's memory layout, among
+	   others, and its ROM fails its RAM test on the old one. */
+	reset();
+	MemoryReset();
+	g_ict.zap();
+	g_cpu.reset();
 }
 
 void Rig::addDevice(std::unique_ptr<Device> dev)

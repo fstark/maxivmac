@@ -10,13 +10,10 @@ class VideoDevice : public Device
 {
 public:
 	uint32_t access(uint32_t data, bool /*writeMem*/, uint32_t /*addr*/) override { return data; }
-	void zap() override {}
-	void reset() override;
+	void reset() override; // hides the modes that its ROM can't draw in
 	const char *name() const override { return "Video"; }
 
 	bool init();
-	uint16_t vidReset(); // returns mode value (128)
-	void macWillStart(); // hides the modes that its ROM can't draw in
 	void update();
 	void extnVideoAccess(uint32_t p);
 };

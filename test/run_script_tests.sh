@@ -678,6 +678,18 @@ run restart_reset-MacSE t_restart MacSE restart_reset
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
 
+t_reset_mouse() {
+	begin "reset_mouse-$1" reset_mouse
+	emu "$1" reset_mouse
+	expect_rc 0
+	# The vertical position: 100, still 100 although the mouse went to 150, then 70
+	[ "$(sed -n 's/^\$00000828: //p' "$T/out.txt" | tr '\n' ' ')" = "0064 0064 0046 " ] ||
+		fail "the mouse moved during the memory test, or not after it"
+	end
+}
+run reset_mouse-MacPlus t_reset_mouse MacPlus
+run reset_mouse-MacII t_reset_mouse MacII
+
 # ── Host clipboard commands ────────────────────────────────────────────
 
 t_clipboard() {

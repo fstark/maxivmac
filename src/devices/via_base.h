@@ -21,7 +21,6 @@ public:
 
 	// Device interface
 	uint32_t access(uint32_t data, bool writeMem, uint32_t addr) override;
-	void zap() override;
 	void reset() override;
 
 	// Access the VIA configuration (port masks, wire mapping)
