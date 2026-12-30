@@ -427,7 +427,7 @@ guest mousemove 40 28            #   move
 guest mouseup                    #   release (moving first if x y given)
 ```
 
-`guest click` releases the button right after pressing it: fine for
+`guest click` holds the button for 5 ticks (80 ms) without moving: fine for
 buttons, but it can't choose a menu item.  To choose one, press on the
 menu title and release on the item: `guest drag 20 10 40 28` chooses
 the first item of the Apple menu.  `guest menu` does that by name.  The guest receives mouse events at

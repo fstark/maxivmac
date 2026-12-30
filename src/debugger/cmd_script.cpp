@@ -742,15 +742,20 @@ void DragMouse(Debugger &dbg, guest::Point from, guest::Point to, int steps, int
 	SettleUntil(dbg, t + 5 * tick, what.c_str());
 }
 
+/*
+	The button stays down for 5 ticks, about 80 ms, like a quick click by hand: programs that
+	look at the button once per tick would miss a shorter one.  A single click doesn't suspend
+	the script, so that a "wait text" after it sees everything that the click does.
+*/
 void ClickMouse(Debugger &dbg, guest::Point at, bool twice)
 {
+	const ScaledCycleCount tick = CyclesPerGuestTick();
 	ScaledCycleCount t = g_ict.getCurrent();
 	PushMousePos(t, at.h, at.v);
 	PushMouseButton(t + 40000, true);
-	PushMouseButton(t + 120000, false);
+	PushMouseButton(t + 5 * tick, false);
 	if (!twice) return;
 
-	const ScaledCycleCount tick = CyclesPerGuestTick();
 	PushMouseButton(t + 10 * tick, true); // each change locks the queue for 4 ticks
 	PushMouseButton(t + 15 * tick, false);
 	SettleUntil(dbg, t + 20 * tick, "double-click");
