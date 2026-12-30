@@ -363,7 +363,7 @@ private:
    fast one */
 static void CheckOddData(uint32_t addr, AddressError::Kind kind)
 {
-	if (s_cpuAccess && !s_cpuConfig->use68020) throw AddressError{addr, kind};
+	if (s_cpuAccess && !s_cpuConfig->has68020()) throw AddressError{addr, kind};
 }
 
 /* Before the PC changes: the 68000 saves the one it had */
@@ -1000,7 +1000,7 @@ static uint32_t get_disp_ea(uint32_t base)
 	{
 		regd = (int32_t)(int16_t)regd;
 	}
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		regd <<= (dp >> 9) & 3;
 		if (dp & 0x0100)
@@ -2068,7 +2068,7 @@ static inline void DecodeSetDstValue(uint32_t v)
 */
 static inline void DecodeReadThenSetDstValue(uint32_t v)
 {
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		DecodeSetDstValue(v);
 	}
@@ -4388,7 +4388,7 @@ static void DoCodeJsr()
 	uint32_t DstAddr = DecodeDst();
 
 	/* The 68000 goes there before it saves the return address.  BSR does the reverse. */
-	if (!s_cpuConfig->use68020) CheckJump(DstAddr);
+	if (!s_cpuConfig->has68020()) CheckJump(DstAddr);
 
 	m68k_areg(7) -= 4;
 	put_long(m68k_areg(7), m68k_getpc());
@@ -4488,7 +4488,7 @@ static void m68k_setCR(uint16_t newcr)
 static uint16_t m68k_getSR()
 {
 	uint16_t sr = m68k_getCR() | (V_regs.t1 << 15) | (V_regs.s << 13) | (V_regs.intmask << 8);
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		sr |= (V_regs.t0 << 14) | (V_regs.m << 12);
 	}
@@ -4523,12 +4523,12 @@ static void m68k_setSR(uint16_t newsr)
 {
 	uint32_t *pnewstk;
 	uint32_t *poldstk = (V_regs.s != 0)
-							? ((s_cpuConfig->use68020 && V_regs.m != 0) ? &V_regs.msp : &V_regs.isp)
+							? ((s_cpuConfig->has68020() && V_regs.m != 0) ? &V_regs.msp : &V_regs.isp)
 							: &V_regs.usp;
 	uint32_t oldintmask = V_regs.intmask;
 
 	V_regs.t1 = (newsr >> 15) & 1;
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		V_regs.t0 = (newsr >> 14) & 1;
 		if (V_regs.t0 != 0)
@@ -4538,7 +4538,7 @@ static void m68k_setSR(uint16_t newsr)
 		}
 	}
 	V_regs.s = (newsr >> 13) & 1;
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		V_regs.m = (newsr >> 12) & 1;
 		if (V_regs.m != 0)
@@ -4550,7 +4550,7 @@ static void m68k_setSR(uint16_t newsr)
 	V_regs.intmask = (newsr >> 8) & 7;
 
 	pnewstk = (V_regs.s != 0)
-				  ? ((s_cpuConfig->use68020 && V_regs.m != 0) ? &V_regs.msp : &V_regs.isp)
+				  ? ((s_cpuConfig->has68020() && V_regs.m != 0) ? &V_regs.msp : &V_regs.isp)
 				  : &V_regs.usp;
 
 	if (poldstk != pnewstk)
@@ -4665,10 +4665,10 @@ static void ExceptionTo(uint32_t newpc, int nr)
 	if (0 == V_regs.s)
 	{
 		V_regs.usp = m68k_areg(7);
-		m68k_areg(7) = (s_cpuConfig->use68020 && V_regs.m != 0) ? V_regs.msp : V_regs.isp;
+		m68k_areg(7) = (s_cpuConfig->has68020() && V_regs.m != 0) ? V_regs.msp : V_regs.isp;
 		V_regs.s = 1;
 	}
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		switch (nr)
 		{
@@ -4701,7 +4701,7 @@ static void ExceptionTo(uint32_t newpc, int nr)
 	m68k_areg(7) -= 2;
 	put_word(m68k_areg(7), saveSR);
 	V_regs.t1 = 0;
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		V_regs.t0 = 0;
 		if (V_regs.m != 0 && IsInterrupt(nr)) SwitchToInterruptStack(nr, saveSR);
@@ -4715,7 +4715,7 @@ static void ExceptionTo(uint32_t newpc, int nr)
 static void Exception(int nr)
 {
 	uint32_t vectorAddr = 4 * nr;
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		vectorAddr += V_regs.vbr;
 	}
@@ -4766,7 +4766,7 @@ static void DoCodeMOVEMRmML()
 
 	/* If it is in the list, the 68020 stores the address register minus one operand, and
 	   the 68000 its initial value */
-	if (s_cpuConfig->use68020) *dstp = p - 4;
+	if (s_cpuConfig->has68020()) *dstp = p - 4;
 	for (z = 16; --z >= 0;)
 	{
 		if ((regmask & (1 << (15 - z))) != 0)
@@ -6417,7 +6417,7 @@ static void DoPrivilegeViolation()
 static void DoCodeMoveSREa()
 {
 	/* Move from SR 0100000011mmmrrr */
-	if (s_cpuConfig->use68020 && 0 == V_regs.s)
+	if (s_cpuConfig->has68020() && 0 == V_regs.s)
 	{
 		DoPrivilegeViolation();
 	}
@@ -6535,7 +6535,7 @@ static void DoCodeMOVEMRmMW()
 
 	/* If it is in the list, the 68020 stores the address register minus one operand, and
 	   the 68000 its initial value */
-	if (s_cpuConfig->use68020) *dstp = p - 2;
+	if (s_cpuConfig->has68020()) *dstp = p - 2;
 	for (z = 16; --z >= 0;)
 	{
 		if ((regmask & (1 << (15 - z))) != 0)
@@ -6765,7 +6765,7 @@ static void DoCodeRte()
 			NewPC = get_long(stackp);
 			stackp += 4;
 
-			if (s_cpuConfig->use68020)
+			if (s_cpuConfig->has68020())
 			{
 				uint16_t format = get_word(stackp);
 				stackp += 2;
@@ -8860,7 +8860,7 @@ static void TakeAddressError(const AddressError &e)
 	V_MaxCyclesToGo -= (50 * kCycleScale + 4 * RD_AVG_XTRA_CYC + 7 * WR_AVG_XTRA_CYC);
 	try
 	{
-		if (s_cpuConfig->use68020)
+		if (s_cpuConfig->has68020())
 			EnterAddressError68020(e);
 		else
 			EnterAddressError68000(e);
@@ -9190,7 +9190,7 @@ void m68k_reset()
 	V_regs.Halted = false;
 	V_regs.intmask = 7;
 
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		V_regs.sfc = 0;
 		V_regs.dfc = 0;

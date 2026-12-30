@@ -92,10 +92,13 @@ class BareMachine
 {
 public:
 	explicit BareMachine(bool is68020, bool hasFpu = false)
+		: BareMachine(is68020 ? CpuKind::M68020 : CpuKind::M68000, hasFpu)
 	{
-		config_.use68020 = is68020;
+	}
+	explicit BareMachine(CpuKind cpu, bool hasFpu = false)
+	{
+		config_.cpu = cpu;
 		config_.emFPU = hasFpu;
-		config_.emMMU = false;
 
 		att_.Access = kATTA_readwritereadymask;
 		att_.usemask = sizeof(ram_) - 1;

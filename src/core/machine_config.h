@@ -70,12 +70,19 @@ constexpr bool operator>=(MacModel a, MacModel b)
 	return static_cast<MacModel_ut>(a) >= static_cast<MacModel_ut>(b);
 }
 
+// From the oldest to the newest: the code compares them.
+enum class CpuKind : uint8_t
+{
+	M68000,
+	M68020,
+	M68030, // with its MMU
+};
+
 struct MachineConfig
 {
 	MacModel model = MacModel::II;
-	bool use68020 = true;
-	bool emFPU = true;
-	bool emMMU = false;
+	CpuKind cpu = CpuKind::M68020;
+	bool emFPU = true; // a 68881, or a 68882 with a 68030
 
 	uint32_t ramASize = 0x00400000;	  // 4 MB
 	uint32_t ramBSize = 0x00400000;	  // 4 MB
@@ -121,6 +128,8 @@ struct MachineConfig
 	VIAConfig via2Config;
 
 	// Helper predicates
+	bool has68020() const { return cpu >= CpuKind::M68020; } // or newer
+	bool has68030() const { return cpu >= CpuKind::M68030; }
 	bool isIIFamily() const { return model == MacModel::II || model == MacModel::IIFDHD; }
 	// The address space of the Mac II, with its I/O chips at the same places
 	bool hasIILayout() const { return isIIFamily() || model == MacModel::LC; }

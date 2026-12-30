@@ -208,9 +208,8 @@ MachineConfig MachineConfigForModel(MacModel model)
 
 	MachineConfig c;
 	c.model = def->id;
-	c.use68020 = def->use68020;
+	c.cpu = def->cpu;
 	c.emFPU = def->emFPU;
-	c.emMMU = def->emMMU;
 	c.ramASize = def->ramASize;
 	c.ramBSize = def->ramBSize;
 	c.romSize = def->rom.size;

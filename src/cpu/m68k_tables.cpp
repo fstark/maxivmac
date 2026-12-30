@@ -2863,14 +2863,14 @@ void M68KITAB_setup(DecOpR *p, const MachineConfig *config)
 		for (i = 0; i < (uint32_t)256 * 256; ++i)
 		{
 			uint8_t kind = p[i].x.MainClas;
-			if (!config->use68020 && ShortBranchOf(kind) != kIKindIllegal)
+			if (!config->has68020() && ShortBranchOf(kind) != kIKindIllegal)
 			{
 				/* The 68000 has no long branches: $FF is an offset like another, -1 */
 				SetDcoMainClas(&p[i], ShortBranchOf(kind));
 				p[i].y.v[1].ArgDat = 0xFF;
 				if (kind == kIKindBccL) SetDcoCycles(&p[i], 0);
 			}
-			else if (!config->use68020 && (is68020OnlyKind(kind) || is68020OnlyOperand(i, kind)))
+			else if (!config->has68020() && (is68020OnlyKind(kind) || is68020OnlyOperand(i, kind)))
 			{
 				SetDcoMainClas(&p[i], kIKindIllegal);
 				SetDcoCycles(&p[i], illegalCycles);
@@ -2880,7 +2880,7 @@ void M68KITAB_setup(DecOpR *p, const MachineConfig *config)
 				SetDcoMainClas(&p[i], kIKindFdflt);
 				SetDcoCycles(&p[i], fdfltCycles);
 			}
-			if (!config->emMMU && isMMUKind(kind))
+			if (!config->has68030() && isMMUKind(kind))
 			{
 				SetDcoMainClas(&p[i], kIKindFdflt);
 				SetDcoCycles(&p[i], fdfltCycles);

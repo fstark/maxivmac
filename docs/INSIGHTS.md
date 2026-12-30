@@ -103,7 +103,8 @@ Key flags: `--model`, `--rom`, `--romdir`, `--ram`, `--screen`, `--speed`, `--sc
 ```cpp
 struct MachineConfig {
     MacModel model;
-    bool use68020, emFPU, emMMU;                  // CPU features
+    CpuKind cpu;                                   // M68000, M68020 or M68030
+    bool emFPU;
     uint32_t ramASize, ramBSize;                   // memory banks
     uint32_t romSize, romBase;                     // ROM geometry
     const char* romFileName;                       // ROM file to load

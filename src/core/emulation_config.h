@@ -10,7 +10,7 @@
 #pragma once
 
 /* CPU feature flags — always 1 so all instruction code compiles.
-   Runtime selection via MachineConfig::use68020/emFPU/emMMU +
+   Runtime selection via MachineConfig::cpu/emFPU +
    dispatch table fixup in M68KITAB_setup(). */
 
 /* kMyClockMult is now runtime — see MachineConfig::clockMult */
