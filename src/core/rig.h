@@ -25,6 +25,11 @@ public:
 	void reset(); // the RESET line: resets all devices, but not the memory or the processor
 	void start(); // power on, or restart
 
+	// Of a Mac with a power manager: its processor and most of its chips have no power, and its memory has
+	void sleep();
+	void wake();
+	bool isAsleep() const { return isAsleep_; }
+
 	// Accessors
 	const MachineConfig &config() const { return config_; }
 	MachineConfig &configMut() { return config_; }
@@ -76,6 +81,8 @@ private:
 
 	// Interrupt state
 	uint8_t curIPL_ = 0;
+
+	bool isAsleep_ = false;
 };
 
 // Global Rig pointer — backward compatibility during migration.

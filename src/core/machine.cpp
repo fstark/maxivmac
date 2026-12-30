@@ -199,84 +199,27 @@ static constexpr uint32_t kRAM_Base = 0x00000000; /* when overlay off */
 
 static uint32_t GetRAMLn2Spc()
 {
-	auto m = g_rig->config().model;
-	if (m == MacModel::PB100 || g_rig->config().isIIFamily()) return 23;
-	return 22;
+	return g_rig->config().isIIFamily() ? 23 : 22;
 }
 
-static uint32_t GetVidMemBase()
-{
-	if (g_rig->config().model == MacModel::PB100) return 0x00FA0000;
-	return 0x00540000;
-}
-static uint32_t GetVidMemLn2Spc()
-{
-	if (g_rig->config().model == MacModel::PB100) return 16;
-	return 18;
-}
-
-static uint32_t GetSCSIBlockBase()
-{
-	if (g_rig->config().model == MacModel::PB100) return 0x00F90000;
-	return 0x00580000;
-}
-static uint32_t GetSCSILn2Spc()
-{
-	if (g_rig->config().model == MacModel::PB100) return 16;
-	return 19;
-}
+static constexpr uint32_t kVidMem_Base = 0x00540000;
+static constexpr uint32_t kVidMem_Ln2Spc = 18;
+static constexpr uint32_t kSCSI_Block_Base = 0x00580000;
+static constexpr uint32_t kSCSI_Ln2Spc = 19;
 
 static constexpr uint32_t kRAM_Overlay_Base = 0x00600000; /* when overlay on */
 #define kRAM_Overlay_Top 0x00800000
 
-static uint32_t GetSCCRdBlockBase()
-{
-	if (g_rig->config().model == MacModel::PB100) return 0x00FD0000;
-	return 0x00800000;
-}
-static uint32_t GetSCCLn2Spc()
-{
-	if (g_rig->config().model == MacModel::PB100) return 16;
-	return 22;
-}
-
-/* SCC write block: not present on PB100 (combined read/write) */
+static constexpr uint32_t kSCCRd_Block_Base = 0x00800000;
+static constexpr uint32_t kSCC_Ln2Spc = 22;
 static constexpr uint32_t kSCCWr_Block_Base = 0x00A00000;
 #define kSCCWr_Block_Top 0x00C00000
 
-static uint32_t GetIWMBlockBase()
-{
-	if (g_rig->config().model == MacModel::PB100) return 0x00F60000;
-	return 0x00C00000;
-}
-static uint32_t GetIWMLn2Spc()
-{
-	if (g_rig->config().model == MacModel::PB100) return 16;
-	return 21;
-}
+static constexpr uint32_t kIWM_Block_Base = 0x00C00000;
+static constexpr uint32_t kIWM_Ln2Spc = 21;
+static constexpr uint32_t kVIA1_Block_Base = 0x00E80000;
+static constexpr uint32_t kVIA1_Ln2Spc = 19;
 
-static uint32_t GetVIA1BlockBase()
-{
-	if (g_rig->config().model == MacModel::PB100) return 0x00F70000;
-	return 0x00E80000;
-}
-static uint32_t GetVIA1Ln2Spc()
-{
-	if (g_rig->config().model == MacModel::PB100) return 16;
-	return 19;
-}
-
-/* ASC: on PB100, at a different address; other models use EmASC guard */
-static uint32_t GetASCBlockBase()
-{
-	if (g_rig->config().model == MacModel::PB100) return 0x00FB0000;
-	return 0x50F00000; /* Mac II 32-bit ASC base */
-}
-static uint32_t GetASCLn2Spc()
-{
-	if (g_rig->config().model == MacModel::PB100) return 16;
-	return 26; /* Mac II ASC space */
-}
 static constexpr uint32_t kASC_Mask = 0x00000FFF;
 
 
@@ -745,7 +688,7 @@ static uint32_t GetROMCmpZeroMask()
 	{
 		return (cfg.romSize > 0x00020000) ? 0 : 0x00020000;
 	}
-	/* SE, Classic, PB100, II all use 0 */
+	/* SE, Classic, II all use 0 */
 	return 0;
 }
 
@@ -757,7 +700,7 @@ static uint32_t GetOverlayROMCmpZeroMask()
 	if (m <= MacModel::Mac512Ke) return 0x00100000;
 	if (m <= MacModel::Plus) return 0x00020000;
 	if (m <= MacModel::Classic) return 0x00300000;
-	/* PB100, II */
+	/* II */
 	return 0;
 }
 
@@ -1371,24 +1314,24 @@ static void SetUp_address_compact()
 
 	if (g_rig->config().includeVidMem)
 	{
-		r.cmpmask = 0x00FFFFFF & ~((1 << GetVidMemLn2Spc()) - 1);
-		r.cmpvalu = GetVidMemBase();
+		r.cmpmask = 0x00FFFFFF & ~((1 << kVidMem_Ln2Spc) - 1);
+		r.cmpvalu = kVidMem_Base;
 		r.usemask = g_rig->config().vidMemSize - 1;
 		r.usebase = g_vidMem;
 		r.Access = kATTA_readwritereadymask;
 		AddToATTList(&r);
 	}
 
-	r.cmpmask = 0x00FFFFFF & ~((1 << GetVIA1Ln2Spc()) - 1);
-	r.cmpvalu = GetVIA1BlockBase();
+	r.cmpmask = 0x00FFFFFF & ~((1 << kVIA1_Ln2Spc) - 1);
+	r.cmpvalu = kVIA1_Block_Base;
 	r.usebase = nullptr;
 	r.Access = kATTA_mmdvmask;
 	r.MMDV = kMMDV_VIA1;
 	r.device = g_rig->findDevice<VIA1Device>();
 	AddToATTList(&r);
 
-	r.cmpmask = 0x00FFFFFF & ~((1 << GetSCCLn2Spc()) - 1);
-	r.cmpvalu = GetSCCRdBlockBase();
+	r.cmpmask = 0x00FFFFFF & ~((1 << kSCC_Ln2Spc) - 1);
+	r.cmpvalu = kSCCRd_Block_Base;
 	r.usebase = nullptr;
 	r.Access = kATTA_mmdvmask;
 	r.MMDV = kMMDV_SCC;
@@ -1403,32 +1346,81 @@ static void SetUp_address_compact()
 	r.device = &g_extnDevice;
 	AddToATTList(&r);
 
-	if (g_rig->config().model == MacModel::PB100)
-	{
-		r.cmpmask = 0x00FFFFFF & ~((1 << GetASCLn2Spc()) - 1);
-		r.cmpvalu = GetASCBlockBase();
-		r.usebase = nullptr;
-		r.Access = kATTA_mmdvmask;
-		r.MMDV = kMMDV_ASC;
-		r.device = g_rig->findDevice<ASCDevice>();
-		AddToATTList(&r);
-	}
-
-	r.cmpmask = 0x00FFFFFF & ~((1 << GetSCSILn2Spc()) - 1);
-	r.cmpvalu = GetSCSIBlockBase();
+	r.cmpmask = 0x00FFFFFF & ~((1 << kSCSI_Ln2Spc) - 1);
+	r.cmpvalu = kSCSI_Block_Base;
 	r.usebase = nullptr;
 	r.Access = kATTA_mmdvmask;
 	r.MMDV = kMMDV_SCSI;
 	r.device = g_rig->findDevice<SCSIDevice>();
 	AddToATTList(&r);
 
-	r.cmpmask = 0x00FFFFFF & ~((1 << GetIWMLn2Spc()) - 1);
-	r.cmpvalu = GetIWMBlockBase();
+	r.cmpmask = 0x00FFFFFF & ~((1 << kIWM_Ln2Spc) - 1);
+	r.cmpvalu = kIWM_Block_Base;
 	r.usebase = nullptr;
 	r.Access = kATTA_mmdvmask;
 	r.MMDV = kMMDV_IWM;
 	r.device = g_rig->findDevice<IWMDevice>();
 	AddToATTList(&r);
+}
+
+/*
+	The Macs with a power manager.  Unlike in the others, there are no mirrors: nothing answers after
+	the end of the memory.  The ROM only covers the memory on the board, until it is read where it
+	belongs.
+*/
+static void SetUp_address_Portable()
+{
+	const auto &cfg = g_rig->config();
+	ATTer r{};
+	const auto add = [&](uint32_t at, uint32_t size, uint8_t *base, uint32_t baseSize, bool isRom)
+	{
+		r.cmpmask = 0x00FFFFFF & ~(size - 1);
+		r.cmpvalu = at;
+		r.usemask = (size - 1) & (baseSize - 1);
+		r.usebase = base;
+		r.Access = isRom ? kATTA_readreadymask : kATTA_readwritereadymask;
+		AddToATTList(&r);
+	};
+
+	constexpr uint32_t kBank = 0x00100000;
+	constexpr uint32_t kOnBoard = 0x00200000;
+	for (uint32_t at = 0; at < cfg.ramSize() && at < cfg.romBase; at += kBank)
+	{
+		if (MEM_OVERLAY && at < kOnBoard) add(at, kBank, g_rom, cfg.romSize, true);
+		else add(at, kBank, g_ram + at, kBank, false);
+	}
+
+	if (MEM_OVERLAY)
+	{
+		r.cmpmask = 0x00FFFFFF & ~(kBank - 1);
+		r.cmpvalu = cfg.romBase;
+		r.usebase = nullptr;
+		r.Access = kATTA_ntfymask;
+		r.Ntfy = kMAN_OverlayOff;
+		AddToATTList(&r);
+	}
+	else
+		add(cfg.romBase, kBank, g_rom, cfg.romSize, true);
+
+	constexpr uint32_t kBlock = 0x00010000;
+	add(0x00FA0000, kBlock, g_vidMem, cfg.vidMemSize, false);
+
+	const auto addDevice = [&](uint32_t at, uint32_t size, uint8_t mmdv, Device *device)
+	{
+		r.cmpmask = 0x00FFFFFF & ~(size - 1);
+		r.cmpvalu = at;
+		r.usebase = nullptr;
+		r.Access = kATTA_mmdvmask;
+		r.MMDV = mmdv;
+		r.device = device;
+		AddToATTList(&r);
+	};
+	addDevice(0x00F60000, kBlock, kMMDV_IWM, g_rig->findDevice<IWMDevice>());
+	addDevice(0x00F70000, kBlock, kMMDV_VIA1, g_rig->findDevice<VIA1Device>());
+	addDevice(0x00F90000, kBlock, kMMDV_SCSI, g_rig->findDevice<SCSIDevice>());
+	addDevice(0x00FB0000, kBlock, kMMDV_ASC, g_rig->findDevice<ASCDevice>());
+	addDevice(0x00FD0000, kBlock, kMMDV_SCC, g_rig->findDevice<SCCDevice>());
+	addDevice(cfg.extnBlockBase, 1u << cfg.extnLn2Spc, kMMDV_Extn, &g_extnDevice);
 }
 
 /*
@@ -1509,6 +1501,10 @@ static void SetUp_address()
 	{
 		SetUp_address_LC();
 	}
+	else if (g_rig->config().emPMU)
+	{
+		SetUp_address_Portable();
+	}
 	else
 	{
 		SetUp_address_compact();
@@ -1553,7 +1549,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 			}
 			else
 			{
-				if (g_rig->config().model != MacModel::PB100)
+				if (!g_rig->config().emPMU)
 				{
 					bool nonStandard;
 					if (g_rig->config().hasIILayout())
@@ -1630,12 +1626,11 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 				REPORT_ABNORMAL_ID(AbnormalID::kMACH_Attemped_Phase_Adjust,
 								   "Attemped Phase Adjust");
 			}
-			else if (!g_rig->config().hasIILayout() && writeMem != ((addr & 1) != 0))
+			else if (!g_rig->config().hasIILayout() && !g_rig->config().emPMU && writeMem != ((addr & 1) != 0))
 			{
 				if (writeMem)
 				{
-					auto m = g_rig->config().model;
-					if (m >= MacModel::Mac512Ke && m != MacModel::PB100)
+					if (g_rig->config().model >= MacModel::Mac512Ke)
 					{
 						REPORT_ABNORMAL_ID(AbnormalID::kMACH_SCC_even_odd, "access SCC even/odd");
 					}
@@ -1645,7 +1640,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 					if (auto *d = g_rig->findDevice<SCCDevice>()) d->reset();
 				}
 			}
-			else if (g_rig->config().model != MacModel::PB100 && !g_rig->config().hasIILayout() &&
+			else if (!g_rig->config().emPMU && !g_rig->config().hasIILayout() &&
 					 writeMem != (addr >= kSCCWr_Block_Base))
 			{
 				REPORT_ABNORMAL_ID(AbnormalID::kMACH_SCC_wr_rd_base_wrong,
@@ -1653,7 +1648,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 			}
 			else
 			{
-				if (g_rig->config().model != MacModel::PB100)
+				if (!g_rig->config().emPMU)
 				{
 					bool nonStandard;
 					if (g_rig->config().hasIILayout())
@@ -1786,7 +1781,7 @@ uint32_t MMDV_Access(ATTEntryPtr p, uint32_t data, bool writeMem, bool byteSize,
 				}
 				else
 				{
-					if (g_rig->config().model != MacModel::PB100 && !g_rig->config().hasIILayout())
+					if (!g_rig->config().emPMU && !g_rig->config().hasIILayout())
 					{
 						if ((addr & 0x001FE1FF) != 0x001FE1FF)
 						{
@@ -2001,7 +1996,7 @@ bool AddrSpac_Init()
 	g_wires.onChange(Wire_MemOverlay, MemOverlay_ChangeNtfy);
 
 	/* Wire_MemOverlay is a separate wire from Wire_VIA1_iA4 so that
-	   models like Classic (SCSIOvIRQ) and PB100 (PMU bus bit 4) can
+	   models like Classic (SCSIOvIRQ) and those with a PMU (its bus) can
 	   use VIA1 Port A bit 4 for something other than the overlay.
 
 	   For all other models (Plus, 512Ke, 128K, SE, SEFDHD,
@@ -2011,7 +2006,7 @@ bool AddrSpac_Init()
 	   value changes. */
 	{
 		auto m = g_rig->config().model;
-		bool needsSync = (m != MacModel::Classic && m != MacModel::PB100 && m != MacModel::LC);
+		bool needsSync = m != MacModel::Classic && m != MacModel::LC && !g_rig->config().emPMU;
 		if (needsSync)
 		{
 			g_wires.onChange(Wire_VIA1_iA4,
@@ -2092,7 +2087,7 @@ bool AddrSpac_Init()
 		g_wires.onChange(Wire_PMU_ToReady,
 						 []()
 						 {
-							 if (auto *d = g_rig->findDevice<PMUDevice>()) d->toReadyChangeNtfy();
+							 if (auto *d = g_rig->findDevice<PMUDevice>()) d->requestChangeNtfy();
 						 });
 	}
 

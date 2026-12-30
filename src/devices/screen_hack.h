@@ -8,6 +8,9 @@
 
 static void ApplyScreenHack(uint8_t *pto)
 {
+	/* Its ROM is for its screen */
+	if (g_rig->config().emPMU) return;
+
 	/* Only patch ROM when screen differs from the model's default 512x342 */
 	if (VMAC_SCREEN_WIDTH == 512 && VMAC_SCREEN_HEIGHT == 342)
 	{
@@ -19,8 +22,7 @@ static void ApplyScreenHack(uint8_t *pto)
 	   a time, which a 68000 can only do at an even address: a multiple of 16 pixels.
 	   What goes in or under them moves along, and is drawn a byte at a time. */
 	const int iconX = (VMAC_SCREEN_WIDTH / 2 - 16) & ~15;
-	const uint32_t kVidMem_Base =
-		(g_rig->config().model == MacModel::PB100) ? 0x00FA0000u : 0x00540000u;
+	constexpr uint32_t kVidMem_Base = 0x00540000u;
 
 	if (g_rig->config().model <= MacModel::Mac512K)
 	{

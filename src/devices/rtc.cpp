@@ -267,7 +267,8 @@ bool RTCDevice::init()
 		s_rtc.PARAMRAM[15] = 0x73;
 	}
 
-	if (g_rig->config().isSEFamily() || g_rig->config().hasIILayout())
+	const bool hasLongPram = g_rig->config().isSEFamily() || g_rig->config().hasIILayout() || g_rig->config().emPMU;
+	if (hasLongPram)
 	{
 		s_rtc.PARAMRAM[0x01] = 0x80;
 		s_rtc.PARAMRAM[0x02] = 0x4F;
@@ -298,8 +299,14 @@ bool RTCDevice::init()
 	{
 		s_rtc.PARAMRAM[0x77] = 0x01;
 	}
+	if (g_rig->config().emPMU)
+	{
+		/* No sleep by itself while the charger is connected, and ours always is */
+		constexpr uint8_t kStayAwake = 0x02;
+		s_rtc.PARAMRAM[0x77] = kStayAwake;
+	}
 
-	if (g_rig->config().isSEFamily() || g_rig->config().hasIILayout())
+	if (hasLongPram)
 	{
 		/* start up disk (encoded how?) */
 		s_rtc.PARAMRAM[0x78] = 0x00;

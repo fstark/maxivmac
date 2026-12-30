@@ -4,44 +4,8 @@
 
 #include "doctest/doctest.h"
 
-#include "core/common.h"
-#include "core/ict_scheduler.h"
-#include "core/rig.h"
-#include "core/wire_bus.h"
+#include "chip_stubs.h"
 #include "devices/egret.h"
-#include "devices/rtc.h"
-#include "devices/via.h"
-#include "platform/common/event_queue.h"
-
-#include <cstdarg>
-#include <memory>
-#include <optional>
-
-/* ── What the two chips need from the emulator ────────── */
-
-ICTScheduler g_ict;
-Rig *g_rig = nullptr;
-bool g_wantMacReset = false;
-static Pram s_pram{};
-static uint32_t s_seconds = 0;
-static std::optional<TimedEvent> s_event;
-
-Rig::Rig(MachineConfig config) : config_(std::move(config)) {}
-Rig::~Rig() = default;
-void Rig::addDevice(std::unique_ptr<Device> dev)
-{
-	dev->rig_ = this;
-	devices_.push_back(std::move(dev));
-}
-
-Pram CurrentPram() { return s_pram; }
-void SetPramByteOfClock(uint8_t at, uint8_t value) { s_pram[at] = value; }
-uint32_t ClockSeconds() { return s_seconds; }
-void SetClockSeconds(uint32_t seconds) { s_seconds = seconds; }
-TimedEvent *EventQ_Peek(ScaledCycleCount) { return s_event ? &*s_event : nullptr; }
-void EventQ_Pop() { s_event.reset(); }
-bool FindKeyEvent(int *, bool *) { return false; }
-void dbg_printf(const char *, ...) {}
 
 /* ── The Mac ──────────────────────────────────────────── */
 
@@ -58,14 +22,7 @@ class Mac
 public:
 	Mac()
 	{
-		g_rig = &rig_;
-		g_ict = ICTScheduler{};
-		g_ict.setCycleAccessors([] { return 0; }, [](int32_t) {});
-		g_wires = WireBus{};
-		g_wires.init(kMaxWires);
-		s_pram = {};
-		s_event.reset();
-		rig_.addDevice(std::make_unique<VIA1Device>());
+		StartWithoutChips(rig_);
 		rig_.addDevice(std::make_unique<EgretDevice>());
 		via_ = rig_.findDevice<VIA1Device>();
 		egret_ = rig_.findDevice<EgretDevice>();
@@ -195,15 +152,7 @@ TEST_CASE("egret: the keyboard, the mouse, and nobody")
 TEST_CASE("egret: it says when the mouse moves, once the Mac asked for it")
 {
 	Mac mac;
-	const auto move = []
-	{
-		TimedEvent event{};
-		event.kind = EvtQElKind::MouseDelta;
-		event.u.pos.h = 3;
-		event.u.pos.v = 5;
-		s_event = event;
-	};
-	move();
+	MoveMouse(3, 5);
 	mac.egret().update();
 	mac.settle();
 	CHECK_FALSE(mac.isEgretTalking());

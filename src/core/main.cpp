@@ -191,6 +191,7 @@ static void SixtiethSecondNotify()
 		if (auto *d = g_rig->findDevice<VideoDevice>()) d->update();
 	if (auto *d = g_rig->findDevice<V8Device>()) d->update();
 	if (auto *d = g_rig->findDevice<EgretDevice>()) d->update();
+	if (auto *d = g_rig->findDevice<PMUDevice>()) d->update();
 
 	SubTickTaskStart();
 }

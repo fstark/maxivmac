@@ -182,11 +182,11 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 		{"PB100.ROM", 0x00040000, 0x00900000,
 		 "dd390f7c86a730caac46fd522f8b2665"},         // ROM: 256KB, base 0x900000
 		{640, 400, 0},                               // PB100 has 640x400 screen
-		true, false, false, false, false, true,       // VIA1, no VIA2, no ADB, no classic kbd, no RTC, PMU
+		true, false, false, false, true, true,        // VIA1, and the PMU for the ADB and the clock
 		true, false,                                  // ASC, no classic sound
 		false, true, 0x00008000, 0,                   // no vid card, but includeVidMem=true, 32KB
 		0x00F40000, 7,                               // PB100 extn base
-		1, 16384, 60, 16
+		2, 16384, 60, 20                             // 15.6672 MHz
 	},
 	// --- II ---
 	{
@@ -286,7 +286,7 @@ static_assert(kModelDefs[6].emADB == true);
 static_assert(kModelDefs[7].id == MacModel::PB100);
 static_assert(kModelDefs[7].rom.base == 0x00900000);
 static_assert(kModelDefs[7].emPMU == true);
-static_assert(kModelDefs[7].emRTC == false);
+static_assert(kModelDefs[7].emRTC == true);
 static_assert(kModelDefs[7].screen.width == 640);
 static_assert(kModelDefs[7].screen.height == 400);
 

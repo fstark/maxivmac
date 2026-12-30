@@ -123,8 +123,14 @@ void Rig::reset()
 	ExtnReset();
 }
 
+void Rig::sleep()
+{
+	isAsleep_ = true;
+}
+
 void Rig::start()
 {
+	isAsleep_ = false;
 	/* The devices first: the output lines of the VIAs select the Mac II's memory layout, among
 	   others, and its ROM fails its RAM test on the old one. */
 	reset();

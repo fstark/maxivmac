@@ -19,7 +19,7 @@
 #include <span>
 
 
-/* Sony driver patch is used for all models except PB100 */
+/* Sony driver patch, for all models */
 
 static const uint8_t sony_driver[] = {
 	/*
@@ -330,6 +330,7 @@ static uint32_t getSonyDriverBase()
 	if (m <= MacModel::Plus) return 0x17D30;
 	if (m <= MacModel::Classic) return 0x34680;
 	if (m == MacModel::LC) return 0x6C3E0;
+	if (g_rig->config().emPMU) return 0x2CC94; /* also in the ROM of the Portable */
 	return 0x2D72C; /* II */
 }
 #define Sony_DriverBase getSonyDriverBase()
@@ -471,22 +472,21 @@ bool ROMDevice::init()
 
 	/* do_put_mem_word(862 + ROM, 0x4E71); */ /* shorten set memory */
 
+	if (g_rig->config().emPMU)
 	{
-		auto m = g_rig->config().model;
-		if (m != MacModel::PB100)
-		{
-			Sony_Install();
-			if (!RestoreRomSums(rom, sums, Sony_DriverBase + kSpareAt, kSpareSize))
-			{
-				fprintf(stderr, "Error: no room to keep the checksums of the ROM\n");
-				return false;
-			}
-		}
-		else if (GetLaunchConfig().diskCost)
-		{
-			fprintf(stderr, "Error: --disk-cost doesn't work on a PowerBook 100\n");
-			return false;
-		}
+		/* To restart, the ROM of these Macs jumps to its beginning, without a RESET.  Our devices
+		   need one, to give the disks back.  It takes the place of the search for a test card, that
+		   a Mac that wakes doesn't do. */
+		constexpr uint32_t kSearchForCard = 0xBD8;
+		do_put_mem_word(kSearchForCard + g_rom, 0x4E70);	 /* RESET */
+		do_put_mem_word(kSearchForCard + 2 + g_rom, 0x601A); /* BRA after the search */
+	}
+
+	Sony_Install();
+	if (!RestoreRomSums(rom, sums, Sony_DriverBase + kSpareAt, kSpareSize))
+	{
+		fprintf(stderr, "Error: no room to keep the checksums of the ROM\n");
+		return false;
 	}
 
 	return true;
