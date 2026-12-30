@@ -1,0 +1,19 @@
+# The Mac sets its clock, and has the new time after a restart
+set default-timeout 100s
+wait text "Special"
+wait for 8s
+print (0x20c).l
+# MOVE.L #$A0000000,D0; SetDateTime; LEA $300100,A0; ReadDateTime; BRA to itself
+set *0x300000.l = 0x203CA000
+set *0x300004.l = 0x0000A03A
+set *0x300008.l = 0x41F90030
+set *0x30000c.l = 0x0100A039
+set *0x300010.l = 0x60FE4E71
+set pc = 0x300000
+wait for 3s
+print (0x300100).l
+guest reset
+wait for 2s
+wait text "Special"
+print (0x20c).l
+exit 0

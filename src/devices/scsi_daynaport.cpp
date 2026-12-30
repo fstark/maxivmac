@@ -108,10 +108,17 @@ DaynaPort::DaynaPort(int id, Network &network, std::function<uint64_t()> now)
 	state_.address = ownAddress_;
 }
 
-void DaynaPort::busReset()
+void DaynaPort::powerOn()
 {
 	state_ = {};
 	state_.address = ownAddress_;
+	waiting_.clear();
+}
+
+/* It stays enabled: Dayna's driver resets the bus when a PowerBook wakes, and then goes on */
+void DaynaPort::busReset()
+{
+	state_.isSizeNext = false;
 	waiting_.clear();
 }
 

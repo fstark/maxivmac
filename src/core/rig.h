@@ -25,6 +25,15 @@ public:
 	void reset(); // the RESET line: resets all devices, but not the memory or the processor
 	void start(); // power on, or restart
 
+	// Of a Mac with a power manager, when that one decides it.  Only it and the memory keep power.
+	// A Mac that sleeps without a place to wake at is switched off.
+	void sleep();
+	void wake();
+	bool isAsleep() const { return isAsleep_; }
+	// The user gave it something, and expects its black screen to react
+	void askToWake() { isWakeWanted_ = isAsleep_; }
+	bool isWakeWanted() const { return isWakeWanted_; }
+
 	// Accessors
 	const MachineConfig &config() const { return config_; }
 	MachineConfig &configMut() { return config_; }
@@ -76,6 +85,11 @@ private:
 
 	// Interrupt state
 	uint8_t curIPL_ = 0;
+
+	void resetChipsWithoutPower();
+	void forgetSleep();
+	bool isAsleep_ = false;
+	bool isWakeWanted_ = false;
 };
 
 // Global Rig pointer — backward compatibility during migration.

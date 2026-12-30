@@ -14,6 +14,8 @@
 #include "devices/screen.h"
 #include "devices/v8.h"
 
+#include <vector>
+
 
 static constexpr int kMain_Offset = 0x5900;
 #define kAlternate_Offset 0xD900
@@ -40,5 +42,11 @@ void ScreenDevice::endTickNotify()
 		screencurrentbuff = g_ram + CompactRamOffset(g_rig->config(), 0x400000 - offset);
 	}
 
+	if (g_rig->isAsleep())
+	{
+		static std::vector<uint8_t> s_black;
+		s_black.assign(g_rig->config().vidMemSize, 0xFF);
+		screencurrentbuff = s_black.data();
+	}
 	Screen_OutputFrame(screencurrentbuff);
 }

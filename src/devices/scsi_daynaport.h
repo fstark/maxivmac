@@ -56,6 +56,7 @@ public:
 	scsi::Step dataOutDone() override;
 	std::span<uint8_t> buffer() override { return state_.buffer; }
 	void busReset() override;
+	void powerOn() override;
 	void tick() override { network_.poll(); }
 
 	/* ── On the network ───────────────────────────────── */

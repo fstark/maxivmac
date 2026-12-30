@@ -66,6 +66,8 @@ TEST_CASE("battery: what the PRAM says")
 	CHECK_FALSE(Settings(MacModel::SE, pram).contains("32-bit addressing"));
 	CHECK(Settings(MacModel::Plus, pram).size() == 1);
 	pram[0x58] = 0x84; // the video of the LC is at another place
+	CHECK(Settings(MacModel::PB100, pram)["Startup disk"] == "SCSI ID 2");
+	CHECK(Settings(MacModel::PB100, pram).size() == 3);
 	settings = Settings(MacModel::LC, pram);
 	CHECK(settings["First screen"] == "Thousands of colors");
 	CHECK(settings["32-bit addressing"] == "On");

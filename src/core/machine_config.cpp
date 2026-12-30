@@ -160,11 +160,8 @@ static VIAConfig MakeVIA1Config_PB100()
 	v.ca2ModesAllowed = 0x03;
 	v.portAWires = {Wire_VIA1_iA0, Wire_VIA1_iA1, Wire_VIA1_iA2, Wire_VIA1_iA3,
 					Wire_VIA1_iA4, Wire_VIA1_iA5, Wire_VIA1_iA6, Wire_VIA1_iA7};
-	/* PB100 uses Port B bit 0 for PmuToReady and bit 1 for
-	   PmuFromReady — wire them directly to the PMU signals so
-	   VIA reads/writes hit the same wire the PMU uses. */
-	v.portBWires = {Wire_PMU_ToReady, Wire_PMU_FromReady, Wire_VIA1_iB2, Wire_VIA1_iB3,
-					Wire_VIA1_iB4,	  Wire_VIA1_iB5,	  Wire_VIA1_iB6, Wire_VIA1_iB7};
+	v.portBWires[0] = Wire_PMU_ToReady;
+	v.portBWires[1] = Wire_PMU_FromReady;
 	v.cb2Wire = Wire_VIA1_iCB2;
 	v.interruptWire = Wire_VIA1_InterruptRequest;
 	return v;

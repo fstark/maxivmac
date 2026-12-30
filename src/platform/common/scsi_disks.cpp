@@ -28,10 +28,7 @@
 /* Why this Mac can't have SCSI devices, or an empty string */
 static std::string WhyNoScsi(MacModel model)
 {
-	const std::string name = ModelToString(model);
-	if (HasScsi(model)) return {};
-	if (model == MacModel::PB100) return "maxivmac has no SCSI disks for " + name + " yet";
-	return name + " has no SCSI";
+	return HasScsi(model) ? "" : std::string(ModelToString(model)) + " has no SCSI";
 }
 
 /* A new disk, that a tool in the Mac can format.  Apple's tool begins with erasing the

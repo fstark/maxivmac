@@ -59,9 +59,19 @@ static void SetMemoryOfLC(MachineConfig &config, uint32_t kilobytes)
 	config.ramBSize = kOnBoard * 1024;
 }
 
+/* 2 MB on the board, and one card of 2, 4 or 6 MB */
+static void SetMemoryOfPowerBook(MachineConfig &config, uint32_t kilobytes)
+{
+	constexpr uint32_t kOnBoard = 2 * kMB, kMost = 8 * kMB;
+	const uint32_t total = std::clamp(kilobytes, kOnBoard, kMost) / kOnBoard * kOnBoard;
+	config.ramASize = kOnBoard * 1024;
+	config.ramBSize = (total - kOnBoard) * 1024;
+}
+
 void SetMemory(MachineConfig &config, uint32_t kilobytes)
 {
 	if (config.model == MacModel::LC) return SetMemoryOfLC(config, kilobytes);
+	if (config.model == MacModel::PB100) return SetMemoryOfPowerBook(config, kilobytes);
 
 	/* Address lines choose the chip, so a bank is a power of two.  What is left over is lost. */
 	const bool hasTwoEqualBanks = ModelDefFor(config.model)->ramBSize > 0 && std::has_single_bit(kilobytes);

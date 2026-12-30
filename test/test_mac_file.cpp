@@ -377,6 +377,7 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "II", "screen": { "width": 640, "height": 480 }, "video": [ {} ] })",
 		 "test.mac: screen: is also in \"video\""},
 		{R"({ "model": "Plus", "video": [ {} ] })", "test.mac: video: this Mac has its own screen"},
+		{R"({ "model": "PB100", "video": [ {} ] })", "test.mac: video: this Mac has its own screen"},
 		{R"({ "model": "Plus", "drives": "a.hfs" })", "test.mac: drives: must be a list"},
 		{R"({ "model": "Plus", "drives": [ "a.hfs" ] })", "test.mac: drives[0]: must be between {"},
 		{R"({ "model": "Plus", "drives": [ {} ] })", "test.mac: drives[0].image: is missing"},
@@ -436,8 +437,8 @@ TEST_CASE("ScanMacDirectory: scans dist/templates")
 		CHECK(macs.emplace(e.model, e.drives[0].image).second); // a second one has another System
 		CHECK(fs::exists("extras/" + e.drives[0].image));
 	}
-	CHECK(models.size() == 13); // all but the PowerBook 100, that doesn't start
-	CHECK(macs.size() == 14);	// two Mac IIs
+	CHECK(models.size() == 14); // all of them
+	CHECK(macs.size() == 15);	// two Mac IIs
 }
 
 TEST_CASE("ValidateMacEntry: ROM present")
@@ -465,7 +466,9 @@ TEST_CASE("ScreenProblem: a line is a whole number of words on a 68000")
 	CHECK_FALSE(ScreenProblem(MacModel::Mac128K, 721, 474).empty());
 	CHECK_FALSE(ScreenProblem(MacModel::Classic, 728, 474).empty());
 	CHECK(ScreenProblem(MacModel::Classic, 8, 474).ends_with("such as 16"));
-	CHECK(ScreenProblem(MacModel::PB100, 728, 474).empty());
+	CHECK(ScreenProblem(MacModel::PB100, 0, 0).empty());
+	CHECK(ScreenProblem(MacModel::PB100, 640, 400).empty());
+	CHECK(ScreenProblem(MacModel::PB100, 728, 474) == "a PB100 can't have a screen of 728x474: its own is 640x400");
 	CHECK(ScreenProblem(MacModel::II, 728, 474).empty());
 }
 

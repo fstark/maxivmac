@@ -237,7 +237,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-11 | Video: palette changes ignore the first and last entries, `SetGamma` does nothing, and host-derived widths can give invalid row sizes (`video.cpp:246, 856, 922`). | Complete the calls; round widths to 32 | C | S-M |
 | DEV-12 | Partitioned images: only the first HFS partition is mounted, and sizes overflow from 2 GB (`sony.cpp:391`). | Unsigned maths; check against the file size | C | M |
 | DEV-13 | Disk writes were not flushed or synced, and `fclose` errors were ignored. | **Partly done** with [COW files](features/COW.md): errors are reported, and killing the emulator loses nothing. A power cut on the host can still lose recent changes | C | S |
-| DEV-14 | **The PowerBook 100 never boots.** The ROM loops forever at `$905402`, waiting for ADB start-up to finish (the Mac SE ROM has the same code, see section 8); `pmu.cpp` has no ADB command. Past that, it would have no disk: the `.Sony` patch is skipped for this model (`rom.cpp:441`), and IWM and SCSI are stubs. *Inherited.* | Hide the model. To support it: PMU ADB commands, then a `.Sony` patch for its ROM | R | S to hide, L to support |
+| DEV-14 | **The PowerBook 100 never booted.** The ROM looped forever at `$905402`, waiting for ADB start-up to finish (the Mac SE ROM has the same code, see section 8); `pmu.cpp` had no ADB command. Past that, it would have no disk. *Inherited.* | **Done.** It has a new PMU, disk images and SCSI: see [POWERBOOK100.md](features/POWERBOOK100.md) | R | L |
 | DEV-15 | **`MacII.ROM` was the ROM of the later Mac II.** Its checksum is `97221136`: the Mac II with the FDHD upgrade, the IIx, the IIcx and the SE/30. The reference setup accepts it for the II, but its first choice is `9779D2C4`, the second ROM of the 800K Mac II. | **Done.** `MacII.ROM` is now `9779D2C4`. The other one is `MacIIFDHD.ROM`, for the new `MacIIFDHD` model, and the IIx, IIcx and SE/30 use it | R | S |
 | DEV-16 | SE FDHD: the ROM's own disk driver answers status calls 6 (format list) and 10 (MFM status). The replacement returns `statusErr` for both (`sony.cpp:1391`). | Answer both calls | C | S |
 | DEV-17 | Mac II, System 6 without 32-Bit QuickDraw: Monitors offers "Thousands", and choosing it garbles the screen and hangs the Mac. | Plain System 6 stops at 256 colours: direct colour came with 32-Bit QuickDraw (1989), which is built into System 7. **Done.** Our card now hides these modes until 32-Bit QuickDraw is there, as a real one: see [VIDEO.md](features/VIDEO.md#who-chooses-the-colours-and-the-size) | C | S |
@@ -257,7 +257,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | ASC | Partial | Scaling, reset, stereo |
 | RTC and PRAM | Good | |
 | FPU | Good | No busy frame, see [FPU.md](features/FPU.md) |
-| PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
+| PMU (PowerBook 100) | Good | A battery that runs down, see [POWERBOOK100.md](features/POWERBOOK100.md) |
 | SCSI | Partial | CD audio, network card, scanner: see [SCSI.md](features/SCSI.md) |
 | IWM | Stub | Real floppy I/O, copy-protected disks |
 | PMMU / 68030 | **Done**, for the IIx, IIcx and SE/30: see [M68030.md](features/M68030.md) | Without its caches |
@@ -541,7 +541,7 @@ it red.
 - [ ] Self-contained macOS app, Windows ZIP, Linux package (PKG-1, PKG-2)
 - [ ] One set of ROMs in the repository, shipped with the app (PKG-4),
       correctly named (DEV-15) and identified at load (DEV-7)
-- [ ] Bad options rejected (UI-8, UI-9), PowerBook 100 hidden (DEV-14)
+- [ ] Bad options rejected (UI-8, UI-9)
 - [ ] Repository and documentation cleanup (PKG-3, PKG-5, PKG-6, section 8)
 
 **Done when:** a tag produces downloads that start on a clean machine of each
@@ -614,7 +614,7 @@ Pick by interest; each item is independent once phase 4 is done.
 
 **Open**
 
-- **PowerBook 100 (DEV-14):** hide it until it boots?
+- None.
 
 ---
 
@@ -690,9 +690,9 @@ Same sources and golden files, different optimisation level:
 
 ### PowerBook 100 (DEV-14)
 
-`--model=PB100 --headless --speed=32x` with the 6.0.8 disk stays on the grey startup
-screen. After 300 and after 400 emulated seconds, the PC and all registers are
-identical. The loop is `BTST #5,$15D(A3); BNE`. In the same setup, a Mac SE reaches
+Before its new PMU, `--model=PB100 --headless --speed=32x` with the 6.0.8 disk stayed on the grey startup
+screen. After 300 and after 400 emulated seconds, the PC and all registers were
+identical. The loop was `BTST #5,$15D(A3); BNE`. In the same setup, a Mac SE reached
 the Finder within 20 emulated seconds.
 
 ### Debugger PC (DBG-1)

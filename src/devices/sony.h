@@ -20,6 +20,8 @@ public:
 	void extnSonyAccess(uint32_t p);
 	void setQuitOnEject();
 	void update();
+	// There is a disk that the Mac hasn't seen yet
+	bool hasNewDisk() const;
 
 	// Time of each read and write.  The driver must have been installed with its
 	// waiting loop (see Sony_InstallWait in rom.cpp).

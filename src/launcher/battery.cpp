@@ -29,8 +29,8 @@ std::vector<BatterySetting> BatterySettings(MacModel model, const Pram &pram)
 {
 	const bool isII = IsIIFamily(model);
 	const bool isLC = model == MacModel::LC;
-	const bool hasStartupDisk =
-		isII || isLC || model == MacModel::SE || model == MacModel::SEFDHD || model == MacModel::Classic;
+	const bool hasStartupDisk = isII || isLC || model == MacModel::SE || model == MacModel::SEFDHD ||
+								model == MacModel::Classic || model == MacModel::PB100;
 	std::vector<BatterySetting> settings;
 	if (hasStartupDisk)
 	{

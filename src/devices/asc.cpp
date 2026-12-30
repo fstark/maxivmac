@@ -11,6 +11,7 @@
 #include "devices/via.h"
 #include "devices/via2.h"
 #include "core/rig.h"
+#include "core/wire_bus.h"
 
 #include "devices/asc.h"
 #include "core/abnormal_ids.h"
@@ -102,8 +103,16 @@ static void ASC_ClearFIFO()
 	ASC_RecalcStatus();
 }
 
+/* The VIA2 remembers it.  Without one, the ASC asks until the Mac reads why, in register $804. */
+void ASCDevice::interrupt()
+{
+	if (auto *via2 = rig_->findDevice<VIA2Device>()) via2->iCB1_PulseNtfy();
+	else g_wires.set(Wire_ASC_InterruptRequest, 1);
+}
+
 void ASCDevice::reset()
 {
+	g_wires.set(Wire_ASC_InterruptRequest, 0);
 	s_soundReg801 = s_soundReg802 = s_soundReg803 = s_soundReg804 = 0;
 	s_soundReg805 = s_soundRegVolume = s_soundReg807 = 0;
 	std::fill(std::begin(s_ascSampBuff), std::end(s_ascSampBuff), uint8_t{0});
@@ -340,7 +349,7 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					s_soundReg804 = Data;
 					if (0 != s_soundReg804)
 					{
-						if (auto *via2 = rig_->findDevice<VIA2Device>()) via2->iCB1_PulseNtfy();
+						interrupt();
 						/*
 							Generating this interrupt seems
 							to be the point of writing to
@@ -354,6 +363,7 @@ uint32_t ASCDevice::access(uint32_t Data, bool WriteMem, uint32_t addr)
 					/* s_soundReg804 = 0; */
 					s_soundReg804 &= ~0x01;
 					s_soundReg804 &= ~0x04;
+					g_wires.set(Wire_ASC_InterruptRequest, 0);
 					/*
 						In lunar phantom, observe checking
 						full flag before first write, but
@@ -710,7 +720,7 @@ void ASCDevice::subTick(int SubTick)
 			}
 			else
 			{
-				if (auto *via2 = rig_->findDevice<VIA2Device>()) via2->iCB1_PulseNtfy();
+				interrupt();
 				s_soundReg804 |= 0x01;
 			}
 		}
@@ -750,7 +760,7 @@ void ASCDevice::subTick(int SubTick)
 				}
 				else
 				{
-					if (auto *via2 = rig_->findDevice<VIA2Device>()) via2->iCB1_PulseNtfy();
+					interrupt();
 					s_soundReg804 |= 0x04;
 				}
 			}

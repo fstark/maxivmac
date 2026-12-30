@@ -5,13 +5,14 @@
 | Unit tests (doctest) | `./bld/macos/tests` | ~1 s |
 | CPU core tests, without a ROM or devices (doctest) | `./bld/macos/cpu_tests` | ~1 s |
 | The Egret of the LC, with a VIA and no Mac (doctest) | `./bld/macos/egret_tests` | < 1 s |
+| The power manager of the PowerBook 100, the same way (doctest) | `./bld/macos/pmu_tests` | < 1 s |
 | Golden-file non-regression | `./test/verify.sh` | ~2 s |
 | Debugger smoke tests (prompt and debug server) | `bash test/debugger_smoke.sh` | ~5 s |
 | Script integration tests | `sh test/run_script_tests.sh` | ~40 s |
 | Network tests with Apple's MacTCP, not in CI | `python3 test/net/ping.py` | ~60 s |
 | 32-bit addressing with MODE32, not in CI | `python3 test/mode32.py` | ~60 s |
 
-`ctest --test-dir bld/macos` runs the unit, CPU and Egret tests and, on macOS and Linux,
+`ctest --test-dir bld/macos` runs the unit, CPU, Egret and power manager tests and, on macOS and Linux,
 the golden, smoke and script tests.  Add `-j4` to run the small ones side by side.
 
 ## Script integration tests

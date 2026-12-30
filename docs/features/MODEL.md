@@ -200,6 +200,8 @@ The IIx, IIcx and SE/30 have the same ROM as the II FDHD, and a 68030: see [M680
 
 The LC has its own chips and two monitors: see [LC.md](LC.md).
 
+The PowerBook 100 has a power manager, and sleeps: see [POWERBOOK100.md](POWERBOOK100.md).
+
 `Portable.ROM` (`96CA3846`) is here for a model to come, and nothing uses it yet.
 
 ### Bundled Macintoshes
@@ -212,6 +214,7 @@ One template for each Mac, and a second Mac II, ship with the binary, in the ord
 | `Macintosh 512K.mac` | `2.0.dsk` |
 | `Macintosh 512Ke.mac` | `3.2.dsk` |
 | `Macintosh Plus.mac`, `SE`, `SE FDHD`, `Classic` | `6.0.8.hfs` |
+| `PowerBook 100.mac` | `7.1.hfs` |
 | `Macintosh II, System 6.mac` | `6.0.8-color.hfs`: `6.0.8.hfs` with 32-Bit QuickDraw, see [VIDEO.md](VIDEO.md) |
 | `Macintosh II.mac`, `II FDHD`, `IIx`, `IIcx`, `SE30`, `LC` | `7.1.hfs` |
 

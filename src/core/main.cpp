@@ -50,6 +50,7 @@
 #include "cpu/cpu.h"
 #include "cpu/m68k.h"
 #include "cpu/trap_tracer.h"
+#include "guest/flush_volumes.h"
 #include "debugger/debugger.h"
 #include "debugger/dbg_io.h"
 #include "debugger/bp_screen.h"
@@ -170,8 +171,21 @@ static void SixtiethSecondNotify()
 		s_ticksSinceSecond = 0;
 		g_curMacDateInSeconds++;
 	}
-	if (auto *d = g_rig->findDevice<MouseDevice>()) d->update();
+	if (auto *d = g_rig->findDevice<MouseDevice>(); d && !g_rig->isAsleep()) d->update();
 	InterruptReset_Update();
+	if (g_rig->isAsleep())
+	{
+		g_rig->findDevice<RTCDevice>()->updateAsleep();
+		SavePramAfterChange();
+		/* A real one doesn't wake for a disk, a CD or a shared folder, but our user expects a black
+		   screen to react */
+		const bool hasNewDisk = g_rig->findDevice<SonyDevice>()->hasNewDisk();
+		const bool isTime = g_rig->findDevice<PMUDevice>()->isTimeToWake();
+		/* To quit or to reboot, the Mac has to write its files first */
+		if (isTime || hasNewDisk || g_rig->isWakeWanted() || guest::IsFlushing()) g_rig->wake();
+		SubTickTaskStart();
+		return;
+	}
 	if (g_rig->config().emClassicKbrd)
 		if (auto *d = g_rig->findDevice<KeyboardDevice>()) d->update();
 	if (g_rig->config().emADB)
@@ -191,6 +205,7 @@ static void SixtiethSecondNotify()
 		if (auto *d = g_rig->findDevice<VideoDevice>()) d->update();
 	if (auto *d = g_rig->findDevice<V8Device>()) d->update();
 	if (auto *d = g_rig->findDevice<EgretDevice>()) d->update();
+	if (auto *d = g_rig->findDevice<PMUDevice>()) d->update();
 
 	SubTickTaskStart();
 }

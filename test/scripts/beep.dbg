@@ -1,9 +1,13 @@
-# The Finder beeps: a click outside of its Find dialog.
-set default-timeout 200s
+# The Control Panel of System 6 beeps when the volume changes
+set default-timeout 100s
 wait text "Special"
-wait for 15s
-guest menu "File" "Find…"
-wait for 5s
-guest click 30 300
-wait for 3s
+wait for 8s
+guest drag 20 10 50 124
+wait text "Volume"
+wait for 10s
+info time
+# The window opens where our disk remembers it
+guest drag 396 165 396 185
+wait for 4s
+info time
 exit 0

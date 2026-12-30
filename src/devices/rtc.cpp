@@ -268,7 +268,8 @@ bool RTCDevice::init()
 		s_rtc.PARAMRAM[15] = 0x73;
 	}
 
-	if (g_rig->config().isSEFamily() || g_rig->config().hasIILayout())
+	const bool hasLongPram = g_rig->config().isSEFamily() || g_rig->config().hasIILayout() || g_rig->config().emPMU;
+	if (hasLongPram)
 	{
 		s_rtc.PARAMRAM[0x01] = 0x80;
 		s_rtc.PARAMRAM[0x02] = 0x4F;
@@ -300,8 +301,14 @@ bool RTCDevice::init()
 	{
 		s_rtc.PARAMRAM[0x77] = 0x01;
 	}
+	if (g_rig->config().emPMU)
+	{
+		/* No sleep by itself while the charger is connected, and ours always is */
+		constexpr uint8_t kStayAwake = 0x02;
+		s_rtc.PARAMRAM[0x77] = kStayAwake;
+	}
 
-	if (g_rig->config().isSEFamily() || g_rig->config().hasIILayout())
+	if (hasLongPram)
 	{
 		/* start up disk (encoded how?) */
 		s_rtc.PARAMRAM[0x78] = 0x00;
@@ -389,6 +396,13 @@ void RTCDevice::interrupt()
 		else if (auto *via1 = rig_->findDevice<VIA1Device>())
 			via1->iCA2_PulseNtfy();
 	}
+}
+
+void RTCDevice::updateAsleep()
+{
+	const auto passed = static_cast<int32_t>(g_curMacDateInSeconds - s_lastRealDate);
+	s_lastRealDate = g_curMacDateInSeconds;
+	if (passed > 0) SetClockSeconds(ClockSeconds() + static_cast<uint32_t>(passed));
 }
 
 static uint8_t RTC_Access_PRAM_Reg(uint8_t Data, bool WriteReg, uint8_t t)

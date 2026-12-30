@@ -48,7 +48,15 @@ TEST_CASE("memory size: the banks")
 	CHECK(BanksOf(MacModel::LC, 4096) == Banks{2048, 2048});
 	CHECK(BanksOf(MacModel::LC, 6144) == Banks{4096, 2048});
 	CHECK(BanksOf(MacModel::LC, 10240) == Banks{8192, 2048});
+	/* The PowerBook 100: 2 MB on the board, then one card */
+	CHECK(BanksOf(MacModel::PB100, 2048) == Banks{2048, 0});
+	CHECK(BanksOf(MacModel::PB100, 4096) == Banks{2048, 2048});
+	CHECK(BanksOf(MacModel::PB100, 6144) == Banks{2048, 4096});
+	CHECK(BanksOf(MacModel::PB100, 8192) == Banks{2048, 6144});
 	/* No chip has these: the rest is lost */
+	CHECK(BanksOf(MacModel::PB100, 1024) == Banks{2048, 0});
+	CHECK(BanksOf(MacModel::PB100, 5120) == Banks{2048, 2048});
+	CHECK(BanksOf(MacModel::PB100, 16384) == Banks{2048, 6144});
 	CHECK(BanksOf(MacModel::LC, 512) == Banks{0, 2048});
 	CHECK(BanksOf(MacModel::LC, 8192) == Banks{4096, 2048});
 	CHECK(BanksOf(MacModel::LC, 65536) == Banks{8192, 2048});

@@ -1,0 +1,15 @@
+# The user restarts a Mac that sleeps: it starts from the beginning, and then the keyboard and
+# the mouse work.  It used to wake up only: see $CFC in docs/features/POWERBOOK100.md.
+set default-timeout 100s
+wait text "Special"
+wait for 8s
+guest menu "Special" "Sleep"
+wait for 5s
+print pc
+guest reboot
+wait text "Welcome to Macintosh" 40s
+wait text "Trash"
+wait for 2s
+guest drag 20 10 40 30
+wait text "Total Memory" 20s
+exit 0
