@@ -62,18 +62,33 @@ int16_t s_current = 0;
 std::array<uint32_t, 16> s_registers;
 uint32_t s_trapPC = 0; // of the call that we took the place of
 
-/* The volumes that are in a drive.  None if the list makes no sense. */
-std::vector<int16_t> MountedVolumes()
+/* With virtual memory, a page can be missing.  Inside a GuestCommandScope, this makes a bus error:
+   the Mac brings the page, and gives us the same trap again.  So look before changing anything. */
+bool IsThere(GuestAddr addr, uint32_t size, bool isWrite)
+{
+	for (const GuestAddr byte : {addr, addr + size - 1})
+	{
+		uint32_t contiguous = 1, physical = 0;
+		if (!m68k_translate(byte, isWrite, contiguous, physical)) return false;
+	}
+	return true;
+}
+
+/* The volumes that are in a drive.  Empty if the list makes no sense, and nothing if a part of it
+   isn't in memory. */
+std::optional<std::vector<int16_t>> MountedVolumes()
 {
 	std::vector<int16_t> volumes;
 	size_t count = 0;
 	for (GuestAddr vcb = peek32(kVolumeQueue + kQueueHead); vcb != 0; vcb = peek32(vcb))
 	{
+		if (!IsThere(vcb, kVolumeRefNum + 2, false)) return std::nullopt;
 		const uint16_t signature = peek16(vcb + kVolumeSignature);
 		/* A shared folder has another file system */
 		const bool isForeign = peek16(vcb + kVolumeFileSystem) != 0;
 		const bool isKnown = signature == kSignatureHFS || signature == kSignatureMFS;
-		if ((vcb & 1) != 0 || ++count > kMostVolumes || (!isKnown && !isForeign)) return {};
+		if ((vcb & 1) != 0 || ++count > kMostVolumes || (!isKnown && !isForeign))
+			return std::vector<int16_t>{};
 
 		/* The Mac would ask for a disk that was ejected */
 		const bool isInDrive = peek16(vcb + kVolumeDrive) != 0;
@@ -97,6 +112,16 @@ GuestAddr Code()
 	return ParamBlock() + kParamSize;
 }
 
+/* Of the application: the page below can be missing, as with a program that is about to write there.
+   The System keeps in memory that of the supervisor, where no bus error could be handled. */
+bool IsStackThere()
+{
+	static constexpr uint16_t kSupervisor = 0x2000;
+	std::optional<GuestCommandScope> command;
+	if ((m68k_getSR_public() & kSupervisor) == 0) command.emplace();
+	return IsThere(ParamBlock(), kParamSize + kCodeSize, true);
+}
+
 /* Calls FlushVol for the next volume, or goes back to the application */
 uint32_t Next()
 {
@@ -108,6 +133,7 @@ uint32_t Next()
 		g_isFlushWanted = false;
 		return s_trapPC;
 	}
+	(void)IsStackThere(); /* the last call can have sent it to the disk */
 	s_current = s_volumes.back();
 	s_volumes.pop_back();
 
@@ -125,7 +151,8 @@ uint32_t Next()
 
 bool RequestFlush()
 {
-	g_isFlushWanted = !MountedVolumes().empty();
+	const auto volumes = MountedVolumes();
+	g_isFlushWanted = !volumes || !volumes->empty();
 	s_state = g_isFlushWanted ? FlushState::Waiting : FlushState::None;
 	return g_isFlushWanted;
 }
@@ -184,7 +211,11 @@ std::optional<uint32_t> FlushOnTrap(uint16_t trap, uint32_t pc)
 
 	m68k_getRegs(s_registers.data(), s_registers.data() + 8);
 	s_trapPC = pc;
-	s_volumes = MountedVolumes();
+	if (!IsStackThere()) return {};
+	{
+		const GuestCommandScope command;
+		s_volumes = MountedVolumes().value_or(std::vector<int16_t>{});
+	}
 	s_state = FlushState::Flushing;
 	return Next();
 }
