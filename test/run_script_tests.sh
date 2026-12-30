@@ -2141,6 +2141,18 @@ t_click_hold() {
 }
 for model in MacPlus MacSE; do run click_hold-$model t_click_hold $model; done
 
+# What follows a click waits until the button is up: at once at 1x, or 1 s later at 16x
+t_after_click() {
+	begin "after_click-$1" after_click
+	emu "$1" after_click
+	expect_rc 0
+	sed 's/^guest click 300 200$/&\nwait for 1s/' "$SCRIPTS/after_click.dbg" >"$T/after_click.dbg"
+	emu_real "$1" after_click
+	expect_rc 0
+	end
+}
+for model in MacPlus MacSE; do run after_click-$model t_after_click $model; done
+
 # ── Address errors (#48) ───────────────────────────────────────────────
 
 # t_address_error SCRIPT MODEL RC TEXT: the script sources address_error.dbg

@@ -442,7 +442,7 @@ static ScaledCycleCount PushRelease(ScaledCycleCount t, const KeySpec &ks, Scale
 // queued, so that keys from successive commands follow each other.
 static ScaledCycleCount NextKeyTime(ScaledCycleCount gap)
 {
-	const ScaledCycleCount latest = EventQ_LatestKeyTime();
+	const ScaledCycleCount latest = EventQ_LatestTime(EvtQElKind::Key);
 	return latest > g_ict.nextCount ? latest + gap : latest;
 }
 
@@ -605,6 +605,16 @@ void CmdReset(Debugger &, const std::vector<Token> &)
 
 /* ── Mouse: press, move, release, drag (#15) ───────── */
 
+/*
+	When the next gesture may start: now, or once the button of a click is up again, with the
+	time that the Mac takes to see it.  A click doesn't wait for that itself.
+*/
+static ScaledCycleCount NextMouseTime()
+{
+	const ScaledCycleCount latest = EventQ_LatestTime(EvtQElKind::MouseButton);
+	return latest > g_ict.nextCount ? latest + 5 * CyclesPerGuestTick() : g_ict.getCurrent();
+}
+
 static void PushMousePos(ScaledCycleCount t, int h, int v)
 {
 	EventQ_Push(
@@ -646,7 +656,7 @@ static bool ParseOptionalPoint(Debugger &dbg, const std::vector<Token> &args, bo
 void CmdMouseDown(Debugger &dbg, const std::vector<Token> &args)
 {
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	int h = 0, v = 0;
 	bool given;
 	if (!ParseOptionalPoint(dbg, args, given, h, v)) return;
@@ -673,7 +683,7 @@ void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args)
 	}
 	if (!ExpectEnd(dbg, args, 2)) return;
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	PushMousePos(t, h, v);
 	char what[64];
 	std::snprintf(what, sizeof(what), "mousemove to (%d,%d)", h, v);
@@ -683,7 +693,7 @@ void CmdMouseMove(Debugger &dbg, const std::vector<Token> &args)
 void CmdMouseUp(Debugger &dbg, const std::vector<Token> &args)
 {
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	int h = 0, v = 0;
 	bool given;
 	if (!ParseOptionalPoint(dbg, args, given, h, v)) return;
@@ -727,7 +737,7 @@ void DragMouse(Debugger &dbg, guest::Point from, guest::Point to, int steps, int
 			   const std::string &what)
 {
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	PushMousePos(t, from.h, from.v);
 	t += tick;
 	PushMouseButton(t, true);
@@ -750,7 +760,7 @@ void DragMouse(Debugger &dbg, guest::Point from, guest::Point to, int steps, int
 void ClickMouse(Debugger &dbg, guest::Point at, bool twice)
 {
 	const ScaledCycleCount tick = CyclesPerGuestTick();
-	ScaledCycleCount t = g_ict.getCurrent();
+	ScaledCycleCount t = NextMouseTime();
 	PushMousePos(t, at.h, at.v);
 	PushMouseButton(t + 40000, true);
 	PushMouseButton(t + 5 * tick, false);
