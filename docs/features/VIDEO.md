@@ -340,9 +340,9 @@ Apple sold three for the Mac II. `"gray": true` in a [`.mac` file](MODEL.md#mac-
 
 | Monitor | Size | What the card knows | What Monitors offers |
 |---|---|---|---|
-| 12-inch Monochrome | 640 × 480 | Nothing: its cable has the pins of the 13-inch color one | As with the 13-inch, up to millions |
-| 15-inch Portrait | 640 × 870 | Its own pins | 256 at most |
-| 21-inch Two-Page | 1152 × 870 | Its own pins | 256 at most |
+| 12-inch B&W | 640 × 480 | Nothing: its cable has the pins of the 13-inch color one | As with the 13-inch, up to millions |
+| 15-inch Portrait B&W | 640 × 870 | Its own pins | 256 at most |
+| 21-inch Two-Page B&W | 1152 × 870 | Its own pins | 256 at most |
 
 The pins are in Apple's technical note [qa405](../../macdocs/tech_doc/qa405.html). `MachineConfig::isMonitorKnownGray()`
 is the rule, for any size but 640 × 480.

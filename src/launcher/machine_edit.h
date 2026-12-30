@@ -39,7 +39,7 @@ struct Monitor
 	bool isMultipleScan = false; // every size: the Mac chooses
 	bool isGray = false;
 };
-std::span<const Monitor> Monitors(MacModel model); // the gray ones are last
+std::span<const Monitor> Monitors(MacModel model);
 bool CanHaveAnySize(MacModel model); // of screen
 
 enum class NetworkChoice

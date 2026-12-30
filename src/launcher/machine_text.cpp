@@ -112,19 +112,13 @@ std::vector<ScreenSize> LargestScreens(const MacFileEntry &entry, MonitorSize ho
 	return largest;
 }
 
-bool HasDirectColors(const MacFileEntry &entry)
-{
-	const auto isDirect = [](const ScreenSize &screen) { return screen.depth >= 4; };
-	return std::ranges::any_of(BestScreens(entry, VideoMemoryKB(entry), {}), isDirect);
-}
-
 std::string SizeText(int width, int height)
 {
 	return std::format("{} × {}", width, height);
 }
 
 /* In the words of the Monitors control panel */
-std::string ShortColorsText(int depth)
+static std::string ShortColorsText(int depth)
 {
 	if (depth == 0) return "black and white";
 	if (depth == 5) return "millions";

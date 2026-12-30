@@ -131,6 +131,14 @@ TEST_CASE("machine edit: screen")
 	CHECK_FALSE(edit.isChanged());
 }
 
+static const Monitor &MonitorCalled(std::string_view name)
+{
+	const std::span<const Monitor> monitors = Monitors(MacModel::II);
+	const auto it = std::ranges::find(monitors, name, [](const Monitor &m) { return std::string_view(m.name); });
+	REQUIRE(it != monitors.end());
+	return *it;
+}
+
 TEST_CASE("machine edit: the LC knows two monitors")
 {
 	CHECK(Monitors(MacModel::LC).size() == 2);
@@ -140,7 +148,7 @@ TEST_CASE("machine edit: the LC knows two monitors")
 	CHECK(edit.setModel(MacModel::II) == "Memory is now 8 MB.");
 	CHECK(ScreenOf(edit.entry()) == ScreenSize{640, 480, 3});
 
-	edit.setMonitor(Monitors(MacModel::II)[5]);
+	edit.setMonitor(MonitorCalled("Multiple Scan"));
 	CHECK(edit.entry().multipleScan);
 	CHECK(edit.setModel(MacModel::LC) == "Memory is now 2 MB. It now has a 12-inch monitor.");
 	CHECK_FALSE(edit.entry().multipleScan);
@@ -168,8 +176,8 @@ TEST_CASE("machine edit: video memory")
 TEST_CASE("machine edit: monitors")
 {
 	MachineEdit edit(Parsed(R"({ "model": "II" })"));
-	const std::span<const Monitor> monitors = Monitors(MacModel::II);
-	const Monitor &standard = monitors[1], &large = monitors[2], &multipleScan = monitors[5];
+	const Monitor &standard = MonitorCalled("13-inch"), &large = MonitorCalled("16-inch"),
+				  &multipleScan = MonitorCalled("Multiple Scan");
 	CHECK(edit.isMonitor(standard));
 	CHECK_FALSE(edit.isMonitor(multipleScan)); // it starts in the same size
 
@@ -193,9 +201,9 @@ TEST_CASE("machine edit: monitors")
 TEST_CASE("machine edit: gray monitors")
 {
 	MachineEdit edit(Parsed(R"({ "model": "II" })"));
-	const std::span<const Monitor> monitors = Monitors(MacModel::II);
-	const Monitor &color13 = monitors[1], &gray12 = monitors[6], &portrait = monitors[7];
-	CHECK(std::ranges::count_if(monitors, &Monitor::isGray) == 3);
+	const Monitor &color13 = MonitorCalled("13-inch"), &gray12 = MonitorCalled("12-inch B&W"),
+				  &portrait = MonitorCalled("15-inch Portrait B&W");
+	CHECK(std::ranges::count_if(Monitors(MacModel::II), &Monitor::isGray) == 3);
 	CHECK(std::ranges::none_of(Monitors(MacModel::LC), &Monitor::isGray));
 
 	/* Of the same size as the 13-inch */

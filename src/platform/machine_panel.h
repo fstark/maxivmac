@@ -76,7 +76,6 @@ private:
 	/* Popups */
 	void drawPopups(desk::Ui &ui, SDL_Window *window);
 	float monitorPopup(desk::Ui &ui, float x, float y, float width);
-	float monitorChoices(desk::Ui &ui, float x, float y, float width);
 	float videoMemoryChoices(desk::Ui &ui, float x, float y, float width);
 	float sizesPopup(desk::Ui &ui, float x, float y, float width) const;
 	float sizePopup(desk::Ui &ui, float x, float y, float width);
