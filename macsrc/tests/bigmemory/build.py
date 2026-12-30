@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Build "Big Memory.bin", the application in bigmemory.s, as a MacBinary file.
+"""Build "Big Memory.dsk", a floppy with the application in bigmemory.s.
 
-Needs m68k-elf-as, m68k-elf-ld and m68k-elf-objcopy (brew install m68k-elf-binutils).
-Copy it to a disk with: hcopy -m "Big Memory.bin" :
+Needs m68k-elf-as, m68k-elf-ld and m68k-elf-objcopy (brew install m68k-elf-binutils), and
+hfsutils.
 """
 
 import binascii
+import os
 import pathlib
 import struct
 import subprocess
@@ -54,9 +55,15 @@ def main():
     h[87:91] = struct.pack(">I", len(fork))
     h[122:124] = b"\x81\x81"  # MacBinary II
     h[124:126] = struct.pack(">H", binascii.crc_hqx(bytes(h[:124]), 0))
-    out = HERE / (NAME.decode() + ".bin")
-    out.write_bytes(bytes(h) + fork + bytes(-len(fork) % 128))
-    print(f"{out}: {len(fork)} bytes")
+    out = HERE / (NAME.decode() + ".dsk")
+    out.write_bytes(bytes(800 * 1024))
+    with tempfile.TemporaryDirectory() as d:
+        app = pathlib.Path(d) / "app.bin"
+        app.write_bytes(bytes(h) + fork + bytes(-len(fork) % 128))
+        env = dict(os.environ, HOME=d)  # for these processes only: hfsutils keeps its state there
+        for command in ["hformat", "-l", "Big Disk", out], ["hcopy", "-m", app, ":"], ["humount"]:
+            subprocess.run(command, env=env, check=True, stdout=subprocess.DEVNULL)
+    print(f"{out}: {len(fork)} bytes of resources")
 
 
 if __name__ == "__main__":

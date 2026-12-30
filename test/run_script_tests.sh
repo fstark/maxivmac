@@ -270,6 +270,7 @@ t_boot_wait() {
 run boot_wait-MacPlus t_boot_wait MacPlus
 run boot_wait-MacII t_boot_wait MacII
 run boot_wait-MacIIFDHD t_boot_wait MacIIFDHD
+for model in IIx IIcx SE30; do run boot_wait-$model t_boot_wait $model; done
 run boot_wait-LC t_boot_wait LC
 
 # On a larger screen, the ROM is patched to draw its icons elsewhere (#78).  720 puts the
@@ -301,6 +302,7 @@ t_cpu_timing() {
 for speed in 1x 2x 4x 6x 8x 16x 32x; do
 	run cpu_timing-MacSE-$speed t_cpu_timing MacSE $speed '0273 0115'
 	run cpu_timing-MacII-$speed t_cpu_timing MacII $speed '04E5 022A'
+	run cpu_timing-IIx-$speed t_cpu_timing IIx $speed '04E5 022A'
 done
 
 # A program that times a loop must find 1/speed of the time at 1x, and never 0
@@ -329,6 +331,7 @@ t_timed_loop() {
 run timed_loop-MacPlus t_timed_loop MacPlus '$EFE9FE'
 run timed_loop-MacSE t_timed_loop MacSE '$EFE9FE'
 run timed_loop-MacII t_timed_loop MacII '$50F00800'
+run timed_loop-IIx t_timed_loop IIx '$50F00800'
 run timed_loop-LC t_timed_loop LC '$50F00800'
 
 # ── The ROM and sound registers, as MacTest Pro checks them ────────────
@@ -349,6 +352,7 @@ run rom_checksum-MacPlus t_rom_checksum MacPlus '$FFFE'
 run rom_checksum-MacSE t_rom_checksum MacSE '$1FFFE'
 run rom_checksum-MacII t_rom_checksum MacII '$1FFFE'
 run rom_checksum-MacIIFDHD t_rom_checksum MacIIFDHD '$1FFFE'
+for model in IIx IIcx SE30; do run rom_checksum-$model t_rom_checksum $model '$1FFFE'; done
 run rom_checksum-LC t_rom_checksum LC '$3FFFE' rom_checksum-LC --ram=4M
 
 t_asc_registers() {
@@ -676,11 +680,13 @@ t_restart() {
 }
 run restart-MacPlus t_restart MacPlus restart
 run restart-MacII t_restart MacII restart
+for model in IIx IIcx SE30; do run restart-$model t_restart $model restart; done
 run restart-LC t_restart LC restart
 run restart_reset-MacPlus t_restart MacPlus restart_reset
 run restart_reset-MacSE t_restart MacSE restart_reset
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
+for model in IIx SE30; do run reset-$model t_restart $model reset; done
 run reset-LC t_restart LC reset
 
 t_reset_mouse() {
@@ -1706,6 +1712,12 @@ run scsi-MacII-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart MacII 'Screen 0'
 run scsi-MacII-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacII 'Picture 1' ''
 run scsi-LC-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart LC 'Picture 1' ''
 run scsi-MacIIFDHD-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacIIFDHD 'Picture 1' ''
+for model in IIx IIcx SE30; do
+	screen='--screen=640x480x1'
+	[ $model != SE30 ] || screen=''
+	run scsi-$model-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart $model 'Screen 0' "$screen"
+	run scsi-$model-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart $model 'Picture 1' ''
+done
 
 # The ROM can't draw in millions of colors: it starts in 256 (mode 83), then the System goes back (85)
 t_restart_millions() {
@@ -1744,6 +1756,7 @@ for model in MacPlus MacSE SEFDHD Classic; do run memory-$model-2.5M t_memory $m
 run memory-MacPlus-3M t_memory MacPlus 3M 3,072K
 run memory-MacPlus-8M t_memory MacPlus 8M 4,096K
 run memory-MacII-5M t_memory MacII 5M 5,120K
+for model in IIx IIcx SE30; do run memory-$model-8M t_memory $model 8M 8,192K; done
 for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "10M 10,240K"; do
 	run "memory-LC-${size% *}" t_memory LC ${size}
 done
@@ -1769,6 +1782,7 @@ t_shut_down() {
 	end
 }
 run shut_down-LC t_shut_down LC
+run shut_down-SE30 t_shut_down SE30
 
 t_odd_monitor() {
 	begin odd_monitor memory
@@ -1790,16 +1804,35 @@ t_system6_colors() {
 }
 run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
 
+# t_video_address MODEL SLOT: the SE/30 has its screen in slot $E, and the others in slot 9
 t_video_address() {
 	begin "video_address-$1" video_address
+	sed "s/F9/F$2/g; s/F${2}9/F$2$2/g" "$SCRIPTS/video_address.dbg" >"$T/video_address.dbg"
 	emu "$1" video_address
 	expect_rc 0
 	expect_out 'CB2: 01'
-	expect_out 'F9000004: 12345678'
-	expect_out 'F9900004: 9ABCDEF0'
+	expect_out "F${2}000004: 12345678"
+	expect_out "F$2${2}00004: 9ABCDEF0"
 	end
 }
-for model in MacII MacIIFDHD; do run video_address-$model t_video_address $model; done
+for model in MacII MacIIFDHD IIx IIcx; do run video_address-$model t_video_address $model 9; done
+run video_address-SE30 t_video_address SE30 E
+
+# A program fills more memory than the Mac has, and checks it (macsrc/tests/bigmemory)
+t_virtual_memory() {
+	begin "virtual_memory-$1" virtual_memory
+	cp "$DIR/macsrc/tests/bigmemory/Big Memory.dsk" "$T/cwd/floppy.dsk"
+	emu "$1" virtual_memory --ram=2M --diag=bus
+	[ "$RC" = 0 ] || [ "$RC" = 1 ] || fail "exit status $RC" # 1: it shut down before the end of the script
+	expect_out 'pages of 4096 bytes'
+	expect_out 'text match "Memory good"'
+	faults=$(grep -c 'BUS.*function code 1$' "$T/out.txt")
+	[ "$faults" -gt 2000 ] || fail "only $faults absent pages"
+	end
+}
+for model in IIx IIcx SE30; do
+	run virtual_memory-$model with_scsi "$WORK/7.1.img" t_virtual_memory $model
+done
 
 # The same tests as for the .Sony disks: every sector is there, or none
 run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed
@@ -1842,6 +1875,7 @@ t_scsi_and_sony() {
 }
 run scsi_and_sony with_scsi "$WORK/two.img" t_scsi_and_sony
 run scsi_and_sony-MacII on MacII with_scsi "$WORK/two.img" t_scsi_and_sony
+run scsi_and_sony-IIx on IIx with_scsi "$WORK/two.img" t_scsi_and_sony
 
 # The Mac shuts down, and the emulator stops although the SCSI disk is never ejected
 t_scsi_shutdown() {
@@ -1870,6 +1904,7 @@ t_close_window() {
 }
 run close_window-MacPlus t_close_window MacPlus
 run close_window-MacII t_close_window MacII
+run close_window-SE30 t_close_window SE30
 run close_window-LC t_close_window LC
 
 # The same as a power cut, or the test above proves nothing

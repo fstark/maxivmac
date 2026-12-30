@@ -1,0 +1,51 @@
+# Turn on virtual memory in a Mac with 2 MB, and run a program that needs 5 MB.  Its floppy and
+# the SCSI disk then have to read and write pages that aren't in memory.
+set default-timeout 200s
+wait text "Trash"
+wait for 15s
+guest click icon "Macintosh" double
+wait for 6s
+guest click icon "System Folder" double
+wait for 6s
+guest click icon "Control Panels" double
+wait for 6s
+guest type "Memory"
+wait for 1s
+guest key cmd-O
+wait text "Virtual Memory"
+wait for 6s
+guest click 173 166
+wait for 3s
+# The size after the restart, from 4 to 8 MB
+guest click 435 187
+wait for 1s
+guest click 435 187
+wait for 1s
+guest click 435 187
+wait for 1s
+guest click 435 187
+wait for 2s
+guest screenshot panel.png
+guest key cmd-W
+# The Finder loses a menu chosen too early
+wait for 10s
+guest menu "Special" "Restart"
+wait text "Trash"
+wait for 10s
+info mmu
+guest disk insert floppy.dsk
+wait text "Big Disk"
+wait for 8s
+guest click icon "Big Disk" double
+wait for 5s
+guest type "Big"
+wait for 1s
+guest key cmd-O
+wait text "Memory good"
+wait for 1s
+guest screenshot end.png
+guest click 100 100
+wait for 5s
+guest menu "Special" "Shut Down"
+wait for 20s
+exit 0

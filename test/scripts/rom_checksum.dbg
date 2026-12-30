@@ -2,6 +2,8 @@
 # without the checksum at the start.
 set default-timeout 1000s
 wait text "Trash"
+# Out of the trap that draws it, or the Mac takes the program for that trap
+wait for 1
 # move #$2700,sr
 set *$40000.w = $46FC
 set *$40002.w = $2700
