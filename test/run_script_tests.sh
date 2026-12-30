@@ -1933,6 +1933,25 @@ t_screen_size() {
 run screen_size-II t_screen_size II
 run screen_size-IIFDHD t_screen_size IIFDHD
 
+# A restart in a size with fewer colors looks like any other start in that size: white and black are right
+t_screen_size_colors() {
+	begin screen_size_colors screen_size_colors no-disk
+	cp "$SCRIPTS/welcome.dbg" "$T/"
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	emu MacII screen_size_colors --video-memory=512K
+	expect_rc 0
+	expect_size "$T/welcome.png" 1024x768
+	mv "$T/welcome.png" "$T/restarted.png"
+	mv "$T/user" "$T/user-restarted"
+	mkdir "$T/user"
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	emu MacII welcome --video-memory=512K --screen=1024x768x4
+	expect_rc 0
+	cmp -s "$T/restarted.png" "$T/welcome.png" || fail "the colors are wrong after the restart"
+	end
+}
+run screen_size_colors t_screen_size_colors
+
 t_video_address() {
 	begin "video_address-$1" video_address
 	emu "$1" video_address

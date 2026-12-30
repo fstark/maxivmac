@@ -307,8 +307,9 @@ Monitors shows no list.
 it in its byte `$49` of the [PRAM](PRAM.md). At each reset, `Vid_PrepareToStart()` reads it, as the `PrimaryInit` of a real
 card would. If the monitor or the video memory changed and the size isn't there any more, the Mac starts in the one of its machine.
 
-**The first start is in black and white.** Monitors itself writes black and white in the PRAM with the new size, in 6.0.8 and
-in 7.1. A tip in **Need to know** says so. We don't know yet if a real card did better.
+**The first start is in black and white.** The PRAM still says 256 colors, but the System then goes to black and white. In 7.1, an untouched
+disk with the same PRAM starts in 256 colors, so that choice is on the disk, where Monitors saved it. 6.0.8 starts in black
+and white too. A tip in **Need to know** says so. We don't know yet if a real card did better.
 
 **Any width works.** `ScreenRowBytes()`, in `machine_config.h`, is the length of a line for the Mac and for the window: a
 whole and even number of bytes. In black and white, 756 pixels take 96 bytes, not 94 and a half.

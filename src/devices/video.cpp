@@ -102,7 +102,7 @@ static const uint8_t VidDrvr_contents[] = {
 	SecondaryInit: the System runs it once it is loaded, with 32-Bit QuickDraw if it has it.  Then the
 	card can show its modes with thousands and millions of colors, and declare its other sizes.  Those
 	are inactive: Monitors lists them for the next start, but they aren't other monitors.  Only the
-	Slot Manager that comes with 32-Bit QuickDraw can do that.  System 6 doesn't run this code.
+	Slot Manager that comes with 32-Bit QuickDraw can do that.  System 6 alone doesn't run this code.
 
 		MOVEM.L D3-D4/A2-A3,-(SP)
 		MOVEA.L A0,A3               the SEBlock
@@ -287,6 +287,23 @@ static void SetSystemLoaded(bool isLoaded)
 	VID_LOG("the other sizes, and thousands and millions of colors: %s", isLoaded ? "shown" : "hidden");
 }
 
+/* Return the CLUT size for a given depth (0 for direct modes) */
+static int clutSizeForDepth(int depth)
+{
+	if (depth <= 0) return 2;
+	if (depth >= 4) return 0; /* direct mode, no CLUT */
+	return 1 << (1 << depth);
+}
+
+/* The first color of a palette is white, and the last one black.  The Mac doesn't set them. */
+static void SetWhiteAndBlack(int depth)
+{
+	if (depth <= 0 || depth >= kFirstDirectDepth) return;
+	const int last = clutSizeForDepth(depth) - 1;
+	CLUT_reds[0] = CLUT_greens[0] = CLUT_blues[0] = 0xFFFF;
+	CLUT_reds[last] = CLUT_greens[last] = CLUT_blues[last] = 0;
+}
+
 static void ShowSize(const ResolutionEntry &size, int depth)
 {
 	const bool isNew = size.width != s_currentWidth || size.height != s_currentHeight;
@@ -295,6 +312,7 @@ static void ShowSize(const ResolutionEntry &size, int depth)
 	s_currentDisplayModeID = size.displayModeID;
 	s_currentDepth = g_screenDepth = depth;
 	g_useColorMode = depth > 0;
+	SetWhiteAndBlack(depth);
 	g_colorMappingChanged = true;
 	if (!isNew) return;
 	s_resolutionChanged = true;
@@ -349,14 +367,6 @@ static void patchSlotROMVPBlocks(uint16_t newW, uint16_t newH)
 	WriteVPBlocks(s_activeSize, newW, newH);
 	UpdateROM();
 	VID_LOG("patchSlotROMVPBlocks → %ux%u, up to depth %d", newW, newH, DeepestDepthNow());
-}
-
-/* Return the CLUT size for a given depth (0 for direct modes) */
-static int clutSizeForDepth(int depth)
-{
-	if (depth <= 0) return 2;
-	if (depth >= 4) return 0; /* direct mode, no CLUT */
-	return 1 << (1 << depth);
 }
 
 /* Look up a resolution by displayModeID.  Returns nullptr if not found. */
@@ -697,17 +707,7 @@ bool VideoDevice::init()
 	s_activeSize = 0;
 	SetSystemLoaded(false);
 
-	/* Initialize CLUT for the boot depth (indexed modes only) */
-	if (bootDepth > 0 && bootDepth < 4)
-	{
-		CLUT_reds[0] = 0xFFFF;
-		CLUT_greens[0] = 0xFFFF;
-		CLUT_blues[0] = 0xFFFF;
-		int clutEnd = clutSizeForDepth(bootDepth) - 1;
-		CLUT_reds[clutEnd] = 0;
-		CLUT_greens[clutEnd] = 0;
-		CLUT_blues[clutEnd] = 0;
-	}
+	SetWhiteAndBlack(bootDepth);
 
 	return true;
 }
@@ -742,18 +742,7 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 	g_useColorMode = (newDepth > 0);
 	g_colorMappingChanged = true;
 
-	/* Re-initialize CLUT for indexed modes */
-	if (newDepth > 0 && newDepth < 4)
-	{
-		int cs = clutSizeForDepth(newDepth);
-		CLUT_reds[0] = 0xFFFF;
-		CLUT_greens[0] = 0xFFFF;
-		CLUT_blues[0] = 0xFFFF;
-		CLUT_reds[cs - 1] = 0;
-		CLUT_greens[cs - 1] = 0;
-		CLUT_blues[cs - 1] = 0;
-	}
-
+	SetWhiteAndBlack(newDepth);
 	return tMacErr::noErr;
 }
 
@@ -1110,17 +1099,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						g_useColorMode = (newDepth > 0);
 						g_colorMappingChanged = true;
 
-						/* Reinit CLUT for indexed modes */
-						if (newDepth > 0 && newDepth < 4)
-						{
-							int cs = clutSizeForDepth(newDepth);
-							CLUT_reds[0] = 0xFFFF;
-							CLUT_greens[0] = 0xFFFF;
-							CLUT_blues[0] = 0xFFFF;
-							CLUT_reds[cs - 1] = 0;
-							CLUT_greens[cs - 1] = 0;
-							CLUT_blues[cs - 1] = 0;
-						}
+						SetWhiteAndBlack(newDepth);
 
 						if (resChanged)
 						{
@@ -1426,18 +1405,14 @@ void Vid_SetHostDesktop(uint16_t w, uint16_t h)
 
 void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH)
 {
-	/* Classic maximums */
-	uint32_t maxW = 1152, maxH = 870;
-
-	/* Include host-derived if set — resolution is valid as long as it
-	   fits in VRAM at 1 bpp; deeper modes are gated per-resolution. */
-	if (s_hostDesktopW > 0 && s_hostDesktopH > 0)
+	/* Before init(), so s_resolutions may be empty */
+	const auto &cfg = g_rig->config();
+	uint32_t maxW = std::max<uint32_t>(1152, cfg.screenWidth);
+	uint32_t maxH = std::max<uint32_t>(870, cfg.screenHeight);
+	for (const OfferedSize &size : MultipleScanSizes({s_hostDesktopW, s_hostDesktopH}, cfg.vidMemSize))
 	{
-		if (ScreenBytes(s_hostDesktopW, s_hostDesktopH, 0) <= g_rig->config().vidMemSize)
-		{
-			if (s_hostDesktopW > maxW) maxW = s_hostDesktopW;
-			if (s_hostDesktopH > maxH) maxH = s_hostDesktopH;
-		}
+		maxW = std::max<uint32_t>(maxW, size.width);
+		maxH = std::max<uint32_t>(maxH, size.height);
 	}
 
 	*outW = maxW;

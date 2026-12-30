@@ -1,0 +1,5 @@
+set default-timeout 200s
+wait text "Welcome"
+wait for 100ms
+guest screenshot "welcome.png"
+exit 0
