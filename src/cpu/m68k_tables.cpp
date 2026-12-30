@@ -2880,6 +2880,12 @@ void M68KITAB_setup(DecOpR *p, const MachineConfig *config)
 				SetDcoMainClas(&p[i], kIKindFdflt);
 				SetDcoCycles(&p[i], fdfltCycles);
 			}
+			if (config->has68030() && kind == kIKindCallMorRtm)
+			{
+				/* Only the 68020 has them */
+				SetDcoMainClas(&p[i], kIKindIllegal);
+				SetDcoCycles(&p[i], illegalCycles);
+			}
 			if (!config->has68030() && isMMUKind(kind))
 			{
 				SetDcoMainClas(&p[i], kIKindFdflt);

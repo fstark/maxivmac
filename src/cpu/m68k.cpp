@@ -7028,8 +7028,22 @@ static void DoCodeTas()
 	ArgSetDstValue(dstvalue);
 }
 
+/* On a 68030, all the instructions of the coprocessor 0, its MMU, are for the supervisor, those
+   that it doesn't have too: 9-65 in its manual */
+static bool IsForSupervisorMMU()
+{
+	static constexpr uint32_t kCoprocessorMask = 0x0E00;
+	const auto opcode = static_cast<uint32_t>(V_regs.CurDecOp - V_regs.disp_table);
+	return s_cpuConfig->has68030() && (opcode & kCoprocessorMask) == 0;
+}
+
 static void DoCodeFdefault()
 {
+	if (0 == V_regs.s && IsForSupervisorMMU())
+	{
+		DoPrivilegeViolation();
+		return;
+	}
 	BackupPC();
 	Exception(0xB);
 }
@@ -7753,6 +7767,11 @@ static void DoCodeDivL()
 	}
 }
 
+/* The bits of the CACR that can be read again.  The others clear the caches, which we don't
+   have, or don't exist. */
+static constexpr uint32_t kCacr68020 = 0x0003;
+static constexpr uint32_t kCacr68030 = 0x3313;
+
 static void DoMoveToControl()
 {
 	if (0 == V_regs.s)
@@ -7777,7 +7796,7 @@ static void DoMoveToControl()
 				/* ReportAbnormal("DoMoveToControl: dfc"); */
 				break;
 			case 0x0002:
-				V_regs.cacr = v & 0x3;
+				V_regs.cacr = v & (s_cpuConfig->has68030() ? kCacr68030 : kCacr68020);
 				/* ReportAbnormal("DoMoveToControl: cacr"); */
 				/* used by Sys 7.5.5 boot */
 				break;
@@ -7791,7 +7810,7 @@ static void DoMoveToControl()
 				/* happens on entering macsbug */
 				break;
 			case 0x0802:
-				V_regs.caar = v & 0xfc;
+				V_regs.caar = s_cpuConfig->has68030() ? v : v & 0xfc;
 				/* ReportAbnormal("DoMoveToControl: caar"); */
 				/* happens on entering macsbug */
 				break;

@@ -633,6 +633,7 @@ add_test(NAME tests COMMAND tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_executable(cpu_tests
     test/test_main.cpp
     test/test_cpu.cpp
+    test/test_cpu_68030.cpp
     test/test_packed_decimal.cpp
     src/cpu/disasm.cpp
     src/cpu/m68k.cpp
