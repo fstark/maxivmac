@@ -129,7 +129,8 @@ constants live in `src/core/emulation_config.h`:
 
 | Constant | Value | Purpose |
 |----------|-------|--------|
-| `NumDrives` | 6 | Max simultaneous disk drives |
+| `kStandardDrives` | 6 | Disk drives, unless `--drives` says otherwise |
+| `kMostDrives` | 32 | The most that `--drives` can ask for |
 | `NumPbufs` | 4 | Disk parameter block buffer count |
 
 CPU feature flags (`Use68020`, `EmFPU`, `EmMMU`) are now pure runtime fields in

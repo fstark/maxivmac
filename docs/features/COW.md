@@ -79,7 +79,11 @@ for the first time, or after one was added, the copy grows, and so does the Syst
 - Quit before Shut Down, and the directory still has the old length. The end of the index is out of reach, and the disk
   shows a "?" on every model. With the right number put in by the debugger, the disk starts again.
 
-Seen with `extras/disks/6.0.8.hfs`, on a Plus and a Mac II. All the blocks that the Mac wrote were in the image.
+Seen with a fresh 6.0.8 disk, on a Plus and a Mac II. All the blocks that the Mac wrote were in the image.
+
+The Control Panel of `extras/disks/6.0.8.hfs`, which we ship, was therefore opened once, before a proper Shut Down. The
+bug only comes back when a control panel is added. The tests that need it put the 30 blocks that changed back
+(`never_opened` in `test/run_script_tests.sh`).
 
 **So closing the window isn't pulling the plug,** nor is Reboot. The emulator first calls `FlushVol` in the Mac, for each volume in a drive
 (`src/guest/flush_volumes.h`). Nothing is installed in the Mac for this.

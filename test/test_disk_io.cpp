@@ -28,12 +28,13 @@ using namespace storage_test;
 
 uint32_t g_sonyWritableMask = 0;
 uint32_t g_sonyInsertedMask = 0;
+uint32_t g_driveCount = kStandardDrives;
 uint32_t g_onTrueTime = 0;
 void *g_pbufDat[NumPbufs];
 
 bool FirstFreeDisk(DriveIndex *driveNo)
 {
-	for (DriveIndex i = 0; i < NumDrives; ++i)
+	for (DriveIndex i = 0; i < g_driveCount; ++i)
 	{
 		if (vSonyIsInserted(i)) continue;
 		if (driveNo != nullptr) *driveNo = i;
@@ -475,7 +476,7 @@ TEST_CASE("Disk I/O: keep or discard the changes of a mounted disk")
 	}
 	CHECK(drives.cowCount() == 0);
 	CHECK(Has(SetKeepsChanges(5, true), "no disk"));
-	CHECK(Has(SetKeepsChanges(NumDrives, true), "no disk"));
+	CHECK(Has(SetKeepsChanges(static_cast<DriveIndex>(g_driveCount), true), "no disk"));
 }
 
 TEST_CASE("Disk I/O: why the changes to a disk can't be kept")

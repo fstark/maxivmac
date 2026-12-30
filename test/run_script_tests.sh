@@ -1031,6 +1031,7 @@ run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736
 printf '{"model": "Plus", "screen": {"width": 728, "height": 474, "colors": 2}}\n' >"$WORK/bad-width.mac"
 run bad_width_mac t_no_start 2 "can't be 728 pixels wide on a MacPlus" \
 	"--datadir=$DIR/data $WORK/bad-width.mac"
+run bad_drives t_no_start 2 "takes a number of disk drives from 1 to 32, not .33." "--model=MacPlus --drives=33"
 run bad_speed t_no_start 2 "'16' is not a speed: did you mean 16x?" "--model=MacPlus --speed=16 disk.hfs"
 run bad_speed_word t_no_start 2 "'fast' is not a speed: it is 1x to 32x, or max" \
 	"--model=MacPlus --speed fast disk.hfs"
@@ -1794,6 +1795,17 @@ t_odd_monitor() {
 }
 run odd_monitor t_odd_monitor
 
+# In 24-bit mode the Mac only reaches 4 MB of the card, so this one can't have 256 colors
+t_big_monitor() {
+	begin big_monitor memory
+	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
+	emu MacII size --screen=2880x1800x8 --diag=vid
+	expect_rc 0
+	expect_out 'boot=2880x1800 depth=2 '
+	end
+}
+run big_monitor t_big_monitor
+
 t_system6_colors() {
 	begin system6_colors system6_colors
 	emu MacII system6_colors --diag=vid
@@ -1890,10 +1902,22 @@ t_scsi_shutdown() {
 }
 run scsi_shutdown with_scsi "$WORK/6.0.8.img" t_scsi_shutdown
 
+# never_opened IMAGE: puts back the 30 blocks of 6.0.8.hfs that opening its Control Panel for the
+# first time changed, so that the next time is the first one again
+never_opened() {
+	from=0
+	for run in "2 2" "1613 2" "1616 4" "3208 4" "3608 1" "4369 1" "4846 14" "4972 2"; do
+		dd if="$SCRIPTS/first_control_panel.bin" of="$1" bs=512 conv=notrunc \
+			skip=$from seek="${run% *}" count="${run#* }" 2>/dev/null
+		from=$((from + ${run#* }))
+	done
+}
+
 # The user closes the window: the Mac flushes its disks first, so the next start works.  The
 # Control Panel of System 6 doesn't do it right: see docs/features/COW.md.
 t_close_window() {
 	begin "close_window-$1" close_window
+	never_opened "$IMAGE"
 	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
 	emu "$1" close_window --diag=extfs
 	expect_rc 0
@@ -1910,6 +1934,7 @@ run close_window-LC t_close_window LC
 # The same as a power cut, or the test above proves nothing
 t_power_cut() {
 	begin power_cut close_window
+	never_opened "$IMAGE"
 	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
 	sed 's/^close$/exit 0/' "$T/close_window.dbg" >"$T/cut.dbg"
 	emu MacPlus cut
@@ -1920,9 +1945,23 @@ t_power_cut() {
 }
 run power_cut t_power_cut
 
+# The disk that we ship survives it: its Control Panel was already opened (#131)
+t_shipped_disk() {
+	begin "shipped_disk-$1" close_window
+	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
+	sed 's/^close$/exit 0/' "$T/close_window.dbg" >"$T/cut.dbg"
+	emu "$1" cut
+	expect_rc 0
+	emu "$1" again
+	expect_rc 0
+	end
+}
+for model in MacPlus MacII; do run shipped_disk-$model t_shipped_disk $model; done
+
 # Reboot flushes the disks too.  "guest reset" doesn't: the Mac never gets back to the Finder.
 t_reboot() {
 	begin "$1" close_window
+	never_opened "$IMAGE"
 	command=$2 code=$3
 	sed "s/^close\$/guest $command\nwait for 5s\nwait text \"Special\" 60s\nexit 0/" "$T/close_window.dbg" >"$T/restart.dbg"
 	emu MacPlus restart --diag=extfs
@@ -2140,6 +2179,43 @@ t_tool_disk() {
 }
 run tool_disk t_tool_disk
 
+# ── More than six drives (#44) ──────────────────────────────────────────
+
+# t_many_drives MODEL [args...]: each disk reaches the Finder, on a desk with nothing else.
+# The last argument is the name of the test.
+t_many_drives() {
+	begin "many_drives-$1" many_drives
+	cp "$DIR"/extras/utils/*.dsk "$DIR/extras/disks/3.2.dsk" "$DIR/data/system/tools.hfs" \
+		"$WORK/6.0.8.img" "$T/cwd/"
+	cp "$DIR/extras/disks/2.0.dsk" "$T/cwd/2.0.dsk"
+	chmod u+w "$T"/cwd/*
+	DISK_ARG="disk.hfs clipin-1.1.0.dsk clipout-1.1.0.dsk exportfl-1.3.1.dsk importfl-1.2.2.dsk
+		3.2.dsk 2.0.dsk tools.hfs"
+	emu "$1" many_drives --drives=32 --scsi0=6.0.8.img
+	expect_rc 0
+	[ "$(grep -c '^drive [0-7]: ' "$T/out.txt")" = 8 ] || fail "not all eight disks are there"
+	expect_out '"maxivmac Tools"'
+	expect_out '"System Disk"'
+	emu "$1" many_drives
+	expect_rc 3
+	expect_out '"tools.hfs" can.t be inserted: all 6 drives have a disk'
+	end
+}
+for model in MacPlus MacII; do run many_drives-$model t_many_drives $model; done
+
+# t_read_me MODEL SYSTEM: TeachText shows the README
+t_read_me() {
+	begin "read_me-$1" read_me no-disk
+	cp "$DIR/extras/disks/$2.hfs" "$T/cwd/disk.hfs"
+	cp "$DIR/data/system/tools.hfs" "$T/cwd/"
+	DISK_ARG='disk.hfs tools.hfs'
+	emu "$1" read_me
+	expect_rc 0
+	end
+}
+run read_me-MacPlus t_read_me MacPlus 6.0.8
+run read_me-MacII t_read_me MacII 7.1
+
 # ── The INIT ───────────────────────────────────────────────────────────
 
 # Installed from the Tool Disk.  Then the Mac has a SCSI disk and a shared folder too.
@@ -2163,6 +2239,35 @@ t_init() {
 }
 run init-MacPlus t_init
 run init-SE30 on SE30 t_init
+
+# ── The mouse ──────────────────────────────────────────────────────────
+
+# The Plus reads the button of its mouse from the VIA, the SE from the ADB
+t_click_hold() {
+	begin "click_hold-$1" click_hold
+	emu "$1" click_hold
+	expect_rc 0
+	states=$(sed -n 's/^\$00000172: *\(..\).*/\1/p' "$T/out.txt" | tr '\n' ' ')
+	[ "$states" = "00 80 " ] || fail "the button was $states"
+	end
+}
+for model in MacPlus MacSE; do run click_hold-$model t_click_hold $model; done
+
+# What follows a click waits until the button is up: at once, just as it goes up (5 ticks are
+# 83 ms at 1x), or 1 s later at 16x
+t_after_click() {
+	begin "after_click-$1" after_click
+	emu "$1" after_click
+	expect_rc 0
+	sed 's/^guest click 300 200$/&\nwait for 88ms/' "$SCRIPTS/after_click.dbg" >"$T/after_click.dbg"
+	emu "$1" after_click
+	expect_rc 0
+	sed 's/^guest click 300 200$/&\nwait for 1s/' "$SCRIPTS/after_click.dbg" >"$T/after_click.dbg"
+	emu_real "$1" after_click
+	expect_rc 0
+	end
+}
+for model in MacPlus MacSE; do run after_click-$model t_after_click $model; done
 
 # ── Address errors (#48) ───────────────────────────────────────────────
 
@@ -2217,6 +2322,18 @@ t_record_mac_file() {
 	end
 }
 run record_mac_file t_record_mac_file
+
+# The video card gets the same memory when verifying: it depends on the screen
+t_record_screen() {
+	begin "$1" short
+	rec MacII --screen=1400x1100x8 --record=a.golden --max-instructions=4000000
+	expect_rc 0
+	rec MacII --verify=a.golden
+	expect_rc 0
+	expect_out '^PASS'
+	end
+}
+run record_screen t_record_screen
 
 # The command line wins over the .mac file
 t_mac_file_options() {

@@ -40,4 +40,10 @@ ImportFl / ExportFl
 
 These are the minivmac versions of these utilities.
 
+TeachText
+---------
+Apple's text editor, of 1988. It opens this file, and
+runs on all these Systems. Use it to read and edit text
+files, for instance in a shared folder.
+
 For more information: github.com/fstark/maxivmac

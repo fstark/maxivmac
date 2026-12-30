@@ -2006,6 +2006,16 @@ TEST_CASE("fpu: the sine and cosine of a very large angle")
 	CHECK(load(m, kResultAt) == kOne);
 }
 
+TEST_CASE("fpu: FScc can write to an absolute address")
+{
+	BareMachine m(true, true);
+	m.long_(0x6000, 0x55555555);
+	/* FST.B $6000.W, then FSF.B $6001.L */
+	const Result r = m.begin().op({0xF278, 0x000F, 0x6000, 0xF279, 0x0000, 0x0000, 0x6001}).run();
+	CHECK(r.exception == 0);
+	CHECK(m.longAt(0x6000) == 0xFF005555);
+}
+
 TEST_CASE("fpu: the instructions of the 68040 don't exist on a 68881")
 {
 	BareMachine m(true, true);
@@ -2115,6 +2125,77 @@ TEST_CASE("disassembler: the MMU of the 68030")
 	CHECK(disassembled({0xF011, 0x8011}) == "PTESTW #$1, (A1), #$0");
 }
 
+TEST_CASE("disassembler: the instructions that only a 68020 has")
+{
+	CHECK(disassembled({0x8348, 0x0030}) == "PACK -(A0), -(A1), #$30");
+	CHECK(disassembled({0x8541, 0x3030}) == "PACK D1, D2, #$3030");
+	CHECK(disassembled({0x8380, 0x3030}) == "UNPK D0, D1, #$3030");
+	CHECK(disassembled({0x02D0, 0x9000}) == "CMP2.W (A0), A1");
+	CHECK(disassembled({0x04E8, 0x1800, 0x0008}) == "CHK2.L $8(A0), D1");
+	CHECK(disassembled({0x0AD0, 0x0081}) == "CAS.B D1, D2, (A0)");
+	CHECK(disassembled({0x0EE8, 0x0081, 0x0008}) == "CAS.L D1, D2, $8(A0)");
+	CHECK(disassembled({0x0EFC, 0x8080, 0x90C1}) == "CAS2.L D0:D1, D2:D3, (A0):(A1)");
+	CHECK(disassembled({0x0E90, 0x1000}) == "MOVES.L (A0), D1");
+	CHECK(disassembled({0x0E50, 0x9800}) == "MOVES.W A1, (A0)");
+	CHECK(disassembled({0xE8C0, 0x0108}) == "BFTST D0{$4:$8}");
+	CHECK(disassembled({0xE9E8, 0x1100, 0x0008}) == "BFEXTU $8(A0){$4:$20}, D1");
+	CHECK(disassembled({0xEFD0, 0x18A3}) == "BFINS D1, (A0){D2:D3}");
+}
+
+TEST_CASE("disassembler: the FPU")
+{
+	/* "MC68881/MC68882 Floating-Point Coprocessor User's Manual", 4.7 */
+	CHECK(disassembled({0xF200, 0x0522}) == "FADD.X FP1, FP2");
+	CHECK(disassembled({0xF228, 0x5522, 0x0008}) == "FADD.D $8(A0), FP2");
+	CHECK(disassembled({0xF200, 0x4080}) == "FMOVE.L D0, FP1");
+	CHECK(disassembled({0xF200, 0x0004}) == "FSQRT.X FP0");
+	CHECK(disassembled({0xF200, 0x0084}) == "FSQRT.X FP0, FP1");
+	CHECK(disassembled({0xF200, 0x043A}) == "FTST.X FP1");
+	CHECK(disassembled({0xF200, 0x0532}) == "FSINCOS.X FP1, FP2:FP2");
+	CHECK(disassembled({0xF200, 0x5C80}) == "FMOVECR.X #$0, FP1");
+	CHECK(disassembled({0xF23C, 0x5422, 0x3FF0, 0x0000, 0x0000, 0x0000}) ==
+		  "FADD.D #$3FF0000000000000, FP0");
+	CHECK(disassembled({0xF23C, 0x4422, 0x3F80, 0x0000}) == "FADD.S #$3F800000, FP0");
+	CHECK(disassembled({0xF227, 0x6880}) == "FMOVE.X FP1, -(A7)");
+	CHECK(disassembled({0xF210, 0x6C03}) == "FMOVE.P FP0, (A0){#$3}");
+	CHECK(disassembled({0xF210, 0x6C7D}) == "FMOVE.P FP0, (A0){#-$3}");
+	CHECK(disassembled({0xF210, 0x7C10}) == "FMOVE.P FP0, (A0){D1}");
+	CHECK(disassembled({0xF200, 0xB000}) == "FMOVE.L FPCR, D0");
+	CHECK(disassembled({0xF210, 0x9800}) == "FMOVEM.L (A0), FPCR/FPSR");
+	CHECK(disassembled({0xF227, 0xE00C}) == "FMOVEM.X FP2/FP3, -(A7)");
+	CHECK(disassembled({0xF21F, 0xD030}) == "FMOVEM.X (A7)+, FP2/FP3");
+	CHECK(disassembled({0xF227, 0xE810}) == "FMOVEM.X D1, -(A7)");
+	CHECK(disassembled({0xF281, 0x0010}) == "FBEQ.W $1012");
+	CHECK(disassembled({0xF2CE, 0x0000, 0x0010}) == "FBNE.L $1012");
+	CHECK(disassembled({0xF280, 0x0000}) == "FNOP");
+	CHECK(disassembled({0xF248, 0x0001, 0xFFFC}) == "FDBEQ D0, $1000");
+	CHECK(disassembled({0xF240, 0x0012}) == "FSGT.B D0");
+	CHECK(disassembled({0xF27C, 0x0001}) == "FTRAPEQ");
+	CHECK(disassembled({0xF27A, 0x0001, 0x1234}) == "FTRAPEQ.W #$1234");
+	CHECK(disassembled({0xF327}) == "FSAVE -(A7)");
+	CHECK(disassembled({0xF35F}) == "FRESTORE (A7)+");
+
+	/* Not instructions of the FPU: only the first word */
+	CHECK(disassembled({0xF200, 0x2000}) == "$F200 in 1 words");
+	CHECK(disassembled({0xF410, 0x4200}) == "$F410 in 1 words");
+
+	/* Nor these: the FPU can't use those addresses, or those reserved codes */
+	CHECK(disassembled({0xF33C, 0x1234, 0x5678}) == "$F33C in 1 words");
+	CHECK(disassembled({0xF37C, 0x1234, 0x5678}) == "$F37C in 1 words");
+	CHECK(disassembled({0xF300}) == "$F300");
+	CHECK(disassembled({0xF318}) == "$F318");
+	CHECK(disassembled({0xF360}) == "$F360");
+	CHECK(disassembled({0xF23D, 0x4000}) == "$F23D in 1 words");
+	CHECK(disassembled({0xF200, 0x4800}) == "$F200 in 1 words");
+	CHECK(disassembled({0xF208, 0x4000}) == "$F208 in 1 words");
+	CHECK(disassembled({0xF23C, 0x6000}) == "$F23C in 1 words");
+	CHECK(disassembled({0xF200, 0x8000}) == "$F200 in 1 words");
+	CHECK(disassembled({0xF200, 0xA000}) == "$F200 in 1 words");
+	CHECK(disassembled({0xF27D, 0x0001}) == "$F27D in 1 words");
+	CHECK(disassembled({0xF208, 0xA400}) == "FMOVE.L FPIAR, A0");
+	CHECK(disassembled({0xF2C0, 0x0000, 0x0000}) == "FBF.L $1002");
+}
+
 TEST_CASE("disassembler: every index is as long as for the processor")
 {
 	BareMachine m(true);
@@ -2150,7 +2231,6 @@ TEST_CASE("disassembler: every instruction is as long as for the processor")
 		m.begin().op({static_cast<uint16_t>(opcode), 0x0010, 0x0020, 0x0030, 0x0040, 0x0050});
 		uint32_t pc = kCode;
 		const std::string text = Disassemble(pc);
-		if (text.find("???") != std::string::npos) continue; /* 68020: only has the name */
 
 		const uint32_t real = m.pcAfterOne();
 		const bool isException = real < kCode;
@@ -2164,6 +2244,36 @@ TEST_CASE("disassembler: every instruction is as long as for the processor")
 	}
 	CHECK(wrong == "");
 	CHECK(compared > 30000);
+}
+
+/* Every way to give the FPU an operand, with every kind of second word */
+TEST_CASE("disassembler: every FPU instruction is as long as for the processor")
+{
+	BareMachine m(true, true);
+	std::string wrong;
+	int compared = 0;
+	for (uint32_t opcode = 0xF200; opcode < 0xF380; opcode++)
+	{
+		for (uint32_t kind = 0; kind < 0x40; kind++)
+		{
+			const uint16_t extra = static_cast<uint16_t>(kind << 10);
+			m.clear();
+			m.begin().op({static_cast<uint16_t>(opcode), extra, 0x0010, 0x0020, 0x0030, 0x0040, 0x0050, 0x0060, 0x0070});
+			uint32_t pc = kCode;
+			const std::string text = Disassemble(pc);
+			const bool isUnknown = text.starts_with('$');
+			const uint32_t real = m.pcAfterOne();
+			const bool isException = real < kCode;
+			if (isException || isUnknown) continue;
+			compared++;
+			char target[16];
+			std::snprintf(target, sizeof(target), "$%X", (unsigned)real);
+			const bool hasJumped = text.find(target) != std::string::npos;
+			if (!hasJumped && pc != real) wrong += text + "; ";
+		}
+	}
+	CHECK(wrong == "");
+	CHECK(compared > 5000);
 }
 
 /* ── Flushing the disks before quitting ───────────────── */

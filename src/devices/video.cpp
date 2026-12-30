@@ -40,14 +40,6 @@
 /* Maximum number of resolutions */
 #define kMaxResolutions 9 /* six classic ones, two of the host, one asked for */
 
-/* NuBus slot 9 VRAM address-space cap: 6 banks × 1 MB.
-   In 32-bit mode the banks span 0xF9900000–0xF9E00000;
-   the ROM at 0xF9F00000 prevents any further mapping.
-   In 24-bit mode only 4 MB is mapped, but depths ≥ 16 bpp
-   require 32-Bit QuickDraw (= 32-bit addressing), so 6 MB
-   is always available when the deeper modes are in use. */
-static const uint32_t kMaxVRAM = 6u * 1024 * 1024;
-
 struct ResolutionEntry
 {
 	uint32_t displayModeID;
@@ -243,24 +235,6 @@ static const ResolutionEntry *nextResolution(uint32_t prevID)
 	return nullptr;
 }
 
-/* VRAM bytes needed for a given resolution at a given depth. */
-static uint32_t VRAMForResolution(uint16_t w, uint16_t h, int depth)
-{
-	return (uint32_t)w * h * (1 << depth) / 8;
-}
-
-/* Maximum depth mode that fits in VRAM for a given resolution. */
-static int maxDepthForResolution(uint16_t w, uint16_t h, uint32_t vidMemSize)
-{
-	int best = 0;
-	for (int d = 0; d <= 5; d++)
-	{
-		uint32_t bytes = (uint32_t)w * h * (1 << d) / 8;
-		if (bytes <= vidMemSize) best = d;
-	}
-	return best;
-}
-
 /* Build the classic resolution table.  Called during init().
    If host desktop dimensions were set via Vid_SetHostDesktop(),
    append host-derived resolutions (IDs 100, 101) provided they
@@ -269,7 +243,7 @@ static void AddResolution(uint32_t id, uint16_t width, uint16_t height)
 {
 	for (int i = 0; i < s_numResolutions; i++)
 		if (s_resolutions[i].width == width && s_resolutions[i].height == height) return;
-	if (s_numResolutions >= kMaxResolutions || VRAMForResolution(width, height, 0) > kMaxVRAM) return;
+	if (s_numResolutions >= kMaxResolutions || ScreenBytes(width, height, 0) > kCardMemoryIn24Bits) return;
 	s_resolutions[s_numResolutions++] = {id, width, height};
 }
 
@@ -295,8 +269,8 @@ static void buildResolutionTable()
 	/* Host-derived resolutions: full desktop (ID 100) and half (ID 101).
 	   Only added if they differ from every classic entry (±8 px tolerance)
 	   and fit in VRAM at 1 bpp minimum.  Higher depths are gated per-
-	   resolution by maxDepthForResolution() which checks VRAM capacity
-	   (capped at kMaxVRAM by the NuBus slot 9 address space). */
+	   resolution by DeepestDepth() which checks VRAM capacity
+	   (capped at kMaxCardMemory by the NuBus slot 9 address space). */
 	struct
 	{
 		uint32_t id;
@@ -317,7 +291,7 @@ static void buildResolutionTable()
 		if (hw < 512 || hh < 342) continue; /* too small */
 
 		/* Must fit in VRAM at least at 1 bpp (depth 0) */
-		if (VRAMForResolution(hw, hh, 0) > kMaxVRAM) continue;
+		if (ScreenBytes(hw, hh, 0) > kCardMemoryIn24Bits) continue;
 
 		/* Check for near-duplicate of a classic entry */
 		bool dup = false;
@@ -413,7 +387,7 @@ bool VideoDevice::init()
 		The user can switch to Thousands / Millions via Monitors once
 		the desktop is up.
 	*/
-	int bootResMaxDepth = maxDepthForResolution(bootRes->width, bootRes->height, cfg.vidMemSize);
+	int bootResMaxDepth = DeepestDepth(bootRes->width, bootRes->height, cfg.vidMemSize);
 	int maxClutDepth = (bootResMaxDepth >= 4) ? 3 : bootResMaxDepth;
 	int bootDepth;
 	int requestedDepth = cfg.screenDepth; /* from --screen or model default */
@@ -506,7 +480,7 @@ bool VideoDevice::init()
 	   Contains depth mode entries for the boot resolution.
 	   Other resolutions are exposed via GetNextResolution. */
 	{
-		int bootMaxDepth = maxDepthForResolution(bootRes->width, bootRes->height, cfg.vidMemSize);
+		int bootMaxDepth = DeepestDepth(bootRes->width, bootRes->height, cfg.vidMemSize);
 
 		w.patchOffset(rVideo, 0x80);
 
@@ -631,7 +605,7 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 	if (newDepth >= kFirstDirectDepth && !s_areDirectModesShown) return tMacErr::paramErr;
 
 	/* Verify the current resolution fits in VRAM at this depth */
-	if (VRAMForResolution(s_currentWidth, s_currentHeight, newDepth) > g_rig->config().vidMemSize)
+	if (newDepth > DeepestDepth(s_currentWidth, s_currentHeight, g_rig->config().vidMemSize))
 		return tMacErr::paramErr;
 	if (newDepth == s_currentDepth) return tMacErr::noErr;
 
@@ -1031,8 +1005,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						}
 
 						/* Validate VRAM fits */
-						if (VRAMForResolution(res->width, res->height, newDepth) >
-							g_rig->config().vidMemSize)
+						if (newDepth > DeepestDepth(res->width, res->height, g_rig->config().vidMemSize))
 						{
 							result = tMacErr::paramErr;
 							break;
@@ -1265,7 +1238,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						const ResolutionEntry *next = nextResolution(prevID);
 						if (next)
 						{
-							int resMax = maxDepthForResolution(next->width, next->height,
+							int resMax = DeepestDepth(next->width, next->height,
 															   g_rig->config().vidMemSize);
 							put_vm_long(csParam + VDResInfo_csRIDisplayModeID, next->displayModeID);
 							put_vm_long(csParam + VDResInfo_csHorizontalPixels, next->width);
@@ -1304,7 +1277,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						dbglog_writelnNum("  depthMode", depthMode);
 						int depth = depthMode - 0x80;
 						const ResolutionEntry *res = findResolution(displayModeID);
-						int resMaxDepth = res ? maxDepthForResolution(res->width, res->height,
+						int resMaxDepth = res ? DeepestDepth(res->width, res->height,
 																	  g_rig->config().vidMemSize)
 											  : -1;
 						if (!res || depth < 0 || depth > resMaxDepth)
@@ -1379,7 +1352,7 @@ void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH)
 	   fits in VRAM at 1 bpp; deeper modes are gated per-resolution. */
 	if (s_hostDesktopW > 0 && s_hostDesktopH > 0)
 	{
-		if (VRAMForResolution(s_hostDesktopW, s_hostDesktopH, 0) <= kMaxVRAM)
+		if (ScreenBytes(s_hostDesktopW, s_hostDesktopH, 0) <= kCardMemoryIn24Bits)
 		{
 			if (s_hostDesktopW > maxW) maxW = s_hostDesktopW;
 			if (s_hostDesktopH > maxH) maxH = s_hostDesktopH;
@@ -1392,5 +1365,5 @@ void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH)
 
 uint32_t Vid_MaxVRAM()
 {
-	return kMaxVRAM;
+	return kMaxCardMemory;
 }

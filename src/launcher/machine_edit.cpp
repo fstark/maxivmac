@@ -332,10 +332,25 @@ std::string MachineEdit::setScsiKeepsChanges(int id, bool keeps)
 	return {};
 }
 
+size_t MachineEdit::mostDrives() const
+{
+	return entry_.driveCount == 0 ? kMostDrives : std::min<size_t>(kMostDrives, entry_.driveCount);
+}
+
+std::string MachineEdit::whyNoFreeDrive() const
+{
+	if (entry_.drives.size() < mostDrives()) return {};
+	if (entry_.driveCount > kMostDrives)
+		return "There is only room for six floppies here. Add the others to the file of this Mac.";
+	if (mostDrives() == 1) return "The floppy drive of this Mac is full.";
+	static constexpr const char *kNumbers[] = {"two", "three", "four", "five", "six"};
+	return std::string("The ") + kNumbers[mostDrives() - 2] + " floppy drives of this Mac are full.";
+}
+
 std::string MachineEdit::whyNotInADrive(const std::string &path) const
 {
 	if (std::string problem = whyNotTwice(path); !problem.empty()) return problem;
-	if (entry_.drives.size() >= kMostDrives) return "The six floppy drives of this Mac are full.";
+	if (std::string problem = whyNoFreeDrive(); !problem.empty()) return problem;
 	if (look(path).size == 0) return Quoted(path) + " is empty, or can't be read.";
 	return {};
 }
@@ -405,7 +420,7 @@ std::string MachineEdit::nameNewImage(const std::string &base) const
 
 std::string MachineEdit::addNewFloppy(uint64_t size)
 {
-	if (entry_.drives.size() >= kMostDrives) return "The six floppy drives of this Mac are full.";
+	if (std::string problem = whyNoFreeDrive(); !problem.empty()) return problem;
 	const std::string image = nameNewImage("Floppy");
 	newImages_[image] = size;
 	entry_.drives.push_back({image, true});

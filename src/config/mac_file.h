@@ -71,6 +71,7 @@ struct MacFileEntry
 
 	// Overrides (0 = use model default)
 	uint32_t memoryKB = 0;
+	uint32_t driveCount = 0;
 	uint16_t screenW = 0;
 	uint16_t screenH = 0;
 	std::optional<uint8_t> screenDepth; // what the Mac starts in: the System then has its own setting

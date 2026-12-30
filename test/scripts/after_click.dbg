@@ -1,0 +1,14 @@
+# A gesture right after a click: a drag that opens "About the Finder", then a double-click.
+set default-timeout 100s
+wait text "Trash"
+wait for 20s
+guest click 300 200
+guest drag 20 10 40 28
+wait text "Total Memory"
+wait for 20s
+guest key cmd-W
+wait for 20s
+guest click 300 200
+guest click icon "Trash" double
+wait text "0 items"
+exit 0

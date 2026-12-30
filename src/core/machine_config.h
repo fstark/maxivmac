@@ -87,6 +87,34 @@ enum class CpuKind : uint8_t
 	M68030, // with its MMU
 };
 
+/*
+	The memory of the Mac II's video card.  In 32-bit mode its banks of 1 MB span 0xF9900000 to
+	0xF9E00000, and its ROM is right after.  In 24-bit mode only the first 4 MB are mapped.
+*/
+inline constexpr uint32_t kMaxCardMemory = 6u * 1024 * 1024;
+inline constexpr uint32_t kCardMemoryIn24Bits = 4u * 1024 * 1024;
+
+constexpr uint64_t ScreenBytes(uint32_t width, uint32_t height, int depth)
+{
+	return (static_cast<uint64_t>(width) * height << depth) / 8;
+}
+
+/*
+	The most colors that a screen can have with this memory: 0 = 1 bpp, 3 = 8 bpp, 5 = 32 bpp.
+	The Mac may be in 24-bit mode up to 8 bpp.  More requires 32-Bit QuickDraw (= 32-bit addressing).
+*/
+constexpr int DeepestDepth(uint32_t width, uint32_t height, uint32_t memory)
+{
+	const auto fits = [&](int depth)
+	{
+		const uint32_t usable = depth <= 3 && memory > kCardMemoryIn24Bits ? kCardMemoryIn24Bits : memory;
+		return ScreenBytes(width, height, depth) <= usable;
+	};
+	int depth = 5;
+	while (depth > 0 && !fits(depth)) depth--;
+	return depth;
+}
+
 struct MachineConfig
 {
 	MacModel model = MacModel::II;

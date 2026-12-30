@@ -179,6 +179,7 @@ static void SetAll(Json &file, const MacFileEntry &entry)
 	Set(file, "memory", entry.memoryKB ? Json(MemorySizeText(entry.memoryKB)) : Json());
 	Set(file, "screen", ScreenOf(entry, part("screen")));
 	Set(file, "drives", DrivesOf(entry, part("drives")));
+	Set(file, "driveCount", entry.driveCount ? Json(entry.driveCount) : Json());
 	Set(file, "scsi", ScsiOf(entry, part("scsi")));
 	Set(file, "network", NetworkOf(entry, part("network")));
 	Set(file, "sharedFolders", Json(entry.sharedDirs));
@@ -202,8 +203,8 @@ static std::string TextWith(const std::string &current, const MacFileEntry *befo
 	SetAll(is, entry);
 	SetAll(all, entry);
 	Json edited = file;
-	for (const char *key : {"description", "model", "memory", "screen", "drives", "scsi", "network",
-							"sharedFolders", "modemPort", "case", "speed", "overlayKey"})
+	for (const char *key : {"description", "model", "memory", "screen", "drives", "driveCount", "scsi",
+							"network", "sharedFolders", "modemPort", "case", "speed", "overlayKey"})
 	{
 		const auto valueIn = [key](const Json &json) { return json.contains(key) ? json[key] : Json(); };
 		if (valueIn(was) != valueIn(is)) Set(edited, key, valueIn(all));

@@ -12,6 +12,7 @@ overlay button.
 | maxivmac INIT | `macsrc/init/maxivmac INIT` | Host-integration INIT (clipboard sync, shared drive, host commands) |
 | ImportFl | `macsrc/tooldisk/ImportFl` | Import a file from the host (minivmac utility) |
 | ExportFl | `macsrc/tooldisk/ExportFl` | Export a file to the host (minivmac utility) |
+| TeachText | `macsrc/tooldisk/TeachText` | Apple's text editor, to read the README and edit text files. The one of 1988, as TeachText 7 needs System 7 |
 
 ## README Content
 
@@ -30,6 +31,7 @@ The README includes:
 - Host commands: Launch (start an app from host), ExitToShell (quit
   to Finder), ShutDown (clean power-off)
 - ImportFl / ExportFl description (these are the minivmac versions)
+- What TeachText is for
 
 ## Disk Image
 
@@ -50,6 +52,8 @@ macsrc/tooldisk/
 ├── ._ExportFl          (AppleDouble resource fork)
 ├── ImportFl            (pre-built binary, checked in)
 ├── ._ImportFl          (AppleDouble resource fork)
+├── TeachText           (pre-built binary, checked in)
+├── ._TeachText         (AppleDouble resource fork)
 └── build-tooldisk.dbg  (debug script: wait for Finder, quit)
 ```
 
@@ -83,6 +87,7 @@ hformat -l "maxivmac Tools" /tmp/tools.hfs
 ad2bin "macsrc/init/maxivmac INIT"
 ad2bin "macsrc/tooldisk/ImportFl"
 ad2bin "macsrc/tooldisk/ExportFl"
+ad2bin "macsrc/tooldisk/TeachText"
 
 # 3. Mount and copy artifacts
 hmount /tmp/tools.hfs
@@ -91,6 +96,7 @@ hattrib -t TEXT -c ttxt ":README"
 hcopy -m "macsrc/init/maxivmac INIT.bin" ":maxivmac INIT"
 hcopy -m "macsrc/tooldisk/ImportFl.bin" ":ImportFl"
 hcopy -m "macsrc/tooldisk/ExportFl.bin" ":ExportFl"
+hcopy -m "macsrc/tooldisk/TeachText.bin" ":TeachText"
 humount
 
 # 4. Boot emulator to let Finder create Desktop file.  This needs the temporary file:

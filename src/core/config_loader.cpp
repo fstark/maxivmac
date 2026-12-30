@@ -5,6 +5,7 @@
 */
 
 #include "core/config_loader.h"
+#include "core/emulation_config.h"
 #include "core/model_defs.h"
 #include "core/diag.h"
 #include "core/memory_size.h"
@@ -190,6 +191,17 @@ static uint32_t ReadMemoryOption(const char *text)
 	exit(kExitBadOption);
 }
 
+static uint32_t ReadDrivesOption(const char *text)
+{
+	char *end = nullptr;
+	const unsigned long count = strtoul(text, &end, 10);
+	const bool isNumber = *text >= '0' && *text <= '9' && *end == '\0';
+	if (isNumber && count >= 1 && count <= kMostDrives) return static_cast<uint32_t>(count);
+	fprintf(stderr, "Error: --drives takes a number of disk drives from 1 to %u, not '%s'\n",
+			kMostDrives, text);
+	exit(kExitBadOption);
+}
+
 // Parse screen spec "WxHxD" (e.g. "640x480x8")
 static bool parseScreenSpec(const char *s, uint16_t &w, uint16_t &h, uint8_t &d)
 {
@@ -257,6 +269,7 @@ void PrintUsage(const char *progname)
 			"                   its folder in your account)\n"
 			"  --pram=FILE      Keep the PRAM in this file.  A machine of yours has its own\n"
 			"  --ram=SIZE       RAM size, such as 1M, 2.5M or 4M (default: model-specific)\n"
+			"  --drives=N       Disk drives, from 1 to 32 (default: 6)\n"
 			"  --screen=WxHxD   Screen size: 512x342x1, 640x480x8, etc.\n"
 			"  --speed=Nx       CPU speed, compared with a real Mac: 1x to 32x, or max\n"
 			"                   (default: 16x)\n"
@@ -431,6 +444,11 @@ LaunchConfig ParseCommandLine(int argc, char *argv[])
 		if (strncmp(arg, "--ram=", 6) == 0)
 		{
 			lc.memoryKB = ReadMemoryOption(arg + 6);
+			continue;
+		}
+		if (strncmp(arg, "--drives=", 9) == 0)
+		{
+			lc.driveCount = ReadDrivesOption(arg + 9);
 			continue;
 		}
 		if (strncmp(arg, "--screen=", 9) == 0)
@@ -820,7 +838,8 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 
 	/*
 		Mac II family: ensure vidMemSize is large enough for the
-		largest classic resolution (1152×870) at 32 bpp.
+		largest classic resolution (1152×870) at 32 bpp, and for the
+		one that was asked, as far as the card can.
 		All resolutions share a single VRAM pool; the card
 		advertises multiple resolutions and the user can switch
 		between them at runtime.
@@ -831,7 +850,8 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		const uint32_t maxResW = 1152;
 		const uint32_t maxResH = 870;
 		/* Always size for 32 bpp (depth 5) so all depths fit */
-		uint32_t fbSize = maxResW * maxResH * 4;
+		const uint64_t asked = ScreenBytes(config.screenWidth, config.screenHeight, 5);
+		uint32_t fbSize = static_cast<uint32_t>(std::clamp<uint64_t>(asked, maxResW * maxResH * 4, kMaxCardMemory));
 		/* Round up to next power of two */
 		fbSize--;
 		fbSize |= fbSize >> 1;
@@ -840,6 +860,7 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		fbSize |= fbSize >> 8;
 		fbSize |= fbSize >> 16;
 		fbSize++;
+		fbSize = std::min(fbSize, kMaxCardMemory);
 		if (fbSize > config.vidMemSize) config.vidMemSize = fbSize;
 	}
 
@@ -919,6 +940,7 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 	lc.modelExplicit = true;
 	lc.romPath = entry.romPath;
 	lc.memoryKB = entry.memoryKB;
+	lc.driveCount = entry.driveCount;
 	lc.screenW = entry.screenW;
 	lc.screenH = entry.screenH;
 	lc.screenDepth = entry.screenDepth.value_or(LaunchConfig::kScreenDepthDefault);

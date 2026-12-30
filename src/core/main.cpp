@@ -532,12 +532,17 @@ static void UseGoldenModel(const StateRecorder::HeaderInfo &golden)
 	s_launchConfig.modelExplicit = true;
 }
 
+/* Before the machine is configured: the memory of the video card depends on it */
+static void UseGoldenScreen(const StateRecorder::HeaderInfo &golden)
+{
+	s_launchConfig.screenW = golden.screenWidth;
+	s_launchConfig.screenH = golden.screenHeight;
+	s_launchConfig.screenDepth = golden.screenDepth;
+}
+
 static void UseGoldenSettings(const StateRecorder::HeaderInfo &golden)
 {
 	SetMemory(s_machineConfig, golden.ramSize / 1024);
-	s_machineConfig.screenWidth = golden.screenWidth;
-	s_machineConfig.screenHeight = golden.screenHeight;
-	s_machineConfig.screenDepth = golden.screenDepth;
 	s_emulatorConfig.speed = golden.speed; /* where g_speed comes from */
 	g_skipThrottle = true;
 }
@@ -610,9 +615,11 @@ static void CreateMachine()
 			std::exit(kExitCannotStart);
 		}
 		UseGoldenModel(golden);
+		UseGoldenScreen(golden);
 	}
 
 	s_machineConfig = BuildMachineConfig(s_launchConfig);
+	if (s_launchConfig.driveCount) g_driveCount = s_launchConfig.driveCount;
 	if (verify) UseGoldenSettings(golden);
 	if (const std::string problem =
 			ScreenProblem(s_machineConfig.model, s_machineConfig.screenWidth, s_machineConfig.screenHeight);
@@ -635,6 +642,7 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	s_launchConfig.modelExplicit = lc.modelExplicit;
 	if (s_launchConfig.romPath.empty()) s_launchConfig.romPath = lc.romPath;
 	if (s_launchConfig.memoryKB == 0) s_launchConfig.memoryKB = lc.memoryKB;
+	if (s_launchConfig.driveCount == 0) s_launchConfig.driveCount = lc.driveCount;
 	if (!s_launchConfig.speed) s_launchConfig.speed = lc.speed;
 	/* Disks and shared folders given on the command line come after the machine's own */
 	auto putFirst = [](std::vector<std::string> &all, const std::vector<std::string> &own)

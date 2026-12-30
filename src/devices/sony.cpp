@@ -44,7 +44,7 @@ static bool vSonyNextPendingInsert0(DriveIndex *driveNo)
 	if (MountPending != 0)
 	{
 		DriveIndex i;
-		for (i = 0; i < NumDrives; ++i)
+		for (i = 0; i < g_driveCount; ++i)
 		{
 			if ((MountPending & ((uint32_t)1 << i)) != 0)
 			{
@@ -61,7 +61,7 @@ static tMacErr CheckReadableDrive(DriveIndex driveNo)
 {
 	tMacErr result;
 
-	if (driveNo >= NumDrives)
+	if (driveNo >= g_driveCount)
 	{
 		result = tMacErr::nsDrvErr;
 	}
@@ -142,12 +142,12 @@ static void MoveBytesVM(uint32_t srcPtr, uint32_t dstPtr, int32_t byteCount)
 	}
 }
 
-static uint32_t s_imageDataOffset[NumDrives];
+static uint32_t s_imageDataOffset[kMostDrives];
 /* size of any header in disk image file */
-static uint32_t s_imageDataSize[NumDrives];
+static uint32_t s_imageDataSize[kMostDrives];
 /* size of disk image file contents */
 
-static uint32_t s_imageTagOffset[NumDrives];
+static uint32_t s_imageTagOffset[kMostDrives];
 /* offset to disk image file tags */
 
 #define checkheaderblocks 64
@@ -515,7 +515,7 @@ void SonyDevice::extnDiskAccess(uint32_t p)
 			result = tMacErr::noErr;
 			break;
 		case kCmndDiskNDrives: /* count drives */
-			put_vm_word(p + kParamDiskNumDrives, NumDrives);
+			put_vm_word(p + kParamDiskNumDrives, static_cast<uint16_t>(g_driveCount));
 			result = tMacErr::noErr;
 			break;
 		case kCmndDiskRead:
@@ -773,7 +773,7 @@ static uint32_t DriveVarsLocation(DriveIndex driveNo)
 {
 	uint32_t SonyVars = get_vm_long(SONY_VARS_PTR);
 
-	if (driveNo < NumDrives)
+	if (driveNo < g_driveCount)
 	{
 		return SonyVars + FIRST_DRIVE_VARS_OFFSET + EACH_DRIVE_VARS_SIZE * driveNo;
 	}
@@ -1292,7 +1292,7 @@ static tMacErr Sony_OpenA(uint32_t p)
 	{
 		ForgetMountedDisks();
 
-		uint32_t L = FIRST_DRIVE_VARS_OFFSET + EACH_DRIVE_VARS_SIZE * NumDrives;
+		uint32_t L = FIRST_DRIVE_VARS_OFFSET + EACH_DRIVE_VARS_SIZE * g_driveCount;
 
 		if (L < MIN_SON_VARS_SIZE)
 		{
@@ -1324,7 +1324,7 @@ static tMacErr Sony_OpenB(uint32_t p)
 
 	put_vm_long(SonyVars + 16 /* checkval */, kcom_checkval);
 	put_vm_long(SonyVars + 20 /* pokeaddr */, g_rig->config().extnBlockBase);
-	put_vm_word(SonyVars + 24 /* NumDrives */, NumDrives);
+	put_vm_word(SonyVars + 24 /* g_driveCount */, static_cast<uint16_t>(g_driveCount));
 	put_vm_word(SonyVars + 26 /* DiskExtn */, kExtnDisk);
 
 	put_vm_long(SONY_VARS_PTR, SonyVars);
@@ -1370,7 +1370,7 @@ static tMacErr Sony_OpenB(uint32_t p)
 
 	put_vm_long(p + EXTN_DAT_PARAMS + 8, SonyVars + FIRST_DRIVE_VARS_OFFSET + kQLink);
 	put_vm_word(p + EXTN_DAT_PARAMS + 12, EACH_DRIVE_VARS_SIZE);
-	put_vm_word(p + EXTN_DAT_PARAMS + 14, NumDrives);
+	put_vm_word(p + EXTN_DAT_PARAMS + 14, static_cast<uint16_t>(g_driveCount));
 	put_vm_word(p + EXTN_DAT_PARAMS + 16, 1);
 	put_vm_word(p + EXTN_DAT_PARAMS + 18, 0xFFFB);
 	if (g_rig->config().model <= MacModel::Mac512K)

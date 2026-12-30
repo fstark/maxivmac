@@ -240,6 +240,7 @@ set(MINIVMAC_SOURCES
     src/platform/machine_textures.cpp
     src/platform/desk_ui.cpp
     src/platform/desk_window.cpp
+    src/platform/window_icon.cpp
     src/platform/ui_script.cpp
     src/platform/launcher_app.cpp
     src/platform/imgui_overlay.cpp

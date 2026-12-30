@@ -161,6 +161,14 @@ TEST_CASE("ParseMacFile: monitors")
 	CHECK(LaunchConfigFromMacEntry(any, "/data").multipleScan);
 }
 
+TEST_CASE("LaunchConfigFromMacEntry: the number of drives")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({ "model": "Plus", "driveCount": 20 })", e, err));
+	CHECK(LaunchConfigFromMacEntry(e, "/data").driveCount == 20);
+}
+
 TEST_CASE("LaunchConfigFromMacEntry: without a screen in the file, the Mac has the one of its model")
 {
 	MacFileEntry e;
@@ -169,6 +177,28 @@ TEST_CASE("LaunchConfigFromMacEntry: without a screen in the file, the Mac has t
 	const MachineConfig config = BuildMachineConfig(LaunchConfigFromMacEntry(e, "/data"));
 	CHECK(config.screenWidth == 640);
 	CHECK(config.screenDepth == 3); // 256 colors, not black and white
+}
+
+TEST_CASE("BuildMachineConfig: the video card has the memory that its screen needs, up to 6 MB")
+{
+	const auto memoryFor = [](uint16_t width, uint16_t height)
+	{
+		LaunchConfig launch;
+		launch.model = MacModel::II;
+		launch.screenW = width;
+		launch.screenH = height;
+		return BuildMachineConfig(launch).vidMemSize;
+	};
+	CHECK(memoryFor(640, 480) == 4u << 20);
+	CHECK(memoryFor(1400, 1100) == 6u << 20);
+	CHECK(memoryFor(2560, 1440) == 6u << 20);
+	CHECK(DeepestDepth(1400, 1100, 6u << 20) == 5);
+	CHECK(DeepestDepth(1600, 1200, 6u << 20) == 4);
+	CHECK(DeepestDepth(2560, 1440, 6u << 20) == 3);
+	/* The Mac may use 24-bit addresses with 256 colors: they only reach 4 MB */
+	CHECK(DeepestDepth(2880, 1800, 6u << 20) == 2);
+	CHECK(DeepestDepth(32768, 32768, 6u << 20) == 0);
+	CHECK(memoryFor(65535, 65535) == 6u << 20);
 }
 
 TEST_CASE("ParseMacFile: errors say what is wrong, and where")
@@ -200,6 +230,7 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		{R"({ "model": "Plus", "drives": "a.hfs" })", "test.mac: drives: must be a list"},
 		{R"({ "model": "Plus", "drives": [ "a.hfs" ] })", "test.mac: drives[0]: must be between {"},
 		{R"({ "model": "Plus", "drives": [ {} ] })", "test.mac: drives[0].image: is missing"},
+		{R"({ "model": "Plus", "driveCount": 33 })", "test.mac: driveCount: must be a whole number, from 1 to 32"},
 		{R"({ "model": "Plus", "scsi": [] })", "test.mac: scsi: must be between {"},
 		{R"({ "model": "Plus", "scsi": { "7": { "type": "cdrom" } } })", "test.mac: scsi.7: a SCSI ID"},
 		{R"({ "model": "Plus", "scsi": { "0": {} } })", "test.mac: scsi.0.type: is missing"},

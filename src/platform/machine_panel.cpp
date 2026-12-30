@@ -230,10 +230,10 @@ void MachinePanel::drawDrives(Ui &ui)
 {
 	const size_t count = edit_.entry().drives.size();
 	ui.text(kLeft, 428, "Floppy drives", Font::BodyBold, kInk);
-	/* A file can have more than six: the emulator says so when it starts */
+	/* A file can have more than six */
 	for (size_t i = 0; i < std::min(count, MachineEdit::kMostDrives); i++)
 		drawDrive(ui, i, driveRect(i));
-	if (count >= MachineEdit::kMostDrives) return;
+	if (count >= edit_.mostDrives()) return;
 	const Rect add = driveRect(count);
 	ui.dashes(add, 6, kDashes);
 	ui.text(add.x, add.y + (add.h - ui.lineHeight(Font::Body)) / 2, "Add a floppy…", Font::Body, kInk, add.w, Align::Center);

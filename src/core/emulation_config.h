@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 /* CPU feature flags — always 1 so all instruction code compiles.
    Runtime selection via MachineConfig::cpu/emFPU +
    dispatch table fixup in M68KITAB_setup(). */
@@ -19,7 +21,9 @@
 /* kAutoSlowSubTicks/kAutoSlowTime are now runtime — see MachineConfig */
 
 
-constexpr int NumDrives = 6;
+/* Disk drives of the disk driver: the masks of the inserted and writable disks have 32 bits */
+constexpr uint32_t kStandardDrives = 6;
+constexpr uint32_t kMostDrives = 32;
 constexpr int NumPbufs = 4;
 
 

@@ -25,6 +25,7 @@ struct LaunchConfig
 	std::vector<std::string> diskPaths;
 	std::array<std::string, 7> scsiDevices; // --scsiN=PATH, cd:PATH or daynaport, by ID
 	uint32_t memoryKB = 0; // 0 = use model default
+	uint32_t driveCount = 0; // --drives: 0 = kStandardDrives
 	uint16_t screenW = 0; // 0 = use model default
 	uint16_t screenH = 0;
 	static constexpr uint8_t kScreenDepthDefault = 0xFF; // sentinel: use model default

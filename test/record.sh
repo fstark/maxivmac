@@ -55,7 +55,7 @@ for MODEL in $MODELS; do
     cp "$DISK_SRC" "$DISK_TMP"
 
     printf "Recording %-14s → %s ... " "$MODEL" "$GOLDEN"
-    "$EMU" --userdir="$WORK" --model="$MODEL" --rom="$ROM_PATH" \
+    "$EMU" --userdir="$WORK" --headless --silent --model="$MODEL" --rom="$ROM_PATH" \
            --record="$GOLDEN" "$DISK_TMP" 2>&1 \
     | grep -E "^StateRecorder: recorded" || true
 done
