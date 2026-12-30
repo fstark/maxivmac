@@ -29,6 +29,7 @@ std::set<std::string> TitlesFor(const std::string &json)
 {
 	MacFileEntry entry = Parsed(json);
 	entry.speed = 1;
+	if (entry.model == MacModel::LC && !entry.screenW) entry.screenW = 640, entry.screenH = 480; // the 12-inch has its own tip
 	std::set<std::string> titles;
 	for (const Tip &tip : LoadTips("data/tips"))
 		if (tip.appliesTo(entry)) titles.insert(tip.title.substr(0, tip.title.find(' ', 2)));
@@ -106,9 +107,10 @@ TEST_CASE("tips: several SCSI disks on a Plus, and a CD")
 TEST_CASE("tips: the LC experience, until the user has it")
 {
 	const auto count = [](const char *json) { return TipsFor(Parsed(json)).size(); };
-	CHECK(count(R"({ "model": "LC" })") == 1);
-	CHECK(count(R"({ "model": "LC", "speed": "2x" })") == 1);
-	CHECK(count(R"({ "model": "LC", "speed": "1x" })") == 0);
+	const std::string large = R"({ "model": "LC", "screen": { "width": 640, "height": 480 })";
+	CHECK(count((large + "}").c_str()) == 1);
+	CHECK(count((large + R"(, "speed": "2x" })").c_str()) == 1);
+	CHECK(count((large + R"(, "speed": "1x" })").c_str()) == 0);
 }
 
 TEST_CASE("tips: the colors of System 6, for each Mac II")
@@ -117,6 +119,12 @@ TEST_CASE("tips: the colors of System 6, for each Mac II")
 	CHECK(TitlesFor(R"({ "model": "IIFDHD" })") == Titles{"System"});
 	for (const char *model : {"Plus", "Classic", "LC"})
 		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + R"(" })").empty());
+}
+
+TEST_CASE("tips: an LC with the 12-inch monitor")
+{
+	CHECK(TitlesFor(R"({ "model": "LC", "screen": { "width": 512, "height": 384 } })") == Titles{"The"});
+	CHECK(TitlesFor(R"({ "model": "II", "screen": { "width": 512, "height": 384 } })") == Titles{"System"});
 }
 
 TEST_CASE("tips: more than 8 MB in a Mac II or an LC")

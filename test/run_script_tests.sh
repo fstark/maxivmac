@@ -1022,6 +1022,10 @@ run bad_option t_no_start 2 "unknown option '--bogus'" "--model=MacPlus --bogus 
 run bad_memory t_no_start 2 "takes a size from 128K, such as 4M or 2.5M, not 'lots'" "--model=MacPlus --ram=lots"
 run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736" \
 	"--model=MacPlus --screen=728x474x1 disk.hfs"
+run bad_video_memory t_no_start 2 "a MacII can't have 3M of video memory: use 512K, 1M, 2M or 4M" \
+	"--model=MacII --video-memory=3M disk.hfs"
+run too_large_screen t_no_start 2 "a screen of 2560x1800 needs more than 512K of video memory" \
+	"--model=MacII --video-memory=512K --screen=2560x1800x1 disk.hfs"
 printf '{"model": "Plus", "screen": {"width": 728, "height": 474, "colors": 2}}\n' >"$WORK/bad-width.mac"
 run bad_width_mac t_no_start 2 "can't be 728 pixels wide on a MacPlus" \
 	"--datadir=$DIR/data $WORK/bad-width.mac"
@@ -1750,19 +1754,62 @@ for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "10M 10,240K"; do
 	run "memory-LC-${size% *}" t_memory LC ${size}
 done
 
-# t_lc_monitor SCREEN COLORS: the monitors of the LC, and the most colors that Monitors offers
+# t_lc_monitor SCREEN MEMORY COLORS: the monitors of the LC, and the most colors that Monitors offers
 t_lc_monitor() {
-	begin "lc_monitor-$1" lc_monitor
-	emu LC lc_monitor "--screen=$1"
+	begin "lc_monitor-$1-$2" lc_monitor
+	emu LC lc_monitor "--screen=$1" "--video-memory=$2"
 	expect_rc 0
-	colors="$(sed -nE 's/^ .* "(256|Thousands)"$/\1/p' "$T/out.txt" | tail -n 1)"
-	[ "$colors" = "$2" ] || fail "the most colors are '$colors', not '$2'"
+	colors="$(sed -nE 's/^ .* "(4|16|256|Thousands)"$/\1/p' "$T/out.txt" | tail -n 1)"
+	[ "$colors" = "$3" ] || fail "the most colors are '$colors', not '$3'"
 	expect_file "$T/16.png"
 	end
 }
-run lc_monitor-512x384x8 with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x8 Thousands
-run lc_monitor-512x384x16 with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x16 Thousands
-run lc_monitor-640x480x8 with_scsi "$WORK/7.1.img" t_lc_monitor 640x480x8 256
+run lc_monitor-512x384x8-256K with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x8 256K 256
+run lc_monitor-640x480x4-256K with_scsi "$WORK/7.1.img" t_lc_monitor 640x480x4 256K 16
+run lc_monitor-512x384x16-512K with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x16 512K Thousands
+run lc_monitor-640x480x8-512K with_scsi "$WORK/7.1.img" t_lc_monitor 640x480x8 512K 256
+
+# A line of the screen isn't as long with 256 KB, but the picture must be the same
+t_lc_picture() {
+	begin lc_picture short
+	for size in 256K 512K; do
+		printf 'set default-timeout 200s\nwait text "Trash"\nwait for 8s\nguest screenshot "%s.png"\nexit 0\n' $size \
+			>"$T/picture.dbg"
+		emu LC picture --discard-disks --video-memory=$size
+		expect_rc 0
+	done
+	expect_file "$T/256K.png"
+	cmp -s "$T/256K.png" "$T/512K.png" || fail "the pictures differ"
+	end
+}
+run lc_picture with_scsi "$WORK/7.1.img" t_lc_picture
+
+# The disk and the PRAM of the Mac ask for millions of colors, but there is only enough memory for 16 now (mode 82)
+t_less_video_memory() {
+	begin less_video_memory less_video_memory no-disk
+	mac="$T/Mine.mac"
+	mkdir -p "$mac"
+	cp "$DIR/extras/disks/7.1.hfs" "$mac/system.hfs"
+	# play SCRIPT VIDEO_MEMORY
+	play() {
+		printf '{"model": "II", "video": [{"memory": "%s", "monitor": {"width": 1152, "height": 870}}], %s}\n' \
+			"$2" '"drives": [{"image": "system.hfs"}]' >"$mac/machine.json"
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --diag=vid \
+			--dbg-script="$T/$1.dbg" "$mac" </dev/null >"$T/$1.txt" 2>&1)
+		modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/$1.txt" | tr '\n' ' ')
+	}
+	sed 's/"Restart"/"Shut Down"/; /"Shut Down"/q' "$SCRIPTS/restart_millions.dbg" >"$T/millions.dbg"
+	echo 'wait off' >>"$T/millions.dbg"
+	play millions 4M
+	expect_out 'power-off detected' "$T/millions.txt"
+	[ "$modes" = "83 85 " ] || fail "with 4 MB, the modes of the screen are $modes"
+	expect_file "$mac/pram-II.bin"
+	play less_video_memory 512K
+	expect_out 'Exiting with code 0' "$T/less_video_memory.txt"
+	[ "$modes" = "82 82 " ] || fail "with 512 KB, the modes of the screen are $modes"
+	end
+}
+run less_video_memory t_less_video_memory
 
 t_shut_down() {
 	begin "shut_down-$1" shut_down
@@ -1782,7 +1829,7 @@ t_odd_monitor() {
 }
 run odd_monitor t_odd_monitor
 
-# In 24-bit mode the Mac only reaches 4 MB of the card, so this one can't have 256 colors
+# The card has 4 MB at most, so this screen can't have 256 colors
 t_big_monitor() {
 	begin big_monitor memory
 	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
@@ -2501,6 +2548,16 @@ t_panel() {
 		key Escape
 		absent SCSI 3
 		absent Need to know…
+		click Mac
+		wait 100
+		click Macintosh II
+		wait 100
+		key Escape
+		click Monitor
+		wait 100
+		click 512 KB
+		wait 100
+		key Escape
 		click Save
 		wait 300
 		click New Mac…
@@ -2513,9 +2570,10 @@ t_panel() {
 	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
 	RC=$?
 	expect_rc 0
-	expect_out '"model": "512Ke"' "$T/user/macs/Letters.mac/machine.json"
+	expect_out '"model": "II"' "$T/user/macs/Letters.mac/machine.json"
+	expect_out '"memory": "512K"' "$T/user/macs/Letters.mac/machine.json"
 	expect_file "$T/user/macs/Letters.mac/disks/Floppy.img"
-	! grep -q scsi "$T/user/macs/Letters.mac/machine.json" || fail "a 512Ke has SCSI devices"
+	! grep -q scsi "$T/user/macs/Letters.mac/machine.json" || fail "the SCSI devices of the first model are back"
 	[ "$(ls "$T/user/macs")" = Letters.mac ] || fail "Cancel left a machine"
 	end
 }

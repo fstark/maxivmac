@@ -31,6 +31,7 @@ struct LaunchConfig
 	static constexpr uint8_t kScreenDepthDefault = 0xFF; // sentinel: use model default
 	uint8_t screenDepth = kScreenDepthDefault;			 // log2 bpp, or 0xFF = not specified
 	bool multipleScan = true;							 // Mac II: the card offers every size, not only this one
+	uint32_t videoMemoryKB = 0;							 // --video-memory: 0 = use model default
 	std::optional<uint8_t> speed;						 // not given: the default
 	int scale = 0;										 // 0 = use default (2)
 	uint32_t logStart = 0; // first instruction to log (0 = no logging)
@@ -112,7 +113,7 @@ LaunchConfig ParseCommandLine(int argc, char *argv[]);
 MachineConfig BuildMachineConfig(const LaunchConfig &launch);
 
 // Why this model can't have a screen of this width, or empty if it can.
-std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height);
+std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height, uint32_t videoMemoryKB = 0);
 
 // Convert LaunchConfig → EmulatorConfig (presentation/UX settings).
 EmulatorConfig BuildEmulatorConfig(const LaunchConfig &launch);

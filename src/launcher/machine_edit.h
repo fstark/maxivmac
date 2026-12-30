@@ -83,6 +83,7 @@ public:
 	void setMemory(uint32_t kilobytes);
 	std::string setScreenSize(uint16_t width, uint16_t height);
 	void setMonitor(const Monitor &monitor); // one of Monitors()
+	void setVideoMemory(uint32_t kilobytes); // one of VideoMemorySizes()
 	bool isMonitor(const Monitor &monitor) const;
 	void setSpeed(uint8_t speed);
 	uint8_t speed() const;

@@ -65,6 +65,7 @@ set(MINIVMAC_SOURCES
     src/core/model_defs.cpp
     src/core/config_loader.cpp
     src/core/memory_size.cpp
+    src/core/monitor_sizes.cpp
     src/core/saved_pram.cpp
     src/core/speed.cpp
     src/config/mac_file.cpp
@@ -569,6 +570,7 @@ add_executable(tests
     src/core/machine_config.cpp
     src/core/config_loader.cpp
     src/core/memory_size.cpp
+    src/core/monitor_sizes.cpp
     src/core/speed.cpp
     test/test_memory_size.cpp
     test/test_speed.cpp

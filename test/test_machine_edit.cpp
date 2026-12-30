@@ -144,6 +144,23 @@ TEST_CASE("machine edit: the LC knows two monitors")
 	CHECK(edit.setModel(MacModel::LC).ends_with("It needs a monitor: it now has a 12-inch one."));
 }
 
+TEST_CASE("machine edit: video memory")
+{
+	MachineEdit edit(Parsed(R"({ "model": "II" })"));
+	edit.setVideoMemory(4096);
+	CHECK_FALSE(edit.isChanged()); // as it was
+	edit.setVideoMemory(512);
+	CHECK(edit.entry().videoMemoryKB == 512);
+	CHECK(edit.setModel(MacModel::IIFDHD).empty());
+	CHECK(edit.entry().videoMemoryKB == 512);
+	edit.setVideoMemory(1024);
+	CHECK(edit.setModel(MacModel::LC).ends_with("It now has 256 KB of video memory."));
+	CHECK(edit.entry().videoMemoryKB == 0);
+	edit.setVideoMemory(512);
+	edit.setModel(MacModel::Plus);
+	CHECK(edit.entry().videoMemoryKB == 0);
+}
+
 TEST_CASE("machine edit: monitors")
 {
 	MachineEdit edit(Parsed(R"({ "model": "II" })"));

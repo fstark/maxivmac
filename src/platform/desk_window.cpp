@@ -170,3 +170,11 @@ void SaveFrame(const std::string &path, int width, int height)
 	if (!stbi_write_png(path.c_str(), width, height, 4, last, -static_cast<int>(row)))
 		fprintf(stderr, "can't write %s\n", path.c_str());
 }
+
+/* The same as ImGuiBackend::getDisplayBounds(): the Mac will ask there */
+MonitorSize HostScreenSize()
+{
+	const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+	if (!mode) return {};
+	return {static_cast<uint16_t>(mode->w), static_cast<uint16_t>(mode->h)};
+}

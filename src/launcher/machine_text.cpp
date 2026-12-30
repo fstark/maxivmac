@@ -3,6 +3,7 @@
 */
 
 #include "launcher/machine_text.h"
+#include "core/memory_size.h"
 #include "core/model_defs.h"
 #include "storage/atomic_file.h"
 #include "storage/disk_copy.h"
@@ -62,31 +63,88 @@ bool HasMonitor(MacModel model)
 	return ModelDefFor(model)->screen.depth > 0;
 }
 
+uint32_t VideoMemoryKB(const MacFileEntry &entry)
+{
+	return entry.videoMemoryKB ? entry.videoMemoryKB : StandardVideoMemory(entry.model);
+}
+
+std::vector<ScreenSize> BestScreens(const MacFileEntry &entry, uint32_t videoMemoryKB, MonitorSize host)
+{
+	const ScreenSize own = ScreenOf(entry);
+	if (!HasMonitor(entry.model)) return {own};
+	const uint32_t memory = videoMemoryKB * 1024;
+	std::vector<ScreenSize> screens{own};
+	if (entry.multipleScan)
+		for (const OfferedSize &size : MultipleScanSizes(host, memory))
+			if (size.width != own.width || size.height != own.height) screens.push_back({size.width, size.height, 0});
+	for (ScreenSize &screen : screens)
+		screen.depth = static_cast<uint8_t>(DeepestDepth(screen.width, screen.height, memory));
+	std::ranges::stable_sort(screens, {}, [](const ScreenSize &screen) { return screen.width * screen.height; });
+	return screens;
+}
+
+/* Or nothing, if none has that many colors */
+static std::optional<ScreenSize> LargestWith(const std::vector<ScreenSize> &screens, int depth)
+{
+	const auto isDeep = [=](const ScreenSize &screen) { return screen.depth >= depth; };
+	const auto largest = std::ranges::find_if(screens.rbegin(), screens.rend(), isDeep);
+	if (largest == screens.rend()) return std::nullopt;
+	return *largest;
+}
+
+ScreenSize BestScreen(const MacFileEntry &entry, uint32_t videoMemoryKB, MonitorSize host)
+{
+	static constexpr int kEnough = 3; // 256 colors
+	const std::vector<ScreenSize> screens = BestScreens(entry, videoMemoryKB, host);
+	return LargestWith(screens, kEnough).value_or(screens.back());
+}
+
+std::vector<ScreenSize> LargestScreens(const MacFileEntry &entry, MonitorSize host)
+{
+	const std::vector<ScreenSize> screens = BestScreens(entry, VideoMemoryKB(entry), host);
+	std::vector<ScreenSize> largest;
+	for (int depth = 5; depth >= 0; depth--)
+	{
+		const std::optional<ScreenSize> screen = LargestWith(screens, depth);
+		if (screen && (largest.empty() || *screen != largest.back())) largest.push_back(*screen);
+	}
+	return largest;
+}
+
+bool HasDirectColors(const MacFileEntry &entry)
+{
+	const auto isDirect = [](const ScreenSize &screen) { return screen.depth >= 4; };
+	return std::ranges::any_of(BestScreens(entry, VideoMemoryKB(entry), {}), isDirect);
+}
+
+std::string SizeText(int width, int height)
+{
+	return std::format("{} × {}", width, height);
+}
+
 /* In the words of the Monitors control panel */
-static std::string ColorsText(int depth)
+std::string ShortColorsText(int depth)
 {
-	if (depth == 5) return "millions of colors";
-	if (depth == 4) return "thousands of colors";
-	return std::format("{} colors", 1 << (1 << depth));
+	if (depth == 0) return "black and white";
+	if (depth == 5) return "millions";
+	if (depth == 4) return "thousands";
+	return std::to_string(1 << (1 << depth));
 }
 
-/* With the memory of its video card, or for the LC, of its video chip */
-static int DeepestDepthOf(const MacFileEntry &entry, const ScreenSize &screen)
+std::string ColorsText(int depth)
 {
-	const bool isLC = entry.model == MacModel::LC;
-	const uint32_t memory = isLC ? ModelDefFor(entry.model)->vidMemSize : kMaxCardMemory;
-	return std::min(DeepestDepth(screen.width, screen.height, memory), isLC ? 4 : 5);
+	return ShortColorsText(depth) + (depth == 0 ? "" : depth >= 4 ? " of colors" : " colors");
 }
 
-std::string ScreenText(const MacFileEntry &entry)
+std::string ScreenText(const ScreenSize &screen)
 {
-	const ScreenSize screen = ScreenOf(entry);
-	const bool isMultipleScan = entry.multipleScan && HasMonitor(entry.model);
-	const std::string size = isMultipleScan ? "Multiple Scan" : std::format("{} × {}", screen.width, screen.height);
-	/* Which colors it shows is up to the Mac: they are chosen there, in Monitors */
-	if (!HasMonitor(entry.model)) return size + ", black and white";
-	const int depth = isMultipleScan ? 5 : DeepestDepthOf(entry, screen); // its smaller sizes have them all
-	return size + ", up to " + ColorsText(depth);
+	return SizeText(screen.width, screen.height) + ", " + ColorsText(screen.depth);
+}
+
+/* Which colors it shows is up to the Mac: they are chosen there, in Monitors */
+std::string ScreenText(const MacFileEntry &entry, MonitorSize host)
+{
+	return ScreenText(BestScreen(entry, VideoMemoryKB(entry), host));
 }
 
 /* ── Capacity ─────────────────────────────────────────── */

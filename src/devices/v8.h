@@ -25,6 +25,7 @@ public:
 
 	// The sense lines of the monitor's cable
 	uint8_t monitor() const;
+	uint8_t videoSetup() const;
 
 	// Vertical blanking: once per tick
 	void update();

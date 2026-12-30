@@ -179,26 +179,58 @@ TEST_CASE("LaunchConfigFromMacEntry: without a screen in the file, the Mac has t
 	CHECK(config.screenDepth == 3); // 256 colors, not black and white
 }
 
-TEST_CASE("BuildMachineConfig: the video card has the memory that its screen needs, up to 6 MB")
+TEST_CASE("BuildMachineConfig: the video memory is what was chosen, whatever the screen")
 {
-	const auto memoryFor = [](uint16_t width, uint16_t height)
+	const auto memoryFor = [](MacModel model, uint16_t width, uint16_t height, uint32_t videoMemoryKB)
 	{
 		LaunchConfig launch;
-		launch.model = MacModel::II;
+		launch.model = model;
 		launch.screenW = width;
 		launch.screenH = height;
-		return BuildMachineConfig(launch).vidMemSize;
+		launch.videoMemoryKB = videoMemoryKB;
+		return BuildMachineConfig(launch).vidMemSize / 1024;
 	};
-	CHECK(memoryFor(640, 480) == 4u << 20);
-	CHECK(memoryFor(1400, 1100) == 6u << 20);
-	CHECK(memoryFor(2560, 1440) == 6u << 20);
-	CHECK(DeepestDepth(1400, 1100, 6u << 20) == 5);
-	CHECK(DeepestDepth(1600, 1200, 6u << 20) == 4);
-	CHECK(DeepestDepth(2560, 1440, 6u << 20) == 3);
-	/* The Mac may use 24-bit addresses with 256 colors: they only reach 4 MB */
-	CHECK(DeepestDepth(2880, 1800, 6u << 20) == 2);
-	CHECK(DeepestDepth(32768, 32768, 6u << 20) == 0);
-	CHECK(memoryFor(65535, 65535) == 6u << 20);
+	CHECK(memoryFor(MacModel::II, 0, 0, 0) == 4096);
+	CHECK(memoryFor(MacModel::IIFDHD, 2560, 1440, 0) == 4096);
+	CHECK(memoryFor(MacModel::II, 1152, 870, 512) == 512);
+	CHECK(memoryFor(MacModel::LC, 640, 480, 0) == 256); // as it was sold
+	CHECK(memoryFor(MacModel::LC, 0, 0, 512) == 512);
+}
+
+TEST_CASE("DeepestDepth: the most colors that fit in the video memory")
+{
+	struct Row
+	{
+		uint16_t width, height;
+		std::array<int, 5> depths; // with 256 KB, 512 KB, 1, 2 and 4 MB
+	};
+	static constexpr Row kRows[] = {{512, 384, {3, 4, 5, 5, 5}},   {640, 480, {2, 3, 4, 5, 5}},
+									{640, 870, {1, 2, 3, 4, 5}},   {832, 624, {2, 3, 4, 5, 5}},
+									{1024, 768, {1, 2, 3, 4, 5}},  {1152, 870, {1, 2, 3, 4, 5}},
+									{1600, 1200, {0, 1, 2, 3, 4}}, {2560, 1440, {0, 0, 1, 2, 3}}};
+	for (const Row &row : kRows)
+		for (size_t i = 0; i < row.depths.size(); i++)
+		{
+			CAPTURE(row.width);
+			CHECK(DeepestDepth(row.width, row.height, 0x40000u << i) == row.depths[i]);
+		}
+}
+
+TEST_CASE("ParseMacFile: a monitor, and what it is plugged into")
+{
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(parse(R"({ "model": "II", "video": [ { "memory": "1M", "colors": 16,
+		"monitor": { "width": 832, "height": 624, "tint": 1 }, "slot": 9 } ] })", e, err));
+	CHECK(e.videoMemoryKB == 1024);
+	CHECK(e.screenW == 832);
+	CHECK(e.screenDepth == 2);
+	CHECK(e.unknownFields == std::vector<std::string>{"video[0].monitor.tint", "video[0].slot"});
+	CHECK(LaunchConfigFromMacEntry(e, "/data").videoMemoryKB == 1024);
+	REQUIRE(parse(R"({ "model": "LC", "video": [ {} ] })", e, err));
+	CHECK(e.videoMemoryKB == 0);
+	REQUIRE(parse(R"({ "model": "II", "video": [ { "monitor": { "multipleScan": true } } ] })", e, err));
+	CHECK(e.multipleScan);
 }
 
 TEST_CASE("ParseMacFile: errors say what is wrong, and where")
@@ -227,6 +259,14 @@ TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 		 "test.mac: screen.height: must be a whole number"},
 		{R"({ "model": "II", "screen": { "width": 640, "height": 480, "colors": 8 } })",
 		 "test.mac: screen.colors: must be 2, 4"},
+		{R"({ "model": "II", "video": {} })", "test.mac: video: must be a list"},
+		{R"({ "model": "II", "video": [] })", "test.mac: video: must have one item"},
+		{R"({ "model": "II", "video": [ {}, {} ] })", "test.mac: video: must have one item"},
+		{R"({ "model": "II", "video": [ { "memory": "lots" } ] })", "test.mac: video[0].memory: 'lots' is not"},
+		{R"({ "model": "II", "video": [ { "monitor": {} } ] })", "test.mac: video[0].monitor: needs a width"},
+		{R"({ "model": "II", "screen": { "width": 640, "height": 480 }, "video": [ {} ] })",
+		 "test.mac: screen: is also in \"video\""},
+		{R"({ "model": "Plus", "video": [ {} ] })", "test.mac: video: this Mac has its own screen"},
 		{R"({ "model": "Plus", "drives": "a.hfs" })", "test.mac: drives: must be a list"},
 		{R"({ "model": "Plus", "drives": [ "a.hfs" ] })", "test.mac: drives[0]: must be between {"},
 		{R"({ "model": "Plus", "drives": [ {} ] })", "test.mac: drives[0].image: is missing"},
@@ -326,6 +366,20 @@ TEST_CASE("ScreenProblem: the LC knows two monitors")
 	CHECK(ScreenProblem(MacModel::LC, 640, 480).empty());
 	CHECK(ScreenProblem(MacModel::LC, 640, 870) ==
 		  "a MacLC can't have a screen of 640x870: use 512x384 or 640x480");
+}
+
+TEST_CASE("ScreenProblem: video memory")
+{
+	CHECK(ScreenProblem(MacModel::II, 0, 0, 512).empty());
+	CHECK(ScreenProblem(MacModel::II, 0, 0, 3072) ==
+		  "a MacII can't have 3M of video memory: use 512K, 1M, 2M or 4M");
+	CHECK(ScreenProblem(MacModel::LC, 0, 0, 1024) == "a MacLC can't have 1M of video memory: use 256K or 512K");
+	CHECK(ScreenProblem(MacModel::Plus, 0, 0, 512) ==
+		  "a MacPlus has its own screen, so its video memory can't be chosen");
+	CHECK(ScreenProblem(MacModel::II, 2560, 1600, 512).empty());
+	CHECK(ScreenProblem(MacModel::II, 2560, 1700, 512) ==
+		  "a screen of 2560x1700 needs more than 512K of video memory, even in black and white");
+	CHECK_FALSE(ScreenProblem(MacModel::II, 65535, 65535).empty());
 }
 
 TEST_CASE("ValidateMacEntry: each Mac II has its own ROM")
