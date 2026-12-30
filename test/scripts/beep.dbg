@@ -1,0 +1,9 @@
+# The Finder beeps: a click outside of its Find dialog.
+set default-timeout 200s
+wait text "Special"
+wait for 60s
+guest menu "File" "Find…"
+wait for 30s
+guest click 30 300
+wait for 40s
+exit 0

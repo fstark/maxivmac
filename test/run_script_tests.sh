@@ -854,8 +854,8 @@ run audio_out t_audio_out
 # The Mac II ROM fades its startup sound with a CPU loop, so it must play at 1x
 # even when the Mac is faster.  It lasts 1.5 s, or 92 ticks, around silence.
 t_startup_sound() {
-	begin startup_sound time
-	emu MacII time --audio-out=boot.wav
+	begin "startup_sound-$1" time
+	emu "$1" time --audio-out=boot.wav
 	expect_rc 0
 	[ "$(loud "$T/cwd/boot.wav" 80 8)" -gt 2000 ] || fail "the startup sound is too short"
 	[ "$(loud "$T/cwd/boot.wav" 100 20)" = 0 ] || fail "the startup sound doesn't stop"
@@ -864,7 +864,21 @@ t_startup_sound() {
 	near "$mean" 0 1000 "average level of the startup sound"
 	end
 }
-run startup_sound t_startup_sound
+for model in MacII IIx SE30; do run startup_sound-$model t_startup_sound $model; done
+
+# The Sound Manager of System 7.1, through the interrupts of the sound chip
+t_beep() {
+	begin "beep-$1" beep no-disk
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/7.1.hfs"
+	chmod u+w "$T/cwd/7.1.hfs"
+	DISK_ARG=7.1.hfs
+	emu "$1" beep --audio-out=beep.wav
+	expect_rc 0
+	[ "$(loud "$T/cwd/beep.wav" 120 100)" = 0 ] || fail "there is a sound before the beep"
+	[ "$(loud "$T/cwd/beep.wav" 220 200)" -gt 2000 ] || fail "no beep"
+	end
+}
+for model in MacII IIx SE30; do run beep-$model t_beep $model; done
 
 # ── Disk cost (#40) ────────────────────────────────────────────────────
 
@@ -1722,14 +1736,14 @@ done
 
 # The ROM can't draw in millions of colors: it starts in 256 (mode 83), then the System goes back (85)
 t_restart_millions() {
-	begin restart_millions restart_millions
-	emu MacII restart_millions --diag=vid
+	begin "restart_millions-$1" restart_millions
+	emu "$1" restart_millions --diag=vid
 	expect_rc 0
 	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
 	[ "$modes" = "83 85 83 85 " ] || fail "the modes of the screen are $modes"
 	end
 }
-run restart_millions with_scsi "$WORK/7.1.img" t_restart_millions
+for model in MacII IIx IIcx; do run restart_millions-$model with_scsi "$WORK/7.1.img" t_restart_millions $model; done
 
 # The Mac shows the disk of the second drive, also when it takes long to start
 t_second_floppy() {
@@ -1742,6 +1756,7 @@ t_second_floppy() {
 	end
 }
 run second_floppy-LC t_second_floppy LC
+for model in IIx IIcx SE30; do run second_floppy-$model t_second_floppy $model; done
 run second_floppy-Mac512Ke t_second_floppy Mac512Ke
 
 # t_memory MODEL SIZE KILOBYTES: the size that the Finder shows
@@ -1807,14 +1822,14 @@ t_big_monitor() {
 run big_monitor t_big_monitor
 
 t_system6_colors() {
-	begin system6_colors system6_colors
-	emu MacII system6_colors --diag=vid
+	begin "system6_colors-$1" system6_colors
+	emu "$1" system6_colors --diag=vid
 	expect_rc 0
 	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
 	[ "$modes" = "83 83 " ] || fail "the modes of the screen are $modes"
 	end
 }
-run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
+for model in MacII IIcx; do run system6_colors-$model with_scsi "$WORK/6.0.8.img" t_system6_colors $model; done
 
 # t_video_address MODEL SLOT: the SE/30 has its screen in slot $E, and the others in slot 9
 t_video_address() {
@@ -2201,7 +2216,7 @@ t_many_drives() {
 	expect_out '"tools.hfs" can.t be inserted: all 6 drives have a disk'
 	end
 }
-for model in MacPlus MacII; do run many_drives-$model t_many_drives $model; done
+for model in MacPlus MacII IIx SE30; do run many_drives-$model t_many_drives $model; done
 
 # t_read_me MODEL SYSTEM: TeachText shows the README
 t_read_me() {
