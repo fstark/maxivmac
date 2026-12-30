@@ -3321,7 +3321,7 @@ static void DisasmMMU()
 
 static inline void DisasmCodeF()
 {
-	if ((Disasm_opcode & 0x0FC0) == 0)
+	if ((Disasm_opcode & 0x0FC0) == 0 && m68k_getMMU() != nullptr)
 	{
 		DisasmMMU();
 		return;

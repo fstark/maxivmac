@@ -1846,11 +1846,24 @@ for model in MacII MacIIFDHD IIx IIcx; do run video_address-$model t_video_addre
 run video_address-SE30 t_video_address SE30 E
 
 # A program fills more memory than the Mac has, and checks it (macsrc/tests/bigmemory)
+t_watch_mouse() {
+	begin "watch_mouse-$1" watch_mouse
+	emu "$1" watch_mouse
+	expect_rc 0
+	! grep -q 'read of \$0000082C' "$T/out.txt" || fail "a watchpoint saw the emulator"
+	end
+}
+for model in MacPlus MacII IIx; do
+	run watch_mouse-$model t_watch_mouse $model
+done
+
 t_virtual_memory() {
 	begin "virtual_memory-$1" virtual_memory
 	cp "$DIR/macsrc/tests/bigmemory/Big Memory.dsk" "$T/cwd/floppy.dsk"
+	# An SE/30 can't turn itself off
+	[ "$1" != SE30 ] || sed -i.bak 's/^wait off$/wait for 20s/' "$T/virtual_memory.dbg"
 	emu "$1" virtual_memory --ram=2M --diag=bus
-	[ "$RC" = 0 ] || [ "$RC" = 1 ] || fail "exit status $RC" # 1: it shut down before the end of the script
+	expect_rc 0
 	expect_out 'pages of 4096 bytes'
 	expect_out 'text match "Memory good"'
 	faults=$(grep -c 'BUS.*function code 1$' "$T/out.txt")

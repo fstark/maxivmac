@@ -377,6 +377,9 @@ static bool s_cpuAccess = false;
 /* A command of the Mac to the host is running, and can stop at a page that isn't in memory */
 static bool s_isHostCommand = false;
 
+/* The emulator reads or writes for itself: no watchpoint should see it */
+static bool s_isUnwatched = false;
+
 static uint32_t s_instructionPC = 0;
 
 /* The PC changed other than by going to the next instruction, or the status register
@@ -877,7 +880,10 @@ static inline void UnDecodeNextInstruction(uint16_t Cycles)
 			s_fetchedBytes = 2;
 			Debugger::instance()->instructionHook(pc);
 			s_fetchedBytes = 0;
-			return std::exchange(s_refetch, false);
+			if (!s_refetch) [[likely]]
+				return false;
+			s_refetch = false;
+			return true;
 		}
 	}
 	return false;
@@ -1031,6 +1037,19 @@ static void put_long_misaligned(uint32_t addr, uint32_t l)
 
 #define put_long put_long_misaligned
 
+/* An operand's address is being read, and not yet the operand: only for a 68030 */
+static bool s_isReadingPointer = false;
+
+/* Of a memory indirect address */
+static uint32_t ReadPointer(uint32_t addr)
+{
+	if (!s_is68030) return get_long(addr);
+	s_isReadingPointer = true;
+	const uint32_t v = get_long(addr);
+	s_isReadingPointer = false;
+	return v;
+}
+
 static uint32_t get_disp_ea(uint32_t base)
 {
 	uint16_t dp = nextiword();
@@ -1101,7 +1120,7 @@ static uint32_t get_disp_ea(uint32_t base)
 			{
 				if ((dp & 0x04) != 0)
 				{
-					base = get_long(base);
+					base = ReadPointer(base);
 					base += regd;
 					/* ReportAbnormal("Extension Word: postindex"); */
 					/* used by Sys 7.5.5 boot */
@@ -1109,7 +1128,7 @@ static uint32_t get_disp_ea(uint32_t base)
 				else
 				{
 					base += regd;
-					base = get_long(base);
+					base = ReadPointer(base);
 					/* ReportAbnormal("Extension Word: preindex"); */
 					/* used by Sys 7.5.5 boot */
 				}
@@ -9252,6 +9271,16 @@ GuestLookScope::GuestLookScope() : wasHostCommand_(s_isHostCommand)
 GuestLookScope::~GuestLookScope()
 {
 	s_isHostCommand = wasHostCommand_;
+}
+
+UnwatchedScope::UnwatchedScope()
+{
+	s_isUnwatched = true;
+}
+
+UnwatchedScope::~UnwatchedScope()
+{
+	s_isUnwatched = false;
 }
 
 void SetHeadATTel(ATTEntryPtr p)

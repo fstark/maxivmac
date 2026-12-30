@@ -89,6 +89,17 @@ private:
 	bool wasHostCommand_;
 };
 
+// While one lives, the watchpoints of a 68030 don't see the accesses for the host: they aren't
+// something that the Mac asked for.
+class UnwatchedScope
+{
+public:
+	UnwatchedScope();
+	~UnwatchedScope();
+	UnwatchedScope(const UnwatchedScope &) = delete;
+	UnwatchedScope &operator=(const UnwatchedScope &) = delete;
+};
+
 /* --- Address Translation Table (ATT) --- */
 
 // Install a new ATT list head and invalidate the translation cache.

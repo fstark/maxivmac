@@ -7,9 +7,11 @@
 */
 
 #include "bare_machine.h"
+#include "guest/flush_volumes.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
@@ -134,6 +136,45 @@ const std::vector<Instruction> kInstructions = {
 	{"MOVEM.L (A4),D0-D7", 1, {0x4CD4, 0x00FF}},
 	{"MOVEM.L D0-D7,(A4)", 1, {0x48D4, 0x00FF}},
 	{"MOVE.B (A3),-(A7)", 0, {0x1F13}},
+	/* Registers that are both an address and an operand */
+	{"MOVEM.L all,-(A1)", 1, {0x48E1, 0xFFFF}},
+	{"MOVEM.L (A0)+,D0-D3/A0-A2", 1, {0x4CD8, 0x070F}},
+	{"MOVEM.W (A0)+,D0-D7", 1, {0x4C98, 0x00FF}},
+	{"MOVEA.L (A0)+,A0", 1, {0x2058}},
+	{"MOVE.L (A0)+,(A0)", 1, {0x2098}},
+	{"MOVE.L (A0)+,(A0)+", 1, {0x20D8}},
+	{"MOVE.L (A1)+,-(A1)", 1, {0x2319}},
+	{"MOVE.L A7,-(A7)", 1, {0x2F0F}},
+	{"MOVE.L (A7)+,-(A1)", 1, {0x231F}},
+	{"LINK.L A5,#-8", 2, {0x480D, 0xFFFF, 0xFFF8}},
+	{"UNLK A5", 1, {0x4E5D}},
+	{"SUBX.L -(A0),-(A1)", 1, {0x9388}},
+	{"SBCD -(A0),-(A1)", 1, {0x8308}},
+	{"PACK -(A0),-(A1),#0", 1, {0x8348, 0x0000}},
+	{"ASL.W (A1)", 1, {0xE1D1}},
+	{"SNE (A1)+", 1, {0x56D9}},
+	{"BFFFO (A0){3:32},D5", 1, {0xEDD0, 0x50C0}},
+	{"BFSET (A1){3:32}", 1, {0xEED1, 0x00C0}},
+	{"MULS.L (A0),D4:D5", 1, {0x4C10, 0x5C04}},
+	{"DIVU.L (A0),D4:D5", 1, {0x4C50, 0x5404}},
+	{"ADD.L (A0)+,D0", 1, {0xD098}},
+	/* More devices, some with memory in the same instruction */
+	{"CLR.L (A3)", 1, {0x4293}},
+	{"TST.L (A3)+", 1, {0x4A9B}},
+	{"MOVE.L (A3)+,(A1)", 1, {0x229B}},
+	{"NOT.W (A3)", 1, {0x4653}},
+	{"ADD.L D0,(A3)", 1, {0xD193}},
+	{"MOVEP.L 0(A4),D0", 1, {0x014C, 0x0000}},
+	{"MOVEP.L D0,0(A4)", 1, {0x01CC, 0x0000}},
+	{"BFINS D0,(A3){3:32}", 1, {0xEFD3, 0x00C0}},
+	{"MOVE.L (A4)+,2(A4)", 1, {0x295C, 0x0002}},
+	{"MOVE.L 4(A4),4(A4)", 2, {0x296C, 0x0004, 0x0004}},
+	{"MOVE.L (A3),(A3)", 1, {0x2693}},
+	{"MOVE.W (A3)+,(A3)+", 1, {0x36DB}},
+	{"ADDX.L -(A3),-(A3)", 1, {0xD78B}},
+	{"CMPM.W (A3)+,(A3)+", 1, {0xB74B}},
+	{"MOVEM.L (A3)+,D0-D7", 1, {0x4CDB, 0x00FF}},
+	{"MOVEM.W D0-D7,-(A3)", 1, {0x48A3, 0xFF00}},
 };
 /* TAS and the others: the handler that does the access itself would have to do it all */
 const std::vector<Instruction> kReadModifyWrites = {
@@ -153,6 +194,18 @@ const std::vector<Instruction> kFpuInstructions = {
 	{"FMOVEM FPCR/FPSR/FPIAR,-(A7)", 1, {0xF227, 0xBC00}},
 	{"FBNE.W over", 1, {0xF28E, 0x0020}},
 	{"FSGT (A1)", 1, {0xF251, 0x0012}},
+	{"FMOVE.X (A3),FP0", 1, {0xF213, 0x4800}},
+	{"FMOVE.D FP0,(A3)", 1, {0xF213, 0x7400}},
+	{"FMOVE.D FP0,(A4)", 1, {0xF214, 0x7400}},
+	{"FMOVE.L FP0,(A1)+", 1, {0xF219, 0x6000}},
+	{"FMOVE.X FP0,-(A1)", 1, {0xF221, 0x6800}},
+	{"FMOVEM (A0)+,FPSR/FPIAR", 1, {0xF218, 0x8C00}},
+	{"FDBNE D1,over", 1, {0xF249, 0x000E, 0x0020}},
+	{"FADD.X (A4),FP1", 1, {0xF214, 0x48A2}},
+	{"FMUL.D (A0)+,FP0", 1, {0xF218, 0x5423}},
+	{"FMOVEM FP0-FP3,(A4)", 1, {0xF214, 0xF0F0}},
+	{"FMOVEM (A4),FP0-FP3", 1, {0xF214, 0xD0F0}},
+	{"FSINCOS.X (A0),FP2:FP1", 1, {0xF210, 0x48B2}},
 };
 
 struct Outcome
@@ -264,16 +317,20 @@ Outcome runScenario(PagedMachine &m, const Instruction &instruction, const Scena
 	for (const uint16_t w : instruction.code)
 		m.word_(at, w), at += 2;
 	/* It ends in a page that is always there: at one of two addresses */
-	const auto finish = [&m](uint32_t from, uint32_t end)
+	const auto finish = [&m, isFpu](uint32_t from, uint32_t end)
 	{
 		m.word_(from, 0x4EF8); /* JMP */
 		m.word_(from + 2, static_cast<uint16_t>(end));
-		m.word_(end, end == 0x3000 ? 0x4E40 : 0x4E41); /* TRAP #0 or #1: their handlers loop */
+		const uint16_t trap = end == 0x3000 ? 0x4E40 : 0x4E41; /* #0 or #1: their handlers loop */
+		if (isFpu) /* FMOVEM FP0-FP7,$3800 ; FMOVEM FPCR/FPSR/FPIAR,$3870: compared as memory */
+			for (const uint32_t w : {0xF239, 0xF0FF, 0x0000, 0x3800, 0xF239, 0xBC00, 0x0000, 0x3870})
+				m.word_(end, static_cast<uint16_t>(w)), end += 2;
+		m.word_(end, trap);
 	};
 	finish(at, 0x3000);
 	for (uint32_t i = 0x1C; i < 0x24; i += 2)
 		m.word_(kTested + i, 0x4E71);
-	finish(kTested + 0x24, 0x3010);
+	finish(kTested + 0x24, 0x3020);
 
 	m.begin();
 	m.enable();
@@ -571,6 +628,121 @@ TEST_CASE("68030 frames: TAS sets RM, and the handler can do it all (8-30)")
 	CHECK(r.a[0] == 0x5011);
 	CHECK(m.byteAt(0x5010) == 0x11);
 	m.onBusError = nullptr;
+}
+
+TEST_CASE("68030 frames: the pointer to the operand of a TAS isn't a part of its cycle (8-29)")
+{
+	/* TAS ([A0]): the handler reads the pointer, and the instruction goes on */
+	PagedMachine m;
+	m.map();
+	m.long_(0x5010, 0x6000);
+	m.byte_(0x6000, 0x11);
+	const FirstFault f = firstFault(m, {}, {0x4AF0, 0x0151});
+	CHECK(f.status == (kDF | kRW | 5));
+	CHECK(f.address == 0x5010);
+
+	m.byte_(0x6000, 0x11);
+	m.map();
+	m.remove(5);
+	m.begin().setA(0, 0x5010);
+	m.enable().op({0x4AF0, 0x0151});
+	m.onBusError = [&](uint32_t frame) { handle(m, frame, Handler::DoesTheAccess); };
+	(void)m.run();
+	m.onBusError = nullptr;
+	CHECK(m.numBusErrors == 1);
+	CHECK(m.byteAt(0x6000) == 0x91);
+}
+
+TEST_CASE("68030 faults: many that are never resumed don't lose an older one")
+{
+	/* MOVE.B device,$5000, then others: the device must be read once */
+	PagedMachine m;
+	m.map();
+	m.remove(5);
+	m.protect(6);
+	m.word_(0x3000, 0x33C0); /* another program: MOVE.W D0,$6000 */
+	m.long_(0x3002, 0x6000);
+	m.device();
+	std::vector<uint8_t> frameOfFirst(92);
+	int num = 0;
+	m.onBusError = [&](uint32_t frame)
+	{
+		static constexpr int kOthers = 90;
+		if (num == 0) std::copy_n(m.ram() + frame, 92, frameOfFirst.begin());
+		if (num++ < kOthers)
+		{
+			m.long_(frame + 2, 0x3000);
+			return;
+		}
+		m.restore(5);
+		std::ranges::copy(frameOfFirst, m.ram() + frame);
+	};
+	m.begin();
+	m.enable().op({0x13F9, 0x0000, kDevicePage, 0x0000, 0x5000});
+	const Result r = m.run();
+	m.onBusError = nullptr;
+	CHECK(r.exception == 0);
+	CHECK(g_deviceLog.size() == 1);
+}
+
+TEST_CASE("68030: a small ROM repeats itself, for a long across its end too")
+{
+	BareMachine m(CpuKind::M68030);
+	std::vector<uint8_t> rom(0x2000);
+	rom[0] = 0xAB;
+	rom[0x1FFD] = 0x12;
+	rom[0x1FFE] = 0x34;
+	rom[0x1FFF] = 0x56;
+	ATTer ram{}, small{};
+	ram.Access = kATTA_readwritereadymask;
+	ram.cmpmask = 0x100000;
+	ram.usemask = 0x1FFFF;
+	ram.usebase = m.ram();
+	small.Access = kATTA_readreadymask;
+	small.cmpmask = 0xFFF00000;
+	small.cmpvalu = 0x100000;
+	small.usemask = 0x1FFF;
+	small.usebase = rom.data();
+	small.Next = &ram;
+	SetHeadATTel(&small);
+
+	/* Pages of 32K, and a root that is a page.  MOVE.L $101FFD,D0 */
+	m.long_(kRegisters, 0x7FFF0001);
+	m.long_(kRegisters + 4, 0);
+	m.long_(kRegisters + 8, 0x80F08900);
+	m.begin().op({0xF039, 0x4C00, 0x0000, kRegisters, 0xF039, 0x4000, 0x0000, kRegisters + 8});
+	CHECK(m.op({0x2039, 0x0010, 0x1FFD}).run().d[0] == 0x123456AB);
+}
+
+TEST_CASE("68030: flushing the volumes, when the page below the stack isn't in memory")
+{
+	for (const uint32_t stack : {0x5010u, 0x5000u})
+	{
+		CAPTURE(stack);
+		PagedMachine m;
+		/* A list of one volume, -1, in a drive */
+		m.long_(0x358, 0x3100);
+		m.word_(0x360, 0); /* the File Manager isn't busy */
+		m.long_(0x362, 0);
+		m.word_(0x3100 + 8, 0x4244);
+		m.word_(0x3100 + 72, 1);
+		m.word_(0x3100 + 78, 0xFFFF);
+		for (uint32_t a = 0x4F00; a < 0x5000; a += 2)
+			m.word_(a, 0x4AFC);
+		m.remove(4);
+		m.onBusError = [&](uint32_t frame) { m.restore(faultAddress(m, frame) >> 12); };
+		CHECK(guest::RequestFlush());
+		m.begin().setA(0, stack).op({0x4E60}); /* USP */
+		m.enable().op({0x46FC, 0x0000, 0xA860}); /* to user mode, WaitNextEvent */
+		const Result r = m.run();
+		m.onBusError = nullptr;
+		CHECK(r.exception == 10); /* by our FlushVol */
+		CHECK(m.numBusErrors == 1);
+		CHECK(m.wordAt(stack - 84 + 22) == 0xFFFF);
+		CHECK(m.longAt(stack - 4) == 0xA013A013);
+		m.long_(0x358, 0); /* and forget it */
+		CHECK_FALSE(guest::RequestFlush());
+	}
 }
 
 TEST_CASE("68030 frames: a write that the handler did isn't read back")

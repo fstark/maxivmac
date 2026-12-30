@@ -8,7 +8,7 @@
 #include "core/model_defs.h"
 #include "core/config_loader.h"
 
-TEST_CASE("ModelDef table has 11 entries")
+TEST_CASE("ModelDef table has an entry for each Mac")
 {
 	CHECK(kModelDefs.size() == 14);
 }

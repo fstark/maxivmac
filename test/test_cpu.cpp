@@ -2033,14 +2033,19 @@ namespace
 {
 
 /* The text of the first instruction, with its number of words if it isn't that of WORDS */
-std::string disassembled(std::initializer_list<uint16_t> words)
+std::string disassembled(std::initializer_list<uint16_t> words, CpuKind cpu = CpuKind::M68020)
 {
-	BareMachine m(true);
+	BareMachine m(cpu);
 	m.begin().op(words);
 	uint32_t pc = kCode;
 	std::string text = Disassemble(pc);
 	const size_t length = (pc - kCode) / 2;
 	return length == words.size() ? text : text + " in " + std::to_string(length) + " words";
+}
+
+std::string disassembled030(std::initializer_list<uint16_t> words)
+{
+	return disassembled(words, CpuKind::M68030);
 }
 
 } // namespace
@@ -2110,19 +2115,22 @@ TEST_CASE("disassembler: numbers are hexadecimal, and offsets have a sign")
 
 TEST_CASE("disassembler: the MMU of the 68030")
 {
-	CHECK(disassembled({0xF010, 0x4200}) == "PMOVE TC, (A0)");
-	CHECK(disassembled({0xF038, 0x4000, 0x0CB1}) == "PMOVE $CB1, TC");
-	CHECK(disassembled({0xF010, 0x4C00}) == "PMOVE (A0), CRP");
-	CHECK(disassembled({0xF028, 0x4900, 0x0008}) == "PMOVEFD $8(A0), SRP");
-	CHECK(disassembled({0xF010, 0x0E00}) == "PMOVE TT1, (A0)");
-	CHECK(disassembled({0xF010, 0x6200}) == "PMOVE MMUSR, (A0)");
-	CHECK(disassembled({0xF000, 0x2400}) == "PFLUSHA");
-	CHECK(disassembled({0xF000, 0x30F5}) == "PFLUSH #$5, #$7");
-	CHECK(disassembled({0xF011, 0x3889}) == "PFLUSH D1, #$4, (A1)");
-	CHECK(disassembled({0xF011, 0x2000}) == "PLOADW SFC, (A1)");
-	CHECK(disassembled({0xF011, 0x2201}) == "PLOADR DFC, (A1)");
-	CHECK(disassembled({0xF011, 0x9F55}) == "PTESTR #$5, (A1), #$7, A2");
-	CHECK(disassembled({0xF011, 0x8011}) == "PTESTW #$1, (A1), #$0");
+	CHECK(disassembled030({0xF010, 0x4200}) == "PMOVE TC, (A0)");
+	CHECK(disassembled030({0xF038, 0x4000, 0x0CB1}) == "PMOVE $CB1, TC");
+	CHECK(disassembled030({0xF010, 0x4C00}) == "PMOVE (A0), CRP");
+	CHECK(disassembled030({0xF028, 0x4900, 0x0008}) == "PMOVEFD $8(A0), SRP");
+	CHECK(disassembled030({0xF010, 0x0E00}) == "PMOVE TT1, (A0)");
+	CHECK(disassembled030({0xF010, 0x6200}) == "PMOVE MMUSR, (A0)");
+	CHECK(disassembled030({0xF000, 0x2400}) == "PFLUSHA");
+	CHECK(disassembled030({0xF000, 0x30F5}) == "PFLUSH #$5, #$7");
+	CHECK(disassembled030({0xF011, 0x3889}) == "PFLUSH D1, #$4, (A1)");
+	CHECK(disassembled030({0xF011, 0x2000}) == "PLOADW SFC, (A1)");
+	CHECK(disassembled030({0xF011, 0x2201}) == "PLOADR DFC, (A1)");
+	CHECK(disassembled030({0xF011, 0x9F55}) == "PTESTR #$5, (A1), #$7, A2");
+	CHECK(disassembled030({0xF011, 0x8011}) == "PTESTW #$1, (A1), #$0");
+
+	/* The others show it as any F-line */
+	CHECK(disassembled({0xF000}) == "$F000");
 }
 
 TEST_CASE("disassembler: the instructions that only a 68020 has")

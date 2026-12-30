@@ -58,6 +58,41 @@ void MouseDevice::reset()
 	ADBMouseDisabled = 1;
 }
 
+/* The variables of the System, at the start of the RAM.  Virtual memory can put them elsewhere. */
+template <typename Ram, typename Logical> static auto Access(Ram ram, Logical logical)
+{
+	if (!g_rig->config().has68030()) return ram();
+	const UnwatchedScope scope;
+	return logical();
+}
+
+static uint8_t GetByte(uint32_t addr)
+{
+	return Access([&]() -> uint8_t { return get_ram_byte(addr); }, [&] { return get_vm_byte(addr); });
+}
+static uint16_t GetWord(uint32_t addr)
+{
+	return Access([&]() -> uint16_t { return get_ram_word(addr); },
+				  [&] { return get_vm_word(addr); });
+}
+static uint32_t GetLong(uint32_t addr)
+{
+	return Access([&]() -> uint32_t { return get_ram_long(addr); },
+				  [&] { return get_vm_long(addr); });
+}
+static void PutByte(uint32_t addr, uint8_t v)
+{
+	Access([&] { put_ram_byte(addr, v); }, [&] { put_vm_byte(addr, v); });
+}
+static void PutWord(uint32_t addr, uint16_t v)
+{
+	Access([&] { put_ram_word(addr, v); }, [&] { put_vm_word(addr, v); });
+}
+static void PutLong(uint32_t addr, uint32_t v)
+{
+	Access([&] { put_ram_long(addr, v); }, [&] { put_vm_long(addr, v); });
+}
+
 /* Process queued mouse events: apply position deltas or absolute
    coordinates into Mac low-memory globals, and handle button state
    for Classic keyboard models via VIA1 wire. */
@@ -89,9 +124,9 @@ void MouseDevice::update()
 				{
 					if ((p->u.pos.h != 0) || (p->u.pos.v != 0))
 					{
-						put_vm_word(0x0828, get_vm_word(0x0828) + p->u.pos.v);
-						put_vm_word(0x082A, get_vm_word(0x082A) + p->u.pos.h);
-						put_vm_byte(0x08CE, get_vm_byte(0x08CF));
+						PutWord(0x0828, GetWord(0x0828) + p->u.pos.v);
+						PutWord(0x082A, GetWord(0x082A) + p->u.pos.h);
+						PutByte(0x08CE, GetByte(0x08CF));
 						/* Tell MacOS to redraw the Mouse */
 					}
 					EventQ_Pop();
@@ -100,20 +135,20 @@ void MouseDevice::update()
 				{
 					uint32_t NewMouse = (p->u.pos.v << 16) | p->u.pos.h;
 
-					if (get_vm_long(0x0828) != NewMouse)
+					if (GetLong(0x0828) != NewMouse)
 					{
-						put_vm_long(0x0828, NewMouse);
+						PutLong(0x0828, NewMouse);
 						/* Set Mouse Position */
-						put_vm_long(0x082C, NewMouse);
+						PutLong(0x082C, NewMouse);
 						if (g_rig->config().emClassicKbrd)
 						{
-							put_vm_byte(0x08CE, get_vm_byte(0x08CF));
+							PutByte(0x08CE, GetByte(0x08CF));
 							/* Tell MacOS to redraw the Mouse */
 						}
 						else
 						{
-							put_vm_long(0x0830, NewMouse);
-							put_vm_byte(0x08CE, 0xFF);
+							PutLong(0x0830, NewMouse);
+							PutByte(0x08CE, 0xFF);
 							/* Tell MacOS to redraw the Mouse */
 						}
 					}
@@ -145,7 +180,7 @@ void MouseDevice::endTickNotify()
 	if (Mouse_Enabled())
 	{
 		/* tell platform specific code where the mouse went */
-		g_curMouseV = get_vm_word(0x082C);
-		g_curMouseH = get_vm_word(0x082E);
+		g_curMouseV = GetWord(0x082C);
+		g_curMouseH = GetWord(0x082E);
 	}
 }

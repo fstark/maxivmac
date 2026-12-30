@@ -155,8 +155,9 @@ struct SuspendedState
 
 } // namespace
 
-/* Many more than the bus errors that can be handled at the same time */
-static std::array<SuspendedState, 64> s_suspended;
+/* Many more than the bus errors that can be handled at the same time.  The oldest are lost, as some
+   are never resumed: their program was stopped. */
+static std::array<SuspendedState, 512> s_suspended;
 static uint32_t s_lastToken = 0;
 
 static CompletedAccesses s_completed;
@@ -403,10 +404,13 @@ static void WritePiece(uint32_t addr, unsigned size, uint32_t v)
 		s_command.lateWrites.push_back({addr, v, static_cast<uint8_t>(size)});
 }
 
-/* How much of it is in the page of its first byte */
+/* How much of it is in the page of its first byte, and in the same block of the memory map: a page
+   can be larger, and a small ROM repeats itself */
 static unsigned SizeInPage(uint32_t addr, unsigned size)
 {
-	const uint32_t left = s_mmu.pageMask() + 1 - (addr & s_mmu.pageMask());
+	static constexpr uint32_t kSmallestBlockMask = 0xFFF;
+	const uint32_t mask = s_mmu.pageMask() & kSmallestBlockMask;
+	const uint32_t left = mask + 1 - (addr & mask);
 	return left < size ? left : size;
 }
 
@@ -415,7 +419,7 @@ static uint32_t Read030(uint32_t addr, unsigned size)
 	const unsigned first = SizeInPage(addr, size);
 	uint32_t v = ReadPiece(addr, first);
 	if (first != size) v = (v << (8 * (size - first))) | ReadPiece(addr + first, size - first);
-	if (g_debuggerActive) Debugger::instance()->memoryHook(addr, size, 'R');
+	if (g_debuggerActive && !s_isUnwatched) Debugger::instance()->memoryHook(addr, size, 'R');
 	return v;
 }
 
@@ -451,7 +455,7 @@ static void Write030(uint32_t addr, unsigned size, uint32_t v)
 		WritePiece(addr, first, upper);
 		WritePiece(addr + first, rest, lower);
 	}
-	if (g_debuggerActive) Debugger::instance()->memoryHook(addr, size, 'W');
+	if (g_debuggerActive && !s_isUnwatched) Debugger::instance()->memoryHook(addr, size, 'W');
 }
 
 /* ── Instruction fetch ────────────────────────────────────
@@ -951,6 +955,7 @@ static LongFaultFrame FrameFor(const AccessFault &fault, bool isReadModifyWrite,
 
 static void TakeAccessFault(const AccessFault &fault)
 {
+	const bool isPointer = std::exchange(s_isReadingPointer, false);
 	char what[64];
 	std::snprintf(what, sizeof(what), "bus error: %s $%08X",
 				  fault.isFetch	  ? "instruction at"
@@ -966,8 +971,8 @@ static void TakeAccessFault(const AccessFault &fault)
 	}
 
 	const bool isBetween = s_phase == Phase::Between;
-	const bool isReadModifyWrite =
-		s_phase == Phase::Instruction && IsReadModifyWriteOpcode(CurrentOpcode());
+	const bool isReadModifyWrite = s_phase == Phase::Instruction && !isPointer &&
+								   IsReadModifyWriteOpcode(CurrentOpcode());
 	if (isBetween) /* they are of the instruction before */
 	{
 		s_completed.clear();
