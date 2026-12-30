@@ -44,6 +44,8 @@ of the processor. The memory keeps its power. What tells them apart is `$CFC`:
 - **Sleep:** the ROM saves the registers, writes `SARA` there, and waits at `$9046BE`. To wake is to start the processor
   again, with the ROM at 0. The ROM finds `SARA` and goes on where it was.
 - **Shut Down:** it writes 0 there.
+- **No disk to start from,** after two minutes: it leaves `WLSC` there, and waits at `$902846`. So a key or a new disk makes
+  the Mac start again.
 
 The ROM looks at `$CFC` whenever the processor starts, and can't tell a reset from the end of a sleep. So before we
 restart the Mac, a `SARA` there becomes `WLSC` again, the value that it replaced (`Rig::forgetSleep()`).

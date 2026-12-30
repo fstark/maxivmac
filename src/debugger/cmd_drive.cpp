@@ -19,11 +19,13 @@ void CmdDrive(Debugger &dbg, const std::vector<Token> &args)
 	{
 		const std::string path = JoinTokens(args, 1);
 		const int slot = ExtFSMountDrive(path);
-		g_rig->askToWake();
 		if (slot < 0)
 			dbg.error("cannot mount '%s': not a directory, or no free slot", path.c_str());
 		else
+		{
+			g_rig->askToWake();
 			io.write("mounted slot %d\n", slot);
+		}
 	}
 	else if (sub == "unmount" && args[1].isNumberUpTo(INT_MAX))
 	{
