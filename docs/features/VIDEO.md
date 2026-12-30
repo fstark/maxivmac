@@ -354,6 +354,20 @@ screen has fewer colors.
 
 A size that doesn't fit in black and white is an error for a fixed monitor, and isn't offered by a Multiple Scan.
 
+#### On a IIx and IIcx
+
+**With 256 colors or fewer, a screen can use 1 MB of the video memory.** Apple's sizes all fit: 1152 × 870 needs 979 KB. On a larger
+one, thousands of colors come after 16 colors, and it starts in 16 colors the first time.
+
+- **Why:** the System draws in these modes with 24-bit addresses. The MMU tables in the ROM then give 1 MB to each slot, as on a real
+  Mac II. Our Mac II gives the next three slots to the card, and so has 256 colors.
+- **Why not do the same here:** virtual memory uses the empty slots for programs, and the System drew over them.
+- **Thousands and millions of colors don't have this limit:** the System draws them with 32-bit addresses.
+- **The numbers of the modes** have no gap: Monitors stops at the first one missing. So `$83` is thousands there
+  (`ModeOf()` in `video.cpp`).
+
+The rule is `PaletteMemory()`, in `machine_config.h`. MODE32 doesn't change it: the Mac still starts with 24-bit addresses.
+
 **If the disk or the PRAM remembers more colors than there are now,** the Mac starts with the most that it has: the reset
 lowers the mode in the PRAM, and the System doesn't find the mode of the disk in the list. Tried with 6.0.8, 7.1 and 7.5.3.
 
@@ -456,7 +470,10 @@ page 134), and the offset in the card's ROM, `MinorBaseOS`, counts from `$F900 0
 
 Without the second address, the Mac ran with MODE32, but the screen stayed gray.
 
-**4 MB is the most:** in 24-bit mode, the Mac can't reach more of a card.
+**4 MB is the most:** in 24-bit mode, our Mac II can't reach more of a card.
+
+A IIx or IIcx has the 32-bit map only, and its MMU makes the 24-bit one: `$90 0000` is `$F900 0000`, but `$A0 0000` is
+`$FA00 0000`, in the next slot. See [On a IIx and IIcx](#on-a-iix-and-iicx).
 
 ### 7.4 VBL interrupt flow
 

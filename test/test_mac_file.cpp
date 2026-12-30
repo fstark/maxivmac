@@ -224,7 +224,27 @@ TEST_CASE("DeepestDepth: the most colors that fit in the video memory")
 		{
 			CAPTURE(row.width);
 			CHECK(DeepestDepth(row.width, row.height, 0x40000u << i) == row.depths[i]);
+			CHECK(DeepestDepth(MacModel::II, row.width, row.height, 0x40000u << i) == row.depths[i]);
 		}
+}
+
+TEST_CASE("DeepestDepth: a IIx reaches 1 MB of its card with 256 colors or fewer")
+{
+	static constexpr uint32_t k4MB = 0x400000;
+	for (const MacModel model : {MacModel::IIx, MacModel::IIcx})
+	{
+		CHECK(DeepestDepth(model, 1152, 870, k4MB) == 5);
+		CHECK(DeepestDepth(model, 1152, 870, k4MB, kDeepestPalette) == 3); // Apple's largest
+		CHECK(DeepestDepth(model, 1600, 1200, k4MB) == 4);
+		CHECK_FALSE(IsDepthThere(model, 1600, 1200, 3, k4MB));
+		CHECK(DeepestDepth(model, 1600, 1200, k4MB, kDeepestPalette) == 2);
+		CHECK(DeepestDepth(model, 2560, 1440, k4MB) == 1);
+		CHECK(DeepestDepth(model, 640, 480, 0x80000) == 3);
+		CHECK_FALSE(IsDepthThere(model, 5120, 2880, 0, k4MB));
+		CHECK_FALSE(ScreenProblem(model, 5120, 2880).empty());
+	}
+	CHECK(IsDepthThere(MacModel::II, 1600, 1200, 3, k4MB));
+	CHECK(ScreenProblem(MacModel::II, 5120, 2880).empty());
 }
 
 TEST_CASE("ParseMacFile: a monitor, and what it is plugged into")

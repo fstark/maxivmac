@@ -14,7 +14,7 @@ static bool IsNearly(const OfferedSize &a, const OfferedSize &b)
 	return std::abs(a.width - b.width) <= kTolerance && std::abs(a.height - b.height) <= kTolerance;
 }
 
-std::vector<OfferedSize> MultipleScanSizes(MonitorSize host, uint32_t videoMemory)
+std::vector<OfferedSize> MultipleScanSizes(MacModel model, MonitorSize host, uint32_t videoMemory)
 {
 	std::vector<OfferedSize> sizes = {
 		{1, 512, 342}, {2, 512, 384}, {3, 640, 480}, {4, 832, 624}, {5, 1024, 768}, {6, 1152, 870},
@@ -29,6 +29,6 @@ std::vector<OfferedSize> MultipleScanSizes(MonitorSize host, uint32_t videoMemor
 		if (!isTooSmall && !isThere) sizes.push_back(size);
 	}
 	std::erase_if(sizes, [&](const OfferedSize &size)
-				  { return ScreenBytes(size.width, size.height, 0) > videoMemory; });
+				  { return !IsDepthThere(model, size.width, size.height, 0, videoMemory); });
 	return sizes;
 }

@@ -78,11 +78,11 @@ std::vector<ScreenSize> BestScreens(const MacFileEntry &entry, uint32_t videoMem
 	const uint32_t memory = videoMemoryKB * 1024;
 	std::vector<ScreenSize> screens{own};
 	if (entry.multipleScan)
-		for (const OfferedSize &size : MultipleScanSizes(host, memory))
+		for (const OfferedSize &size : MultipleScanSizes(entry.model, host, memory))
 			if (size.width != own.width || size.height != own.height) screens.push_back({size.width, size.height, 0});
 	const int most = own.isGray ? 3 : 5; // 256 grays, or millions of colors
 	for (ScreenSize &screen : screens)
-		screen.depth = static_cast<uint8_t>(std::min(DeepestDepth(screen.width, screen.height, memory), most));
+		screen.depth = static_cast<uint8_t>(DeepestDepth(entry.model, screen.width, screen.height, memory, most));
 	std::ranges::stable_sort(screens, {}, [](const ScreenSize &screen) { return screen.width * screen.height; });
 	return screens;
 }

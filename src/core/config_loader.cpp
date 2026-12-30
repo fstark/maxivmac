@@ -784,9 +784,10 @@ std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height, uint3
 {
 	if (std::string problem = VideoMemoryProblem(model, videoMemoryKB); !problem.empty()) return problem;
 	const uint32_t videoMemory = videoMemoryKB ? videoMemoryKB : StandardVideoMemory(model);
-	if (videoMemory && ScreenBytes(width, height, 0) > videoMemory * 1024)
+	if (videoMemory && !IsDepthThere(model, width, height, 0, videoMemory * 1024))
 		return "a screen of " + std::to_string(width) + "x" + std::to_string(height) + " needs more than " +
-			   MemorySizeText(videoMemory) + " of video memory, even in black and white";
+			   MemorySizeText(PaletteMemory(model, videoMemory * 1024) / 1024) +
+			   " of video memory, even in black and white";
 	const bool isMonitorOfLC = (width == 512 && height == 384) || (width == 640 && height == 480);
 	if (model == MacModel::LC && width != 0 && !isMonitorOfLC)
 		return "a MacLC can't have a screen of " + std::to_string(width) + "x" + std::to_string(height) +

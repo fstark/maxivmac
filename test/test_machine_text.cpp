@@ -98,17 +98,22 @@ TEST_CASE("machine text: the largest size for each number of colors")
 	CHECK(LargestScreens(MultipleScan(2048), host) == Screens{{832, 624, 5}, {1152, 870, 4}, {1728, 1117, 3}});
 	CHECK(LargestScreens(MultipleScan(512), host) == Screens{{512, 384, 4}, {832, 624, 3}, {1152, 870, 2}, {1728, 1117, 1}});
 	CHECK(LargestScreens(MultipleScan(4096), {}) == Screens{{1152, 870, 5}});
+	MacFileEntry iix = MultipleScan(2048);
+	iix.model = MacModel::IIx; // no 256 colors in 1728 × 1117
+	CHECK(LargestScreens(iix, host) == Screens{{832, 624, 5}, {1152, 870, 4}, {1728, 1117, 2}});
 	CHECK(LargestScreens(WithScreen(MacModel::LC, 0, 0), host) == Screens{{512, 384, 3}});
 }
 
 TEST_CASE("the sizes of a Multiple Scan monitor")
 {
-	const auto count = [](MonitorSize host, uint32_t kilobytes) { return MultipleScanSizes(host, kilobytes * 1024).size(); };
+	const auto count = [](MonitorSize host, uint32_t kilobytes) { return MultipleScanSizes(MacModel::II, host, kilobytes * 1024).size(); };
 	CHECK(count({}, 4096) == 6);
 	CHECK(count({1728, 1117}, 4096) == 8);
 	CHECK(count({1150, 868}, 4096) == 7); // nearly one of Apple's, so only its half
 	CHECK(count({800, 600}, 4096) == 7);   // half of it is too small
 	CHECK(count({3008, 1692}, 512) == 7);  // too large, even in black and white
+	CHECK(MultipleScanSizes(MacModel::II, {5120, 2880}, 4096 * 1024).size() == 8);
+	CHECK(MultipleScanSizes(MacModel::IIx, {5120, 2880}, 4096 * 1024).size() == 7); // only its half
 }
 
 TEST_CASE("machine text: capacity")

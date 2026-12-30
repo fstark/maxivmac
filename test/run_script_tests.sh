@@ -1976,6 +1976,22 @@ t_screen_size_built_in() {
 }
 run screen_size-SE30 t_screen_size_built_in
 
+# t_thousands_after_16 MODEL COLORS: with 24-bit addresses, a 68030 Mac reaches 1 MB of the card.  256 colors would need
+# more here, so thousands come after 16 colors.  Our Mac II has 256.  A bus error in the card's slot, or in the next
+# one, is a screen drawn too far.
+t_thousands_after_16() {
+	begin "thousands_after_16-$1" thousands_after_16 no-disk
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	emu "$1" thousands_after_16 --screen=1600x1200x8 --diag=vid,bus
+	expect_rc 0
+	expect_out "boot=1600x1200 depth=$2 "
+	[ "$(grep -c 'SetVidMode → mode=0x83' "$T/out.txt")" = 2 ] || fail "the mode isn't used, or isn't kept"
+	! grep 'bus error' "$T/out.txt" | grep -q '\$F9\|\$FA0' || fail "drawn outside of the card"
+	end
+}
+run thousands_after_16-MacII t_thousands_after_16 MacII 3
+for model in MacIIx MacIIcx; do run thousands_after_16-$model t_thousands_after_16 $model 2; done
+
 # A restart in a size with fewer colors looks like any other start in that size: white and black are right
 t_screen_size_colors() {
 	begin screen_size_colors screen_size_colors no-disk

@@ -109,6 +109,31 @@ constexpr int DeepestDepth(uint32_t width, uint32_t height, uint32_t memory)
 	return depth;
 }
 
+// The deepest mode with a palette: 256 colors.  Deeper ones are thousands and millions of colors.
+inline constexpr int kDeepestPalette = 3;
+
+// How much video memory a mode with a palette can use.  The System draws in them with 24-bit addresses, where the
+// MMU of a IIx gives 1 MB to each slot.  Our Mac II gives 4 MB to its card.  In thousands and millions of colors,
+// the System uses 32-bit addresses.
+constexpr uint32_t PaletteMemory(MacModel model, uint32_t memory)
+{
+	const bool is1MB = model == MacModel::IIx || model == MacModel::IIcx;
+	return is1MB && memory > 0x00100000 ? 0x00100000 : memory;
+}
+
+constexpr bool IsDepthThere(MacModel model, uint32_t width, uint32_t height, int depth, uint32_t memory)
+{
+	return ScreenBytes(width, height, depth) <= (depth <= kDeepestPalette ? PaletteMemory(model, memory) : memory);
+}
+
+// The most colors, up to a depth.  On a IIx, a large screen can have thousands of colors, but not 256.
+constexpr int DeepestDepth(MacModel model, uint32_t width, uint32_t height, uint32_t memory, int most = 5)
+{
+	int depth = most;
+	while (depth > 0 && !IsDepthThere(model, width, height, depth, memory)) depth--;
+	return depth;
+}
+
 struct MachineConfig
 {
 	MacModel model = MacModel::II;

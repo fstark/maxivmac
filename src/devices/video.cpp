@@ -59,7 +59,7 @@ static int s_numResolutions = 0;
 
 /* Current depth (set during init, updated by SetVidMode/SwitchMode) */
 static int s_currentDepth = 0;
-static int s_preferredDepth = -1; /* -1 = use configured depth */
+static int s_preferredDepth = -1; /* -1 = use configured depth.  From the System, the number of a mode (ModeOf) */
 static uint32_t s_currentDisplayModeID = 1;
 static int s_preferredDisplayModeID = -1; /* -1 = use boot res */
 static uint16_t s_currentWidth = 640;
@@ -178,7 +178,7 @@ static void ChecksumSlotROM()
 	In each, the list of modes, from black and white to millions, ends after those that the card can
 	show now: at this size, with its memory, and once the System can draw in them.
 */
-static constexpr int kFirstDirectDepth = 4;
+static constexpr int kFirstDirectDepth = kDeepestPalette + 1;
 static constexpr uint32_t kEndOfList = 0xFF000000;
 struct SizeInROM
 {
@@ -212,8 +212,47 @@ static int s_activeSize = 0;
 static int DeepestOnCard(uint16_t width, uint16_t height)
 {
 	const MachineConfig &cfg = g_rig->config();
-	const int most = cfg.isMonitorKnownGray() ? kFirstDirectDepth - 1 : kMaxModes - 1;
-	return std::min(DeepestDepth(width, height, cfg.vidMemSize), most);
+	const int most = cfg.isMonitorKnownGray() ? kDeepestPalette : kMaxModes - 1;
+	return DeepestDepth(cfg.model, width, height, cfg.vidMemSize, most);
+}
+
+static int DeepestPaletteOnCard(uint16_t width, uint16_t height)
+{
+	const MachineConfig &cfg = g_rig->config();
+	return DeepestDepth(cfg.model, width, height, cfg.vidMemSize, kDeepestPalette);
+}
+
+static bool IsOnCard(uint16_t width, uint16_t height, int depth)
+{
+	const MachineConfig &cfg = g_rig->config();
+	return depth >= 0 && depth <= DeepestOnCard(width, height) &&
+		   IsDepthThere(cfg.model, width, height, depth, cfg.vidMemSize);
+}
+
+/*
+	The number of a mode is 0x80 + its depth.  But the System stops at the first number that is missing.  On a
+	screen of a IIx that has thousands of colors and not 256, thousands take the number after 16 colors.
+*/
+static constexpr int kFirstMode = 0x80;
+
+static int SkippedPalettes(uint16_t width, uint16_t height)
+{
+	const MachineConfig &cfg = g_rig->config();
+	if (PaletteMemory(cfg.model, cfg.vidMemSize) == cfg.vidMemSize) return 0;
+	return kDeepestPalette - DeepestPaletteOnCard(width, height);
+}
+
+static uint16_t ModeOf(uint16_t width, uint16_t height, int depth)
+{
+	const int skipped = depth > kDeepestPalette ? SkippedPalettes(width, height) : 0;
+	return static_cast<uint16_t>(kFirstMode + depth - skipped);
+}
+
+static int DepthOf(uint16_t width, uint16_t height, int mode)
+{
+	const int number = mode - kFirstMode;
+	const int skipped = SkippedPalettes(width, height);
+	return number > kDeepestPalette - skipped ? number + skipped : number;
 }
 
 static int DeepestDepthNow()
@@ -221,12 +260,13 @@ static int DeepestDepthNow()
 	return DeepestOnCard(s_currentWidth, s_currentHeight);
 }
 
-static int DeepestDepthInROM(int size)
+static bool IsInROM(int size, int depth)
 {
+	if (!s_isSystemLoaded && depth >= kFirstDirectDepth) return false;
+	if (size == s_activeSize) return IsOnCard(s_currentWidth, s_currentHeight, depth);
 	const ResolutionEntry &r = s_resolutions[size];
-	const int deepest =
-		size == s_activeSize ? DeepestDepthNow() : DeepestDepth(r.width, r.height, g_rig->config().vidMemSize);
-	return std::min(deepest, s_isSystemLoaded ? kMaxModes - 1 : kFirstDirectDepth - 1);
+	const MachineConfig &cfg = g_rig->config();
+	return IsDepthThere(cfg.model, r.width, r.height, depth, cfg.vidMemSize);
 }
 
 static void ListModes()
@@ -234,9 +274,21 @@ static void ListModes()
 	for (int i = 0; i < s_numResolutions; i++)
 	{
 		const SizeInROM &size = s_sizesInROM[i];
-		const int end = DeepestDepthInROM(i) + 1;
+		int count = 0;
 		for (int d = 0; d < kMaxModes; d++)
-			do_put_mem_long(g_vidROM + size.modesAt + 4 * d, d == end ? kEndOfList : size.modes[d]);
+		{
+			if (!IsInROM(i, d)) continue;
+			/* An offset counts from where it is written */
+			const uint32_t offset = (size.modes[d] & 0x00FFFFFF) + 4 * (d - count);
+			const uint32_t mode = kFirstMode + count;
+			do_put_mem_long(g_vidROM + size.modesAt + 4 * count, mode << 24 | offset);
+			count++;
+		}
+		if (count == kMaxModes) continue;
+		do_put_mem_long(g_vidROM + size.modesAt + 4 * count, kEndOfList);
+		/* Nothing reads the rest */
+		for (int d = count + 1; d < kMaxModes; d++)
+			do_put_mem_long(g_vidROM + size.modesAt + 4 * d, size.modes[d]);
 	}
 }
 
@@ -331,8 +383,7 @@ void Vid_PrepareToStart(uint8_t savedId)
 		const ResolutionEntry &size = s_resolutions[saved];
 		s_activeSize = saved;
 		WriteVPBlocks(saved, size.width, size.height);
-		const int deepest = DeepestDepth(size.width, size.height, g_rig->config().vidMemSize);
-		ShowSize(size, std::min({s_currentDepth, deepest, kFirstDirectDepth - 1}));
+		ShowSize(size, std::min(s_currentDepth, DeepestPaletteOnCard(size.width, size.height)));
 	}
 	SetSystemLoaded(false);
 	VID_LOG("starts with sResource 0x%02X, saved: 0x%02X, %ux%u", SResourceIdOf(s_resolutions[s_activeSize]), savedId,
@@ -346,7 +397,7 @@ void VideoDevice::reset()
 
 int Vid_DeepestIndexedDepth()
 {
-	return std::min(DeepestDepthNow(), kFirstDirectDepth - 1);
+	return DeepestPaletteOnCard(s_currentWidth, s_currentHeight);
 }
 
 /*
@@ -403,7 +454,8 @@ static void AddResolution(uint32_t id, uint16_t width, uint16_t height)
 {
 	for (int i = 0; i < s_numResolutions; i++)
 		if (s_resolutions[i].width == width && s_resolutions[i].height == height) return;
-	const bool isTooLarge = ScreenBytes(width, height, 0) > g_rig->config().vidMemSize;
+	const MachineConfig &cfg = g_rig->config();
+	const bool isTooLarge = !IsDepthThere(cfg.model, width, height, 0, cfg.vidMemSize);
 	if (s_numResolutions >= kMaxResolutions || isTooLarge) return;
 	s_resolutions[s_numResolutions++] = {id, width, height};
 }
@@ -411,7 +463,8 @@ static void AddResolution(uint32_t id, uint16_t width, uint16_t height)
 static void buildResolutionTable()
 {
 	s_numResolutions = 0;
-	for (const OfferedSize &size : MultipleScanSizes({s_hostDesktopW, s_hostDesktopH}, g_rig->config().vidMemSize))
+	const MachineConfig &cfg = g_rig->config();
+	for (const OfferedSize &size : MultipleScanSizes(cfg.model, {s_hostDesktopW, s_hostDesktopH}, cfg.vidMemSize))
 		AddResolution(size.id, size.width, size.height);
 }
 
@@ -580,7 +633,7 @@ bool VideoDevice::init()
 		the desktop is up.
 	*/
 	int bootResMaxDepth = DeepestOnCard(bootRes->width, bootRes->height);
-	int maxClutDepth = (bootResMaxDepth >= 4) ? 3 : bootResMaxDepth;
+	int maxClutDepth = DeepestPaletteOnCard(bootRes->width, bootRes->height);
 	int bootDepth;
 	int requestedDepth = cfg.screenDepth; /* from --screen or model default */
 	if (requestedDepth <= maxClutDepth)
@@ -723,17 +776,17 @@ void VideoDevice::update()
 
 static uint16_t Vid_GetMode()
 {
-	return 0x80 + s_currentDepth;
+	return ModeOf(s_currentWidth, s_currentHeight, s_currentDepth);
 }
 
 static tMacErr Vid_SetMode(uint16_t modeID)
 {
-	int newDepth = modeID - 0x80;
+	const int newDepth = DepthOf(s_currentWidth, s_currentHeight, modeID);
 	if (newDepth < 0 || newDepth > 5) return tMacErr::paramErr;
 	if (newDepth >= kFirstDirectDepth && !s_isSystemLoaded) return tMacErr::paramErr;
 
 	/* Verify the current resolution fits in VRAM at this depth */
-	if (newDepth > DeepestDepthNow())
+	if (!IsOnCard(s_currentWidth, s_currentHeight, newDepth))
 		return tMacErr::paramErr;
 	if (newDepth == s_currentDepth) return tMacErr::noErr;
 
@@ -1074,7 +1127,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 							break;
 						}
 
-						int newDepth = mode - 0x80;
+						const int newDepth = DepthOf(res->width, res->height, mode);
 						if (newDepth < 0 || newDepth > 5)
 						{
 							result = tMacErr::paramErr;
@@ -1082,7 +1135,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						}
 
 						/* Validate VRAM fits */
-						if (newDepth > DeepestOnCard(res->width, res->height))
+						if (!IsOnCard(res->width, res->height, newDepth))
 						{
 							result = tMacErr::paramErr;
 							break;
@@ -1224,11 +1277,11 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 				case 10: /* GetCurrentMode */
 					dbglog_WriteNote("Video_Access kCmndVideoStatus, "
 									 "GetCurrentMode");
-					put_vm_word(csParam + VDSwitchInfo_csMode, 0x80 + s_currentDepth);
+					put_vm_word(csParam + VDSwitchInfo_csMode, Vid_GetMode());
 					put_vm_long(csParam + VDSwitchInfo_csData, s_currentDisplayModeID);
 					put_vm_word(csParam + VDSwitchInfo_csPage, 0);
 					put_vm_long(csParam + VDSwitchInfo_csBaseAddr, BaseAddress());
-					VID_LOG("GetCurrentMode → mode=0x%02X displayModeID=%u", 0x80 + s_currentDepth,
+					VID_LOG("GetCurrentMode → mode=0x%02X displayModeID=%u", Vid_GetMode(),
 							s_currentDisplayModeID);
 					result = tMacErr::noErr;
 					break;
@@ -1306,16 +1359,17 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						const ResolutionEntry *next = nextResolution(prevID);
 						if (next)
 						{
-							int resMax = DeepestOnCard(next->width, next->height);
+							const uint16_t deepest =
+								ModeOf(next->width, next->height, DeepestOnCard(next->width, next->height));
 							put_vm_long(csParam + VDResInfo_csRIDisplayModeID, next->displayModeID);
 							put_vm_long(csParam + VDResInfo_csHorizontalPixels, next->width);
 							put_vm_long(csParam + VDResInfo_csVerticalLines, next->height);
 							put_vm_long(csParam + VDResInfo_csRefreshRate,
 										0x00420000); /* ~66.67 Hz fixed-point */
-							put_vm_word(csParam + VDResInfo_csMaxDepthMode, 0x80 + resMax);
+							put_vm_word(csParam + VDResInfo_csMaxDepthMode, deepest);
 							VID_LOG("GetNextResolution prev=%u → id=%u %ux%u maxDepth=0x%02X",
 									prevID, next->displayModeID, next->width, next->height,
-									0x80 + resMax);
+									deepest);
 							result = tMacErr::noErr;
 						}
 						else if (prevID != 0 && findResolution(prevID))
@@ -1342,10 +1396,10 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						uint32_t vpPtr = get_vm_long(csParam + VDVidParams_csVPBlockPtr);
 						dbglog_writelnNum("  displayModeID", displayModeID);
 						dbglog_writelnNum("  depthMode", depthMode);
-						int depth = depthMode - 0x80;
 						const ResolutionEntry *res = findResolution(displayModeID);
+						const int depth = res ? DepthOf(res->width, res->height, depthMode) : -1;
 						int resMaxDepth = res ? DeepestOnCard(res->width, res->height) : -1;
-						if (!res || depth < 0 || depth > resMaxDepth)
+						if (!res || !IsOnCard(res->width, res->height, depth))
 						{
 							VID_LOG("GetVideoParameters modeID=%u depth=0x%02X → paramErr (res=%p "
 									"depth=%d max=%d)",
@@ -1414,7 +1468,7 @@ void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH)
 	const auto &cfg = g_rig->config();
 	uint32_t maxW = std::max<uint32_t>(1152, cfg.screenWidth);
 	uint32_t maxH = std::max<uint32_t>(870, cfg.screenHeight);
-	for (const OfferedSize &size : MultipleScanSizes({s_hostDesktopW, s_hostDesktopH}, cfg.vidMemSize))
+	for (const OfferedSize &size : MultipleScanSizes(cfg.model, {s_hostDesktopW, s_hostDesktopH}, cfg.vidMemSize))
 	{
 		maxW = std::max<uint32_t>(maxW, size.width);
 		maxH = std::max<uint32_t>(maxH, size.height);

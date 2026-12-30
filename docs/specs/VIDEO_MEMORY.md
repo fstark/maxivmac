@@ -18,7 +18,8 @@ The design of the video memory choice. How it works today is in [VIDEO.md](../fe
 A size of screen fits if its pixels fit in the memory, in 2, 4, 16, 256, thousands (16 bits) or millions (32 bits) of
 colors. One that doesn't fit in black and white is an error for a fixed monitor, and isn't offered by a Multiple Scan.
 
-**4 MB is the most** because a Mac II in 24-bit mode can't reach more of a card.
+**4 MB is the most** because a Mac II in 24-bit mode can't reach more of a card. A IIx or IIcx reaches 1 MB with 256 colors or
+fewer: see [VIDEO.md](../features/VIDEO.md#on-a-iix-and-iicx).
 
 ## The file
 
