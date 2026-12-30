@@ -1807,6 +1807,16 @@ t_second_floppy() {
 }
 run second_floppy-LC t_second_floppy LC
 for model in PB100 IIx IIcx SE30; do run second_floppy-$model t_second_floppy $model; done
+
+# At 16x, because at 1x the Mac knows about the disk before this
+t_disk_while_busy() {
+	begin disk_while_busy disk_while_busy
+	emu PB100 disk_while_busy --speed=16x
+	expect_rc 0
+	expect_out '^\$55555555'
+	end
+}
+run disk_while_busy t_disk_while_busy
 run second_floppy-Mac512Ke t_second_floppy Mac512Ke
 
 # t_memory MODEL SIZE KILOBYTES: the size that the Finder shows

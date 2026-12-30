@@ -311,6 +311,17 @@ bool SonyDevice::hasNewDisk() const
 	return (g_sonyInsertedMask & ~s_sonyMountedMask) != 0;
 }
 
+/*
+	What tells the Mac about a disk runs at once, even with the interrupts off.  The ROM of a
+	PowerBook turns them off to talk to its power manager, and has only 40 microseconds to see each
+	answer.  It missed one, and waited for ever as it started.
+*/
+static bool IsMacBusy()
+{
+	constexpr uint16_t kInterruptMask = 0x0700;
+	return g_rig->config().emPMU && (m68k_getSR_public() & kInterruptMask) != 0;
+}
+
 void SonyDevice::update()
 {
 	if (s_delayUntilNextInsert != 0)
@@ -319,7 +330,7 @@ void SonyDevice::update()
 	}
 	else
 	{
-		if (s_mountCallBack != 0)
+		if (s_mountCallBack != 0 && !IsMacBusy())
 		{
 			DriveIndex i;
 
