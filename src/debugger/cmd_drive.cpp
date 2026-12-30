@@ -6,6 +6,7 @@
 #include "debugger/dbg_io.h"
 #include "debugger/cmd_util.h"
 #include "core/extn_extfs.h"
+#include "core/rig.h"
 
 #include <climits>
 
@@ -21,7 +22,10 @@ void CmdDrive(Debugger &dbg, const std::vector<Token> &args)
 		if (slot < 0)
 			dbg.error("cannot mount '%s': not a directory, or no free slot", path.c_str());
 		else
+		{
+			g_rig->askToWake();
 			io.write("mounted slot %d\n", slot);
+		}
 	}
 	else if (sub == "unmount" && args[1].isNumberUpTo(INT_MAX))
 	{

@@ -225,16 +225,22 @@ TEST_CASE("daynaport: frames that are lost")
 	c.checkFails({0x08, 0, 0, 0, 1, 0}, 5); // "is it a disk?"
 }
 
-TEST_CASE("daynaport: a reset, or turning the card off, drops the frames that wait")
+TEST_CASE("daynaport: a restart, a reset of the bus, or turning the card off, drops the frames that wait")
 {
 	Card c;
 	c.enable();
 	c.write({0x0C, 0, 0, 0, 6, 0x40}, {2, 0, 0, 0, 0, 1});
 	CHECK(c.card.address() == EthernetAddress{2, 0, 0, 0, 0, 1});
 	c.arrive(c.frameIn(60, 1));
-	SUBCASE("reset")
+	SUBCASE("reset of the bus")
 	{
 		c.card.busReset();
+		CHECK(c.card.address() == EthernetAddress{2, 0, 0, 0, 0, 1});
+		c.write({0x0A, 0, 0, 0, 60, 0}, c.frameOut(60, 1)); // still on
+	}
+	SUBCASE("restart")
+	{
+		c.card.powerOn();
 		CHECK(c.card.address() == EthernetAddress{0x52, 0x55, 0x0A, 0x00, 0x02, 0x0F});
 		c.checkFails({0x0A, 0, 0, 0, 60, 0}, 2); // off
 	}

@@ -92,6 +92,7 @@ bug only comes back when a control panel is added. The tests that need it put th
 - It waits for an application to call `GetNextEvent` or `WaitNextEvent`, with the File Manager idle. The processor then runs
   our two instructions, from below the stack of the application, instead of that call. The application gets its registers
   back, and sees nothing.
+- A PowerBook that sleeps is woken first.
 - It copies the numbers of the volumes from the list of the Mac (`VCBQHdr`) before the first call. The list is empty after Shut
   Down, so a Plus that waits to be switched off quits at once.
 - A Mac that is frozen, or shows a bomb, doesn't ask for events. The emulator goes on after 2 seconds, without touching its disks:

@@ -247,7 +247,9 @@ Rect MachinePanel::driveRect(size_t index)
 void MachinePanel::drawDrives(Ui &ui)
 {
 	const size_t count = edit_.entry().drives.size();
-	ui.text(kLeft, 428, "Floppy drives", Font::BodyBold, kInk);
+	/* This Mac was sold without one, or with one in its own box */
+	const bool isExternal = edit_.entry().model == MacModel::PB100;
+	ui.text(kLeft, 428, isExternal ? "External floppy drives" : "Floppy drives", Font::BodyBold, kInk);
 	/* A file can have more than six */
 	for (size_t i = 0; i < std::min(count, MachineEdit::kMostDrives); i++)
 		drawDrive(ui, i, driveRect(i));

@@ -36,5 +36,9 @@ What the control panels of 6.0.8, 7.1 and 7.5.3 wrote, seen on 2026-12-29. The p
 | `$58` | LC | Mode of its video at startup: the same values, and `$84` thousands. `$59` and `$5A`: the monitor it was for |
 | `$48` | Mac II | Mode of the video card at startup: `$80` black and white, `$81` 4 colors, `$82` 16, `$83` 256. See [VIDEO.md](VIDEO.md) |
 | `$49` | Mac II | Size of the screen for the next start, chosen in the Options of Monitors: `$80` plus the number of the size in our card. 0: none chosen. Not shown in the panel. See [VIDEO.md](VIDEO.md#changing-the-size) |
+| `$77`, bit 1 | PowerBook 100 | Set: it doesn't sleep by itself when it is plugged in, and ours always is. Not shown in the panel |
 | `$78` to `$7B` | SE and later | Startup disk. `$7A` and `$7B` are the number of its driver, -33 for SCSI ID 0 to -39 for ID 6. A new Mac has -2: none chosen. Seen on an SE and a Mac II, with IDs 2 and 5 |
 | `$8A` | Mac II, LC | `$05`: 32-bit addressing is on. `$00`: off |
+
+The PowerBook 100 only has 128 of the 256 bytes: see [POWERBOOK100.md](POWERBOOK100.md#the-pmu). The others read as 0 in
+its file.

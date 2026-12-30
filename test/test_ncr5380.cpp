@@ -150,6 +150,27 @@ TEST_CASE("ncr5380 bus: data out by manual handshake")
 	r.h.finish();
 }
 
+TEST_CASE("ncr5380 bus: the chip loses its power, and the devices don't")
+{
+	Rig r;
+	r.t.plans.push_back(ScriptedTarget::dataIn({1, 2, 3, 4}));
+	r.connect();
+	r.h.sendCdb({0x12, 0, 0, 0, 4, 0});
+	CHECK(r.h.recvByte() == 1);
+	r.c.losePower();
+	CHECK(r.t.busResets == 0);
+	CHECK(r.t.aborts == 1); // what it was doing
+	CHECK(r.c.read(4, false) == 0); // nothing on the bus
+
+	r.t.plans.push_back(ScriptedTarget::status());
+	r.connect();
+	r.h.sendCdb({0, 0, 0, 0, 0, 0});
+	r.h.finish();
+	r.c.losePower();
+	CHECK(r.t.busResets == 0);
+	CHECK(r.t.aborts == 1);
+}
+
 TEST_CASE("ncr5380 bus: pseudo-DMA data in")
 {
 	Rig r;

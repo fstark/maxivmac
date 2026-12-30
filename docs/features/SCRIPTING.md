@@ -84,7 +84,7 @@ take 5 ms, then 250 KB/s:
 To start the Mac quickly and measure afterwards, use `--disk-cost=off`, then
 `set disk-cost 5ms,250` in the script.  Measure at 1× (`--unthrottled`).  It is a
 model: the time doesn't depend on the place on the disk, and never varies.  Shared
-folders stay free, and the PowerBook 100 isn't supported.
+folders stay free.
 
 **Files.** Relative paths in a script (`guest screenshot`, `wait screen`
 reference images) are relative to the script's directory, not to the

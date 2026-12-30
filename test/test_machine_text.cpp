@@ -33,6 +33,7 @@ TEST_CASE("machine text: screen")
 {
 	const auto text = [](const MacFileEntry &entry) { return ScreenText(entry, {3008, 1692}); }; // one size, whatever the host's
 	CHECK(text(WithScreen(MacModel::Plus, 0, 0)) == "512 × 342, black and white");
+	CHECK(text(WithScreen(MacModel::PB100, 0, 0)) == "640 × 400, black and white");
 	CHECK(text(WithScreen(MacModel::II, 0, 0)) == "640 × 480, millions of colors");
 	CHECK(text(WithScreen(MacModel::II, 0, 0, 1024)) == "640 × 480, thousands of colors");
 	CHECK(text(WithScreen(MacModel::II, 0, 0, 512)) == "640 × 480, 256 colors");
@@ -47,6 +48,7 @@ TEST_CASE("machine text: screen")
 	CHECK(VideoMemoryKB(WithScreen(MacModel::II, 0, 0)) == 4096);
 	CHECK(VideoMemoryKB(WithScreen(MacModel::LC, 0, 0)) == 256);
 	CHECK(VideoMemoryKB(WithScreen(MacModel::Plus, 0, 0)) == 0);
+	CHECK(VideoMemoryKB(WithScreen(MacModel::PB100, 0, 0)) == 0);
 }
 
 TEST_CASE("machine text: a gray monitor has 256 grays at most")

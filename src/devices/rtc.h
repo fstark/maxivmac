@@ -34,6 +34,8 @@ public:
 
 	// One-second tick: advance the clock counter.
 	void interrupt();
+	// The same for a Mac that sleeps: it isn't told, so there is nothing to count one by one
+	void updateAsleep();
 
 	// VIA wire callbacks for the serial bit-bang protocol.
 	void unEnabledChangeNtfy();

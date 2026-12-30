@@ -306,6 +306,11 @@ static uint16_t s_delayUntilNextInsert;
 static uint32_t s_mountCallBack = 0;
 
 /* This checks to see if a disk (image) has been inserted */
+bool SonyDevice::hasNewDisk() const
+{
+	return (g_sonyInsertedMask & ~s_sonyMountedMask) != 0;
+}
+
 void SonyDevice::update()
 {
 	if (s_delayUntilNextInsert != 0)

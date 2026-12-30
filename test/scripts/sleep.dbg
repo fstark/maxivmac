@@ -1,0 +1,26 @@
+# Sleep, from the Finder.  A key wakes the Mac, and then the keyboard, the mouse and the disk
+# work.  The key isn't typed: the name of the new folder would have it.
+set default-timeout 100s
+wait text "Special"
+wait for 8s
+guest key cmd-O
+wait text "System Folder"
+wait for 2s
+guest key cmd-N
+wait text "Empty Folder"
+wait for 2s
+guest menu "Special" "Sleep"
+wait for 5s
+guest screenshot "asleep"
+print pc
+wait for 5s
+print pc
+guest key x
+wait for 5s
+guest type "Morning"
+guest key return
+wait text "Morning"
+guest drag 20 10 40 30
+wait text "Total Memory"
+guest screenshot "awake"
+exit 0

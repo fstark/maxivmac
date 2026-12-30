@@ -103,8 +103,7 @@ TEST_CASE("machine edit: a model without SCSI")
 
 TEST_CASE("machine edit: the models that are offered")
 {
-	CHECK(OfferedModels().size() == 10);
-	CHECK_FALSE(std::ranges::contains(OfferedModels(), MacModel::PB100));
+	CHECK(OfferedModels().size() == 11);
 }
 
 TEST_CASE("machine edit: every choice of memory is one that a file can have")
@@ -154,6 +153,24 @@ TEST_CASE("machine edit: the LC knows two monitors")
 	CHECK_FALSE(edit.entry().multipleScan);
 	CHECK(edit.setModel(MacModel::Plus).ends_with("It has its own screen, so the monitor is gone."));
 	CHECK(edit.setModel(MacModel::LC).ends_with("It needs a monitor: it now has a 12-inch one."));
+}
+
+TEST_CASE("machine edit: the PowerBook 100 has its own screen, and one card of memory")
+{
+	CHECK(Monitors(MacModel::PB100).size() == 1);
+	CHECK(MemoryChoices(MacModel::PB100) == std::vector<uint32_t>{2048, 4096, 6144, 8192});
+	MachineEdit edit(Parsed(R"({ "model": "LC", "memory": "10M", "scsi": { "0": { "type": "disk", "image": "a.img" } } })"));
+	CHECK(edit.setModel(MacModel::PB100) ==
+		  "Memory is now 8 MB, the most this Mac can have. It has its own screen, so the monitor is gone.");
+	CHECK(ScreenOf(edit.entry()) == ScreenSize{640, 400, 0});
+	CHECK(edit.entry().scsi[0].has_value());
+	CHECK(edit.setModel(MacModel::Plus) == "Memory is now 4 MB, the most this Mac can have. It has its original screen.");
+
+	MachineEdit gray(Parsed(R"({ "model": "II", "video": [ { "memory": "512K",
+		"monitor": { "width": 640, "height": 870, "gray": true } } ] })"));
+	CHECK(gray.setModel(MacModel::PB100) == "Memory is now 4 MB. It has its own screen, so the monitor is gone.");
+	CHECK(gray.entry().videoMemoryKB == 0);
+	CHECK(ScreenOf(gray.entry()) == ScreenSize{640, 400, 0});
 }
 
 TEST_CASE("machine edit: video memory")

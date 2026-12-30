@@ -1,0 +1,35 @@
+# The clock goes on while the Mac sleeps, and wakes it at the time that it asked for: here in two
+# minutes.  The code in the Mac sends $80 and the time to the PMU, as its control panel does.
+set default-timeout 100s
+wait text "Special"
+wait for 8s
+wait trap SystemTask 10s
+wait for 1
+# MOVEM.L D0-A6,-(SP); LEA $300100,A0; the trap for the PMU; MOVEM.L (SP)+,D0-A6; JMP back
+set *0x300000.l = 0x48E7FFFE
+set *0x300004.l = 0x41F90030
+set *0x300008.l = 0x0100A085
+set *0x30000c.l = 0x4CDF7FFF
+set *0x300010.w = 0x4EF9
+set *0x300012.l = pc
+# The command, its length, where the bytes are, where the answer goes; and the bytes
+set *0x300100.l = 0x00800004
+set *0x300104.l = 0x00300120
+set *0x300108.l = 0x00300120
+set *0x300120.l = (0x20c).l + 120
+print (0x300120).l
+set pc = 0x300000
+wait for 1s
+guest menu "Special" "Sleep"
+wait for 100s
+print pc
+wait for 30s
+# It sleeps again: the time that is over doesn't wake it
+print (0x20c).l
+guest menu "Special" "Sleep"
+wait for 300s
+print pc
+guest key x
+wait for 5s
+print (0x20c).l
+exit 0

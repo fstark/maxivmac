@@ -1,0 +1,13 @@
+# The Control Panel of System 6 beeps when the volume changes
+set default-timeout 100s
+wait text "Special"
+wait for 8s
+guest drag 20 10 50 124
+wait text "Volume"
+wait for 10s
+info time
+# The window opens where our disk remembers it
+guest drag 396 165 396 185
+wait for 4s
+info time
+exit 0

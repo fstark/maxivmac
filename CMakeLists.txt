@@ -666,29 +666,33 @@ if(MAXIVMAC_SANITIZE)
 endif()
 add_test(NAME cpu_tests COMMAND cpu_tests)
 
-# The Egret of the LC with a real VIA, separate because "tests" has no devices
-add_executable(egret_tests
-    test/test_main.cpp
-    test/test_egret.cpp
-    src/devices/device.cpp
-    src/devices/egret.cpp
-    src/devices/via.cpp
-    src/devices/via_base.cpp
-    src/core/diag.cpp
-    src/core/ict_scheduler.cpp
-    src/core/machine_config.cpp
-    src/core/model_defs.cpp
-    src/core/wire_bus.cpp
-)
-target_include_directories(egret_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs")
-target_compile_options(egret_tests PRIVATE -UNDEBUG)
-if(MAXIVMAC_SANITIZE)
-    target_compile_options(egret_tests PRIVATE
-        -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(egret_tests PRIVATE
-        -fsanitize=address,undefined)
-endif()
-add_test(NAME egret_tests COMMAND egret_tests)
+# The Egret of the LC and the PMU of the PowerBook 100, each with a real VIA.  They are separate
+# because "tests" has no devices
+foreach(chip egret pmu)
+    add_executable(${chip}_tests
+        test/test_main.cpp
+        test/test_${chip}.cpp
+        src/devices/device.cpp
+        src/devices/${chip}.cpp
+        src/devices/via.cpp
+        src/devices/via_base.cpp
+        src/core/diag.cpp
+        src/core/ict_scheduler.cpp
+        src/core/machine_config.cpp
+        src/core/model_defs.cpp
+        src/core/wire_bus.cpp
+    )
+    target_include_directories(${chip}_tests PRIVATE
+        "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/libs" "${CMAKE_SOURCE_DIR}/test")
+    target_compile_options(${chip}_tests PRIVATE -UNDEBUG)
+    if(MAXIVMAC_SANITIZE)
+        target_compile_options(${chip}_tests PRIVATE
+            -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${chip}_tests PRIVATE
+            -fsanitize=address,undefined)
+    endif()
+    add_test(NAME ${chip}_tests COMMAND ${chip}_tests)
+endforeach()
 
 # Shell-driven tests that boot the emulator (need data/roms and extras/disks)
 if(UNIX)

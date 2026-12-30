@@ -330,6 +330,7 @@ run timed_loop-MacPlus t_timed_loop MacPlus '$EFE9FE'
 run timed_loop-MacSE t_timed_loop MacSE '$EFE9FE'
 run timed_loop-MacII t_timed_loop MacII '$50F00800'
 run timed_loop-LC t_timed_loop LC '$50F00800'
+run timed_loop-PB100 t_timed_loop PB100 '$F70800'
 
 # ── The ROM and sound registers, as MacTest Pro checks them ────────────
 
@@ -350,6 +351,7 @@ run rom_checksum-MacSE t_rom_checksum MacSE '$1FFFE'
 run rom_checksum-MacII t_rom_checksum MacII '$1FFFE'
 run rom_checksum-MacIIFDHD t_rom_checksum MacIIFDHD '$1FFFE'
 run rom_checksum-LC t_rom_checksum LC '$3FFFE' rom_checksum-LC --ram=4M
+run rom_checksum-PB100 t_rom_checksum PB100 '$1FFFE'
 
 t_asc_registers() {
 	begin asc_registers asc_registers
@@ -618,6 +620,7 @@ t_key_hold() {
 }
 run key_hold-MacPlus t_key_hold MacPlus
 run key_hold-MacII t_key_hold MacII
+run key_hold-PB100 t_key_hold PB100
 
 t_type_finder() {
 	begin "$2" type_finder
@@ -629,6 +632,7 @@ t_type_finder() {
 }
 run type_finder-MacPlus t_type_finder MacPlus
 run type_finder-MacII t_type_finder MacII
+run type_finder-PB100 t_type_finder PB100
 
 # ── Data directory (#7) ────────────────────────────────────────────────
 
@@ -677,11 +681,13 @@ t_restart() {
 run restart-MacPlus t_restart MacPlus restart
 run restart-MacII t_restart MacII restart
 run restart-LC t_restart LC restart
+run restart-PB100 t_restart PB100 restart
 run restart_reset-MacPlus t_restart MacPlus restart_reset
 run restart_reset-MacSE t_restart MacSE restart_reset
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
 run reset-LC t_restart LC reset
+run reset-PB100 t_restart PB100 reset
 
 t_reset_mouse() {
 	begin "reset_mouse-$1" reset_mouse
@@ -694,6 +700,7 @@ t_reset_mouse() {
 }
 run reset_mouse-MacPlus t_reset_mouse MacPlus
 run reset_mouse-MacII t_reset_mouse MacII
+run reset_mouse-PB100 t_reset_mouse PB100
 
 # ── Host clipboard commands ────────────────────────────────────────────
 
@@ -860,6 +867,20 @@ t_startup_sound() {
 }
 run startup_sound t_startup_sound
 
+# The PowerBook 100 beeps with its own sound chip, without a VIA2 to tell the Mac
+t_beep() {
+	begin beep beep
+	emu PB100 beep --audio-out=beep.wav
+	expect_rc 0
+	[ "$(loud "$T/cwd/beep.wav" 27 40)" -gt 2000 ] || fail "no startup sound"
+	volume="$(time_field "$T/out.txt" cycle 1)"
+	volume=$((${volume:-0} / 261120)) # cycles per tick
+	[ "$(loud "$T/cwd/beep.wav" "$((volume - 60))" 50)" = 0 ] || fail "the idle Mac isn't silent"
+	[ "$(loud "$T/cwd/beep.wav" "$volume" 200)" -gt 2000 ] || fail "no beep"
+	end
+}
+run beep t_beep
+
 # ── Disk cost (#40) ────────────────────────────────────────────────────
 
 # The script times, on an idle Mac: a read of 100 KB, a write, a read of 512
@@ -889,9 +910,6 @@ t_disk_cost_errors() {
 	emu MacPlus disk_cost --disk-cost=5,250
 	expect_rc 2
 	expect_out "is LATENCYms,RATE"
-	emu PB100 disk_cost --disk-cost=5ms,250
-	expect_rc 3
-	expect_out "doesn't work on a PowerBook 100"
 	end
 }
 run disk_cost_errors t_disk_cost_errors
@@ -1586,6 +1604,7 @@ for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "
 	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \
 		"template_$(echo "$name" | tr ' ' '_')" "Macintosh $name" "${template##* }"
 done
+run template_PowerBook_100 t_shipped_template template_PowerBook_100 "PowerBook 100" 7.1.hfs
 run template_II_System_6 t_shipped_template template_II_System_6 "Macintosh II, System 6" 6.0.8-color.hfs
 
 # A machine is only on once, and a template as often as the user wants
@@ -1656,6 +1675,30 @@ t_battery() {
 }
 run battery t_battery
 
+# Its PRAM is in the power manager, but the user's machine keeps it in the same way
+t_battery_pb100() {
+	begin battery-PB100 beep no-disk
+	mkdir "$T/Mine.mac"
+	cp "$DISK" "$T/Mine.mac/system.hfs"
+	printf '{"model": "PB100", "drives": [{"image": "system.hfs"}]}\n' >"$T/Mine.mac/machine.json"
+	play() {
+		"$EMU" --userdir="$T/user" --headless --silent --unthrottled --dbg-script="$T/$1.dbg" \
+			"$T/Mine.mac" </dev/null >"$T/out.txt" 2>&1
+		RC=$?
+		expect_rc 0
+	}
+	printf 'wait text "Special" 300s\nx/1bx $260\nexit 0\n' >"$T/volume.dbg"
+	sed 's/^exit 0$/guest menu "Special" "Shut Down"\nwait off/' "$SCRIPTS/beep.dbg" >"$T/change.dbg"
+	play volume
+	expect_out '^\$00000260: 07'
+	play change
+	expect_file "$T/Mine.mac/pram-PB100.bin"
+	play volume
+	expect_out '^\$00000260: 05'
+	end
+}
+run battery-PB100 t_battery_pb100
+
 # ── SCSI hard disks (#55) ──────────────────────────────────────────────
 
 # The images of the tests: the volumes of extras/disks, with partitions and a driver
@@ -1711,6 +1754,8 @@ done
 run scsi-MacII-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart MacII 'Screen 0' --screen=640x480x1
 run scsi-MacII-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacII 'Picture 1' ''
 run scsi-LC-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart LC 'Picture 1' ''
+run scsi-PB100-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart PB100 'Screen 0' ''
+run scsi-PB100-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart PB100 'Picture 1' ''
 run scsi-MacIIFDHD-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacIIFDHD 'Picture 1' ''
 
 # The ROM can't draw in millions of colors: it starts in 256 (mode 83), then the System goes back (85)
@@ -1735,6 +1780,7 @@ t_second_floppy() {
 	end
 }
 run second_floppy-LC t_second_floppy LC
+run second_floppy-PB100 t_second_floppy PB100
 run second_floppy-Mac512Ke t_second_floppy Mac512Ke
 
 # t_memory MODEL SIZE KILOBYTES: the size that the Finder shows
@@ -1752,6 +1798,9 @@ run memory-MacPlus-8M t_memory MacPlus 8M 4,096K
 run memory-MacII-5M t_memory MacII 5M 5,120K
 for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "10M 10,240K"; do
 	run "memory-LC-${size% *}" t_memory LC ${size}
+done
+for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "8M 8,192K"; do
+	run "memory-PB100-${size% *}" t_memory PB100 ${size}
 done
 
 # t_lc_monitor SCREEN MEMORY COLORS: the monitors of the LC, and the most colors that Monitors offers
@@ -1844,6 +1893,58 @@ t_shut_down() {
 	end
 }
 run shut_down-LC t_shut_down LC
+
+# Those that switch themselves off, or sleep, with a disk image and with a SCSI disk
+t_power() {
+	begin "$2" "$1"
+	emu PB100 "$1"
+	expect_rc 0
+	if [ "$1" = sleep ]; then
+		pcs="$(sed -n 's/^\$\(........\) (.*/\1/p' "$T/out.txt" | tr '\n' ' ')"
+		[ "$pcs" = "009046BE 009046BE " ] || fail "the Mac doesn't sleep, it is at $pcs"
+	fi
+	end
+}
+run power_off-PB100 t_power power_off
+run power_off_scsi-PB100 with_scsi "$WORK/7.1.img" t_power power_off
+run sleep-PB100 t_power sleep
+run sleep_scsi-PB100 with_scsi "$WORK/6.0.8.img" t_power sleep
+
+t_sleep_no_disk() {
+	begin sleep_no_disk-PB100 sleep_no_disk no-disk
+	(cd "$T/cwd" && "$EMU" --model=PB100 --userdir="$T/user" --headless --silent --unthrottled --time-limit=60 \
+		--dbg-script="$T/sleep_no_disk.dbg" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+	pcs=$(sed -n 's/^\$\(009[0-9A-F]*\) .*/\1/p' "$T/out.txt" | sed 's/00902846/asleep/; s/^009.*/awake/' | tr '\n' ' ')
+	[ "$pcs" = "awake asleep awake " ] || fail "the Mac is $pcs"
+	end
+}
+run sleep_no_disk-PB100 t_sleep_no_disk
+
+t_sleep_alarm() {
+	begin sleep_alarm-PB100 sleep_alarm
+	emu PB100 sleep_alarm --diag=pmu
+	expect_rc 0
+	# When to wake, PC, the time after that, PC, the time after five more minutes
+	set -- $(sed -n 's/^\$\([0-9A-F]*\) (.*/0x\1/p' "$T/out.txt")
+	[ $# = 5 ] || fail "it printed $# numbers"
+	[ "$2 $4" = "0x009046BE 0x009046BE" ] || fail "it is awake at $2 or $4"
+	near $(($3 - $1)) 11 5 "the time after it woke"
+	near $(($5 - $3)) 306 5 "the time that passed in five minutes of sleep"
+	end
+}
+run sleep_alarm-PB100 t_sleep_alarm
+
+t_set_clock() {
+	begin set_clock-PB100 set_clock
+	emu PB100 set_clock
+	expect_rc 0
+	expect_out '^\$A0000000 ' # at once
+	expect_out '^\$A00000[0-3][0-9A-F] ' # after a restart
+	end
+}
+run set_clock-PB100 t_set_clock
 
 t_odd_monitor() {
 	begin odd_monitor memory
@@ -1972,6 +2073,8 @@ not_on_windows 'no checkpoints' scsi_checkpoint with_scsi "$WORK/6.0.8.img" t_di
 run scsi_killed-MacII on MacII with_scsi "$WORK/6.0.8.img" t_disk_killed
 not_on_windows 'no checkpoints' scsi_checkpoint-MacII \
 	on MacII with_scsi "$WORK/6.0.8.img" t_disk_checkpoint
+not_on_windows 'no checkpoints' scsi_checkpoint-PB100 \
+	on PB100 with_scsi "$WORK/6.0.8.img" t_disk_checkpoint
 
 # number_at FILE OFFSET: the long there, as hex digits
 number_at() { od -An -tx1 -j "$2" -N 4 "$1" | tr -d ' '; }
@@ -2045,6 +2148,23 @@ t_close_window() {
 run close_window-MacPlus t_close_window MacPlus
 run close_window-MacII t_close_window MacII
 run close_window-LC t_close_window LC
+run close_window-PB100 t_close_window PB100
+
+# The same while the Mac sleeps: it has to wake, or it never writes what it has in memory
+t_close_asleep() {
+	begin "$1" close_window
+	never_opened "$IMAGE"
+	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
+	sed 's/^close$/guest menu "Special" "Sleep"\nwait for 5s\nprint pc\nclose/' "$T/close_window.dbg" >"$T/asleep.dbg"
+	emu PB100 asleep --diag=extfs
+	expect_rc 0
+	expect_out '^\$009046BE ' # it slept
+	expect_out 'FlushVol(-1) -> 0'
+	emu PB100 again
+	expect_rc 0
+	end
+}
+run close_asleep-PB100 t_close_asleep
 
 # The same as a power cut, or the test above proves nothing
 t_power_cut() {
@@ -2088,6 +2208,36 @@ t_reboot() {
 }
 run reboot t_reboot reboot reboot 0
 run reset_cuts t_reboot reset_cuts reset 4
+
+# Both restart a Mac that sleeps, instead of only waking it.  Reboot flushes the disks first.
+t_restart_asleep() {
+	begin "$2" restart_asleep
+	sed "s/^guest reboot\$/guest $1/" "$SCRIPTS/restart_asleep.dbg" >"$T/restart_asleep.dbg"
+	emu PB100 restart_asleep --diag=extfs
+	expect_rc 0
+	expect_out '^\$009046BE ' # it slept
+	expect_out 'text match "Welcome to Macintosh"'
+	if [ "$1" = reboot ]; then
+		expect_out 'FlushVol(-1) -> 0'
+	else
+		grep FlushVol "$T/out.txt" && fail "a reset doesn't flush"
+	fi
+	end
+}
+run reboot_asleep-PB100 t_restart_asleep reboot
+run reset_asleep-PB100 t_restart_asleep reset
+
+# The Mac has told the PMU that it sleeps, and the PMU still leaves it 50 ms
+t_reset_falling_asleep() {
+	begin "$1" restart_asleep
+	sed 's/^guest reboot$/guest reset/; s/^wait for 5s$/wait $9046BE/' "$SCRIPTS/restart_asleep.dbg" >"$T/restart_asleep.dbg"
+	emu PB100 restart_asleep --diag=pmu
+	expect_rc 0
+	expect_out 'text match "Welcome to Macintosh"'
+	grep 'the Mac sleeps' "$T/out.txt" && fail "it was already asleep"
+	end
+}
+run reset_falling_asleep-PB100 t_reset_falling_asleep
 
 # After Shut Down, a Plus waits for the user to switch it off: there is nothing to flush
 t_close_after_shutdown() {
@@ -2240,6 +2390,33 @@ run scsi_cd-MacPlus t_scsi_cd
 run scsi_cd-MacSE on MacSE t_scsi_cd
 run scsi_cd-MacII on MacII t_scsi_cd
 run scsi_cd-LC on LC t_scsi_cd
+run scsi_cd-PB100 on PB100 t_scsi_cd
+
+# The last command of the script is refused, which ends it
+t_cd_asleep() {
+	begin_cd "$1" cd_asleep
+	cp "$SCRIPTS/cd_asleep_read.dbg" "$T/"
+	in_discs --dbg-script="$T/cd_asleep.dbg" --scsi3=cd:a.iso --diag=scsi
+	expect_rc 1
+	expect_numbers cd_asleep
+	expect_out 'The Mac uses the disc in the drive: eject it in the Mac first'
+	end
+}
+run cd_asleep-PB100 on PB100 t_cd_asleep
+
+# A shared folder that the user adds wakes the Mac too
+t_folder_asleep() {
+	begin "$1" sleep
+	mkdir "$T/shared"
+	printf '%s\n' 'wait text "Special" 60s' 'wait for 8s' 'guest menu "Special" "Sleep"' 'wait for 5s' 'print pc' \
+		"guest drive mount $T/shared" 'wait for 5s' 'print pc' 'exit 0' >"$T/folder.dbg"
+	emu PB100 folder --diag=pmu
+	expect_rc 0
+	expect_out '^\$009046BE '
+	expect_out 'the Mac wakes'
+	end
+}
+run folder_asleep-PB100 t_folder_asleep
 
 t_scsi_cd_checkpoint() {
 	begin_cd "$1" scsi_cd_checkpoint
@@ -2319,7 +2496,7 @@ t_many_drives() {
 	expect_out '"tools.hfs" can.t be inserted: all 6 drives have a disk'
 	end
 }
-for model in MacPlus MacII; do run many_drives-$model t_many_drives $model; done
+for model in MacPlus MacII PB100; do run many_drives-$model t_many_drives $model; done
 
 # t_read_me MODEL SYSTEM: TeachText shows the README
 t_read_me() {
@@ -2338,7 +2515,7 @@ run read_me-MacII t_read_me MacII 7.1
 
 # Installed from the Tool Disk.  Then the Mac has a SCSI disk and a shared folder too.
 t_init() {
-	begin init init_install
+	begin "$1" init_install
 	cp "$SCRIPTS/init_disks.dbg" "$T/"
 	cp "$DIR/data/system/tools.hfs" "$WORK/6.0.8.img" "$T/cwd/"
 	mkdir "$T/cwd/shared"
@@ -2347,7 +2524,7 @@ t_init() {
 	emu MacPlus init_install
 	expect_rc 0
 	DISK_ARG=disk.hfs
-	emu MacPlus init_disks --diag=extfs,init --scsi0=6.0.8.img --shared=shared
+	emu "$2" init_disks --diag=extfs,init --scsi0=6.0.8.img --shared=shared
 	expect_rc 0
 	expect_out '1 drives mounted'
 	expect_out '^\$54455354'
@@ -2355,7 +2532,8 @@ t_init() {
 	grep -q 'guest unmount' "$T/out.txt" && fail "the shared folder was ejected"
 	end
 }
-run init t_init
+run init t_init init MacPlus
+run init-PB100 t_init init-PB100 PB100
 
 # ── The mouse ──────────────────────────────────────────────────────────
 
@@ -2862,6 +3040,32 @@ t_panel_running() {
 	end
 }
 run panel_running t_panel_running
+
+# A sleeping PowerBook has a black screen: the disk that the user adds wakes it
+t_panel_asleep() {
+	begin panel_asleep short
+	mac="$T/user/macs/My Mac.mac"
+	mkdir -p "$mac"
+	mv "$T/cwd/disk.hfs" "$mac/system.hfs"
+	printf '{"model": "PB100", "speed": "8x", "drives": [{"image": "system.hfs"}]}\n' >"$mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/panel_asleep.skipped"
+		return
+	fi
+	printf '%s\n' "after $T/asleep.png" 'action panel' 'wait 300' 'click Add a floppy…' 'wait 100' 'click New empty floppy' \
+		'wait 100' 'click Save' 'wait 100000' >"$T/ui.txt"
+	printf '%s\n' 'wait text "Special" 300s' 'wait for 8s' 'guest menu "Special" "Sleep"' 'wait for 5s' 'print pc' \
+		'guest screenshot "asleep"' 'wait text "Do you want" 900s' 'exit 0' >"$T/s.dbg"
+	"$EMU" --silent --userdir="$T/user" --ui-script="$T/ui.txt" --dbg-script="$T/s.dbg" --time-limit=60 "$mac" \
+		</dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	expect_out '^\$009046BE '
+	end
+}
+run panel_asleep t_panel_asleep
 
 # A disk that is there twice, a size of one's own, and "Save and start", twice from the same panel
 t_panel_start() {

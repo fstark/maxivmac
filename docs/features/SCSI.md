@@ -138,6 +138,7 @@ starts from another one.
 | SE, SE FDHD, Classic | 15 s | `$400D24` |
 | Mac II, II FDHD | 20 s | `$408015EA` |
 | LC | 15 s | Measured: 16 s |
+| PowerBook 100 | 20 s | `$9028D2`. Measured: 18 s |
 | Plus | None | |
 
 **It waits once.** At the end, the ROM sets bit 7 of byte `$01` of the PRAM, and doesn't wait while it is set.
@@ -265,7 +266,8 @@ So a disk needs a buffer of one block only: a read of ten blocks is ten `DataIn`
 - **The buffer belongs to the device.** The chip calls `buffer()` for each byte, and only
   remembers its position.
 - **Everything is immediate:** a device answers before the Mac's next instruction.
-- `busReset()` and `abort()` end a command at any point.
+- `busReset()` and `abort()` end a command at any point. `powerOn()` is for a Mac that starts again. For most devices, it
+  is the same as `busReset()`.
 - `cdbLength()` is for commands whose length the standard doesn't give.
 - `tick()` is called 16 times per tick of the Mac, for a device that has something to watch.
 
@@ -406,6 +408,8 @@ driver 1.2.5 sends:
 | WRITE (`$0A`) | Sends frames, each after its size, until a size of 0 |
 | READ (`$08`) of 1524 bytes, every 4 to 10 ms | The next frame, or a size of 0 |
 
+- **It stays enabled when the Mac resets the bus.** Dayna's driver does that when a PowerBook wakes, and then goes on. Only a
+  restart turns the card off.
 - **A frame** in a READ comes after 6 bytes, its size and flags, and ends with its checksum. Flag
   `$10` says that another one is ready. The real card can send several in one READ: ours sends one.
 - **Also answered,** from the fork, but not seen: SET MODE (`$0C`), which changes the hardware
@@ -452,7 +456,7 @@ transfer. The data sheet ties that bit to another signal.
 | SE, SE FDHD, Classic | Done. Same chip, and their ROMs only use single bytes too |
 | Mac II | Done. Same chip, other ways to reach it: see below |
 | 128K, 512K, 512Ke | No SCSI |
-| PowerBook 100 | Doesn't start today (DEV-14) |
+| PowerBook 100 | Done. Same chip as an SE. It starts from a SCSI disk with 6.0.8 and 7.1 |
 
 ### Mac II
 

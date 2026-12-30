@@ -67,6 +67,7 @@ bool HasScsi(MacModel model)
 		case MacModel::SE:
 		case MacModel::SEFDHD:
 		case MacModel::Classic:
+		case MacModel::PB100:
 		case MacModel::II:
 		case MacModel::IIFDHD:
 		case MacModel::LC: return true;

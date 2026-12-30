@@ -28,7 +28,7 @@ using storage::ImageKind;
 std::span<const MacModel> OfferedModels()
 {
 	using enum MacModel;
-	static constexpr std::array kModels = {Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD, Classic, II, IIFDHD, LC};
+	static constexpr std::array kModels = {Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD, Classic, PB100, II, IIFDHD, LC};
 	return kModels;
 }
 
@@ -53,6 +53,8 @@ std::vector<uint32_t> MemoryChoices(MacModel model)
 		case MacModel::IIFDHD: return {2 * kMB, 8 * kMB, 32 * kMB, 128 * kMB};
 		/* 2 MB that can't be removed, and two equal modules */
 		case MacModel::LC: return {2 * kMB, 4 * kMB, 6 * kMB, 10 * kMB};
+		/* 2 MB that can't be removed, and one card */
+		case MacModel::PB100: return {2 * kMB, 4 * kMB, 6 * kMB, 8 * kMB};
 		default:
 		{
 			MacFileEntry entry;

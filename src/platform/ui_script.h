@@ -16,6 +16,7 @@
 	  drop X Y PATH  a file on the window
 	  answer yes|no  to the next question.  Boxes are printed instead of shown.
 	  wait MS
+	  after FILE     waits until this file is there: a debugger script made it, for example
 	  shot PNG       the window as it is now, or that of the Mac if the panel is closed
 	  quit
 
@@ -76,6 +77,7 @@ private:
 	bool isFound_ = false;
 	std::string hovered_, shot_, action_, scriptOfMacs_, choice_;
 	uint64_t waitUntil_ = 0;
+	std::string waitFor_; // a file
 };
 
 // Boxes, printed if there is a script

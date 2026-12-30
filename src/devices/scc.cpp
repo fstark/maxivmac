@@ -313,14 +313,23 @@ static uint8_t SCC_GetRR2(int chan)
 	return value;
 }
 
+/* What interrupts, on channel A only.  The PowerBook 100 looks there first, as its sound shares
+   the level of this interrupt.  Only the most urgent one is there: the Mac looks again after it. */
 static uint8_t SCC_GetRR3(int chan)
 {
-	uint8_t value = 0;
-
-	UNUSED(chan);
-	REPORT_ABNORMAL_ID(AbnormalID::kSCC_RR_3, "RR 3");
-
-	return value;
+	if (chan != 0) return 0;
+	switch (s_scc.SCC_Interrupt_Type)
+	{
+		case SCC_A_Rx:
+		case SCC_A_Rx_Spec: return 1 << 5;
+		case SCC_A_Tx_Empty: return 1 << 4;
+		case SCC_A_Ext: return 1 << 3;
+		case SCC_B_Rx:
+		case SCC_B_Rx_Spec: return 1 << 2;
+		case SCC_B_Tx_Empty: return 1 << 1;
+		case SCC_B_Ext: return 1 << 0;
+		default: return 0;
+	}
 }
 
 static uint8_t SCC_GetRR8(int chan)

@@ -250,8 +250,8 @@ Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISK
 
 1. **Where are the user's machines?** *Proposed:* in `macs/`, in the user's data folder. One elsewhere can be opened with a
    double-click, but isn't on the shelf.
-2. **Which models do we offer?** *Proposed, done:* nine, from the 128K to the Mac II FDHD. Not the PowerBook 100, which never
-   starts. Those whose ROM is missing are gray.
+2. **Which models do we offer?** *Proposed, done:* all eleven, from the 128K to the LC. Those whose ROM is
+   missing are gray.
 3. **Which memory sizes work for each model?** **Done:** each one was started, and asked how much it has.
 
    | Model | Sizes |

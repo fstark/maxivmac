@@ -1,0 +1,12 @@
+# Without a disk to start from, the ROM of the PowerBook 100 switches the Mac to sleep after two
+# minutes.  A key wakes it, and it asks for a disk again.
+wait for 110s
+print pc
+wait for 25s
+print pc
+guest screenshot "asleep"
+guest key x
+wait for 12s
+print pc
+guest screenshot "awake"
+exit 0
