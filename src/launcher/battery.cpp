@@ -40,7 +40,7 @@ std::vector<BatterySetting> BatterySettings(MacModel model, const Pram &pram)
 	if (isII || isLC)
 	{
 		settings.push_back({"32-bit addressing", (pram[0x8A] & 0x05) == 0x05 ? "On" : "Off"});
-		if (std::string colors = Colors(pram[isLC ? 0x58 : 0x48]); !colors.empty())
+		if (std::string colors = Colors(pram[isLC ? 0x58 : 0x48]); !colors.empty() && model != MacModel::SE30)
 			settings.push_back({"First screen", std::move(colors)});
 	}
 	settings.push_back({"Speaker volume", std::to_string(pram[0x08] & 7) + " of 7"});

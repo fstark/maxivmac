@@ -229,7 +229,7 @@ bool EmulatorShell::initMachine()
 	   and inform the video subsystem so it can add host-derived
 	   resolutions.  Then bump VRAM if the host desktop at 32 bpp
 	   exceeds the current allocation. */
-	if (g_rig->config().emVidCard)
+	if (g_rig->config().emVidCard && !g_rig->config().hasBuiltInCard())
 	{
 		PlatformDisplayBounds db;
 		if (backend_->getDisplayBounds(&db) && db.w > 0 && db.h > 0)

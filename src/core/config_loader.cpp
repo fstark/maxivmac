@@ -753,6 +753,9 @@ std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height)
 	if (model == MacModel::LC && width != 0 && !isMonitorOfLC)
 		return "a MacLC can't have a screen of " + std::to_string(width) + "x" + std::to_string(height) +
 			   ": use 512x384 or 640x480";
+	if (model == MacModel::SE30 && width != 0 && !(width == 512 && height == 342))
+		return "a MacSE30 can't have a screen of " + std::to_string(width) + "x" + std::to_string(height) +
+			   ": its own is 512x342";
 	if (model > MacModel::Classic || width % 16 == 0) return {};
 	const int below = width / 16 * 16;
 	return "a screen can't be " + std::to_string(width) + " pixels wide on a " +
@@ -777,7 +780,8 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 	{
 		config.screenDepth = launch.screenDepth;
 	}
-	config.multipleScan = launch.multipleScan;
+	config.multipleScan = launch.multipleScan && !config.hasBuiltInCard();
+	if (config.hasBuiltInCard()) config.screenDepth = 0;
 
 	/* The LC has thousands of colors on its 12-inch monitor only, and never millions */
 	while (config.emV8 && config.screenDepth > 0 &&
@@ -821,7 +825,7 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 		advertises multiple resolutions and the user can switch
 		between them at runtime.
 	*/
-	if (config.includeVidMem && config.isIIFamily())
+	if (config.includeVidMem && config.isIIFamily() && !config.hasBuiltInCard())
 	{
 		/* Largest classic resolution the card will advertise */
 		const uint32_t maxResW = 1152;

@@ -705,7 +705,12 @@ static constexpr int kCmndVideoShowDirectModes = 7; // from SecondaryInit
 #define VDConnectInfo_csDisplayComponent 8
 #define VDConnectInfo_csConnectReserved 12
 
-#define VID_BASE_ADDR 0xF9900000
+/* $F9900000 in slot 9: valid in 24-bit mode too */
+static uint32_t BaseAddress()
+{
+	const uint32_t slot = g_rig->config().videoSlot();
+	return 0xF0000000 | slot << 24 | slot << 20;
+}
 
 static bool s_useGrayTones = false;
 
@@ -851,7 +856,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 					VID_LOG("VidReset → mode=0x%02X", Vid_GetMode());
 					put_vm_word(csParam + VDPageInfo_csMode, Vid_GetMode());
 					put_vm_word(csParam + VDPageInfo_csPage, 0);
-					put_vm_long(csParam + VDPageInfo_csBaseAddr, VID_BASE_ADDR);
+					put_vm_long(csParam + VDPageInfo_csBaseAddr, BaseAddress());
 					result = tMacErr::noErr;
 					break;
 				case 1: /* KillIO */
@@ -872,7 +877,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						result = Vid_SetMode(get_vm_word(csParam + VDPageInfo_csMode));
 						VID_LOG("SetVidMode → mode=0x%02X",
 								get_vm_word(csParam + VDPageInfo_csMode));
-						put_vm_long(csParam + VDPageInfo_csBaseAddr, VID_BASE_ADDR);
+						put_vm_long(csParam + VDPageInfo_csBaseAddr, BaseAddress());
 					}
 					break;
 				case 3: /* SetEntries */
@@ -1003,7 +1008,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						dbglog_writelnNum("  page", page);
 						VID_LOG("SwitchMode mode=0x%02X modeID=%u page=%u", mode, modeID, page);
 						/* Write current base addr in case we fail */
-						put_vm_long(csParam + VDSwitchInfo_csBaseAddr, VID_BASE_ADDR);
+						put_vm_long(csParam + VDSwitchInfo_csBaseAddr, BaseAddress());
 
 						if (page != 0)
 						{
@@ -1080,7 +1085,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 
 						FillScreenWithGrayPattern();
 
-						put_vm_long(csParam + VDSwitchInfo_csBaseAddr, VID_BASE_ADDR);
+						put_vm_long(csParam + VDSwitchInfo_csBaseAddr, BaseAddress());
 						VID_LOG("SwitchMode OK → %ux%u depth=%d resChanged=%d", res->width,
 								res->height, newDepth, resChanged);
 						result = tMacErr::noErr;
@@ -1120,7 +1125,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 					dbglog_WriteNote("Video_Access kCmndVideoStatus, GetMode");
 					put_vm_word(csParam + VDPageInfo_csMode, Vid_GetMode());
 					put_vm_word(csParam + VDPageInfo_csPage, 0);
-					put_vm_long(csParam + VDPageInfo_csBaseAddr, VID_BASE_ADDR);
+					put_vm_long(csParam + VDPageInfo_csBaseAddr, BaseAddress());
 					result = tMacErr::noErr;
 					break;
 				case 3: /* GetEntries */
@@ -1150,7 +1155,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						}
 						else
 						{
-							put_vm_long(csParam + VDPageInfo_csBaseAddr, VID_BASE_ADDR);
+							put_vm_long(csParam + VDPageInfo_csBaseAddr, BaseAddress());
 							result = tMacErr::noErr;
 						}
 					}
@@ -1181,7 +1186,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 					put_vm_word(csParam + VDSwitchInfo_csMode, 0x80 + s_currentDepth);
 					put_vm_long(csParam + VDSwitchInfo_csData, s_currentDisplayModeID);
 					put_vm_word(csParam + VDSwitchInfo_csPage, 0);
-					put_vm_long(csParam + VDSwitchInfo_csBaseAddr, VID_BASE_ADDR);
+					put_vm_long(csParam + VDSwitchInfo_csBaseAddr, BaseAddress());
 					VID_LOG("GetCurrentMode → mode=0x%02X displayModeID=%u", 0x80 + s_currentDepth,
 							s_currentDisplayModeID);
 					result = tMacErr::noErr;
@@ -1236,7 +1241,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 				case 14: /* GetModeBaseAddress */
 					dbglog_WriteNote("Video_Access kCmndVideoStatus, "
 									 "GetModeBaseAddress");
-					put_vm_long(csParam + VDPageInfo_csBaseAddr, VID_BASE_ADDR);
+					put_vm_long(csParam + VDPageInfo_csBaseAddr, BaseAddress());
 					result = tMacErr::noErr;
 					break;
 				case 16: /* GetPreferredConfiguration */

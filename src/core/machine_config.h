@@ -51,12 +51,13 @@ enum class MacModel : int
 	LC = 12,
 	IIx = 13,
 	IIcx = 14,
+	SE30 = 15,
 };
 
 constexpr bool IsIIFamily(MacModel model)
 {
 	return model == MacModel::II || model == MacModel::IIFDHD || model == MacModel::IIx ||
-		   model == MacModel::IIcx;
+		   model == MacModel::IIcx || model == MacModel::SE30;
 }
 
 /* Relational operators for MacModel — ordered by enum value. */
@@ -142,6 +143,11 @@ struct MachineConfig
 	// A line of VIA2 changes the map of the Mac II between 24 and 32 bits.  With a 68030, the
 	// map is always that of 32 bits, and the MMU does the rest.
 	bool hasMapSwitch() const { return !has68030(); }
+	// The SE/30 has its screen built in.  Its ROM sees it as a video card, in a slot of its own.
+	bool hasBuiltInCard() const { return model == MacModel::SE30; }
+	uint32_t videoSlot() const { return hasBuiltInCard() ? 0xE : 0x9; }
+	// What the Mac keeps for the card in its PRAM: 8 bytes for each slot from $9
+	uint32_t videoPramAt() const { return 0x46 + 8 * (videoSlot() - 0x9); }
 	// The address space of the Mac II, with its I/O chips at the same places
 	bool hasIILayout() const { return isIIFamily() || model == MacModel::LC; }
 	bool isCompactMac() const { return model <= MacModel::Plus; }

@@ -1237,9 +1237,11 @@ static void SetUp_address32()
 	AddToATTList(&r);
 
 
-	/* Standard NuBus space */
+	/* Standard NuBus space.  The addresses in these comments are those of slot 9. */
+	const uint32_t slot = cfg.videoSlot();
+	const uint32_t slotBase = 0xF0000000 | slot << 24;
 	r.cmpmask = ~((1 << 20) - 1);
-	r.cmpvalu = 0xF9F00000;
+	r.cmpvalu = slotBase | 0x00F00000;
 	r.usemask = cfg.vidROMSize - 1;
 	r.usebase = g_vidROM;
 	r.Access = kATTA_readreadymask;
@@ -1251,7 +1253,7 @@ static void SetUp_address32()
 	{
 		constexpr uint32_t kBank = 0x00100000;
 		uint32_t banks = std::clamp<uint32_t>((cfg.vidMemSize + kBank - 1) / kBank, 1, 6);
-		for (uint32_t base : {0xF9900000u, 0xF9000000u})
+		for (uint32_t base : {slotBase | slot << 20, slotBase})
 			for (uint32_t b = 0; b < banks; b++)
 			{
 				r.cmpmask = ~(kBank - 1);

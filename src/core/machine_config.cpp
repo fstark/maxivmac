@@ -61,8 +61,9 @@ static VIAConfig MakeVIA2Config_MacII()
 //	        PA6 of VIA1   PB3 of VIA2, the map switch of the Mac II
 //	IIx          0             0
 //	IIcx         1             1
+//	SE/30        1             0
 
-static VIAConfig MakeVIA1Config_IIcx()
+static VIAConfig MakeVIA1Config_PA6High()
 {
 	constexpr uint8_t kPA6 = 0x40;
 	VIAConfig v = MakeVIA1Config_MacII();
@@ -76,6 +77,16 @@ static VIAConfig MakeVIA2Config_68030(bool pb3)
 	VIAConfig v = MakeVIA2Config_MacII();
 	if (!pb3) v.orbFloatVal &= ~kPB3;
 	v.orbCanOut &= ~kPB3;
+	return v;
+}
+
+// Its screen interrupts as slot $E, on PA5, instead of slot $9
+static VIAConfig MakeVIA2Config_SE30()
+{
+	VIAConfig v = MakeVIA2Config_68030(false);
+	v.oraCanIn = 0x20;
+	v.portAWires[0] = Wire_VIA2_iA0;
+	v.portAWires[5] = Wire_VBLinterrupt;
 	return v;
 }
 
@@ -206,7 +217,8 @@ static VIAConfig MakeVIA1ConfigFor(MacModel model)
 			return MakeVIA1Config_MacII();
 
 		case MacModel::IIcx:
-			return MakeVIA1Config_IIcx();
+		case MacModel::SE30:
+			return MakeVIA1Config_PA6High();
 
 		case MacModel::LC:
 			return MakeVIA1Config_LC();
@@ -225,6 +237,8 @@ static VIAConfig MakeVIA2ConfigFor(MacModel model)
 			return MakeVIA2Config_68030(false);
 		case MacModel::IIcx:
 			return MakeVIA2Config_68030(true);
+		case MacModel::SE30:
+			return MakeVIA2Config_SE30();
 		default:
 			return VIAConfig{};
 	}

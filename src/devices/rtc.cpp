@@ -161,8 +161,8 @@ void DumpRTC()
    Initialize PRAM with model-specific defaults and
    set the clock from the host system date.
 */
-/* Where the Mac keeps the mode of the card in slot 9, for its next start */
-static constexpr int kVideoModeInPRAM = 0x48;
+/* Where the Mac keeps the mode of the video card, for its next start, after the number of the card */
+static constexpr uint32_t kModeAt = 2;
 static constexpr uint8_t kDeepestIndexedMode = 0x83; // 256 colors
 
 /*
@@ -174,8 +174,9 @@ static constexpr uint8_t kDeepestIndexedMode = 0x83; // 256 colors
 */
 void RTCDevice::reset()
 {
-	if (g_rig->config().isIIFamily() && s_rtc.PARAMRAM[kVideoModeInPRAM] > kDeepestIndexedMode)
-		SetPramByte(kVideoModeInPRAM, kDeepestIndexedMode);
+	const uint32_t modeAt = g_rig->config().videoPramAt() + kModeAt;
+	if (g_rig->config().isIIFamily() && s_rtc.PARAMRAM[modeAt] > kDeepestIndexedMode)
+		SetPramByte(modeAt, kDeepestIndexedMode);
 }
 
 Pram CurrentPram()
@@ -276,11 +277,12 @@ bool RTCDevice::init()
 	if (g_rig->config().isIIFamily())
 	{
 		/* video board id */
-		s_rtc.PARAMRAM[0x46] = /* 0x42 */ 0x76; /* 'v' */
-		s_rtc.PARAMRAM[0x47] = /* 0x32 */ 0x4D; /* 'M' */
+		const uint32_t at = g_rig->config().videoPramAt();
+		s_rtc.PARAMRAM[at] = /* 0x42 */ 0x76;	  /* 'v' */
+		s_rtc.PARAMRAM[at + 1] = /* 0x32 */ 0x4D; /* 'M' */
 		/* boot mode = 0x80 + boot depth (cap at 8 bpp for direct modes) */
 		uint8_t bootDepth = (VMAC_SCREEN_DEPTH >= 4) ? 3 : (uint8_t)VMAC_SCREEN_DEPTH;
-		s_rtc.PARAMRAM[0x48] = 0x80 + bootDepth;
+		s_rtc.PARAMRAM[at + kModeAt] = 0x80 + bootDepth;
 	}
 
 	if (auto *v8 = rig_->findDevice<V8Device>())
