@@ -131,10 +131,10 @@ TEST_CASE("machine edit: screen")
 	CHECK_FALSE(edit.isChanged());
 }
 
-static const Monitor &MonitorCalled(std::string_view name)
+static const Monitor &MonitorCalled(std::string_view name, bool isGray = false)
 {
 	const std::span<const Monitor> monitors = Monitors(MacModel::II);
-	const auto it = std::ranges::find(monitors, name, [](const Monitor &m) { return std::string_view(m.name); });
+	const auto it = std::ranges::find_if(monitors, [&](const Monitor &m) { return m.name == name && m.isGray == isGray; });
 	REQUIRE(it != monitors.end());
 	return *it;
 }
@@ -201,8 +201,8 @@ TEST_CASE("machine edit: monitors")
 TEST_CASE("machine edit: gray monitors")
 {
 	MachineEdit edit(Parsed(R"({ "model": "II" })"));
-	const Monitor &color13 = MonitorCalled("13-inch"), &gray12 = MonitorCalled("12-inch B&W"),
-				  &portrait = MonitorCalled("15-inch Portrait B&W");
+	const Monitor &color13 = MonitorCalled("13-inch"), &gray12 = MonitorCalled("12-inch", true),
+				  &portrait = MonitorCalled("15-inch Portrait", true);
 	CHECK(std::ranges::count_if(Monitors(MacModel::II), &Monitor::isGray) == 3);
 	CHECK(std::ranges::none_of(Monitors(MacModel::LC), &Monitor::isGray));
 

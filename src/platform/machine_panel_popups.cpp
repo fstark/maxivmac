@@ -156,6 +156,9 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	{
 		const std::string size = monitor.isMultipleScan ? "Every size" : SizeText(monitor.width, monitor.height);
 		if (ui.choice(monitor.name, size, {x, y, width, kChoice}, edit_.isMonitor(monitor))) edit_.setMonitor(monitor);
+		static constexpr float kSizeColumn = 96;
+		if (monitor.isGray)
+			ui.text(x, y + (kChoice - ui.lineHeight(Font::Body)) / 2, "B&W", Font::Body, kQuiet, width - kSizeColumn, Align::Right);
 		y += kRow;
 	}
 	if (CanHaveAnySize(model) || !isListed)
@@ -171,11 +174,18 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	}
 	if (!HasMonitor(model)) return y - 2 - top;
 	y += kGap - 2;
-	y += videoMemoryChoices(ui, x, y, width) + 8;
-	const std::string text = std::string("In the Mac, Monitors sets the ") + (screen.isGray ? "grays" : "colors");
-	const char *const end = edit_.entry().multipleScan ? " and, with System 7.5, the size." : ".";
-	y += ui.paragraph(x, y, width, text + end, Font::Label, kQuiet);
-	return y - top;
+	y += videoMemoryChoices(ui, x, y, width) + kGap;
+	return y + bestScreen(ui, x, y, width) - top;
+}
+
+/* What the monitor and the video memory give together, as under the Mac */
+float MachinePanel::bestScreen(Ui &ui, float x, float y, float width)
+{
+	const std::string text = ScreenText(edit_.entry(), HostScreenSize());
+	const float height = ui.lineHeight(Font::LabelBold);
+	ui.text(x, y, text, Font::LabelBold, kInk);
+	if (edit_.entry().multipleScan) sizesInfo(ui, "Every size of this monitor", x + width - 10, y + height / 2, kPopup);
+	return height;
 }
 
 /* The text under the Mac says what each one gives */
@@ -203,7 +213,7 @@ float MachinePanel::sizesPopup(Ui &ui, float x, float y, float width) const
 		y += line;
 	}
 	y += 4;
-	y += ui.paragraph(x, y, width, "Fewer colors don't give a larger size.", Font::Label, kQuiet);
+	y += ui.paragraph(x, y, width, "In the Mac, Monitors sets the colors and, with System 7.5, the size.", Font::Label, kQuiet);
 	return y - top;
 }
 

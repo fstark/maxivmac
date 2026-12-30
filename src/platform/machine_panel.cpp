@@ -208,10 +208,14 @@ void MachinePanel::drawTexts(Ui &ui)
 	};
 	link(mac, Font::LabelBold, macWidth, "Mac", "mac");
 	link(screen, Font::Label, screenWidth, "Monitor", "monitor");
-	if (!entry.multipleScan) return;
-	const float middleX = x - kGap + kInfo - 6, middleY = kTextY + height / 2;
-	const Mouse mouse = ui.area("Largest sizes", Rect{middleX, middleY, 0, 0}.grown(11));
-	InfoCircle(ui, middleX, middleY, mouse.isOver ? kRing : kInk, kDesk);
+	if (entry.multipleScan) sizesInfo(ui, "Largest sizes", x - kGap + kInfo - 6, kTextY + height / 2, kDesk);
+}
+
+/* An "i" that lists the sizes of a Multiple Scan monitor */
+void MachinePanel::sizesInfo(Ui &ui, const char *name, float middleX, float middleY, ImU32 background)
+{
+	const Mouse mouse = ui.area(name, Rect{middleX, middleY, 0, 0}.grown(11));
+	InfoCircle(ui, middleX, middleY, mouse.isOver ? kRing : kInk, background);
 	if (mouse.isClicked) open(ui, "sizes");
 }
 

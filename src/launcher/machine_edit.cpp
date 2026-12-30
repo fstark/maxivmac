@@ -71,13 +71,13 @@ std::span<const Monitor> Monitors(MacModel model)
 {
 	/* Those that existed.  A file can ask for any other size. */
 	static constexpr std::array<Monitor, 9> kMacII = {{{"12-inch", 512, 384},
-													   {"12-inch B&W", 640, 480, false, true},
+													   {"12-inch", 640, 480, false, true},
 													   {"13-inch", 640, 480},
-													   {"15-inch Portrait B&W", 640, 870, false, true},
+													   {"15-inch Portrait", 640, 870, false, true},
 													   {"16-inch", 832, 624},
 													   {"19-inch", 1024, 768},
 													   {"21-inch", 1152, 870},
-													   {"21-inch Two-Page B&W", 1152, 870, false, true},
+													   {"21-inch Two-Page", 1152, 870, false, true},
 													   {"Multiple Scan", 640, 480, true}}};
 	static constexpr std::array<Monitor, 2> kLC = {{{"12-inch", 512, 384}, {"13-inch", 640, 480}}};
 	static constexpr std::array<Monitor, 3> kCompact = {
