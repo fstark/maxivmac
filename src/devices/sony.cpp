@@ -1133,7 +1133,9 @@ static tMacErr Sony_Control(uint32_t p)
 
 					if (get_vm_word(dvl + kQType) != 0)
 					{
-						put_vm_long(ParamBlk + kcsParam, g_diskIconAddr);
+						/* Our romBase won't do: it's the address in 24-bit mode */
+						static constexpr uint32_t kROMBase = 0x02AE;
+						put_vm_long(ParamBlk + kcsParam, get_vm_long(kROMBase) + g_diskIconOffset);
 						result = tMacErr::noErr;
 					}
 					else

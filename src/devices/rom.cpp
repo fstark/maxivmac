@@ -400,7 +400,7 @@ static void Sony_Install()
 	do_put_mem_long(pto, g_rig->config().extnBlockBase); /* pokeaddr */
 	pto += 4;
 
-	g_diskIconAddr = (pto - g_rom) + g_rig->config().romBase;
+	g_diskIconOffset = pto - g_rom;
 	MoveBytes(const_cast<uint8_t *>(my_disk_icon), pto, sizeof(my_disk_icon));
 	pto += sizeof(my_disk_icon);
 

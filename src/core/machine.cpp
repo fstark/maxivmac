@@ -57,7 +57,7 @@ extern void put_vm_byte(uint32_t addr, uint8_t b);
 extern void put_vm_word(uint32_t addr, uint16_t w);
 extern void put_vm_long(uint32_t addr, uint32_t l);
 
-uint32_t g_diskIconAddr;
+uint32_t g_diskIconOffset;
 
 // The RESET instruction.
 void CustomReset()
