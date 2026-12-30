@@ -124,6 +124,7 @@ set(MINIVMAC_SOURCES
 
     # CPU
     src/cpu/m68k_tables.cpp
+    src/cpu/mmu_68030.cpp
     src/cpu/packed_decimal.cpp
     src/cpu/m68k.cpp
     src/cpu/trap_counter.cpp
@@ -634,10 +635,12 @@ add_executable(cpu_tests
     test/test_main.cpp
     test/test_cpu.cpp
     test/test_cpu_68030.cpp
+    test/test_mmu_68030.cpp
     test/test_packed_decimal.cpp
     src/cpu/disasm.cpp
     src/cpu/m68k.cpp
     src/cpu/m68k_tables.cpp
+    src/cpu/mmu_68030.cpp
     src/cpu/packed_decimal.cpp
     src/cpu/trap_counter.cpp
     src/cpu/trap_defs.cpp
