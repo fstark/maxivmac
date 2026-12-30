@@ -1,0 +1,36 @@
+# Chooses another size in the Monitors control panel of 7.1, and restarts.
+set default-timeout 200s
+wait text "Trash"
+wait for 8s
+guest click text "Macintosh"
+wait for 1s
+guest key cmd-O
+wait for 5s
+guest click icon "System Folder"
+wait for 1s
+guest key cmd-O
+wait for 5s
+guest click icon "Control Panels"
+wait for 1s
+guest key cmd-O
+wait text "Monitors"
+wait for 3s
+guest click icon "Monitors"
+wait for 1s
+guest key cmd-O
+wait text "Characteristics of selected monitor:"
+wait for 3s
+guest click button "Options"
+wait for 4s
+guest screen
+guest click text "832 x 624"
+wait for 2s
+guest click button "OK"
+wait for 4s
+guest click 114 51
+wait for 12s
+guest menu "Special" "Restart"
+wait text "Trash"
+wait for 15s
+guest screenshot "restarted.png"
+exit 0

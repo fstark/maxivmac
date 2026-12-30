@@ -32,7 +32,7 @@ Source: `src/core/model_defs.h` — `kModelDefs` (II entry); `src/core/machine_c
 | `emClassicSnd`    | `false`                     | No classic PWM-in-RAM sound                         |
 | `emVidCard`       | `true`                      | NuBus video card (slot 9)                           |
 | `includeVidMem`   | `true`                      | Dedicated VRAM (not in main RAM)                    |
-| `vidMemSize`      | `0x00080000` (512 KB)       | VRAM — supports up to 8bpp at 640×480               |
+| `vidMemSize`      | `0x00400000` (4 MB)         | VRAM, 512 KB to 4 MB: `--video-memory`              |
 | `vidROMSize`      | `0x2000` (8 KB)             | NuBus declaration ROM                               |
 | `screenWidth`     | `640`                       | Default screen width                                |
 | `screenHeight`    | `480`                       | Default screen height                               |
@@ -293,12 +293,12 @@ is provided by a NuBus video card emulated in slot 9.
 
 ### VRAM Layout
 
-VRAM (`g_vidMem`, 512 KB) is mapped at different addresses depending on
+VRAM (`g_vidMem`, 512 KB to 4 MB) is mapped at different addresses depending on
 the addressing mode:
 
 | Mode   | VRAM Base       | Notes                                       |
 |--------|-----------------|---------------------------------------------|
-| 32-bit | `0xF9900000`    | NuBus super-slot 9 (up to 6 × 1 MB banks)  |
+| 32-bit | `0xF9900000`    | NuBus super-slot 9 (up to 4 × 1 MB banks)  |
 | 24-bit | `0x900000`      | 24-bit window; up to 4 MB usable            |
 
 For depths ≥ 16bpp, 32-bit QuickDraw is required, so only 32-bit mode
@@ -320,8 +320,10 @@ ROM is written.
 `{512×342, 512×384, 640×480, 832×624, 1024×768, 1152×870}` plus up to
 two host-derived resolutions (IDs 100/101) based on the host desktop size.
 
+The ROM has one video sResource for each. See [VIDEO.md](features/VIDEO.md#changing-the-size).
+
 `Vid_SetMode(modeID)` changes depth; `SwitchMode(displayModeID)` changes
-resolution. Both rewrite all `VPBlock` entries in `g_vidROM` in-place
+resolution while the Mac runs. Both rewrite the `VPBlock` entries in `g_vidROM` in-place
 (via `patchSlotROMVPBlocks()`), then recompute the ROM checksum. This is
 the standard emulator technique to communicate resolution changes through
 the Slot Manager API — the same approach used by Basilisk II.
@@ -576,7 +578,7 @@ is in the `0x00F00000` range. The offsets within the range are the same:
 | `0x40000000`–`0x4003FFFF`  | ROM (256 KB, mirrored up to 256 MB)      |
 | `0x50000000`–`0x5001FFFF`  | I/O (VIA1, VIA2, SCC, SCSI, ASC, IWM)   |
 | `0x50F0C000`               | Extension block (traps)                  |
-| `0xF9900000`–`0xF9EFFFFF`  | NuBus VRAM (slot 9, up to 6 × 1 MB)     |
+| `0xF9900000`–`0xF9CFFFFF`  | NuBus VRAM (slot 9, up to 4 × 1 MB)     |
 | `0xF9F00000`–`0xF9F01FFF`  | NuBus declaration ROM (slot 9)           |
 
 ### 24-bit Address Space

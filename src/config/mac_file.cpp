@@ -158,6 +158,7 @@ public:
 	{
 		throw MacFileError{pathOf(key) + ": " + problem};
 	}
+	[[noreturn]] void failHere(const std::string &problem) const { throw MacFileError{prefix() + problem}; }
 	std::string pathOf(const std::string &key) const
 	{
 		return where_.empty() ? key : where_ + "." + key;
@@ -176,25 +177,66 @@ private:
 	std::set<std::string> known_;
 };
 
+void ReadColors(Fields &fields, MacFileEntry &out)
+{
+	const auto colors = fields.number("colors", 1u << 24);
+	if (!colors) return;
+	const auto it = std::ranges::find(kColors, *colors);
+	if (it == kColors.end()) fields.fail("colors", "must be 2, 4, 16, 256, 32768 or 16777216");
+	out.screenDepth = static_cast<uint8_t>(it - kColors.begin());
+}
+
+/* A monitor, or a screen that is built in */
+void ReadSize(Fields &screen, MacFileEntry &out)
+{
+	const auto width = screen.number("width", UINT16_MAX);
+	const auto height = screen.number("height", UINT16_MAX);
+	out.multipleScan = screen.boolean("multipleScan").value_or(false);
+	const bool isSizeOptional = out.multipleScan && !width && !height;
+	if (!isSizeOptional && (!width || !height)) screen.failHere("needs a width and a height");
+	out.screenW = static_cast<uint16_t>(width.value_or(0));
+	out.screenH = static_cast<uint16_t>(height.value_or(0));
+}
+
+/* Files from before "gray" could only mean Apple's Portrait Display by this size */
+void ReadGray(Fields &monitor, MacFileEntry &out)
+{
+	const bool isPortrait = out.screenW == 640 && out.screenH == 870 && !out.multipleScan;
+	out.isMonitorGray = monitor.boolean("gray").value_or(isPortrait);
+	if (out.isMonitorGray && out.multipleScan) monitor.fail("gray", "must be false with multipleScan");
+}
+
 void ReadScreen(const Json &json, MacFileEntry &out)
 {
 	Fields screen(json, "screen");
-	const auto width = screen.number("width", UINT16_MAX);
-	const auto height = screen.number("height", UINT16_MAX);
-	const auto colors = screen.number("colors", 1u << 24);
-	out.multipleScan = screen.boolean("multipleScan").value_or(false);
-	const bool isSizeOptional = out.multipleScan && !width && !height;
-	if (!isSizeOptional && (!width || !height)) throw MacFileError{"screen: needs a width and a height"};
-	out.screenW = static_cast<uint16_t>(width.value_or(0));
-	out.screenH = static_cast<uint16_t>(height.value_or(0));
-
-	if (colors)
-	{
-		const auto it = std::ranges::find(kColors, *colors);
-		if (it == kColors.end()) screen.fail("colors", "must be 2, 4, 16, 256, 32768 or 16777216");
-		out.screenDepth = static_cast<uint8_t>(it - kColors.begin());
-	}
+	ReadSize(screen, out);
+	if (!VideoMemorySizes(out.model).empty()) ReadGray(screen, out);
+	ReadColors(screen, out);
 	screen.noteUnknown(out.unknownFields);
+}
+
+/* What each monitor is plugged into, with its monitor.  Only one, for now. */
+void ReadVideo(const Json &list, MacFileEntry &out)
+{
+	if (VideoMemorySizes(out.model).empty())
+		throw MacFileError{"video: this Mac has its own screen: use \"screen\""};
+	if (list.size() != 1) throw MacFileError{"video: must have one item, as maxivmac has only one monitor"};
+	Fields video(list[0], "video[0]");
+	if (const auto memory = video.text("memory"))
+	{
+		const std::optional<uint32_t> kilobytes = ParseMemorySize(*memory);
+		if (!kilobytes) video.fail("memory", "'" + *memory + "' is not a memory size, such as \"512K\" or \"1M\"");
+		out.videoMemoryKB = *kilobytes;
+	}
+	ReadColors(video, out);
+	if (const Json *json = video.find("monitor"))
+	{
+		Fields monitor(*json, "video[0].monitor");
+		ReadSize(monitor, out);
+		ReadGray(monitor, out);
+		monitor.noteUnknown(out.unknownFields);
+	}
+	video.noteUnknown(out.unknownFields);
 }
 
 /* The image of a drive or of a SCSI device */
@@ -293,7 +335,11 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 		if (!kilobytes) file.fail("memory", "'" + *memory + "' is not a memory size from \"128K\", such as \"4M\"");
 		out.memoryKB = *kilobytes;
 	}
-	if (const Json *screen = file.find("screen")) ReadScreen(*screen, out);
+	const Json *screen = file.find("screen");
+	const bool hasVideo = file.find("video") != nullptr;
+	if (screen && hasVideo) file.fail("screen", "is also in \"video\": remove one of them");
+	if (screen) ReadScreen(*screen, out);
+	if (hasVideo) ReadVideo(file.list("video"), out);
 	ReadDrives(file.list("drives"), out);
 	out.driveCount = file.number("driveCount", kMostDrives).value_or(0);
 	if (const Json *scsi = file.find("scsi")) ReadScsi(*scsi, out);
@@ -500,7 +546,7 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 	entry.romAvailable = true;
 
 	// Check the screen
-	if (const std::string problem = ScreenProblem(entry.model, entry.screenW, entry.screenH);
+	if (const std::string problem = ScreenProblem(entry.model, entry.screenW, entry.screenH, entry.videoMemoryKB);
 		!problem.empty())
 	{
 		entry.screenPossible = false;

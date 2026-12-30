@@ -17,14 +17,20 @@
 #include "devices/slot_rom.h"
 #include "core/wire_bus.h"
 #include "core/rig.h"
+#include "devices/rtc.h"
 #include "devices/via2.h"
 
 #include "cpu/m68k.h"
 #include "devices/sony.h"
 #include "core/abnormal_ids.h"
+#include "core/monitor_sizes.h"
 
+#include <algorithm>
 #include <cstring>
 #include <cstdio>
+#include <format>
+#include <string>
+#include <vector>
 
 /*
 	REPORT_ABNORMAL_ID unused 0x0A08 - 0x0AFF
@@ -66,14 +72,11 @@ static bool s_resolutionChanged = false;
 static uint16_t s_hostDesktopW = 0;
 static uint16_t s_hostDesktopH = 0;
 
-/* Byte offsets of each VPBlock inside g_vidROM, recorded during init().
-   On SwitchMode we rewrite these in-place so the Slot Manager sees the
+/* On SwitchMode we rewrite these in-place so the Slot Manager sees the
    new resolution when it re-reads the declaration ROM.  Yes, we mutate
-   a "ROM" buffer at runtime.  This is the only mechanism a single-
-   sResource card has to tell the Graphics Device Manager about a
+   a "ROM" buffer at runtime (s_sizesInROM).  This is the only mechanism that we
+   have to tell the Graphics Device Manager about a
    resolution change — Basilisk II does the same thing. */
-static size_t s_vpBlockROMOffset[kMaxModes];
-static int s_numVPBlocks = 0;
 
 static const uint8_t VidDrvr_contents[] = {
 	0x4C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A, 0x00, 0x00, 0x00, 0xE2, 0x00, 0xEC,
@@ -97,9 +100,12 @@ static const uint8_t VidDrvr_contents[] = {
 
 /*
 	SecondaryInit: the System runs it once it is loaded, with 32-Bit QuickDraw if it has it.  Then the
-	card can show its modes with thousands and millions of colors.  System 6 doesn't run it.
+	card can show its modes with thousands and millions of colors, and declare its other sizes.  Those
+	are inactive: Monitors lists them for the next start, but they aren't other monitors.  Only the
+	Slot Manager that comes with 32-Bit QuickDraw can do that.  System 6 alone doesn't run this code.
 
-		MOVE.L  A0,-(SP)            the SEBlock
+		MOVEM.L D3-D4/A2-A3,-(SP)
+		MOVEA.L A0,A3               the SEBlock
 		MOVE.L  #$A89F,D0           _Unimplemented
 		_GetTrapAddress ,NewTool
 		MOVE.L  A0,D1
@@ -108,24 +114,47 @@ static const uint8_t VidDrvr_contents[] = {
 		CMPA.L  D1,A0
 		BEQ.S   done
 		SUBQ.W  #2,SP               call the host, as the driver does
-		MOVE.W  #7,-(SP)            kCmndVideoShowDirectModes
+		MOVE.W  #7,-(SP)            kCmndVideoSystemIsLoaded
 		LEA     host(PC),A0
 		MOVE.L  (A0)+,-(SP)
 		MOVEA.L (A0),A0
 		MOVE.L  SP,(A0)
 		ADDQ.W  #8,SP
+		MOVE.B  (A3),D3             seSlot
+		LEA     -56(SP),SP          an SpBlock
+		LEA     others(PC),A2
+	next:
+		MOVE.B  (A2)+,D4
+		BEQ.S   free
+		MOVEA.L SP,A0
+		CLR.L   4(A0)               spsPointer: look in the directory of the card
+		MOVEQ   #1,D0
+		MOVE.L  D0,24(A0)           spParamData: inactive
+		CLR.W   38(A0)              spRefNum
+		MOVE.B  D3,49(A0)           spSlot
+		MOVE.B  D4,50(A0)           spID
+		CLR.B   51(A0)              spExtDev
+		MOVEQ   #10,D0              _InsertSRTRec
+		_SlotManager
+		BRA.S   next
+	free:
+		LEA     56(SP),SP
 	done:
-		MOVEA.L (SP)+,A0
-		MOVE.W  #1,2(A0)            seStatus: all is well
+		MOVE.W  #1,2(A3)            seStatus: all is well
+		MOVEM.L (SP)+,D3-D4/A2-A3
 		RTS
 	host:                           the check value, the extension, and where to call it
+	others:                         the sResource IDs of the other sizes, then 0
 */
 static const uint8_t SecondaryInit_contents[] = {
-	0x02, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, /* sExec_2, sCPU_68020, reserved, offset to the code */
-	0x2F, 0x08, 0x20, 0x3C, 0x00, 0x00, 0xA8, 0x9F, 0xA7, 0x46, 0x22, 0x08, 0x20, 0x3C, 0x00, 0x00,
-	0xAB, 0x03, 0xA7, 0x46, 0xB1, 0xC1, 0x67, 0x12, 0x55, 0x4F, 0x3F, 0x3C, 0x00, 0x07, 0x41, 0xFA,
-	0x00, 0x14, 0x2F, 0x18, 0x20, 0x50, 0x20, 0x8F, 0x50, 0x4F, 0x20, 0x5F, 0x31, 0x7C, 0x00, 0x01,
-	0x00, 0x02, 0x4E, 0x75};
+	0x02, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x48, 0xE7, 0x18, 0x30, 0x26, 0x48, 0x20, 0x3C,
+	0x00, 0x00, 0xA8, 0x9F, 0xA7, 0x46, 0x22, 0x08, 0x20, 0x3C, 0x00, 0x00, 0xAB, 0x03, 0xA7, 0x46,
+	0xB1, 0xC1, 0x67, 0x46, 0x55, 0x4F, 0x3F, 0x3C, 0x00, 0x07, 0x41, 0xFA, 0x00, 0x4A, 0x2F, 0x18,
+	0x20, 0x50, 0x20, 0x8F, 0x50, 0x4F, 0x16, 0x13, 0x4F, 0xEF, 0xFF, 0xC8, 0x45, 0xFA, 0x00, 0x40,
+	0x18, 0x1A, 0x67, 0x22, 0x20, 0x4F, 0x42, 0xA8, 0x00, 0x04, 0x70, 0x01, 0x21, 0x40, 0x00, 0x18,
+	0x42, 0x68, 0x00, 0x26, 0x11, 0x43, 0x00, 0x31, 0x11, 0x44, 0x00, 0x32, 0x42, 0x28, 0x00, 0x33,
+	0x70, 0x0A, 0xA0, 0x6E, 0x60, 0xDA, 0x4F, 0xEF, 0x00, 0x38, 0x37, 0x7C, 0x00, 0x01, 0x00, 0x02,
+	0x4C, 0xDF, 0x0C, 0x18, 0x4E, 0x75};
 
 static void ChecksumSlotROM()
 {
@@ -143,27 +172,181 @@ static void ChecksumSlotROM()
 	do_put_mem_long(p - 12, crc);
 }
 
-/* The first mode with thousands of colors, in the list of modes: where it is, or 0, and its entry.
-   While these modes are hidden, the list ends there. */
+/*
+	The ROM of the card has one video sResource for each size.  Its directory lists the one that the Mac
+	starts in, alone, until the System is loaded: the ROM of a Mac II takes each for another monitor.
+	In each, the list of modes, from black and white to millions, ends after those that the card can
+	show now: at this size, with its memory, and once the System can draw in them.
+*/
 static constexpr int kFirstDirectDepth = 4;
 static constexpr uint32_t kEndOfList = 0xFF000000;
-static size_t s_directModesROMOffset = 0;
-static uint32_t s_directModesEntry = 0;
-static bool s_areDirectModesShown = false;
-
-static void ShowDirectModes(bool isShown)
+struct SizeInROM
 {
-	s_areDirectModesShown = isShown;
-	if (s_directModesROMOffset == 0) return; // not enough memory for them
-	do_put_mem_long(g_vidROM + s_directModesROMOffset, isShown ? s_directModesEntry : kEndOfList);
+	size_t listAt = 0;		// its sResource
+	size_t modesAt = 0;		// the modes in it
+	uint32_t modes[kMaxModes];
+	size_t vpBlocksAt[kMaxModes];
+};
+static SizeInROM s_sizesInROM[kMaxResolutions]; // in the order of s_resolutions
+static size_t s_directoryAt = 0;				// the first video entry
+static size_t s_otherSizesAt = 0;				// for SecondaryInit
+static bool s_isSystemLoaded = false;
+
+/* The ID of a size as an sResource: 128 or more, and the same for the next start */
+static uint8_t SResourceIdOf(const ResolutionEntry &size)
+{
+	return static_cast<uint8_t>(0x80 + size.displayModeID);
+}
+
+static int IndexOfSResource(uint8_t id)
+{
+	for (int i = 0; i < s_numResolutions; i++)
+		if (SResourceIdOf(s_resolutions[i]) == id) return i;
+	return -1; // this monitor doesn't have it
+}
+
+/* The size that the System found at startup.  SwitchMode changes what is in its sResource, not which it is. */
+static int s_activeSize = 0;
+
+/* A gray monitor has no thousands or millions */
+static int DeepestOnCard(uint16_t width, uint16_t height)
+{
+	const MachineConfig &cfg = g_rig->config();
+	const int most = cfg.isMonitorKnownGray() ? kFirstDirectDepth - 1 : kMaxModes - 1;
+	return std::min(DeepestDepth(width, height, cfg.vidMemSize), most);
+}
+
+static int DeepestDepthNow()
+{
+	return DeepestOnCard(s_currentWidth, s_currentHeight);
+}
+
+static int DeepestDepthInROM(int size)
+{
+	const ResolutionEntry &r = s_resolutions[size];
+	const int deepest =
+		size == s_activeSize ? DeepestDepthNow() : DeepestDepth(r.width, r.height, g_rig->config().vidMemSize);
+	return std::min(deepest, s_isSystemLoaded ? kMaxModes - 1 : kFirstDirectDepth - 1);
+}
+
+static void ListModes()
+{
+	for (int i = 0; i < s_numResolutions; i++)
+	{
+		const SizeInROM &size = s_sizesInROM[i];
+		const int end = DeepestDepthInROM(i) + 1;
+		for (int d = 0; d < kMaxModes; d++)
+			do_put_mem_long(g_vidROM + size.modesAt + 4 * d, d == end ? kEndOfList : size.modes[d]);
+	}
+}
+
+/* The directory, in the order of the IDs, and for SecondaryInit those that aren't active */
+static void ListSizes()
+{
+	std::vector<int> sizes;
+	for (int i = 0; i < s_numResolutions; i++)
+		sizes.push_back(i);
+	std::ranges::sort(sizes, {}, [](int i) { return SResourceIdOf(s_resolutions[i]); });
+	size_t at = s_directoryAt;
+	size_t otherAt = s_otherSizesAt;
+	for (const int i : sizes)
+	{
+		const uint32_t id = SResourceIdOf(s_resolutions[i]);
+		if (i != s_activeSize) g_vidROM[otherAt++] = static_cast<uint8_t>(id);
+		if (i != s_activeSize && !s_isSystemLoaded) continue;
+		do_put_mem_long(g_vidROM + at, id << 24 | ((s_sizesInROM[i].listAt - at) & 0x00FFFFFF));
+		at += 4;
+	}
+	do_put_mem_long(g_vidROM + at, kEndOfList);
+	g_vidROM[otherAt] = 0;
+}
+
+static void UpdateROM()
+{
+	if (s_directoryAt == 0) return; // this Mac has no card
+	ListModes();
+	ListSizes();
 	do_put_mem_long(g_vidROM + g_rig->config().vidROMSize - 12, 0);
 	ChecksumSlotROM();
-	VID_LOG("thousands and millions of colors: %s", isShown ? "shown" : "hidden");
+}
+
+static void WriteVPBlocks(int size, uint16_t width, uint16_t height)
+{
+	SlotROMWriter w(g_vidROM, g_rig->config().vidROMSize);
+	for (int d = 0; d < kMaxModes; d++)
+	{
+		w.seek(s_sizesInROM[size].vpBlocksAt[d]);
+		VPBlock::forMode(d, width, height).writeTo(w);
+	}
+}
+
+static void SetSystemLoaded(bool isLoaded)
+{
+	s_isSystemLoaded = isLoaded;
+	UpdateROM();
+	VID_LOG("the other sizes, and thousands and millions of colors: %s", isLoaded ? "shown" : "hidden");
+}
+
+/* Return the CLUT size for a given depth (0 for direct modes) */
+static int clutSizeForDepth(int depth)
+{
+	if (depth <= 0) return 2;
+	if (depth >= 4) return 0; /* direct mode, no CLUT */
+	return 1 << (1 << depth);
+}
+
+/* The first color of a palette is white, and the last one black.  The Mac doesn't set them. */
+static void SetWhiteAndBlack(int depth)
+{
+	if (depth <= 0 || depth >= kFirstDirectDepth) return;
+	const int last = clutSizeForDepth(depth) - 1;
+	CLUT_reds[0] = CLUT_greens[0] = CLUT_blues[0] = 0xFFFF;
+	CLUT_reds[last] = CLUT_greens[last] = CLUT_blues[last] = 0;
+}
+
+static void ShowSize(const ResolutionEntry &size, int depth)
+{
+	const bool isNew = size.width != s_currentWidth || size.height != s_currentHeight;
+	s_currentWidth = g_screenWidth = size.width;
+	s_currentHeight = g_screenHeight = size.height;
+	s_currentDisplayModeID = size.displayModeID;
+	s_currentDepth = g_screenDepth = depth;
+	g_useColorMode = depth > 0;
+	SetWhiteAndBlack(depth);
+	g_colorMappingChanged = true;
+	if (!isNew) return;
+	s_resolutionChanged = true;
+	/* Draw it all */
+	if (g_screenCompareBuff) std::memset(g_screenCompareBuff, 0xFF, ScreenBytes(size.width, size.height, depth));
+}
+
+/* As the PrimaryInit of a real card: the size that Monitors saved, if this monitor and this memory still have it */
+void Vid_PrepareToStart(uint8_t savedId)
+{
+	if (s_directoryAt == 0) return;
+	if (const int saved = IndexOfSResource(savedId); saved >= 0)
+	{
+		const ResolutionEntry &before = s_resolutions[s_activeSize];
+		WriteVPBlocks(s_activeSize, before.width, before.height); // SwitchMode may have changed them
+		const ResolutionEntry &size = s_resolutions[saved];
+		s_activeSize = saved;
+		WriteVPBlocks(saved, size.width, size.height);
+		const int deepest = DeepestDepth(size.width, size.height, g_rig->config().vidMemSize);
+		ShowSize(size, std::min({s_currentDepth, deepest, kFirstDirectDepth - 1}));
+	}
+	SetSystemLoaded(false);
+	VID_LOG("starts with sResource 0x%02X, saved: 0x%02X, %ux%u", SResourceIdOf(s_resolutions[s_activeSize]), savedId,
+			s_currentWidth, s_currentHeight);
 }
 
 void VideoDevice::reset()
 {
-	ShowDirectModes(false);
+	SetSystemLoaded(false);
+}
+
+int Vid_DeepestIndexedDepth()
+{
+	return std::min(DeepestDepthNow(), kFirstDirectDepth - 1);
 }
 
 /*
@@ -181,28 +364,9 @@ void VideoDevice::reset()
 */
 static void patchSlotROMVPBlocks(uint16_t newW, uint16_t newH)
 {
-	const auto &cfg = g_rig->config();
-	SlotROMWriter w(g_vidROM, cfg.vidROMSize);
-
-	for (int d = 0; d < s_numVPBlocks; d++)
-	{
-		w.seek(s_vpBlockROMOffset[d]);
-		VPBlock::forMode(d, newW, newH).writeTo(w);
-	}
-
-	/* Zero the CRC field before recomputing */
-	do_put_mem_long(g_vidROM + cfg.vidROMSize - 12, 0);
-	ChecksumSlotROM();
-
-	VID_LOG("patchSlotROMVPBlocks → %ux%u (%d modes)", newW, newH, s_numVPBlocks);
-}
-
-/* Return the CLUT size for a given depth (0 for direct modes) */
-static int clutSizeForDepth(int depth)
-{
-	if (depth <= 0) return 2;
-	if (depth >= 4) return 0; /* direct mode, no CLUT */
-	return 1 << (1 << depth);
+	WriteVPBlocks(s_activeSize, newW, newH);
+	UpdateROM();
+	VID_LOG("patchSlotROMVPBlocks → %ux%u, up to depth %d", newW, newH, DeepestDepthNow());
 }
 
 /* Look up a resolution by displayModeID.  Returns nullptr if not found. */
@@ -235,84 +399,113 @@ static const ResolutionEntry *nextResolution(uint32_t prevID)
 	return nullptr;
 }
 
-/* Build the classic resolution table.  Called during init().
-   If host desktop dimensions were set via Vid_SetHostDesktop(),
-   append host-derived resolutions (IDs 100, 101) provided they
-   differ from the classic set and fit within 15 MB VRAM. */
 static void AddResolution(uint32_t id, uint16_t width, uint16_t height)
 {
 	for (int i = 0; i < s_numResolutions; i++)
 		if (s_resolutions[i].width == width && s_resolutions[i].height == height) return;
-	if (s_numResolutions >= kMaxResolutions || ScreenBytes(width, height, 0) > kCardMemoryIn24Bits) return;
+	const bool isTooLarge = ScreenBytes(width, height, 0) > g_rig->config().vidMemSize;
+	if (s_numResolutions >= kMaxResolutions || isTooLarge) return;
 	s_resolutions[s_numResolutions++] = {id, width, height};
 }
 
 static void buildResolutionTable()
 {
-	static const struct
-	{
-		uint32_t id;
-		uint16_t w, h;
-	} kClassic[] = {
-		{1, 512, 342}, {2, 512, 384}, {3, 640, 480}, {4, 832, 624}, {5, 1024, 768}, {6, 1152, 870},
-	};
 	s_numResolutions = 0;
-	for (int i = 0; i < (int)(sizeof(kClassic) / sizeof(kClassic[0])); i++)
+	for (const OfferedSize &size : MultipleScanSizes({s_hostDesktopW, s_hostDesktopH}, g_rig->config().vidMemSize))
+		AddResolution(size.id, size.width, size.height);
+}
+
+/* What Monitors shows in its Options, for the sizes of a Multiple Scan monitor */
+static void WriteSizeNames(SlotROMWriter &w)
+{
+	std::vector<ResolutionEntry> sizes(s_resolutions, s_resolutions + s_numResolutions);
+	std::ranges::sort(sizes, {}, SResourceIdOf);
+	std::vector<size_t> entries;
+	for (size_t i = 0; i < sizes.size(); i++)
+		entries.push_back(w.reserve());
+	w.writeEndOfList();
+	for (size_t i = 0; i < sizes.size(); i++)
 	{
-		if (s_numResolutions >= kMaxResolutions) break;
-		s_resolutions[s_numResolutions].displayModeID = kClassic[i].id;
-		s_resolutions[s_numResolutions].width = kClassic[i].w;
-		s_resolutions[s_numResolutions].height = kClassic[i].h;
-		s_numResolutions++;
+		w.patchOffset(entries[i], SResourceIdOf(sizes[i]));
+		const std::string name = std::format("{} x {}", sizes[i].width, sizes[i].height);
+		w.writeLong(static_cast<uint32_t>(4 + 2 + name.size() + 1));
+		w.writeWord(0); /* no other language */
+		w.writeString(name.c_str());
 	}
+}
 
-	/* Host-derived resolutions: full desktop (ID 100) and half (ID 101).
-	   Only added if they differ from every classic entry (±8 px tolerance)
-	   and fit in VRAM at 1 bpp minimum.  Higher depths are gated per-
-	   resolution by DeepestDepth() which checks VRAM capacity
-	   (capped at kMaxCardMemory by the NuBus slot 9 address space). */
-	struct
-	{
-		uint32_t id;
-		uint16_t w, h;
-	} hostRes[2];
-	int hostCount = 0;
+static void WriteDriver(SlotROMWriter &w)
+{
+	auto rDriverEntry = w.reserve();
+	w.writeEndOfList();
 
-	if (s_hostDesktopW > 0 && s_hostDesktopH > 0)
+	w.patchOffset(rDriverEntry, 0x02); /* sMacOS68020 */
+	w.writeLong(4 + sizeof(VidDrvr_contents) + 8);
+	w.writeBytes(VidDrvr_contents, sizeof(VidDrvr_contents));
+	w.writeWord(kcom_callcheck);
+	w.writeWord(kExtnVideo);
+	w.writeLong(g_rig->config().extnBlockBase);
+}
+
+static void WriteModes(SlotROMWriter &w, const size_t (&entries)[kMaxModes], int size)
+{
+	for (int d = 0; d < kMaxModes; d++)
 	{
-		hostRes[0] = {100, s_hostDesktopW, s_hostDesktopH};
-		hostRes[1] = {101, (uint16_t)(s_hostDesktopW / 2), (uint16_t)(s_hostDesktopH / 2)};
-		hostCount = 2;
+		w.patchOffset(entries[d], 0x80 + d);
+		s_sizesInROM[size].modes[d] = do_get_mem_long(g_vidROM + entries[d]);
+		auto rVP = w.reserve();
+		w.writeDataEntry(0x03, 0x00000001); /* mPageCnt = 1 */
+		w.writeDataEntry(0x04, d < kFirstDirectDepth ? 0x00000000 : 0x00000002);
+		w.writeEndOfList();
+
+		w.patchOffset(rVP, 0x01); /* mVidParams */
+		s_sizesInROM[size].vpBlocksAt[d] = w.pos();
+		VPBlock::forMode(d, s_resolutions[size].width, s_resolutions[size].height).writeTo(w);
 	}
+}
 
-	for (int hi = 0; hi < hostCount; hi++)
-	{
-		uint16_t hw = hostRes[hi].w, hh = hostRes[hi].h;
-		if (hw < 512 || hh < 342) continue; /* too small */
+/* What the sResources of all sizes have in common */
+struct SharedInROM
+{
+	size_t typeAt, nameAt, driverAt, baseAt, lengthAt;
+};
 
-		/* Must fit in VRAM at least at 1 bpp (depth 0) */
-		if (ScreenBytes(hw, hh, 0) > kCardMemoryIn24Bits) continue;
+static SharedInROM WriteShared(SlotROMWriter &w)
+{
+	SharedInROM at;
+	at.typeAt = w.pos();
+	w.writeWord(0x0003); /* catDisplay */
+	w.writeWord(0x0001); /* typVideo */
+	w.writeWord(0x0001); /* drSwApple */
+	w.writeWord(0x0001); /* drHwTFB */
+	at.nameAt = w.pos();
+	w.writeString("Display_Video_Apple_TFB");
+	at.baseAt = w.pos();
+	w.writeLong(0x00000000);
+	at.lengthAt = w.pos();
+	w.writeLong(g_rig->config().vidMemSize);
+	at.driverAt = w.pos();
+	WriteDriver(w);
+	return at;
+}
 
-		/* Check for near-duplicate of a classic entry */
-		bool dup = false;
-		for (int ci = 0; ci < s_numResolutions; ci++)
-		{
-			int dw = (int)hw - (int)s_resolutions[ci].width;
-			int dh = (int)hh - (int)s_resolutions[ci].height;
-			if (dw >= -8 && dw <= 8 && dh >= -8 && dh <= 8)
-			{
-				dup = true;
-				break;
-			}
-		}
-		if (dup) continue;
-
-		if (s_numResolutions >= kMaxResolutions) break;
-		s_resolutions[s_numResolutions].displayModeID = hostRes[hi].id;
-		s_resolutions[s_numResolutions].width = hw;
-		s_resolutions[s_numResolutions].height = hh;
-		s_numResolutions++;
-	}
+/* The sResource of a size, with its modes at every depth */
+static void WriteVideoResource(SlotROMWriter &w, int size, const SharedInROM &shared)
+{
+	SizeInROM &inROM = s_sizesInROM[size];
+	inROM.listAt = w.pos();
+	w.patchOffsetTo(w.reserve(), 0x01, shared.typeAt);
+	w.patchOffsetTo(w.reserve(), 0x02, shared.nameAt);
+	w.patchOffsetTo(w.reserve(), 0x04, shared.driverAt);
+	w.writeDataEntry(0x08, 0x00000001); /* sRsrcHWDevId */
+	w.patchOffsetTo(w.reserve(), 0x0A, shared.baseAt);
+	w.patchOffsetTo(w.reserve(), 0x0B, shared.lengthAt);
+	inROM.modesAt = w.pos();
+	size_t rModes[kMaxModes];
+	for (size_t &mode : rModes)
+		mode = w.reserve();
+	w.writeEndOfList();
+	WriteModes(w, rModes, size);
 }
 
 /*
@@ -327,7 +520,6 @@ bool VideoDevice::init()
 	uint16_t bootWidth = cfg.screenWidth;
 	uint16_t bootHeight = cfg.screenHeight;
 
-	/* Build resolution table (classic resolutions only for now) */
 	buildResolutionTable();
 
 	/* Find the boot resolution — the entry matching the configured screen size.
@@ -387,7 +579,7 @@ bool VideoDevice::init()
 		The user can switch to Thousands / Millions via Monitors once
 		the desktop is up.
 	*/
-	int bootResMaxDepth = DeepestDepth(bootRes->width, bootRes->height, cfg.vidMemSize);
+	int bootResMaxDepth = DeepestOnCard(bootRes->width, bootRes->height);
 	int maxClutDepth = (bootResMaxDepth >= 4) ? 3 : bootResMaxDepth;
 	int bootDepth;
 	int requestedDepth = cfg.screenDepth; /* from --screen or model default */
@@ -424,16 +616,12 @@ bool VideoDevice::init()
 	SlotROMWriter w(g_vidROM, cfg.vidROMSize);
 
 	/* --- sResource directory ---
-	   One board sResource + ONE video functional sResource.
-	   Multiple resolutions are advertised by the DM2 driver protocol
-	   (GetNextResolution / GetVideoParameters / SwitchMode), not by
-	   multiple video sResources.  Having multiple video sResources
-	   makes the System think there are multiple physical displays,
-	   which causes a freeze during boot. */
-	size_t sRsrcDir = w.pos();
+	   The board, then the video sResources: see UpdateROM */
+	const size_t sRsrcDir = w.pos();
 	auto rBoard = w.reserve();
-	auto rVideo = w.reserve();
-	w.writeEndOfList();
+	s_directoryAt = w.pos();
+	for (int i = 0; i < s_numResolutions + 1; i++)
+		w.writeEndOfList();
 
 	/* --- Board sResource --- */
 	w.patchOffset(rBoard, 0x01);
@@ -442,6 +630,8 @@ bool VideoDevice::init()
 	w.writeDataEntry(0x20, 0x00764D); /* BoardId: 'vM' */
 	auto rVendorInfo = w.reserve();
 	auto rSecondaryInit = w.reserve();
+	const bool hasNames = s_numResolutions > 1; // without them, Monitors doesn't show a list of one size
+	const size_t rSizeNames = hasNames ? w.reserve() : 0;
 	w.writeEndOfList();
 
 	w.patchOffset(rBoardType, 0x01);
@@ -454,11 +644,21 @@ bool VideoDevice::init()
 	w.writeString("maxivmac video card");
 
 	w.patchOffset(rSecondaryInit, 0x26);
-	w.writeLong(4 + sizeof(SecondaryInit_contents) + 8);
+	constexpr size_t kOthers = (kMaxResolutions + 3) & ~3;
+	w.writeLong(4 + sizeof(SecondaryInit_contents) + 8 + kOthers);
 	w.writeBytes(SecondaryInit_contents, sizeof(SecondaryInit_contents));
 	w.writeWord(kcom_callcheck);
 	w.writeWord(kExtnVideo);
 	w.writeLong(cfg.extnBlockBase);
+	s_otherSizesAt = w.pos();
+	for (size_t i = 0; i < kOthers; i++)
+		w.writeByte(0);
+
+	if (hasNames)
+	{
+		w.patchOffset(rSizeNames, 0x41); /* sRsrcVidNames */
+		WriteSizeNames(w);
+	}
 
 	/* --- Vendor info --- */
 	w.patchOffset(rVendorInfo, 0x24);
@@ -476,75 +676,13 @@ bool VideoDevice::init()
 	w.patchOffset(rPartNum, 0x04);
 	w.writeString("MVMv-2");
 
-	/* --- Single video sResource (ID 0x80) ---
-	   Contains depth mode entries for the boot resolution.
-	   Other resolutions are exposed via GetNextResolution. */
-	{
-		int bootMaxDepth = DeepestDepth(bootRes->width, bootRes->height, cfg.vidMemSize);
-
-		w.patchOffset(rVideo, 0x80);
-
-		auto rVideoType = w.reserve();
-		auto rVideoName = w.reserve();
-		auto rVidDrvrDir = w.reserve();
-		w.writeDataEntry(0x08, 0x00000001); /* sRsrcHWDevId */
-		auto rMinorBase = w.reserve();
-		auto rMinorLength = w.reserve();
-
-		/* Reserve one entry per depth mode */
-		size_t rModes[kMaxModes];
-		for (int d = 0; d <= bootMaxDepth; d++)
-			rModes[d] = w.reserve();
-		w.writeEndOfList();
-
-		w.patchOffset(rVideoType, 0x01);
-		w.writeWord(0x0003); /* catDisplay */
-		w.writeWord(0x0001); /* typVideo */
-		w.writeWord(0x0001); /* drSwApple */
-		w.writeWord(0x0001); /* drHwTFB */
-
-		w.patchOffset(rVideoName, 0x02);
-		w.writeString("Display_Video_Apple_TFB");
-
-		w.patchOffset(rMinorBase, 0x0A);
-		w.writeLong(0x00000000);
-
-		w.patchOffset(rMinorLength, 0x0B);
-		w.writeLong(cfg.vidMemSize);
-
-		/* Driver directory */
-		w.patchOffset(rVidDrvrDir, 0x04);
-		auto rDriverEntry = w.reserve();
-		w.writeEndOfList();
-
-		w.patchOffset(rDriverEntry, 0x02); /* sMacOS68020 */
-		w.writeLong(4 + sizeof(VidDrvr_contents) + 8);
-		w.writeBytes(VidDrvr_contents, sizeof(VidDrvr_contents));
-		w.writeWord(kcom_callcheck);
-		w.writeWord(kExtnVideo);
-		w.writeLong(cfg.extnBlockBase);
-
-		/* Mode entries and VPBlocks for the boot resolution */
-		for (int d = 0; d <= bootMaxDepth; d++)
-		{
-			w.patchOffset(rModes[d], 0x80 + d);
-			auto rVP = w.reserve();
-			w.writeDataEntry(0x03, 0x00000001); /* mPageCnt = 1 */
-			w.writeDataEntry(0x04, (d < 4) ? 0x00000000 : 0x00000002);
-			w.writeEndOfList();
-
-			w.patchOffset(rVP, 0x01); /* mVidParams */
-			s_vpBlockROMOffset[d] = w.pos();
-			VPBlock::forMode(d, bootRes->width, bootRes->height).writeTo(w);
-		}
-		s_numVPBlocks = bootMaxDepth + 1;
-		s_directModesROMOffset = bootMaxDepth >= kFirstDirectDepth ? rModes[kFirstDirectDepth] : 0;
-		if (s_directModesROMOffset) s_directModesEntry = do_get_mem_long(g_vidROM + s_directModesROMOffset);
-	}
+	const SharedInROM shared = WriteShared(w);
+	for (int i = 0; i < s_numResolutions; i++)
+		WriteVideoResource(w, i, shared);
 
 	/* --- Pad + trailer --- */
 	uint32_t usedSoFar = (uint32_t)w.pos() + 20;
-	dbglog_writelnNum("  ROM used bytes", (long)usedSoFar);
+	VID_LOG("the ROM uses %u of its %u bytes", usedSoFar, cfg.vidROMSize);
 	dbglog_writelnNum("  ROM resolutions", s_numResolutions);
 	if (usedSoFar > cfg.vidROMSize)
 	{
@@ -566,20 +704,10 @@ bool VideoDevice::init()
 	w.writeByte(0x00);		 /* reserved */
 	w.writeByte(0x0F);		 /* byte lanes */
 
-	ShowDirectModes(false);
-	if (s_directModesROMOffset == 0) ChecksumSlotROM();
+	s_activeSize = 0;
+	SetSystemLoaded(false);
 
-	/* Initialize CLUT for the boot depth (indexed modes only) */
-	if (bootDepth > 0 && bootDepth < 4)
-	{
-		CLUT_reds[0] = 0xFFFF;
-		CLUT_greens[0] = 0xFFFF;
-		CLUT_blues[0] = 0xFFFF;
-		int clutEnd = clutSizeForDepth(bootDepth) - 1;
-		CLUT_reds[clutEnd] = 0;
-		CLUT_greens[clutEnd] = 0;
-		CLUT_blues[clutEnd] = 0;
-	}
+	SetWhiteAndBlack(bootDepth);
 
 	return true;
 }
@@ -602,10 +730,10 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 {
 	int newDepth = modeID - 0x80;
 	if (newDepth < 0 || newDepth > 5) return tMacErr::paramErr;
-	if (newDepth >= kFirstDirectDepth && !s_areDirectModesShown) return tMacErr::paramErr;
+	if (newDepth >= kFirstDirectDepth && !s_isSystemLoaded) return tMacErr::paramErr;
 
 	/* Verify the current resolution fits in VRAM at this depth */
-	if (newDepth > DeepestDepth(s_currentWidth, s_currentHeight, g_rig->config().vidMemSize))
+	if (newDepth > DeepestDepthNow())
 		return tMacErr::paramErr;
 	if (newDepth == s_currentDepth) return tMacErr::noErr;
 
@@ -614,18 +742,7 @@ static tMacErr Vid_SetMode(uint16_t modeID)
 	g_useColorMode = (newDepth > 0);
 	g_colorMappingChanged = true;
 
-	/* Re-initialize CLUT for indexed modes */
-	if (newDepth > 0 && newDepth < 4)
-	{
-		int cs = clutSizeForDepth(newDepth);
-		CLUT_reds[0] = 0xFFFF;
-		CLUT_greens[0] = 0xFFFF;
-		CLUT_blues[0] = 0xFFFF;
-		CLUT_reds[cs - 1] = 0;
-		CLUT_greens[cs - 1] = 0;
-		CLUT_blues[cs - 1] = 0;
-	}
-
+	SetWhiteAndBlack(newDepth);
 	return tMacErr::noErr;
 }
 
@@ -635,7 +752,7 @@ static constexpr int kCmndVideoSetIntEnbl = 3;
 static constexpr int kCmndVideoClearInt = 4;
 static constexpr int kCmndVideoStatus = 5;
 static constexpr int kCmndVideoControl = 6;
-static constexpr int kCmndVideoShowDirectModes = 7; // from SecondaryInit
+static constexpr int kCmndVideoSystemIsLoaded = 7; // from SecondaryInit
 
 #define CNTRL_PARAM_CS_CODE 0x1A  /* control/status code [word] */
 #define CNTRL_PARAM_CS_PARAM 0x1C /* operation-defined parameters */
@@ -690,65 +807,24 @@ static bool s_useGrayTones = false;
 
 static void FillScreenWithGrayPattern()
 {
-	int i;
-	int j;
-	uint32_t *p1 = reinterpret_cast<uint32_t *>(g_vidMem);
-	int depth = s_currentDepth;
-
-	if (depth > 0)
+	struct Pattern
 	{
-		uint32_t pat;
-		switch (depth)
-		{
-			case 1:
-				pat = 0xCCCCCCCC;
-				break;
-			case 2:
-				pat = 0xF0F0F0F0;
-				break;
-			case 3:
-				pat = 0xFF00FF00;
-				break;
-			case 4:
-				pat = 0x00007FFF;
-				break;
-			case 5:
-				pat = 0x00000000;
-				break;
-			default:
-				pat = 0xAAAAAAAA;
-				break;
-		}
-		int byteWidth = (int)((uint32_t)VMAC_SCREEN_WIDTH * (1 << depth) / 8);
-		for (i = VMAC_SCREEN_HEIGHT; --i >= 0;)
-		{
-			for (j = byteWidth >> 2; --j >= 0;)
-			{
-				*p1++ = pat;
-				if (depth == 5)
-				{
-					pat = (~pat) & 0x00FFFFFF;
-				}
-			}
-			pat = (~pat);
-			if (depth == 4)
-				pat &= 0x7FFF7FFF;
-			else if (depth == 5)
-				pat &= 0x00FFFFFF;
-		}
-	}
-	else
+		uint32_t even, odd; // the longs of a line, the others being the opposite
+		uint32_t mask;
+	};
+	static constexpr Pattern kPatterns[kMaxModes] = {
+		{0xAAAAAAAA, 0xAAAAAAAA, 0xFFFFFFFF}, {0xCCCCCCCC, 0xCCCCCCCC, 0xFFFFFFFF},
+		{0xF0F0F0F0, 0xF0F0F0F0, 0xFFFFFFFF}, {0xFF00FF00, 0xFF00FF00, 0xFFFFFFFF},
+		{0x00007FFF, 0x00007FFF, 0x7FFF7FFF}, {0x00000000, 0x00FFFFFF, 0x00FFFFFF}};
+	const Pattern &p = kPatterns[s_currentDepth];
+	const uint32_t rowBytes = ScreenRowBytes(g_screenWidth, s_currentDepth);
+	uint8_t *line = g_vidMem;
+	for (int y = 0; y < g_screenHeight; y++, line += rowBytes)
 	{
-		uint32_t pat = 0xAAAAAAAA;
-
-		for (i = VMAC_SCREEN_HEIGHT; --i >= 0;)
-		{
-			for (j = VMAC_SCREEN_MONO_BYTE_WIDTH >> 2; --j >= 0;)
-			{
-				*p1++ = pat;
-			}
-			pat = ~pat;
-		}
+		const uint32_t flip = y % 2 == 0 ? 0 : p.mask;
+		const uint32_t longs[2] = {p.even ^ flip, p.odd ^ flip};
+		for (uint32_t x = 0; x < rowBytes; x++)
+			line[x] = static_cast<uint8_t>(longs[x / 4 % 2] >> (8 * (x % 4)));
 	}
 }
 
@@ -811,8 +887,8 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 			g_wires.set(Wire_VBLinterrupt, 1);
 			result = tMacErr::noErr;
 			break;
-		case kCmndVideoShowDirectModes:
-			ShowDirectModes(true);
+		case kCmndVideoSystemIsLoaded:
+			SetSystemLoaded(true);
 			result = tMacErr::noErr;
 			break;
 		case kCmndVideoControl:
@@ -964,10 +1040,11 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 					dbglog_WriteNote("Video_Access kCmndVideoControl, "
 									 "SetDefaultMode");
 					{
-						uint16_t mode = get_vm_word(csParam + VDSwitchInfo_csMode);
-						int depth = mode - 0x80;
-						if (depth >= 0 && depth <= 5) s_preferredDepth = depth;
-						result = tMacErr::noErr;
+						const uint8_t id = get_vm_byte(csParam); // of the sResource for the next start
+						const bool isKnown = IndexOfSResource(id) >= 0;
+						VID_LOG("SetDefaultMode sResource=0x%02X, %s", id, isKnown ? "saved" : "unknown");
+						if (isKnown) SetPramByteOfClock(g_rig->config().videoSizeInPRAM(), id);
+						result = isKnown ? tMacErr::noErr : tMacErr::paramErr;
 					}
 					break;
 				case 10: /* SwitchMode (Display Manager 2.0) */
@@ -1005,7 +1082,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						}
 
 						/* Validate VRAM fits */
-						if (newDepth > DeepestDepth(res->width, res->height, g_rig->config().vidMemSize))
+						if (newDepth > DeepestOnCard(res->width, res->height))
 						{
 							result = tMacErr::paramErr;
 							break;
@@ -1027,17 +1104,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						g_useColorMode = (newDepth > 0);
 						g_colorMappingChanged = true;
 
-						/* Reinit CLUT for indexed modes */
-						if (newDepth > 0 && newDepth < 4)
-						{
-							int cs = clutSizeForDepth(newDepth);
-							CLUT_reds[0] = 0xFFFF;
-							CLUT_greens[0] = 0xFFFF;
-							CLUT_blues[0] = 0xFFFF;
-							CLUT_reds[cs - 1] = 0;
-							CLUT_greens[cs - 1] = 0;
-							CLUT_blues[cs - 1] = 0;
-						}
+						SetWhiteAndBlack(newDepth);
 
 						if (resChanged)
 						{
@@ -1050,9 +1117,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 							   force full redraw */
 							if (g_screenCompareBuff)
 							{
-								uint32_t bufSz =
-									(uint32_t)res->width * res->height * (1 << newDepth) / 8;
-								std::memset(g_screenCompareBuff, 0xFF, bufSz);
+								std::memset(g_screenCompareBuff, 0xFF, ScreenBytes(res->width, res->height, newDepth));
 							}
 						}
 
@@ -1148,8 +1213,11 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 					dbglog_WriteNote("Video_Access kCmndVideoStatus, "
 									 "GetDefaultMode");
 					{
-						int defDepth = (s_preferredDepth >= 0) ? s_preferredDepth : s_currentDepth;
-						put_vm_word(csParam + VDSwitchInfo_csMode, 0x80 + defDepth);
+						const uint8_t saved = CurrentPram()[g_rig->config().videoSizeInPRAM()];
+						const uint8_t active = SResourceIdOf(s_resolutions[s_activeSize]);
+						const uint8_t id = IndexOfSResource(saved) >= 0 ? saved : active;
+						put_vm_byte(csParam, id);
+						VID_LOG("GetDefaultMode → sResource=0x%02X", id);
 						result = tMacErr::noErr;
 					}
 					break;
@@ -1238,8 +1306,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						const ResolutionEntry *next = nextResolution(prevID);
 						if (next)
 						{
-							int resMax = DeepestDepth(next->width, next->height,
-															   g_rig->config().vidMemSize);
+							int resMax = DeepestOnCard(next->width, next->height);
 							put_vm_long(csParam + VDResInfo_csRIDisplayModeID, next->displayModeID);
 							put_vm_long(csParam + VDResInfo_csHorizontalPixels, next->width);
 							put_vm_long(csParam + VDResInfo_csVerticalLines, next->height);
@@ -1277,9 +1344,7 @@ void VideoDevice::extnVideoAccess(uint32_t p)
 						dbglog_writelnNum("  depthMode", depthMode);
 						int depth = depthMode - 0x80;
 						const ResolutionEntry *res = findResolution(displayModeID);
-						int resMaxDepth = res ? DeepestDepth(res->width, res->height,
-																	  g_rig->config().vidMemSize)
-											  : -1;
+						int resMaxDepth = res ? DeepestOnCard(res->width, res->height) : -1;
 						if (!res || depth < 0 || depth > resMaxDepth)
 						{
 							VID_LOG("GetVideoParameters modeID=%u depth=0x%02X → paramErr (res=%p "
@@ -1345,25 +1410,16 @@ void Vid_SetHostDesktop(uint16_t w, uint16_t h)
 
 void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH)
 {
-	/* Classic maximums */
-	uint32_t maxW = 1152, maxH = 870;
-
-	/* Include host-derived if set — resolution is valid as long as it
-	   fits in VRAM at 1 bpp; deeper modes are gated per-resolution. */
-	if (s_hostDesktopW > 0 && s_hostDesktopH > 0)
+	/* Before init(), so s_resolutions may be empty */
+	const auto &cfg = g_rig->config();
+	uint32_t maxW = std::max<uint32_t>(1152, cfg.screenWidth);
+	uint32_t maxH = std::max<uint32_t>(870, cfg.screenHeight);
+	for (const OfferedSize &size : MultipleScanSizes({s_hostDesktopW, s_hostDesktopH}, cfg.vidMemSize))
 	{
-		if (ScreenBytes(s_hostDesktopW, s_hostDesktopH, 0) <= kCardMemoryIn24Bits)
-		{
-			if (s_hostDesktopW > maxW) maxW = s_hostDesktopW;
-			if (s_hostDesktopH > maxH) maxH = s_hostDesktopH;
-		}
+		maxW = std::max<uint32_t>(maxW, size.width);
+		maxH = std::max<uint32_t>(maxH, size.height);
 	}
 
 	*outW = maxW;
 	*outH = maxH;
-}
-
-uint32_t Vid_MaxVRAM()
-{
-	return kMaxCardMemory;
 }

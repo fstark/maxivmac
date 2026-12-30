@@ -197,7 +197,7 @@ inline constexpr std::array<ModelDef, 14> kModelDefs = {{
 		{640, 480, 3},                               // 8bpp
 		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
 		true, false,                                  // ASC, no classic sound
-		true, true, 0x00080000, 0x002000,             // vid card, vid mem 512KB, vid ROM 8KB
+		true, true, 0x00400000, 0x002000,             // vid card, vid mem 4MB, vid ROM 8KB
 		0x50F0C000, 7,                               // Mac II extn base
 		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
 	},
@@ -211,7 +211,7 @@ inline constexpr std::array<ModelDef, 14> kModelDefs = {{
 		{640, 480, 3},                               // 8bpp
 		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
 		true, false,                                  // ASC, no classic sound
-		true, true, 0x00080000, 0x002000,             // vid card, vid mem 512KB, vid ROM 8KB
+		true, true, 0x00400000, 0x002000,             // vid card, vid mem 4MB, vid ROM 8KB
 		0x50F0C000, 7,                               // Mac II extn base
 		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
 	},
@@ -225,7 +225,7 @@ inline constexpr std::array<ModelDef, 14> kModelDefs = {{
 		{512, 384, 3},                               // the 12-inch monitor, 8bpp
 		true, false, false, false, true, false,       // VIA1, and the Egret for the ADB and the clock
 		true, false,                                  // its own ASC
-		false, true, 0x00080000, 0,                   // vid mem 512KB, no slot
+		false, true, 0x00040000, 0,                   // vid mem 256KB, no slot
 		0x50F0C000, 7,
 		2, 16384, 60, 20
 	},
@@ -239,7 +239,7 @@ inline constexpr std::array<ModelDef, 14> kModelDefs = {{
 		{640, 480, 3},                               // 8bpp
 		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
 		true, false,                                  // ASC, no classic sound
-		true, true, 0x00080000, 0x002000,             // vid card, vid mem 512KB, vid ROM 8KB
+		true, true, 0x00400000, 0x002000,             // vid card, vid mem 4MB, vid ROM 8KB
 		0x50F0C000, 7,                               // Mac II extn base
 		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
 	},
@@ -253,7 +253,7 @@ inline constexpr std::array<ModelDef, 14> kModelDefs = {{
 		{640, 480, 3},                               // 8bpp
 		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
 		true, false,                                  // ASC, no classic sound
-		true, true, 0x00080000, 0x002000,             // vid card, vid mem 512KB, vid ROM 8KB
+		true, true, 0x00400000, 0x002000,             // vid card, vid mem 4MB, vid ROM 8KB
 		0x50F0C000, 7,                               // Mac II extn base
 		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
 	},

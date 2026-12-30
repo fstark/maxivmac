@@ -1042,6 +1042,10 @@ run bad_option t_no_start 2 "unknown option '--bogus'" "--model=MacPlus --bogus 
 run bad_memory t_no_start 2 "takes a size from 128K, such as 4M or 2.5M, not 'lots'" "--model=MacPlus --ram=lots"
 run bad_width t_no_start 2 "can't be 728 pixels wide on a MacPlus: .* 720 or 736" \
 	"--model=MacPlus --screen=728x474x1 disk.hfs"
+run bad_video_memory t_no_start 2 "a MacII can't have 3M of video memory: use 512K, 1M, 2M or 4M" \
+	"--model=MacII --video-memory=3M disk.hfs"
+run too_large_screen t_no_start 2 "a screen of 2560x1800 needs more than 512K of video memory" \
+	"--model=MacII --video-memory=512K --screen=2560x1800x1 disk.hfs"
 printf '{"model": "Plus", "screen": {"width": 728, "height": 474, "colors": 2}}\n' >"$WORK/bad-width.mac"
 run bad_width_mac t_no_start 2 "can't be 728 pixels wide on a MacPlus" \
 	"--datadir=$DIR/data $WORK/bad-width.mac"
@@ -1602,6 +1606,7 @@ for template in "128K 1.1.dsk" "512K 2.0.dsk" "512Ke 3.2.dsk" "Plus 6.0.8.hfs" "
 	run "template_$(echo "$name" | tr ' ' '_')" t_shipped_template \
 		"template_$(echo "$name" | tr ' ' '_')" "Macintosh $name" "${template##* }"
 done
+run template_II_System_6 t_shipped_template template_II_System_6 "Macintosh II, System 6" 6.0.8-color.hfs
 
 # A machine is only on once, and a template as often as the user wants
 t_machine_twice() {
@@ -1777,19 +1782,88 @@ for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "10M 10,240K"; do
 	run "memory-LC-${size% *}" t_memory LC ${size}
 done
 
-# t_lc_monitor SCREEN COLORS: the monitors of the LC, and the most colors that Monitors offers
+# t_lc_monitor SCREEN MEMORY COLORS: the monitors of the LC, and the most colors that Monitors offers
 t_lc_monitor() {
-	begin "lc_monitor-$1" lc_monitor
-	emu LC lc_monitor "--screen=$1"
+	begin "lc_monitor-$1-$2" lc_monitor
+	emu LC lc_monitor "--screen=$1" "--video-memory=$2"
 	expect_rc 0
-	colors="$(sed -nE 's/^ .* "(256|Thousands)"$/\1/p' "$T/out.txt" | tail -n 1)"
-	[ "$colors" = "$2" ] || fail "the most colors are '$colors', not '$2'"
+	colors="$(sed -nE 's/^ .* "(4|16|256|Thousands)"$/\1/p' "$T/out.txt" | tail -n 1)"
+	[ "$colors" = "$3" ] || fail "the most colors are '$colors', not '$3'"
 	expect_file "$T/16.png"
 	end
 }
-run lc_monitor-512x384x8 with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x8 Thousands
-run lc_monitor-512x384x16 with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x16 Thousands
-run lc_monitor-640x480x8 with_scsi "$WORK/7.1.img" t_lc_monitor 640x480x8 256
+run lc_monitor-512x384x8-256K with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x8 256K 256
+run lc_monitor-640x480x4-256K with_scsi "$WORK/7.1.img" t_lc_monitor 640x480x4 256K 16
+run lc_monitor-512x384x16-512K with_scsi "$WORK/7.1.img" t_lc_monitor 512x384x16 512K Thousands
+run lc_monitor-640x480x8-512K with_scsi "$WORK/7.1.img" t_lc_monitor 640x480x8 512K 256
+
+# A line of the screen isn't as long with 256 KB, but the picture must be the same
+t_lc_picture() {
+	begin lc_picture short
+	for size in 256K 512K; do
+		printf 'set default-timeout 200s\nwait text "Trash"\nwait for 8s\nguest screenshot "%s.png"\nexit 0\n' $size \
+			>"$T/picture.dbg"
+		emu LC picture --discard-disks --video-memory=$size
+		expect_rc 0
+	done
+	expect_file "$T/256K.png"
+	cmp -s "$T/256K.png" "$T/512K.png" || fail "the pictures differ"
+	end
+}
+run lc_picture with_scsi "$WORK/7.1.img" t_lc_picture
+
+# The disk and the PRAM of the Mac ask for millions of colors, but there is only enough memory for 16 now (mode 82)
+t_less_video_memory() {
+	begin less_video_memory less_video_memory no-disk
+	mac="$T/Mine.mac"
+	mkdir -p "$mac"
+	cp "$DIR/extras/disks/7.1.hfs" "$mac/system.hfs"
+	# play SCRIPT VIDEO_MEMORY
+	play() {
+		printf '{"model": "II", "video": [{"memory": "%s", "monitor": {"width": 1152, "height": 870}}], %s}\n' \
+			"$2" '"drives": [{"image": "system.hfs"}]' >"$mac/machine.json"
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --diag=vid \
+			--dbg-script="$T/$1.dbg" "$mac" </dev/null >"$T/$1.txt" 2>&1)
+		modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/$1.txt" | tr '\n' ' ')
+	}
+	sed 's/"Restart"/"Shut Down"/; /"Shut Down"/q' "$SCRIPTS/restart_millions.dbg" >"$T/millions.dbg"
+	echo 'wait off' >>"$T/millions.dbg"
+	play millions 4M
+	expect_out 'power-off detected' "$T/millions.txt"
+	[ "$modes" = "83 85 " ] || fail "with 4 MB, the modes of the screen are $modes"
+	expect_file "$mac/pram-II.bin"
+	play less_video_memory 512K
+	expect_out 'Exiting with code 0' "$T/less_video_memory.txt"
+	[ "$modes" = "82 82 " ] || fail "with 512 KB, the modes of the screen are $modes"
+	end
+}
+run less_video_memory t_less_video_memory
+
+# t_gray_monitor WIDTH HEIGHT COLORS: Monitors in 7.1, with a gray monitor and with a color one of the same size.
+# The card knows some gray monitors, and offers COLORS at most.  All show the colors of the Mac as grays.
+t_gray_monitor() {
+	begin "gray_monitor-$1x$2" lc_monitor no-disk
+	mac="$T/Mine.mac"
+	mkdir -p "$mac"
+	cp "$DIR/extras/disks/7.1.hfs" "$mac/system.hfs"
+	for gray in true false; do
+		printf '{"model": "II", "video": [{"monitor": {"width": %s, "height": %s, "gray": %s}}], %s}\n' \
+			"$1" "$2" $gray '"drives": [{"image": "system.hfs"}]' >"$mac/machine.json"
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --discard-disks \
+			--dbg-script="$T/lc_monitor.dbg" "$mac" </dev/null >"$T/$gray.txt" 2>&1)
+		expect_out 'Exiting with code 0' "$T/$gray.txt"
+		expect_file "$T/16.png"
+		mv "$T/16.png" "$T/$gray.png"
+		colors="$(sed -nE 's/^ .* "(16|256|Thousands|Millions)"$/\1/p' "$T/$gray.txt" | tail -n 1)"
+		most=Thousands # the last one in view
+		[ $gray = false ] || most="$3"
+		[ "$colors" = "$most" ] || fail "with gray $gray, the most colors are '$colors', not '$most'"
+	done
+	cmp -s "$T/true.png" "$T/false.png" && fail "the gray monitor shows the colors"
+	end
+}
+run gray_monitor-640x870 t_gray_monitor 640 870 256
+run gray_monitor-640x480 t_gray_monitor 640 480 Thousands
 
 t_shut_down() {
 	begin "shut_down-$1" shut_down
@@ -1810,7 +1884,7 @@ t_odd_monitor() {
 }
 run odd_monitor t_odd_monitor
 
-# In 24-bit mode the Mac only reaches 4 MB of the card, so this one can't have 256 colors
+# The card has 4 MB at most, so this screen can't have 256 colors
 t_big_monitor() {
 	begin big_monitor memory
 	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
@@ -1831,6 +1905,96 @@ t_system6_colors() {
 }
 for model in MacII IIcx; do run system6_colors-$model with_scsi "$WORK/6.0.8.img" t_system6_colors $model; done
 
+# The disk of the template "Macintosh II, System 6"
+t_system6_millions() {
+	begin "system6_millions-$1" system6_millions no-disk
+	cp "$DIR/extras/disks/6.0.8-color.hfs" "$T/cwd/disk.hfs"
+	emu "$1" system6_millions --diag=vid
+	expect_rc 0
+	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
+	[ "$modes" = "83 85 83 85 " ] || fail "the modes of the screen are $modes"
+	end
+}
+for model in MacII IIx; do run system6_millions-$model t_system6_millions $model; done
+
+# size_of FILE.png: its width and height
+size_of() { od -An -tu1 -j16 -N8 "$1" | awk 'NF { print $3 * 256 + $4 "x" $7 * 256 + $8 }'; }
+expect_size() {
+	expect_file "$1"
+	[ "$(size_of "$1")" = "$2" ] || fail "$(basename "$1") is $(size_of "$1"), not $2"
+}
+
+# Monitors of System 6 can also change the size, with 32-Bit QuickDraw
+t_system6_size() {
+	begin "system6_size-$1" system6_size no-disk
+	cp "$DIR/extras/disks/6.0.8-color.hfs" "$T/cwd/disk.hfs"
+	emu "$1" system6_size --diag=vid
+	expect_rc 0
+	expect_size "$T/restarted.png" 832x624
+	end
+}
+for model in MacII IIx; do run system6_size-$model t_system6_size $model; done
+
+# A size chosen in Monitors of 7.1 is used after a restart, and kept while the Mac is off.  If the monitor
+# doesn't have it any more, the Mac starts in the size of that monitor, and Options has no list.
+t_screen_size() {
+	begin "screen_size-$1" screen_size no-disk
+	mac="$T/Mine.mac"
+	mkdir -p "$mac"
+	cp "$DIR/extras/disks/7.1.hfs" "$mac/system.hfs"
+	cp "$SCRIPTS/screen_size_kept.dbg" "$SCRIPTS/screen_size_fixed.dbg" "$T/"
+	for step in screen_size screen_size_kept screen_size_fixed; do
+		monitor='"multipleScan": true'
+		[ $step != screen_size_fixed ] || monitor='"width": 640, "height": 480'
+		printf '{"model": "%s", "video": [{"monitor": {%s}}], "drives": [{"image": "system.hfs"}]}\n' \
+			"$1" "$monitor" >"$mac/machine.json"
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --diag=vid \
+			--dbg-script="$T/$step.dbg" "$mac" </dev/null >"$T/$step.txt" 2>&1)
+		expect_out 'Exiting with code 0' "$T/$step.txt"
+	done
+	expect_size "$T/restarted.png" 832x624
+	expect_size "$T/kept.png" 832x624
+	expect_size "$T/fixed.png" 640x480
+	expect_out 'saved: 0x84, 640x480' "$T/screen_size_fixed.txt"
+	grep -q '"512 x 384"' "$T/screen_size_fixed.txt" && fail "a fixed monitor has a list of sizes"
+	end
+}
+for model in II IIFDHD IIx IIcx; do run screen_size-$model t_screen_size $model; done
+
+# The SE/30 has the same card code, in slot $E, with one size: the Options have no list
+t_screen_size_built_in() {
+	begin "$1" screen_size no-disk
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	sed '/^guest click text "832 x 624"/,$d' "$SCRIPTS/screen_size.dbg" >"$T/screen_size.dbg"
+	printf 'guest screenshot "options.png"\nexit 0\n' >>"$T/screen_size.dbg"
+	emu MacSE30 screen_size --diag=vid
+	expect_rc 0
+	expect_size "$T/options.png" 512x342
+	expect_out 'res\[0\]: id=1 512x342'
+	! grep -q 'res\[1\]\|"[0-9]* x [0-9]*"' "$T/out.txt" || fail "a list of sizes"
+	end
+}
+run screen_size-SE30 t_screen_size_built_in
+
+# A restart in a size with fewer colors looks like any other start in that size: white and black are right
+t_screen_size_colors() {
+	begin screen_size_colors screen_size_colors no-disk
+	cp "$SCRIPTS/welcome.dbg" "$T/"
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	emu MacII screen_size_colors --video-memory=512K
+	expect_rc 0
+	expect_size "$T/welcome.png" 1024x768
+	mv "$T/welcome.png" "$T/restarted.png"
+	mv "$T/user" "$T/user-restarted"
+	mkdir "$T/user"
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	emu MacII welcome --video-memory=512K --screen=1024x768x4
+	expect_rc 0
+	cmp -s "$T/restarted.png" "$T/welcome.png" || fail "the colors are wrong after the restart"
+	end
+}
+run screen_size_colors t_screen_size_colors
+
 # t_video_address MODEL SLOT: the SE/30 has its screen in slot $E, and the others in slot 9
 t_video_address() {
 	begin "video_address-$1" video_address
@@ -1845,7 +2009,7 @@ t_video_address() {
 for model in MacII MacIIFDHD IIx IIcx; do run video_address-$model t_video_address $model 9; done
 run video_address-SE30 t_video_address SE30 E
 
-# A program fills more memory than the Mac has, and checks it (macsrc/tests/bigmemory)
+# The emulator looks at the mouse itself, all the time: no watchpoint must stop on that
 t_watch_mouse() {
 	begin "watch_mouse-$1" watch_mouse
 	emu "$1" watch_mouse
@@ -1857,6 +2021,7 @@ for model in MacPlus MacII IIx; do
 	run watch_mouse-$model t_watch_mouse $model
 done
 
+# A program fills more memory than the Mac has, and checks it (macsrc/tests/bigmemory)
 t_virtual_memory() {
 	begin "virtual_memory-$1" virtual_memory
 	cp "$DIR/macsrc/tests/bigmemory/Big Memory.dsk" "$T/cwd/floppy.dsk"
@@ -1973,9 +2138,10 @@ t_power_cut() {
 }
 run power_cut t_power_cut
 
-# The disk that we ship survives it: its Control Panel was already opened (#131)
+# The disks that we ship survive it: their Control Panel was already opened (#131)
 t_shipped_disk() {
-	begin "shipped_disk-$1" close_window
+	begin "shipped_disk-$1-$2" close_window no-disk
+	cp "$DIR/extras/disks/$2" "$IMAGE"
 	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
 	sed 's/^close$/exit 0/' "$T/close_window.dbg" >"$T/cut.dbg"
 	emu "$1" cut
@@ -1984,7 +2150,9 @@ t_shipped_disk() {
 	expect_rc 0
 	end
 }
-for model in MacPlus MacII; do run shipped_disk-$model t_shipped_disk $model; done
+for setup in "MacPlus 6.0.8.hfs" "MacII 6.0.8.hfs" "MacII 6.0.8-color.hfs"; do
+	run "shipped_disk-$(echo "$setup" | tr ' ' '-')" t_shipped_disk ${setup}
+done
 
 # Reboot flushes the disks too.  "guest reset" doesn't: the Mac never gets back to the Finder.
 t_reboot() {
@@ -2466,6 +2634,45 @@ t_launcher() {
 }
 run launcher t_launcher
 
+# The "i" in the list of monitors opens on top of it: closing it goes back to the list
+t_popup_on_top() {
+	begin popup_on_top short no-disk
+	mkdir -p "$T/user/macs/Scan.mac"
+	echo '{ "model": "II", "video": [ { "monitor": { "multipleScan": true } } ] }' >"$T/user/macs/Scan.mac/machine.json"
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/popup_on_top.skipped"
+		return
+	fi
+	cat >"$T/ui.txt" <<-EOF
+		click Scan
+		wait 100
+		click Manage…
+		wait 100
+		click Monitor
+		wait 100
+		click Every size of this monitor
+		wait 100
+		absent 512 KB
+		key Escape
+		wait 100
+		click 512 KB
+		absent Save
+		key Escape
+		wait 100
+		click Save
+		wait 200
+		quit
+	EOF
+	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
+	RC=$?
+	expect_rc 0
+	grep -q 512 "$T/user/macs/Scan.mac/machine.json" || fail "the monitors were not back under the list of sizes"
+	end
+}
+run popup_on_top t_popup_on_top
+
 # "Make it mine" and "Keep this Mac" give the new machine its own copy of a shared disk
 t_template_mine() {
 	begin template_mine short no-disk
@@ -2549,6 +2756,16 @@ t_panel() {
 		key Escape
 		absent SCSI 3
 		absent Need to know…
+		click Mac
+		wait 100
+		click Macintosh II
+		wait 100
+		key Escape
+		click Monitor
+		wait 100
+		click 512 KB
+		wait 100
+		key Escape
 		click Save
 		wait 300
 		click New Mac…
@@ -2561,9 +2778,10 @@ t_panel() {
 	"$EMU" --userdir="$T/user" --ui-script="$T/ui.txt" </dev/null >"$T/out.txt" 2>&1
 	RC=$?
 	expect_rc 0
-	expect_out '"model": "512Ke"' "$T/user/macs/Letters.mac/machine.json"
+	expect_out '"model": "II"' "$T/user/macs/Letters.mac/machine.json"
+	expect_out '"memory": "512K"' "$T/user/macs/Letters.mac/machine.json"
 	expect_file "$T/user/macs/Letters.mac/disks/Floppy.img"
-	! grep -q scsi "$T/user/macs/Letters.mac/machine.json" || fail "a 512Ke has SCSI devices"
+	! grep -q scsi "$T/user/macs/Letters.mac/machine.json" || fail "the SCSI devices of the first model are back"
 	[ "$(ls "$T/user/macs")" = Letters.mac ] || fail "Cancel left a machine"
 	end
 }

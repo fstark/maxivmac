@@ -18,6 +18,7 @@
 #include "devices/rtc.h"
 #include "devices/egret.h"
 #include "devices/v8.h"
+#include "devices/video.h"
 #include "core/wire_bus.h"
 #include "core/rig.h"
 #include "core/abnormal_ids.h"
@@ -161,22 +162,21 @@ void DumpRTC()
    Initialize PRAM with model-specific defaults and
    set the clock from the host system date.
 */
-/* Where the Mac keeps the mode of the video card, for its next start, after the number of the card */
-static constexpr uint32_t kModeAt = 2;
-static constexpr uint8_t kDeepestIndexedMode = 0x83; // 256 colors
-
 /*
 	The Mac is about to start.  Until the System has loaded 32-Bit QuickDraw, a Mac II can't draw in
-	thousands or millions of colors: it stops at a gray screen.  A real card sees to it in its
-	PrimaryInit ("Designing Cards and Drivers", 3rd edition, page 179).  Ours has none, so ask for
-	256 colors here.  The System then goes back to the mode that is saved on the disk, once
-	SecondaryInit has shown it (video.cpp).
+	thousands or millions of colors: it stops at a gray screen.  And the card may have less memory, or
+	a larger monitor, than when the mode was saved.  A real card sees to it in its PrimaryInit
+	("Designing Cards and Drivers", 3rd edition, page 179).  Ours has none, so ask here for 256 colors
+	at most.  The System then goes back to the mode that is saved on the disk, once SecondaryInit has
+	shown it (video.cpp).
 */
 void RTCDevice::reset()
 {
-	const uint32_t modeAt = g_rig->config().videoPramAt() + kModeAt;
-	if (g_rig->config().isIIFamily() && s_rtc.PARAMRAM[modeAt] > kDeepestIndexedMode)
-		SetPramByte(modeAt, kDeepestIndexedMode);
+	const MachineConfig &config = g_rig->config();
+	if (!config.isIIFamily()) return;
+	Vid_PrepareToStart(s_rtc.PARAMRAM[config.videoSizeInPRAM()]);
+	const auto deepest = static_cast<uint8_t>(0x80 + Vid_DeepestIndexedDepth());
+	if (s_rtc.PARAMRAM[config.videoModeInPRAM()] > deepest) SetPramByte(config.videoModeInPRAM(), deepest);
 }
 
 Pram CurrentPram()
@@ -282,7 +282,7 @@ bool RTCDevice::init()
 		s_rtc.PARAMRAM[at + 1] = /* 0x32 */ 0x4D; /* 'M' */
 		/* boot mode = 0x80 + boot depth (cap at 8 bpp for direct modes) */
 		uint8_t bootDepth = (VMAC_SCREEN_DEPTH >= 4) ? 3 : (uint8_t)VMAC_SCREEN_DEPTH;
-		s_rtc.PARAMRAM[at + kModeAt] = 0x80 + bootDepth;
+		s_rtc.PARAMRAM[g_rig->config().videoModeInPRAM()] = 0x80 + bootDepth;
 	}
 
 	if (auto *v8 = rig_->findDevice<V8Device>())
@@ -292,8 +292,8 @@ bool RTCDevice::init()
 		constexpr uint8_t kBoardOfLC = 0x29;
 		s_rtc.PARAMRAM[kVideoAt + 1] = kBoardOfLC;
 		s_rtc.PARAMRAM[kVideoAt + 2] = static_cast<uint8_t>(0x80 + VMAC_SCREEN_DEPTH);
-		s_rtc.PARAMRAM[kVideoAt + 3] = static_cast<uint8_t>(0xA0 | v8->monitor());
-		s_rtc.PARAMRAM[kVideoAt + 4] = v8->monitor();
+		s_rtc.PARAMRAM[kVideoAt + 3] = static_cast<uint8_t>(0xA0 | v8->videoSetup());
+		s_rtc.PARAMRAM[kVideoAt + 4] = v8->videoSetup();
 	}
 
 	if (g_rig->config().hasIILayout())

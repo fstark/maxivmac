@@ -34,12 +34,12 @@ are at different ROM offsets.  Always 1 bpp.
 * **Location:** dedicated VRAM at `g_vidMem`, mapped by the NuBus
   address decoder at `0xF9900000`
 * **Default:** 640×480, 8 bpp (256-colour CLUT)
-* **VRAM size:** auto-sized to fit the largest resolution at the
-  deepest depth possible, capped at 6 MB (NuBus address space limit)
+* **VRAM size:** chosen by the user: 512 KB, 1, 2 or 4 MB (default). It sets the
+  most colors at each size. See [Video memory](#video-memory)
 * **Colour:** depths 0–5 (1/2/4/8/16/32 bpp) configurable via `--screen`
 * **NuBus slot ROM:** built at runtime by `VideoDevice::init()` using
   `SlotROMWriter`, with mode parameter blocks for depths 0x80 (1 bpp)
-  through 0x85 (32 bpp) for the boot resolution
+  through 0x85 (32 bpp) for each size
 * **Boot depth:** capped at 8 bpp (depth 3) when maxDepth ≥ 4, because
   direct colour requires 32-Bit QuickDraw (System 7+).  User can
   switch to Thousands/Millions via Monitors CP after boot.
@@ -187,6 +187,8 @@ Implementation uses a template-on-depth dispatcher for indexed colour
 | 4 | `ConvertScreenDepth4` | 2 bytes → 1 px | 5-5-5 → 8-8-8 expansion |
 | 5 | `ConvertScreenDepth5` | 4 bytes → 1 px | set alpha to 0xFF |
 
+With a [gray monitor](#gray-monitors), `TurnGray()` then replaces each pixel by its brightness.
+
 ### 5.3 GL texture filter
 
 The `ImGuiBackend` has a runtime-switchable `TextureFilter` (Nearest or
@@ -214,9 +216,9 @@ The Mac II video card (`VideoDevice`) builds a NuBus declaration ROM
 containing:
 
 * Board resource (vendor "maxivmac", board "maxivmac video card")
-* **Modes 0x80 through 0x85** — depths from 1 bpp mono up to the
-  maximum that fits in VRAM at the boot resolution (e.g. all 6 depths
-  at 640×480, only depths 0–3 at 2560×1440)
+* **Modes 0x80 through 0x85** — depths from 1 bpp mono to millions. The
+  list ends after the last one that fits in VRAM at the current size
+  (`ListModes()`)
 
 The slot ROM is built once at `VideoDevice::init()` using
 `SlotROMWriter` (in `slot_rom.h`) and checksummed.  `VPBlock::forMode()`
@@ -235,7 +237,7 @@ pixel size, component count/size, and device type (CLUT vs direct).
 | 5 | GetPageAddr | ✅ returns VidBaseAddr |
 | 6 | GetGray | ✅ |
 | 8 | GetGamma | stub (returns statusErr) |
-| 9 | GetDefaultMode | ✅ returns preferred depth |
+| 9 | GetDefaultMode | ✅ the sResource, so the size, of the next start |
 | 10 | GetCurrentMode | ✅ mode, displayModeID, page, base |
 | 12 | GetConnection | ✅ kFixedModeCRTConnect with one size, kMultiModeCRT3Connect (Multiple Scan) with several |
 | 13 | GetModeTiming | ✅ timing format + valid/safe/default flags |
@@ -255,7 +257,7 @@ pixel size, component count/size, and device type (CLUT vs direct).
 | 4 | SetGamma | stub (returns noErr) |
 | 5 | GrayScreen | ✅ fills VRAM with gray pattern |
 | 6 | SetGray | ✅ |
-| 9 | SetDefaultMode | ✅ saves preferred depth |
+| 9 | SetDefaultMode | ✅ saves the sResource of the next start in the PRAM |
 | 10 | SwitchMode | ✅ live resolution + depth switching (DM2) |
 | 16 | SavePreferredConfiguration | ✅ saves preferred depth + resolution |
 
@@ -269,8 +271,8 @@ it re-initializes the CLUT with white at index 0 and black at the
 last index.  The mode change propagates via `g_colorMappingChanged`
 → palette rebuild + full-screen redraw.
 
-The slot ROM contains mode entries for the boot resolution's
-maximum depth.  For other resolutions, the available depths are
+The list of modes in the slot ROM is cut again for each new size.
+For the sizes that aren't shown now, the available depths are
 advertised dynamically via `GetNextResolution` (csCode 17) and
 `GetVideoParameters` (csCode 18), which compute per-resolution
 max depth from VRAM capacity at runtime.
@@ -282,21 +284,43 @@ max depth from VRAM capacity at runtime.
 | 1–8 bpp (indexed) | System 6.0.2+ with Monitors CP |
 | 16/32 bpp (direct) | System 7.0+ (built-in 32-Bit QuickDraw) or System 6 + 32-Bit QuickDraw 1.0 INIT |
 
-#### Resolution switching
+#### Changing the size
 
-The Mac II video card advertises multiple resolutions via the DM2 driver
-protocol.  Two mechanisms are supported:
+With a Multiple Scan monitor, the card has several sizes, and there are two ways to choose one:
 
-* **CLI flag:** `--screen=WxHxD` sets the boot resolution and depth.
-* **Monitors CP → Options (live):** On System 7.5.3+ with Display
-  Manager 2.0, the user can switch resolution from the Monitors
-  control panel "Options" dialog without rebooting.
-* **PRAM reboot path:** On older Systems, selecting a resolution and
-  rebooting causes the card to boot into the saved resolution.
+| | System 7.1, or 6.0.8 with 32-Bit QuickDraw | System 7.5 |
+|---|---|---|
+| Where | Monitors > Options | Monitors > Options |
+| When | After a restart | At once |
+| Saved in | The PRAM | The System file of the disk |
+| Through | The sResources of the card | The driver: Display Manager 2.0 |
 
-**Resolution table:**  Six classic resolutions (512×342 through
-1152×870) plus up to two host-derived resolutions (matching the host
-display), and the one asked for if it is another, built at init by `buildResolutionTable()`.
+6.0.8 alone can't do it. `--screen=WxHxD` sets the size of the first start.
+
+**One sResource for each size.** The ROM of the card has a video sResource for each, with its modes. The ROM of a Mac II
+takes each one that it finds for another monitor, and freezes. So the directory lists only the one that the Mac
+starts in. `SecondaryInit` runs once the System is loaded. It adds the others to the Slot Manager with `_InsertSRTRec`, as
+*inactive*: they exist, but no monitor uses them. This is what Apple asks for in *Designing Cards and Drivers for the
+Macintosh Family*, 3rd edition, pages 209 and 210. System 6 only runs `SecondaryInit` with 32-Bit QuickDraw.
+
+**The names in Options** are in the list `sRsrcVidNames` of the board sResource. A card with one size doesn't have it, and
+Monitors shows no list.
+
+**The next start.** Monitors calls `SetDefaultMode` with the ID of the sResource: `$80` plus the number of the size. The card saves
+it in its byte `$49` of the [PRAM](PRAM.md). At each reset, `Vid_PrepareToStart()` reads it, as the `PrimaryInit` of a real
+card would. If the monitor or the video memory changed and the size isn't there any more, the Mac starts in the one of its machine.
+
+**The first start is in black and white.** The PRAM still says 256 colors, but the System then goes to black and white. In 7.1, an untouched
+disk with the same PRAM starts in 256 colors, so that choice is on the disk, where Monitors saved it. 6.0.8 starts in black
+and white too. A tip in **Need to know** says so. We don't know yet if a real card did better.
+
+**Any width works.** `ScreenRowBytes()`, in `machine_config.h`, is the length of a line for the Mac and for the window: a
+whole and even number of bytes. In black and white, 756 pixels take 96 bytes, not 94 and a half.
+
+**The sizes:** six classic ones (512×342 through
+1152×870) plus up to two of the host (its size, and half of it), and the one asked for if it is another, built at init
+by `buildResolutionTable()`.
+The launcher shows the same ones: both use `MultipleScanSizes()` (`src/core/monitor_sizes.cpp`).
 
 **DM2 protocol:**  The driver implements `GetNextResolution` (status
 csCode 17), `GetVideoParameters` (csCode 18), `GetModeTiming`
@@ -308,16 +332,56 @@ entries in the slot ROM buffer are rewritten in-place to reflect the
 new resolution, and the ROM checksum is recomputed.  This is necessary
 because the System's Graphics Device Manager re-reads VPBlocks from
 the ROM (via Slot Manager) after a mode switch, ignoring the driver's
-status call responses.  See `VIDEO_ISSUE.md` for full details and
-research into a proper fix.
+status call responses.  See `VIDEO_ISSUE.md`.
 
 **maxDepth per resolution:**  The maximum advertised depth for each
 resolution is computed from VRAM capacity, not from the boot depth.
-VRAM is capped at 6 MB (the NuBus slot 9 address space limit in
-32-bit mode), so `maxDepthForResolution()` never offers a depth
-that would exceed the mapped address space.  At 640×480, all depths
-through 32 bpp are available (1.2 MB); at 2560×1440, the maximum
-depth is 8 bpp (3.7 MB) because 16 bpp would need 7.3 MB.
+The rule is `DeepestDepth()`, in `machine_config.h`.
+
+#### Video memory
+
+`--video-memory=1M`, or `video` in a [`.mac` file](MODEL.md#mac-file-format). The card never grows by itself: a larger
+screen has fewer colors.
+
+| Size | 512 KB | 1 MB | 2 MB | 4 MB |
+|---|---|---|---|---|
+| 512 × 384 | thousands | millions | millions | millions |
+| 640 × 480 | 256 | thousands | millions | millions |
+| 640 × 870 | 16 | 256 | thousands | millions |
+| 832 × 624 | 256 | thousands | millions | millions |
+| 1024 × 768 | 16 | 256 | thousands | millions |
+| 1152 × 870 | 16 | 256 | thousands | millions |
+
+A size that doesn't fit in black and white is an error for a fixed monitor, and isn't offered by a Multiple Scan.
+
+**If the disk or the PRAM remembers more colors than there are now,** the Mac starts with the most that it has: the reset
+lowers the mode in the PRAM, and the System doesn't find the mode of the disk in the list. Tried with 6.0.8, 7.1 and 7.5.3.
+
+#### Gray monitors
+
+Apple sold three for the Mac II. `"gray": true` in a [`.mac` file](MODEL.md#mac-file-format) makes a monitor gray:
+
+| Monitor | Size | What the card knows | What Monitors offers |
+|---|---|---|---|
+| 12-inch, B&W | 640 × 480 | Nothing: its cable has the pins of the 13-inch color one | As with the 13-inch, up to millions |
+| 15-inch Portrait, B&W | 640 × 870 | Its own pins | 256 at most |
+| 21-inch Two-Page, B&W | 1152 × 870 | Its own pins | 256 at most |
+
+The pins are in Apple's technical note [qa405](../../macdocs/tech_doc/qa405.html). `MachineConfig::isMonitorKnownGray()`
+is the rule, for any size but 640 × 480.
+
+**The glass shows the brightness of the colors,** and the Mac doesn't know it. `convertFramebuffer()` turns the whole
+picture gray (`TurnGray`), so the window, the pictures of `guest screenshot` and the one that the launcher keeps are all gray.
+The formula is `GrayOf()` in `src/core/gray.h`, and only there: 30% red, 59% green, 11% blue. It is the one that Apple
+gives to the drivers of gray monitors (*Designing Cards and Drivers for the Macintosh Family*, 3rd edition, page 572).
+
+**On a real one:** a Portrait on the built-in video of a Macintosh IIsi, with System 7.0.1. Monitors offers up to 16, lets
+one choose "Colors" as well as "Grays", and the 16 colors show as grays. Ours does the same, up to 256.
+
+**Still to check on real ones:**
+- How many grays the first cards of the Mac II gave.
+- What a Portrait shows for a color. According to qa405, its cable only carries the blue signal, so the card must
+  mix the colors itself. Ours keeps the colors, and the glass mixes them.
 
 #### The `--screen` option and boot flow
 
@@ -336,8 +400,8 @@ one.  Other widths are refused.
 The boot depth is capped at 8 bpp (depth 3) even if a higher depth is
 specified, because direct-colour modes require 32-Bit QuickDraw to be
 fully initialised.  A size that is not in the resolution table is added to it,
-so a monitor that never existed works too.  Only one that needs more than
-6 MB in black and white falls back to 640×480.
+so a monitor that never existed works too.  One that doesn't fit in the video
+memory in black and white is an error.
 
 The Mac II boots into the `--screen` resolution and remains there
 until a resolution change is triggered.  Three mechanisms can change
@@ -350,9 +414,8 @@ the active resolution:
    live-switching to the saved resolution.  The boot sequence is
    therefore: start at `--screen` resolution → DM2 reads disk
    preference → `SwitchMode` → resolution changes.
-2. **PRAM preference (not implemented):** nothing switches the
-   resolution before the desktop appears. `s_preferredDisplayModeID`
-   isn't in the PRAM, and always starts at the boot resolution.
+2. **PRAM:** on System 7.1, the Mac starts at once in the size that Monitors
+   saved. See [Changing the size](#changing-the-size).
 3. **User action:** The user switches resolution via Monitors CP →
    Options during the current session.
 
@@ -374,17 +437,15 @@ Slot 9 (24-bit):      Max 4 MB mapped
 **32-bit mode** (System 7 with 32-bit addressing enabled):
 
 ```
-NuBus super-slot 9:   Max 6 MB mapped (ROM at 0xF9F00000)
+NuBus super-slot 9:   Max 4 MB mapped (ROM at 0xF9F00000)
   0xF9900000  VRAM bank 1         (always)
   0xF9A00000  VRAM bank 2         (if vidMemSize ≥ 2 MB)
   0xF9B00000  VRAM bank 3         (if vidMemSize ≥ 3 MB)
   0xF9C00000  VRAM bank 4         (if vidMemSize ≥ 4 MB)
-  0xF9D00000  VRAM bank 5         (if vidMemSize ≥ 5 MB)
-  0xF9E00000  VRAM bank 6         (if vidMemSize ≥ 6 MB)
   0xF9F00000  Slot declaration ROM (cannot be used for VRAM)
 ```
 
-The same banks are also at `0xF9000000`–`0xF95FFFFF`. That is where a real card has its memory: in 24-bit mode, the Mac
+The same banks are also at `0xF9000000`–`0xF93FFFFF`. That is where a real card has its memory: in 24-bit mode, the Mac
 turns `$9x xxxx` into `$F90x xxxx` (*Designing Cards and Drivers for the Macintosh Family*, 3rd edition, table 7-2,
 page 134), and the offset in the card's ROM, `MinorBaseOS`, counts from `$F900 0000` (page 170).
 
@@ -395,19 +456,7 @@ page 134), and the offset in the card's ROM, `MinorBaseOS`, counts from `$F900 0
 
 Without the second address, the Mac ran with MODE32, but the screen stayed gray.
 
-**VRAM cap:**  The video card caps VRAM at **6 MB**, matching the
-32-bit address space limit.  This is safe because depths ≥ 16 bpp
-(which are the only modes that could need >4 MB) require 32-Bit
-QuickDraw, which itself requires 32-bit addressing mode — so the
-6 MB space is always available when it matters.  In 24-bit mode
-only indexed depths (≤ 8 bpp) are usable, and even 2560×1440 at
-8 bpp is only 3.7 MB, well within the 4 MB 24-bit limit.
-
-Host-derived resolutions whose 1 bpp framebuffer exceeds 6 MB are
-excluded from the resolution table.  Resolutions that fit at lower
-depths but not at 32 bpp are included with a reduced maximum depth
-— for example, 2560×1440 at 8 bpp needs 3.7 MB and is available,
-but 32 bpp would need 14.7 MB and is not offered.
+**4 MB is the most:** in 24-bit mode, the Mac can't reach more of a card.
 
 ### 7.4 VBL interrupt flow
 
@@ -484,7 +533,7 @@ So the depth of the machine only counts until the System finds its own setting o
 
 **The ROM of a Mac II can't draw in thousands or millions:** 32-Bit QuickDraw comes with the System.
 Monitors saves that mode in the PRAM all the same, and the next start stopped at a gray screen. On a
-reset, `RTCDevice::reset()` brings the mode back to 256 colours. In 7.1 and 7.5.3, the disk then restores
+reset, `RTCDevice::reset()` brings the mode back to 256 colours, or fewer if the memory is too small for them. In 7.1 and 7.5.3, the disk then restores
 the others.
 
 **The card hides the direct modes until the System can use them,** as a real one does in its declaration ROM (*Designing Cards and Drivers for the Macintosh
@@ -494,7 +543,7 @@ the direct ones once the System is loaded, if it finds 32-Bit QuickDraw (trap `$
 them. Its SecondaryInit makes the same check, then asks the host to show them (`kCmndVideoShowDirectModes`).
 System 7 runs it. System 6 alone doesn't have it, so its Monitors ends at 256. With the extension of the same name,
 that is on the "Printing Tools" floppy of 6.0.8, it offers thousands and millions, and goes back to them after a
-restart.
+restart. `extras/disks/6.0.8-color.hfs`, the disk of the template "Macintosh II, System 6", has it.
 
 **The monitor decides the sizes.** With a fixed monitor (a `.mac` file without `multipleScan`), the card only
 has one, so a disk that remembers another can't leave it: 7.5.3 then starts in the size of the monitor. With
@@ -524,10 +573,9 @@ MacPlus would silently misbehave.
 
 ### L5 — Slot ROM VPBlock patching hack
 
-Resolution switching works but requires mutating the slot ROM buffer
+Changing the size at once, in System 7.5, requires mutating the slot ROM buffer
 at runtime.  This is an emulator workaround, not how real hardware
-behaved.  See `VIDEO_ISSUE.md` for analysis and research into a
-proper fix using multiple sResources with correct flags.
+behaved.  See `VIDEO_ISSUE.md`.
 
 ### L6 — Single monitor
 

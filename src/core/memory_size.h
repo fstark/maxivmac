@@ -8,6 +8,7 @@
 #include "core/machine_config.h"
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -19,6 +20,12 @@ std::string MemorySizeText(uint32_t kilobytes);
 
 // Shares it between the two banks.  Any size will do, even one that no Mac had.
 void SetMemory(MachineConfig &config, uint32_t kilobytes);
+
+// The video memory that a Mac can have, in KB.  Empty if its screen is built in.
+std::span<const uint32_t> VideoMemorySizes(MacModel model);
+uint32_t StandardVideoMemory(MacModel model);
+// Why it can't have this much, or empty.  0 is the standard one.
+std::string VideoMemoryProblem(MacModel model, uint32_t kilobytes);
 
 // Compact Macs: where an address of the 4 MB of memory is in g_ram.  With less memory, it repeats.
 // The screen and the sound are at the end of these 4 MB, whatever the size.

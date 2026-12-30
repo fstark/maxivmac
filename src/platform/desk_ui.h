@@ -14,6 +14,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace desk
 {
@@ -103,13 +104,20 @@ public:
 	void dashes(const Rect &rect, float rounding, ImU32 color);
 	void plus(float x, float y, float size);
 
-	/* ── Popups ──  One at a time.  What is drawn outside doesn't react while one is open, and
-	   a click there, or Escape, closes it. */
+	/* ── Popups ──  One at a time, or one on top of another.  What is drawn outside doesn't
+	   react while one is open, and a click there, or Escape, closes it. */
 	void openPopup(std::string name);
-	void closePopup() { popup_.clear(); }
+	// The one that is open stays below, and is back when this one closes.  Draw that one first.
+	void openPopupOnTop(std::string name);
+	void closePopup() { popup_ = std::exchange(popupBelow_, {}); }
+	void closeAllPopups()
+	{
+		popup_.clear();
+		popupBelow_.clear();
+	}
 	bool isPopupOpen(std::string_view name = {}) const
 	{
-		return name.empty() ? !popup_.empty() : popup_ == name;
+		return name.empty() ? !popup_.empty() : popup_ == name || popupBelow_ == name;
 	}
 	// Draws the content from its top left corner, and returns the height it took.  The popup
 	// has the height of its content, and is moved to stay in the window.
@@ -130,6 +138,7 @@ private:
 	ImFont *fonts_[static_cast<int>(Font::Count)] = {};
 	ImDrawList *draw_ = nullptr;
 	std::string popup_, popupBefore_; // now, and when the frame began
+	std::string popupBelow_;		  // under popup_
 	bool isInPopup_ = false, isPopupReady_ = false;
 	std::map<std::string, float, std::less<>> popupHeights_;
 };

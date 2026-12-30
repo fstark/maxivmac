@@ -67,8 +67,8 @@ maxivmac --shared ~/Documents --shared /tmp disk.img
 
 The Mac II goes from black and white to millions of colors, chosen in its
 Monitors control panel, on screens up to 1152×870.  With a Multiple Scan
-monitor and System 7.5, it also changes size while it runs, and the host
-window follows.
+monitor, it also changes size, and the host window follows: at once with
+System 7.5, after a restart with System 7.1.
 
 ---
 
@@ -192,6 +192,7 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 | `--ram=SIZE` | `1M` `2M` `2.5M` `4M` `8M` (default: model-specific) |
 | `--drives=N` | Disk drives, from 1 to 32 (default: 6), for a System with many install floppies |
 | `--screen=WxHxD` | e.g. `512x342x1`, `640x480x8`. From the 128K to the Classic, W must be a multiple of 16 |
+| `--video-memory=SIZE` | How many colors fit: `512K` `1M` `2M` `4M` (default) for a Mac II, `256K` (default) `512K` for an LC |
 | `--speed=Nx` | `1x` to `32x`, or `max` (default: `16x`) |
 | `--fullscreen` | Start in fullscreen mode |
 | `--overlay-key=KEY` | Key that opens the overlay: `ctrl` (default), `right-ctrl`, `right-option`, `right-command`.  Any but `ctrl` leaves the left Control key to the guest |

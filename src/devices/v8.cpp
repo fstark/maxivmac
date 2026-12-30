@@ -40,7 +40,7 @@ constexpr uint32_t kSolderedAt = 0x00800000; // always there, and also after the
 constexpr uint32_t kRamEnd = 0x00A00000;
 constexpr uint32_t kModuleSizes[] = {0, 0x00200000, 0x00400000, 0x00800000};
 
-constexpr uint32_t kRowBytes = 1024; // up to 256 colors
+constexpr uint32_t kLines = 512; // in the video memory: a line takes 512 bytes of 256 KB, and 1,024 of 512 KB
 constexpr int kDirectDepth = 4;		 // thousands of colors
 } // namespace
 
@@ -201,6 +201,13 @@ uint8_t V8Device::monitor() const
 	return rig_->config().screenWidth == 512 ? k12Inch : k13Inch;
 }
 
+// What the ROM finds when it starts, and keeps in the PRAM.  If it has changed, it starts in black and white.
+uint8_t V8Device::videoSetup() const
+{
+	constexpr uint8_t kSmallMemory = 8;
+	return monitor() | (rig_->config().vidMemSize < 0x80000 ? kSmallMemory : 0);
+}
+
 // Each pixel value is an entry of the palette: in its high bits, with 1 in the others
 void V8Device::updatePalette()
 {
@@ -231,7 +238,7 @@ uint8_t *V8Device::frame()
 	}
 
 	const size_t width = (static_cast<size_t>(g_screenWidth) << depth) / 8;
-	const size_t step = depth < kDirectDepth ? kRowBytes : width;
+	const size_t step = depth < kDirectDepth ? rig_->config().vidMemSize / kLines : width;
 	frame_.resize(width * g_screenHeight);
 	for (size_t y = 0; y < g_screenHeight && (y + 1) * step <= rig_->config().vidMemSize; y++)
 		std::memcpy(&frame_[y * width], g_vidMem + y * step, width);

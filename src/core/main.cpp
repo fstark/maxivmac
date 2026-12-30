@@ -532,7 +532,7 @@ static void UseGoldenModel(const StateRecorder::HeaderInfo &golden)
 	s_launchConfig.modelExplicit = true;
 }
 
-/* Before the machine is configured: the memory of the video card depends on it */
+/* Before the machine is configured */
 static void UseGoldenScreen(const StateRecorder::HeaderInfo &golden)
 {
 	s_launchConfig.screenW = golden.screenWidth;
@@ -622,7 +622,8 @@ static void CreateMachine()
 	if (s_launchConfig.driveCount) g_driveCount = s_launchConfig.driveCount;
 	if (verify) UseGoldenSettings(golden);
 	if (const std::string problem =
-			ScreenProblem(s_machineConfig.model, s_machineConfig.screenWidth, s_machineConfig.screenHeight);
+			ScreenProblem(s_machineConfig.model, s_machineConfig.screenWidth, s_machineConfig.screenHeight,
+						  s_launchConfig.videoMemoryKB);
 		!problem.empty())
 	{
 		std::fprintf(stderr, "Error: %s\n", problem.c_str());
@@ -657,8 +658,10 @@ void SetLaunchConfig(const LaunchConfig &lc)
 		s_launchConfig.screenW = lc.screenW;
 		s_launchConfig.screenH = lc.screenH;
 		s_launchConfig.screenDepth = lc.screenDepth;
+		s_launchConfig.isMonitorGray = lc.isMonitorGray;
 	}
 	s_launchConfig.multipleScan = lc.multipleScan;
+	if (s_launchConfig.videoMemoryKB == 0) s_launchConfig.videoMemoryKB = lc.videoMemoryKB;
 	if (s_launchConfig.serialA.empty()) s_launchConfig.serialA = lc.serialA;
 	if (s_launchConfig.serialB.empty()) s_launchConfig.serialB = lc.serialB;
 	if (lc.ethernet) s_launchConfig.ethernet = true;

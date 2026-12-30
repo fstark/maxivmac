@@ -543,7 +543,8 @@ guest screenshot "label"
 
 Save the current framebuffer to `<script-dir>/label.png` (a relative
 name is relative to the script's directory; outside a script, to the
-current directory).
+current directory).  The picture is what the glass shows: all in gray with a
+[gray monitor](VIDEO.md#gray-monitors).  `wait screen` compares the same.
 
 Also saved automatically on timeout/failure (`<script-dir>/fail-<line>.png`).
 

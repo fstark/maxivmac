@@ -6,6 +6,8 @@
 */
 
 #include "platform/screen_convert.h"
+#include "core/gray.h"
+#include "core/machine_config.h"
 #include "platform/display_state.h"
 #include "platform/platform.h"
 
@@ -48,20 +50,20 @@ void ConvertScreenIndexed(const uint8_t *src, uint32_t *dst, const uint32_t *pal
 {
 	constexpr int pixPerByte = 1 << (3 - Depth);
 	constexpr int pixelMask = (1 << (1 << Depth)) - 1;
-	const int srcStride = width >> (3 - Depth);
+	const uint32_t rowBytes = ScreenRowBytes(width, Depth);
+	const int fullBytes = width / pixPerByte;
+	const int lastPixels = width % pixPerByte;
 
-	for (int row = 0; row < height; ++row)
+	for (int row = 0; row < height; ++row, src += rowBytes)
 	{
-		const uint8_t *pSrc = src + row * srcStride;
-		for (int col = 0; col < srcStride; ++col)
+		const auto draw = [&](uint8_t val, int count)
 		{
-			uint8_t val = *pSrc++;
-			for (int k = pixPerByte - 1; k >= 0; --k)
-			{
-				int index = (val >> (k << Depth)) & pixelMask;
-				*dst++ = palette[index];
-			}
-		}
+			for (int k = pixPerByte - 1; k >= pixPerByte - count; --k)
+				*dst++ = palette[(val >> (k << Depth)) & pixelMask];
+		};
+		for (int col = 0; col < fullBytes; ++col)
+			draw(src[col], pixPerByte);
+		if (lastPixels > 0) draw(src[fullBytes], lastPixels);
 	}
 }
 
@@ -116,5 +118,15 @@ void ConvertScreen(const uint8_t *src, uint32_t *dst, const uint32_t *palette, i
 			break;
 		default:
 			break;
+	}
+}
+
+void TurnGray(uint32_t *pixels, size_t count)
+{
+	for (size_t i = 0; i < count; ++i)
+	{
+		const uint32_t rgb = pixels[i];
+		const uint32_t gray = GrayOf(static_cast<uint8_t>(rgb >> 16), static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb));
+		pixels[i] = 0xFF000000u | (gray << 16) | (gray << 8) | gray;
 	}
 }

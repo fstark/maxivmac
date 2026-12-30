@@ -5,6 +5,7 @@
 #include "core/memory_size.h"
 #include "core/model_defs.h"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <charconv>
 #include <format>
@@ -68,6 +69,39 @@ void SetMemory(MachineConfig &config, uint32_t kilobytes)
 	const uint32_t small = std::bit_floor(kilobytes - large);
 	config.ramASize = large * 1024;
 	config.ramBSize = small >= kLeastKB ? small * 1024 : 0;
+}
+
+std::span<const uint32_t> VideoMemorySizes(MacModel model)
+{
+	static constexpr std::array<uint32_t, 4> kCard = {512, 1 * kMB, 2 * kMB, 4 * kMB};
+	static constexpr std::array<uint32_t, 2> kLC = {256, 512};
+	static_assert(kCard.back() * 1024 == kMaxCardMemory);
+	switch (model)
+	{
+		case MacModel::II:
+		case MacModel::IIFDHD:
+		case MacModel::IIx:
+		case MacModel::IIcx: return kCard;
+		case MacModel::LC: return kLC;
+		default: return {};
+	}
+}
+
+uint32_t StandardVideoMemory(MacModel model)
+{
+	return VideoMemorySizes(model).empty() ? 0 : ModelDefFor(model)->vidMemSize / 1024;
+}
+
+std::string VideoMemoryProblem(MacModel model, uint32_t kilobytes)
+{
+	const std::span<const uint32_t> sizes = VideoMemorySizes(model);
+	if (kilobytes == 0 || std::ranges::find(sizes, kilobytes) != sizes.end()) return {};
+	const std::string mac = "a " + std::string(ModelDefFor(model)->name);
+	if (sizes.empty()) return mac + " has its own screen, so its video memory can't be chosen";
+	std::string choices;
+	for (const uint32_t size : sizes)
+		choices += (choices.empty() ? "" : size == sizes.back() ? " or " : ", ") + MemorySizeText(size);
+	return mac + " can't have " + MemorySizeText(kilobytes) + " of video memory: use " + choices;
 }
 
 uint32_t CompactRamOffset(const MachineConfig &config, uint32_t address)

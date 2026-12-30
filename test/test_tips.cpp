@@ -29,6 +29,7 @@ std::set<std::string> TitlesFor(const std::string &json)
 {
 	MacFileEntry entry = Parsed(json);
 	entry.speed = 1;
+	if (entry.model == MacModel::LC && !entry.screenW) entry.screenW = 640, entry.screenH = 480; // the 12-inch has its own tip
 	std::set<std::string> titles;
 	for (const Tip &tip : LoadTips("data/tips"))
 		if (tip.appliesTo(entry)) titles.insert(tip.title.substr(0, tip.title.find(' ', 2)));
@@ -86,9 +87,10 @@ TEST_CASE("tips: the wait for a hard disk at ID 0")
 	{
 		CAPTURE(model);
 		const std::string start = std::string(R"({ "model": ")") + model + R"(", "scsi": { )";
-		CHECK(TitlesFor(start + R"("5": )" + disk + " } }") == Titles{"Your"});
-		CHECK(TitlesFor(start + R"("5": )" + disk + R"(, "0": )" + disk + " } }").empty());
-		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + R"(" })").empty());
+		const Titles others = TitlesFor(std::string(R"({ "model": ")") + model + R"(" })");
+		CHECK_FALSE(std::ranges::contains(others, "Your"));
+		CHECK(std::ranges::contains(TitlesFor(start + R"("5": )" + disk + " } }"), "Your"));
+		CHECK(TitlesFor(start + R"("5": )" + disk + R"(, "0": )" + disk + " } }") == others);
 	}
 	CHECK(TitlesFor(R"({ "model": "Plus", "scsi": { "5": )" + disk + " } }").empty());
 }
@@ -105,25 +107,54 @@ TEST_CASE("tips: several SCSI disks on a Plus, and a CD")
 TEST_CASE("tips: the LC experience, until the user has it")
 {
 	const auto count = [](const char *json) { return TipsFor(Parsed(json)).size(); };
-	CHECK(count(R"({ "model": "LC" })") == 1);
-	CHECK(count(R"({ "model": "LC", "speed": "2x" })") == 1);
-	CHECK(count(R"({ "model": "LC", "speed": "1x" })") == 0);
-	CHECK(count(R"({ "model": "II" })") == 0);
+	const std::string large = R"({ "model": "LC", "screen": { "width": 640, "height": 480 })";
+	CHECK(count((large + "}").c_str()) == 1);
+	CHECK(count((large + R"(, "speed": "2x" })").c_str()) == 1);
+	CHECK(count((large + R"(, "speed": "1x" })").c_str()) == 0);
+}
+
+TEST_CASE("tips: the colors of System 6, for each Mac II")
+{
+	CHECK(TitlesFor(R"({ "model": "II" })") == Titles{"System"});
+	for (const char *model : {"IIFDHD", "IIx", "IIcx"})
+		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + R"(" })") == Titles{"System"});
+	for (const char *model : {"Plus", "Classic", "SE30", "LC"})
+		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + R"(" })").empty());
+}
+
+TEST_CASE("tips: an LC with the 12-inch monitor")
+{
+	CHECK(TitlesFor(R"({ "model": "LC", "screen": { "width": 512, "height": 384 } })") == Titles{"The"});
+	CHECK(TitlesFor(R"({ "model": "II", "screen": { "width": 512, "height": 384 } })") == Titles{"System"});
+}
+
+TEST_CASE("tips: the sizes of a Multiple Scan monitor")
+{
+	const std::string scan = R"(", "video": [ { "monitor": { "multipleScan": true } } ] })";
+	for (const char *model : {"II", "IIFDHD", "IIx", "IIcx"})
+		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + scan).contains("A new"));
+	CHECK_FALSE(TitlesFor(R"({ "model": "II" })").contains("A new"));
+}
+
+TEST_CASE("tips: a gray 12-inch monitor")
+{
+	const std::string monitor = R"({ "model": "II", "video": [ { "monitor": { "width": 640, "height": )";
+	const auto isTold = [&](const std::string &end)
+	{ return TitlesFor(monitor + end).contains("Colors"); };
+	CHECK(isTold(R"(480, "gray": true } } ] })"));
+	CHECK_FALSE(isTold("480 } } ] }"));
+	CHECK_FALSE(isTold("870 } } ] }")); // the Mac knows that one
 }
 
 TEST_CASE("tips: more than 8 MB in a Mac II or an LC")
 {
 	CHECK(TitlesFor(R"({ "model": "LC", "memory": "10M" })") == Titles{"Turn"});
 	CHECK(TitlesFor(R"({ "model": "LC", "memory": "6M" })").empty());
-	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "32M" })") == Titles{"This"});
-	CHECK(TitlesFor(R"({ "model": "II", "memory": "12M" })") == Titles{"This"});
-	for (const char *model : {"IIx", "IIcx", "SE30"})
-	{
-		const std::string start = std::string(R"({ "model": ")") + model;
-		CHECK(TitlesFor(start + R"(", "memory": "32M" })") == Titles{"This"});
-		CHECK(TitlesFor(start + R"(" })").empty());
-	}
-	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "8M" })").empty());
-	CHECK(TitlesFor(R"({ "model": "IIFDHD" })").empty());
+	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "32M" })") == Titles{"This", "System"});
+	CHECK(TitlesFor(R"({ "model": "II", "memory": "12M" })") == Titles{"This", "System"});
+	CHECK(TitlesFor(R"({ "model": "IIFDHD", "memory": "8M" })") == Titles{"System"});
+	for (const char *model : {"IIx", "IIcx"})
+		CHECK(TitlesFor(std::string(R"({ "model": ")") + model + R"(", "memory": "32M" })") == Titles{"This", "System"});
+	CHECK(TitlesFor(R"({ "model": "SE30", "memory": "32M" })") == Titles{"This"});
 	CHECK(TitlesFor(R"({ "model": "Plus", "memory": "16M" })").empty());
 }
