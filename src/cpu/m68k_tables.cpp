@@ -2633,7 +2633,7 @@ static inline void DeCodeF(WorkR *p)
 					{
 						p->MainClass = kIKindFPUDBcc;
 					}
-					else if (mode(p) == 7)
+					else if (mode(p) == 7 && reg(p) >= 2) /* the others are the addresses of FScc */
 					{
 						p->MainClass = kIKindFPUTrapcc;
 					}

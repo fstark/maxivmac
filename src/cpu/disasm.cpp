@@ -12,8 +12,11 @@
 
 #include "cpu/disasm.h"
 
-#include <string>
+#include <bit>
 #include <cstdio>
+#include <iterator>
+#include <string>
+#include <utility>
 
 /* -- output buffer ---- */
 
@@ -1481,38 +1484,420 @@ static inline void DisasmLinkL()
 	out_signed(Disasm_nextilong());
 }
 
+/* D3 or A3, from the 4 bits that extension words use for a register */
+static void out_register(uint32_t number)
+{
+	out_str((number & 8) != 0 ? "A" : "D");
+	out_hex(number & 7);
+}
+
+static void out_dataRegister(uint32_t number)
+{
+	out_register(number & 7);
+}
+
+/* PACK and UNPK: two registers, or the bytes before two addresses, and what to add */
+static void DisasmPacked(const char *name)
+{
+	DisasmStartOne(name);
+	const uint32_t mode = Disasm_mode == 0 ? 0 : 4;
+	DisasmModeRegister(mode, Disasm_reg);
+	out_str(", ");
+	DisasmModeRegister(mode, Disasm_rg9);
+	out_str(", #");
+	out_num(Disasm_nextiword());
+}
+
 static inline void DisasmPack()
 {
-	DisasmStartOne("PACK ???");
+	DisasmPacked("PACK ");
 }
 static inline void DisasmUnpk()
 {
-	DisasmStartOne("UNPK ???");
+	DisasmPacked("UNPK ");
 }
+
+static void out_size(uint32_t log2OfBytes)
+{
+	static constexpr const char *kNames[] = {".B ", ".W ", ".L "};
+	Disasm_opsize = 1u << log2OfBytes;
+	out_str(kNames[log2OfBytes]);
+}
+
 static inline void DisasmCHK2orCMP2()
 {
-	DisasmStartOne("CHK2/CMP2 ???");
-}
-static inline void DisasmCAS2()
-{
-	DisasmStartOne("CAS2 ???");
-}
-
-[[maybe_unused]]
-static inline void DisasmCAS()
-{
-	DisasmStartOne("CAS ???");
+	const uint16_t extra = Disasm_nextiword();
+	DisasmStartOne((extra & 0x0800) != 0 ? "CHK2" : "CMP2");
+	out_size(Disasm_rg9);
+	DisasmModeRegister(Disasm_mode, Disasm_reg);
+	out_str(", ");
+	out_register(extra >> 12);
 }
 
-[[maybe_unused]]
+/* CAS2.L D0:D1, D2:D3, (A0):(A1): compared with, replaced by, and where */
+static void DisasmCAS2()
+{
+	DisasmStartOne("CAS2");
+	out_size(Disasm_rg9 - 5);
+	const uint16_t first = Disasm_nextiword();
+	const uint16_t second = Disasm_nextiword();
+	out_dataRegister(first);
+	out_str(":");
+	out_dataRegister(second);
+	out_str(", ");
+	out_dataRegister(first >> 6);
+	out_str(":");
+	out_dataRegister(second >> 6);
+	out_str(", (");
+	out_register(first >> 12);
+	out_str("):(");
+	out_register(second >> 12);
+	out_str(")");
+}
+
+static void DisasmCAS()
+{
+	DisasmStartOne("CAS");
+	out_size(Disasm_rg9 - 5);
+	const uint16_t extra = Disasm_nextiword();
+	out_dataRegister(extra);
+	out_str(", ");
+	out_dataRegister(extra >> 6);
+	out_str(", ");
+	DisasmModeRegister(Disasm_mode, Disasm_reg);
+}
+
 static inline void DisasmMOVES()
 {
-	DisasmStartOne("MOVES ???");
+	DisasmStartOne("MOVES");
+	out_size(Disasm_b76);
+	const uint16_t extra = Disasm_nextiword();
+	const bool isToMemory = (extra & 0x0800) != 0;
+	if (isToMemory)
+	{
+		out_register(extra >> 12);
+		out_str(", ");
+	}
+	DisasmModeRegister(Disasm_mode, Disasm_reg);
+	if (isToMemory) return;
+	out_str(", ");
+	out_register(extra >> 12);
 }
 
+/* The offset or the width of a bit field: a number, or a data register */
+static void out_fieldPart(uint32_t value, bool isRegister)
+{
+	if (isRegister)
+		out_dataRegister(value);
+	else
+		out_num(value);
+}
+
+/* BFEXTU $8(A0){$4:$C}, D1 */
 static inline void DisasmBitField()
 {
-	DisasmStartOne("BitField ???");
+	static constexpr const char *kNames[] = {"BFTST ", "BFEXTU ", "BFCHG ", "BFEXTS ",
+											 "BFCLR ", "BFFFO ",  "BFSET ", "BFINS "};
+	const uint32_t operation = (Disasm_opcode >> 8) & 7;
+	const bool isInsertion = operation == 7;
+	DisasmStartOne(kNames[operation]);
+	const uint16_t extra = Disasm_nextiword();
+	if (isInsertion)
+	{
+		out_dataRegister(extra >> 12);
+		out_str(", ");
+	}
+	DisasmModeRegister(Disasm_mode, Disasm_reg);
+	out_str("{");
+	out_fieldPart((extra >> 6) & 0x1F, (extra & 0x0800) != 0);
+	out_str(":");
+	const bool isWidthInRegister = (extra & 0x0020) != 0;
+	const uint32_t width = extra & 0x1F;
+	out_fieldPart(width == 0 && !isWidthInRegister ? 32 : width, isWidthInRegister);
+	out_str("}");
+	const bool hasResult = (operation & 1) != 0 && !isInsertion;
+	if (!hasResult) return;
+	out_str(", ");
+	out_dataRegister(extra >> 12);
+}
+
+/* -- the FPU: "MC68881/MC68882 Floating-Point Coprocessor User's Manual", 4.7 ---- */
+
+struct FpuFormat
+{
+	const char *suffix;
+	uint32_t bytes;
+};
+static constexpr FpuFormat kFpuFormats[] = {{".L", 4}, {".S", 4}, {".X", 12}, {".P", 12},
+											{".W", 2}, {".D", 8}, {".B", 1},  {".P", 12}};
+static constexpr uint32_t kFpuExtended = 2;
+static constexpr uint32_t kFpuPacked = 3;
+static constexpr uint32_t kFpuPackedByRegister = 7;
+
+static void out_fpuRegister(uint32_t number)
+{
+	out_str("FP");
+	out_hex(number & 7);
+}
+
+/* An operand of the FPU.  Only it has constants of more than 4 bytes. */
+static void DisasmFpuOperand(uint32_t bytes)
+{
+	Disasm_opsize = bytes;
+	const bool isImmediate = Disasm_mode == 7 && Disasm_reg == 4;
+	if (!isImmediate || bytes <= 4)
+	{
+		DisasmModeRegister(Disasm_mode, Disasm_reg);
+		return;
+	}
+	out_str("#$");
+	for (uint32_t i = 0; i < bytes; i += 4)
+	{
+		char digits[16];
+		snprintf(digits, sizeof(digits), "%08X", Disasm_nextilong());
+		out_str(digits);
+	}
+}
+
+/* The arithmetic, or null for a code that isn't an instruction */
+static const char *FpuOperationName(uint32_t operation)
+{
+	static constexpr const char *kNames[] = {
+		"MOVE",	   "INT",	  "SINH",	"INTRZ",	"SQRT",	   nullptr, "LOGNP1", nullptr,	 // 00
+		"ETOXM1",  "TANH",	  "ATAN",	nullptr,	"ASIN",	   "ATANH", "SIN",	  "TAN",	 // 08
+		"ETOX",	   "TWOTOX",  "TENTOX", nullptr,	"LOGN",	   "LOG10", "LOG2",	  nullptr,	 // 10
+		"ABS",	   "COSH",	  "NEG",	nullptr,	"ACOS",	   "COS",	"GETEXP", "GETMAN",	 // 18
+		"DIV",	   "MOD",	  "ADD",	"MUL",		"SGLDIV",  "REM",	"SCALE",  "SGLMUL",	 // 20
+		"SUB",	   nullptr,	  nullptr,	nullptr,	nullptr,   nullptr, nullptr,  nullptr,	 // 28
+		"SINCOS",  "SINCOS",  "SINCOS", "SINCOS",	"SINCOS",  "SINCOS", "SINCOS", "SINCOS", // 30
+		"CMP",	   nullptr,	  "TST"};															 // 38
+	return operation < std::size(kNames) ? kNames[operation] : nullptr;
+}
+
+/* What the arithmetic works on, after the source: nothing for a test, two registers for FSINCOS */
+static void out_fpuDestination(uint16_t extra, bool isSourceTheSame)
+{
+	const uint32_t operation = extra & 0x7F;
+	const bool isTest = operation == 0x3A;
+	const bool isSinCos = (operation & 0x78) == 0x30;
+	const bool hasOneOperand = operation < 0x20 && operation != 0;
+	if (isTest || (hasOneOperand && isSourceTheSame)) return;
+	out_str(", ");
+	if (isSinCos)
+	{
+		out_fpuRegister(operation);
+		out_str(":");
+	}
+	out_fpuRegister(extra >> 7);
+}
+
+/* FADD.X FP1, FP2 or FADD.D $8(A0), FP2 */
+static bool DisasmFpuArithmetic(uint16_t extra)
+{
+	const char *name = FpuOperationName(extra & 0x7F);
+	if (name == nullptr) return false;
+	const bool isFromMemory = (extra & 0x4000) != 0;
+	const uint32_t source = (extra >> 10) & 7;
+	const FpuFormat &format = kFpuFormats[isFromMemory ? source : kFpuExtended];
+	DisasmStartOne("F");
+	out_str(name);
+	out_str(format.suffix);
+	out_str(" ");
+	if (isFromMemory)
+		DisasmFpuOperand(format.bytes);
+	else
+		out_fpuRegister(source);
+	out_fpuDestination(extra, !isFromMemory && source == ((extra >> 7) & 7));
+	return true;
+}
+
+/* FMOVE.D FP1, $8(A0).  A packed number also has how many digits to keep: {#$3} or {D1} */
+static void DisasmFpuStore(uint16_t extra)
+{
+	const uint32_t which = (extra >> 10) & 7;
+	const FpuFormat &format = kFpuFormats[which];
+	DisasmStartOne("FMOVE");
+	out_str(format.suffix);
+	out_str(" ");
+	out_fpuRegister(extra >> 7);
+	out_str(", ");
+	DisasmFpuOperand(format.bytes);
+	if (which == kFpuPacked)
+	{
+		out_str("{#");
+		out_signed(static_cast<uint32_t>(static_cast<int8_t>((extra & 0x7F) << 1) / 2));
+		out_str("}");
+	}
+	else if (which == kFpuPackedByRegister)
+	{
+		out_str("{");
+		out_dataRegister(extra >> 4);
+		out_str("}");
+	}
+}
+
+/* Calls OUT for the memory operand and LIST for the registers, in the order of the move */
+template <typename Operand, typename List>
+static void out_fpuMove(bool isToMemory, Operand outOperand, List outList)
+{
+	if (isToMemory) outList();
+	if (!isToMemory) outOperand();
+	out_str(", ");
+	if (isToMemory) outOperand();
+	if (!isToMemory) outList();
+}
+
+/* FMOVE.L FPCR, D0, or FMOVEM.L FPCR/FPSR, (A0) */
+static void DisasmFpuControl(uint16_t extra)
+{
+	const uint32_t registers = (extra >> 10) & 7;
+	const uint32_t count = static_cast<uint32_t>(std::popcount(registers));
+	DisasmStartOne(count > 1 ? "FMOVEM.L " : "FMOVE.L ");
+	const auto outList = [&]
+	{
+		const char *separator = "";
+		for (const auto &[bit, name] : {std::pair{4u, "FPCR"}, {2u, "FPSR"}, {1u, "FPIAR"}})
+		{
+			if ((registers & bit) == 0) continue;
+			out_str(separator);
+			out_str(name);
+			separator = "/";
+		}
+	};
+	out_fpuMove((extra & 0x2000) != 0, [&] { DisasmFpuOperand(4 * count); }, outList);
+}
+
+/* FMOVEM.X FP2/FP3, -(A7), or with the list in a register: FMOVEM.X D1, -(A7) */
+static void DisasmFpuRegisters(uint16_t extra)
+{
+	const bool isListInRegister = (extra & 0x0800) != 0;
+	const bool isFromLast = (extra & 0x1000) == 0; // before each address: bit 0 is FP0
+	DisasmStartOne("FMOVEM.X ");
+	const auto outList = [&]
+	{
+		if (isListInRegister) return out_dataRegister(extra >> 4);
+		const char *separator = "";
+		for (uint32_t i = 0; i < 8; i++)
+		{
+			if (((extra >> (isFromLast ? i : 7 - i)) & 1) == 0) continue;
+			out_str(separator);
+			out_fpuRegister(i);
+			separator = "/";
+		}
+		if (*separator == 0) out_str("#$0"); // none
+	};
+	out_fpuMove((extra & 0x2000) != 0, [] { DisasmModeRegister(Disasm_mode, Disasm_reg); }, outList);
+}
+
+/* The instructions whose second word says what they do */
+static bool DisasmFpuGeneral()
+{
+	const uint16_t extra = Disasm_nextiword();
+	const bool isConstant = (extra & 0xFC00) == 0x5C00;
+	if (isConstant)
+	{
+		DisasmStartOne("FMOVECR.X #");
+		out_num(extra & 0x7F);
+		out_str(", ");
+		out_fpuRegister(extra >> 7);
+		return true;
+	}
+	switch (extra >> 13)
+	{
+		case 0:
+		case 2: return DisasmFpuArithmetic(extra);
+		case 3: DisasmFpuStore(extra); return true;
+		case 4:
+		case 5: DisasmFpuControl(extra); return true;
+		case 6:
+		case 7:
+		{
+			const bool isMemory = Disasm_mode >= 2 && !(Disasm_mode == 7 && Disasm_reg >= 4);
+			if (isMemory) DisasmFpuRegisters(extra);
+			return isMemory;
+		}
+		default: return false;
+	}
+}
+
+static void out_fpuCondition(uint32_t condition)
+{
+	static constexpr const char *kNames[] = {
+		"F",  "EQ",	 "OGT", "OGE", "OLT", "OLE", "OGL", "OR",  "UN",   "UEQ", "UGT",
+		"UGE", "ULT", "ULE", "NE",	"T",   "SF",  "SEQ", "GT",  "GE",   "LT",  "LE",
+		"GL", "GLE", "NGLE", "NGL", "NLE", "NLT", "NGE", "NGT", "SNE", "ST"};
+	out_str(kNames[condition & 0x1F]);
+}
+
+static void DisasmFpuBranch(bool isLong)
+{
+	const uint32_t start = Disasm_pc;
+	const uint32_t offset = isLong ? Disasm_nextilong() : Disasm_nextSignedWord();
+	const bool isNop = (Disasm_opcode & 0x3F) == 0 && offset == 0;
+	if (isNop) return DisasmStartOne("FNOP");
+	DisasmStartOne("FB");
+	out_fpuCondition(Disasm_opcode);
+	out_str(isLong ? ".L " : ".W ");
+	out_num(start + offset);
+}
+
+/* FTRAPcc: with nothing, a word or a long after it, for the handler */
+static void DisasmFpuTrap(uint32_t condition)
+{
+	DisasmStartOne("FTRAP");
+	out_fpuCondition(condition);
+	if (Disasm_reg == 4) return;
+	Disasm_opsize = Disasm_reg == 2 ? 2 : 4;
+	out_str(Disasm_reg == 2 ? ".W " : ".L ");
+	DisasmImmediate();
+}
+
+/* FDBcc, FTRAPcc and FScc */
+static bool DisasmFpuConditional()
+{
+	const uint32_t condition = Disasm_nextiword();
+	if (Disasm_mode == 1)
+	{
+		DisasmStartOne("FDB");
+		out_fpuCondition(condition);
+		out_str(" ");
+		out_dataRegister(Disasm_reg);
+		out_str(", ");
+		const uint32_t start = Disasm_pc;
+		out_num(start + Disasm_nextSignedWord());
+		return true;
+	}
+	if (Disasm_mode == 7 && Disasm_reg >= 2)
+	{
+		if (Disasm_reg <= 4) DisasmFpuTrap(condition);
+		return Disasm_reg <= 4;
+	}
+	DisasmStartOne("FS");
+	out_fpuCondition(condition);
+	out_str(".B ");
+	Disasm_opsize = 1;
+	DisasmModeRegister(Disasm_mode, Disasm_reg);
+	return true;
+}
+
+/* False if it isn't an instruction of the FPU, or not one that we know */
+static bool DisasmFpu()
+{
+	static constexpr uint32_t kFpu = 1;
+	if (Disasm_rg9 != kFpu) return false;
+	switch (Disasm_md6)
+	{
+		case 0: return DisasmFpuGeneral();
+		case 1: return DisasmFpuConditional();
+		case 2: DisasmFpuBranch(false); return true;
+		case 3: DisasmFpuBranch(true); return true;
+		case 4:
+		case 5:
+			DisasmStartOne(Disasm_md6 == 4 ? "FSAVE " : "FRESTORE ");
+			DisasmModeRegister(Disasm_mode, Disasm_reg);
+			return true;
+		default: return false;
+	}
 }
 
 /* -- address mode validation ---- */
@@ -1627,6 +2012,17 @@ static bool IsValidAltMemAddrMode()
 	}
 }
 
+static void DisasmCompareAndSwap()
+{
+	const bool isDouble = Disasm_rg9 >= 6 && Disasm_mode == 7 && Disasm_reg == 4;
+	if (isDouble)
+		DisasmCAS2();
+	else if (IsValidAltMemAddrMode())
+		DisasmCAS();
+	else
+		DisasmIllegal();
+}
+
 /* -- top-level opcode group dispatchers -- */
 
 static inline void DisasmCode0()
@@ -1726,7 +2122,7 @@ static inline void DisasmCode0()
 			}
 			else if (Disasm_rg9 >= 5)
 			{
-				DisasmCAS2();
+				DisasmCompareAndSwap();
 			}
 			else if (Disasm_rg9 == 3)
 			{
@@ -2801,6 +3197,11 @@ static inline void DisasmCodeE()
 
 static inline void DisasmCodeF()
 {
+	const uint32_t afterOpcode = Disasm_pc;
+	const size_t length = s_out->size();
+	if (DisasmFpu()) return;
+	s_out->resize(length);
+	Disasm_setpc(afterOpcode);
 	DisasmFLine();
 }
 
