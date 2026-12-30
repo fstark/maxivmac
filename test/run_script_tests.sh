@@ -1888,6 +1888,70 @@ t_system6_millions() {
 }
 run system6_millions t_system6_millions
 
+# size_of FILE.png: its width and height
+size_of() { od -An -tu1 -j16 -N8 "$1" | awk 'NF { print $3 * 256 + $4 "x" $7 * 256 + $8 }'; }
+expect_size() {
+	expect_file "$1"
+	[ "$(size_of "$1")" = "$2" ] || fail "$(basename "$1") is $(size_of "$1"), not $2"
+}
+
+# Monitors of System 6 can also change the size, with 32-Bit QuickDraw
+t_system6_size() {
+	begin system6_size system6_size no-disk
+	cp "$DIR/extras/disks/6.0.8-color.hfs" "$T/cwd/disk.hfs"
+	emu MacII system6_size --diag=vid
+	expect_rc 0
+	expect_size "$T/restarted.png" 832x624
+	end
+}
+run system6_size t_system6_size
+
+# A size chosen in Monitors of 7.1 is used after a restart, and kept while the Mac is off.  If the monitor
+# doesn't have it any more, the Mac starts in the size of that monitor, and Options has no list.
+t_screen_size() {
+	begin "screen_size-$1" screen_size no-disk
+	mac="$T/Mine.mac"
+	mkdir -p "$mac"
+	cp "$DIR/extras/disks/7.1.hfs" "$mac/system.hfs"
+	cp "$SCRIPTS/screen_size_kept.dbg" "$SCRIPTS/screen_size_fixed.dbg" "$T/"
+	for step in screen_size screen_size_kept screen_size_fixed; do
+		monitor='"multipleScan": true'
+		[ $step != screen_size_fixed ] || monitor='"width": 640, "height": 480'
+		printf '{"model": "%s", "video": [{"monitor": {%s}}], "drives": [{"image": "system.hfs"}]}\n' \
+			"$1" "$monitor" >"$mac/machine.json"
+		(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --diag=vid \
+			--dbg-script="$T/$step.dbg" "$mac" </dev/null >"$T/$step.txt" 2>&1)
+		expect_out 'Exiting with code 0' "$T/$step.txt"
+	done
+	expect_size "$T/restarted.png" 832x624
+	expect_size "$T/kept.png" 832x624
+	expect_size "$T/fixed.png" 640x480
+	expect_out 'saved: 0x84, 640x480' "$T/screen_size_fixed.txt"
+	grep -q '"512 x 384"' "$T/screen_size_fixed.txt" && fail "a fixed monitor has a list of sizes"
+	end
+}
+run screen_size-II t_screen_size II
+run screen_size-IIFDHD t_screen_size IIFDHD
+
+# A restart in a size with fewer colors looks like any other start in that size: white and black are right
+t_screen_size_colors() {
+	begin screen_size_colors screen_size_colors no-disk
+	cp "$SCRIPTS/welcome.dbg" "$T/"
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	emu MacII screen_size_colors --video-memory=512K
+	expect_rc 0
+	expect_size "$T/welcome.png" 1024x768
+	mv "$T/welcome.png" "$T/restarted.png"
+	mv "$T/user" "$T/user-restarted"
+	mkdir "$T/user"
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	emu MacII welcome --video-memory=512K --screen=1024x768x4
+	expect_rc 0
+	cmp -s "$T/restarted.png" "$T/welcome.png" || fail "the colors are wrong after the restart"
+	end
+}
+run screen_size_colors t_screen_size_colors
+
 t_video_address() {
 	begin "video_address-$1" video_address
 	emu "$1" video_address

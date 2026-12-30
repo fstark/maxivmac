@@ -1,0 +1,14 @@
+# The window of Control Panels is still open, from screen_size.dbg.
+set default-timeout 200s
+wait text "Trash"
+wait for 12s
+guest click icon "Monitors"
+wait for 1s
+guest key cmd-O
+wait text "Characteristics of selected monitor:"
+wait for 3s
+guest click button "Options"
+wait for 5s
+guest screen
+guest screenshot "fixed.png"
+exit 0

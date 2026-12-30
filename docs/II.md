@@ -320,8 +320,10 @@ ROM is written.
 `{512×342, 512×384, 640×480, 832×624, 1024×768, 1152×870}` plus up to
 two host-derived resolutions (IDs 100/101) based on the host desktop size.
 
+The ROM has one video sResource for each. See [VIDEO.md](features/VIDEO.md#changing-the-size).
+
 `Vid_SetMode(modeID)` changes depth; `SwitchMode(displayModeID)` changes
-resolution. Both rewrite all `VPBlock` entries in `g_vidROM` in-place
+resolution while the Mac runs. Both rewrite the `VPBlock` entries in `g_vidROM` in-place
 (via `patchSlotROMVPBlocks()`), then recompute the ROM checksum. This is
 the standard emulator technique to communicate resolution changes through
 the Slot Manager API — the same approach used by Basilisk II.

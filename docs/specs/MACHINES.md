@@ -112,7 +112,7 @@ starts it, but stays, to change it again after a try.
   (Two-Page) marked with gray dots. "Another size…" is for the compact Macs.
 - **Hovering** highlights what can be clicked.
 - **Each monitor has one size,** as a real one, so the Mac can't leave it. A **Multiple Scan** monitor has them all: the Mac
-  chooses, and System 7.5 remembers it on the disk.
+  chooses. System 7.5 remembers it on the disk, and System 7.1 in the PRAM.
 - **The colors aren't in the panel:** the Mac chooses them in Monitors, and its disk remembers. The panel says the best that
   the Mac can do with this monitor, such as "640 × 480, 256 colors". The drawing above still shows the old choice.
 - **The video memory** is chosen with the monitor, and decides how many colors there can be: see

@@ -1,0 +1,24 @@
+# With 32-Bit QuickDraw, the Monitors of System 6 can change the size of the screen, after a restart.
+set default-timeout 200s
+wait text "Special"
+wait for 20s
+guest drag 20 10 50 124
+wait text "Monitors"
+wait for 20s
+guest click 199 295
+wait text "Thousands"
+wait for 20s
+guest click button "Options"
+wait for 6s
+guest screen
+guest click text "832 x 624"
+wait for 2s
+guest click button "OK"
+wait for 6s
+guest click 173 77
+wait for 10s
+guest menu "Special" "Restart"
+wait text "Special"
+wait for 20s
+guest screenshot "restarted.png"
+exit 0

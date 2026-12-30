@@ -197,6 +197,17 @@ TEST_CASE("BuildMachineConfig: the video memory is what was chosen, whatever the
 	CHECK(memoryFor(MacModel::LC, 0, 0, 512) == 512);
 }
 
+TEST_CASE("ScreenRowBytes: a line has an even number of bytes, enough for all its pixels")
+{
+	CHECK(ScreenRowBytes(640, 0) == 80);
+	CHECK(ScreenRowBytes(640, 5) == 2560);
+	CHECK(ScreenRowBytes(756, 0) == 96);  // not 94 and a half
+	CHECK(ScreenRowBytes(1512, 0) == 190); // not 189
+	CHECK(ScreenRowBytes(1366, 1) == 342);
+	CHECK(ScreenRowBytes(756, 3) == 756);
+	CHECK(ScreenBytes(756, 491, 0) == 96 * 491);
+}
+
 TEST_CASE("DeepestDepth: the most colors that fit in the video memory")
 {
 	struct Row

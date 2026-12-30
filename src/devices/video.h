@@ -22,12 +22,16 @@ public:
    resolutions (displayModeIDs 100, 101) can be added to the table. */
 void Vid_SetHostDesktop(uint16_t w, uint16_t h);
 
-/* Return the maximum resolution dimensions across all resolutions
-   (classic + host-derived).  Must be called after Vid_SetHostDesktop. */
+/* The largest width and the largest height that the Mac can ever switch to, for the buffers of the screen.
+   Call it after Vid_SetHostDesktop. */
 void Vid_MaxResolutionSize(uint32_t *outW, uint32_t *outH);
 
 /* The most colors that the ROM of the Mac can draw in, at the current size: up to 3, for 256 */
 int Vid_DeepestIndexedDepth();
+
+/* The Mac is about to start, with the size that its PRAM asks for, if there is one.  Call it before
+   Vid_DeepestIndexedDepth. */
+void Vid_PrepareToStart(uint8_t savedId);
 
 /* Check/clear the resolution-changed flag (set by SwitchMode). */
 bool Vid_ResolutionChanged();

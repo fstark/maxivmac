@@ -6,6 +6,8 @@
 */
 #pragma once
 
+#include "core/machine_config.h"
+
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
@@ -75,9 +77,12 @@ public:
 		offset from the reserved position to the current write position.
 		Encoding: (id << 24) | ((current - reserved) & 0x00FFFFFF)
 	*/
-	void patchOffset(size_t reserved, uint8_t id)
+	void patchOffset(size_t reserved, uint8_t id) { patchOffsetTo(reserved, id, pos_); }
+
+	/* The same, to something written before: several entries can share it */
+	void patchOffsetTo(size_t reserved, uint8_t id, size_t target)
 	{
-		uint32_t delta = (uint32_t)(pos_ - reserved) & 0x00FFFFFF;
+		uint32_t delta = (uint32_t)(target - reserved) & 0x00FFFFFF;
 		uint32_t val = ((uint32_t)id << 24) | delta;
 		size_t saved = pos_;
 		seek(reserved);
@@ -138,7 +143,7 @@ struct VPBlock
 
 		vp.boundsBottom = height;
 		vp.boundsRight = width;
-		vp.rowBytes = (uint16_t)((uint32_t)width * bpp / 8);
+		vp.rowBytes = static_cast<uint16_t>(ScreenRowBytes(width, depth));
 		vp.pixelSize = bpp;
 
 		if (depth < 4)
