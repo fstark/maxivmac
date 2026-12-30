@@ -5,6 +5,8 @@
 #include "core/memory_size.h"
 #include "core/common.h"
 
+#include "devices/egret.h"
+#include "devices/v8.h"
 #include "devices/ethernet.h"
 #include "devices/via.h"
 #include "devices/via2.h"
@@ -187,6 +189,8 @@ static void SixtiethSecondNotify()
 	}
 	if (g_rig->config().emVidCard)
 		if (auto *d = g_rig->findDevice<VideoDevice>()) d->update();
+	if (auto *d = g_rig->findDevice<V8Device>()) d->update();
+	if (auto *d = g_rig->findDevice<EgretDevice>()) d->update();
 
 	SubTickTaskStart();
 }
@@ -315,6 +319,12 @@ bool InitEmulation()
 						   []()
 						   {
 							   if (auto *d = g_rig->findDevice<ADBDevice>()) d->doNewState();
+						   });
+	if (g_rig->config().emV8)
+		g_ict.registerTask(kICT_Egret,
+						   []()
+						   {
+							   if (auto *d = g_rig->findDevice<EgretDevice>()) d->doTask();
 						   });
 	if (g_rig->config().emPMU)
 		g_ict.registerTask(kICT_PMU_Task,

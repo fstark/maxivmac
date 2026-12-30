@@ -136,6 +136,27 @@ static VIAConfig MakeVIA1Config_PB100()
 	return v;
 }
 
+// LC: the Egret on port B
+static VIAConfig MakeVIA1Config_LC()
+{
+	VIAConfig v;
+	v.oraFloatVal = 0xD5; // the model, and no diagnostic board
+	v.orbFloatVal = 0xCF; // the Mac isn't talking to the Egret
+	v.oraCanIn = 0x00;
+	v.oraCanOut = 0x20; // bit 5: head of the floppy drive
+	v.orbCanIn = 0x08;	// bit 3: the Egret talks
+	v.orbCanOut = 0x30; // bits 4, 5: a byte is ready, the Mac talks or listens
+	v.ierNever0 = 0x00;
+	v.ierNever1 = 0x00;
+	v.portAWires[5] = Wire_VIA1_iA5;
+	v.portBWires[3] = Wire_VIA1_iB3;
+	v.portBWires[4] = Wire_VIA1_iB4;
+	v.portBWires[5] = Wire_VIA1_iB5;
+	v.cb2Wire = Wire_VIA1_iCB2;
+	v.interruptWire = Wire_VIA1_InterruptRequest;
+	return v;
+}
+
 // --- VIA dispatcher functions ---
 
 static VIAConfig MakeVIA1ConfigFor(MacModel model)
@@ -159,6 +180,9 @@ static VIAConfig MakeVIA1ConfigFor(MacModel model)
 		case MacModel::II:
 		case MacModel::IIFDHD:
 			return MakeVIA1Config_MacII();
+
+		case MacModel::LC:
+			return MakeVIA1Config_LC();
 	}
 	return MakeVIA1Config_Plus(); // unreachable
 }
@@ -200,6 +224,7 @@ MachineConfig MachineConfigForModel(MacModel model)
 	c.emClassicKbrd = def->emClassicKbrd;
 	c.emRTC = def->emRTC;
 	c.emPMU = def->emPMU;
+	c.emV8 = def->id == MacModel::LC;
 	c.emASC = def->emASC;
 	c.emClassicSnd = def->emClassicSnd;
 	c.emVidCard = def->emVidCard;

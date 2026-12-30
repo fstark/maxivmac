@@ -9,6 +9,11 @@
 
 Pram CurrentPram();
 void SetPram(const Pram &pram); // before the Mac starts
+// For the Egret, which has the clock and the PRAM of the LC
+void SetPramByteOfClock(uint8_t at, uint8_t value);
+uint32_t ClockSeconds();
+void SetClockSeconds(uint32_t seconds);
+
 uint32_t PramChanges();			// goes up each time that a byte gets another value
 
 class RTCDevice : public Device

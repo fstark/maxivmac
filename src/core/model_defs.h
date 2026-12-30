@@ -75,7 +75,7 @@ struct ModelDef
 };
 
 // clang-format off
-inline constexpr std::array<ModelDef, 10> kModelDefs = {{
+inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- Mac128K ---
 	{
 		MacModel::Mac128K, "Mac128K", "128K",
@@ -216,6 +216,20 @@ inline constexpr std::array<ModelDef, 10> kModelDefs = {{
 		0x50F0C000, 7,                               // Mac II extn base
 		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
 	},
+	// --- LC ---
+	{
+		MacModel::LC, "MacLC", "LC",
+		true, false, false,                           // 68020, no FPU, no MMU
+		0x00000000, 0x00200000,                       // RAM: no modules, 2MB soldered
+		{"MacLC.ROM", 0x00080000, 0x00A00000,
+		 "5d8662dfab70ac34663d6d54393f5018"},         // ROM: 512KB
+		{512, 384, 3},                               // the 12-inch monitor, 8bpp
+		true, false, false, false, true, false,       // VIA1, and the Egret for the ADB and the clock
+		true, false,                                  // its own ASC
+		false, true, 0x00080000, 0,                   // vid mem 512KB, no slot
+		0x50F0C000, 7,
+		2, 16384, 60, 20
+	},
 }};
 // clang-format on
 
@@ -235,7 +249,7 @@ const ModelDef *ModelDefForSlug(std::string_view slug);
 // --- Static assertions for critical fields ---
 
 // Table has the right size
-static_assert(kModelDefs.size() == 10, "kModelDefs must have 10 entries");
+static_assert(kModelDefs.size() == 11, "kModelDefs must have 11 entries");
 
 // Verify every model has correct id, rom size/base, CPU, and screen
 static_assert(kModelDefs[0].id == MacModel::Mac128K);
@@ -291,6 +305,10 @@ static_assert(kModelDefs[9].id == MacModel::IIFDHD);
 static_assert(kModelDefs[9].use68020 == true);
 static_assert(kModelDefs[9].emVIA2 == true);
 static_assert(kModelDefs[9].rom.base == 0x00800000);
+
+static_assert(kModelDefs[10].id == MacModel::LC);
+static_assert(kModelDefs[10].rom.size == 0x00080000);
+static_assert(kModelDefs[10].ramBSize == 0x00200000);
 
 // Verify ModelDefFor works at compile time for key models
 static_assert(ModelDefFor(MacModel::Plus)->rom.size == 0x00020000);

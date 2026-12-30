@@ -14,8 +14,8 @@ public:
 	const char *name() const override { return "ASC"; }
 
 	// Called each sub-tick to feed audio samples to the host.
-	void subTick(int subTick);
+	virtual void subTick(int subTick);
 
 	// The ROM fades its startup sound with a CPU loop: it needs 1x speed.
-	bool playingStartupSound() const;
+	virtual bool playingStartupSound() const;
 };

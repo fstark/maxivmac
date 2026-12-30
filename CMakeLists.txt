@@ -201,6 +201,9 @@ set(MINIVMAC_SOURCES
     src/devices/sound.cpp
     src/devices/keyboard.cpp
     src/devices/pmu.cpp
+    src/devices/egret.cpp
+    src/devices/v8.cpp
+    src/devices/v8_sound.cpp
 
     # Platform — common
     src/core/main.cpp
