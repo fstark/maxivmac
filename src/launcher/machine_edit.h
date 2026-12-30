@@ -70,6 +70,8 @@ public:
 	static MachineEdit empty();
 
 	const MacFileEntry &entry() const { return entry_; }
+	// The most that the panel can fill: it has room for kMostDrives, and the Mac may have fewer
+	size_t mostDrives() const;
 	bool isNew() const { return origin_ != Origin::Existing; }
 	bool isPlainFile() const { return origin_ == Origin::Existing && entry_.folder.empty(); }
 	bool isChanged() const;
@@ -146,6 +148,7 @@ private:
 	std::string portable(const std::string &path) const; // as it is written in the file
 	int usesOf(const std::string &path) const;
 	std::string whyNotTwice(const std::string &path) const;
+	std::string whyNoFreeDrive() const;
 	std::string nameNewImage(const std::string &base) const;
 	std::string createImages(const std::string &folder) const;
 	std::string whyNotInADrive(const std::string &path) const;
