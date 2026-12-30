@@ -213,7 +213,7 @@ float MachinePanel::sizePopup(Ui &ui, float x, float y, float width)
 
 float MachinePanel::macPopup(Ui &ui, float x, float y, float width)
 {
-	static constexpr float kLow = 29; // there are many
+	static constexpr float kLow = 27; // there are many
 	const float top = y;
 	const MacModel model = edit_.entry().model;
 	y += Title(ui, x, y, width, "Which Mac?");

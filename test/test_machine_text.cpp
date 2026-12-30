@@ -40,6 +40,9 @@ TEST_CASE("machine text: screen")
 	CHECK(ScreenText(entry) == "2880 × 1800, up to 16 colors");
 	entry.multipleScan = true;
 	CHECK(ScreenText(entry) == "Multiple Scan, up to millions of colors");
+	MacFileEntry se30;
+	se30.model = MacModel::SE30;
+	CHECK(ScreenText(se30) == "512 × 342, black and white");
 	MacFileEntry lc;
 	lc.model = MacModel::LC;
 	CHECK(ScreenText(lc) == "512 × 384, up to thousands of colors");

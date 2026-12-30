@@ -10,7 +10,7 @@
 
 TEST_CASE("ModelDef table has 11 entries")
 {
-	CHECK(kModelDefs.size() == 11);
+	CHECK(kModelDefs.size() == 14);
 }
 
 TEST_CASE("ModelDef table covers all MacModel values")
@@ -18,7 +18,7 @@ TEST_CASE("ModelDef table covers all MacModel values")
 	constexpr MacModel allModels[] = {
 		MacModel::Mac128K, MacModel::Mac512K, MacModel::Mac512Ke, MacModel::Plus, MacModel::SE,
 		MacModel::SEFDHD,  MacModel::Classic, MacModel::PB100,	  MacModel::II,	  MacModel::IIFDHD,
-		MacModel::LC,
+		MacModel::LC,	   MacModel::IIx,	  MacModel::IIcx,	  MacModel::SE30,
 	};
 	for (auto m : allModels)
 	{
@@ -128,7 +128,9 @@ TEST_CASE("ParseModelName accepts slug")
 	CHECK(m == MacModel::Plus);
 	CHECK(ParseModelName("II", m));
 	CHECK(m == MacModel::II);
-	CHECK_FALSE(ParseModelName("IIx", m));
+	CHECK(ParseModelName("SE30", m));
+	CHECK(m == MacModel::SE30);
+	CHECK_FALSE(ParseModelName("IIci", m));
 }
 
 TEST_CASE("ParseModelName accepts legacy aliases")

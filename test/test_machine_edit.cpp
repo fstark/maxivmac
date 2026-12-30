@@ -100,7 +100,7 @@ TEST_CASE("machine edit: a model without SCSI")
 
 TEST_CASE("machine edit: the models that are offered")
 {
-	CHECK(OfferedModels().size() == 10);
+	CHECK(OfferedModels().size() == 13);
 	CHECK_FALSE(std::ranges::contains(OfferedModels(), MacModel::PB100));
 }
 

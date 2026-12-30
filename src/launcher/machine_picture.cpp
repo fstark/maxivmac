@@ -353,6 +353,21 @@ void addMacIIBox(Builder &b, float x0, float y0)
 	b.rect(Role::Shade, f, {x0 + 10, y0 + kMacIIH - 18, kMacIIW - 20, 18}, 3);
 }
 
+// --- IIcx (as high as a Mac II, but not as wide) ---
+
+constexpr float kIIcxW = 302, kIIcxH = 140;
+
+void addIIcxBox(Builder &b, float x0, float y0)
+{
+	const Finish f = Finish::Platinum;
+	b.rect(Role::Body, f, {x0, y0, kIIcxW, kIIcxH}, 6);
+	b.hline(Role::Groove, f, x0 + 6, y0 + 26, kIIcxW - 12);
+	b.fruit(f, x0 + 26, y0 + 104, 6);
+	b.rect(Role::Slot, f, {x0 + 186, y0 + 52, 94, 6}, 3, false);
+	b.circle(Role::Led, f, x0 + 26, y0 + 55, 2.5f);
+	b.rect(Role::Shade, f, {x0 + 8, y0 + kIIcxH - 12, kIIcxW - 16, 12}, 3);
+}
+
 // --- LC (a flat box, with the monitor on top) ---
 
 constexpr float kLCW = 310, kLCH = 74;
@@ -424,15 +439,20 @@ void composeDesk(Builder &b, MachinePicture &pic, Screen s, ScreenContent c)
 {
 	pic.monitor = MonitorForScreen(s.w, s.h, s.depthLog2);
 	const Placed m = measureMonitor(pic.monitor, s);
-	const bool isLC = pic.caseId == CaseId::LC;
-	const float boxW = isLC ? kLCW : kMacIIW, boxH = isLC ? kLCH : kMacIIH;
-	const float total = std::max(boxW, m.w);
-	const float boxX = (total - boxW) / 2;
+	struct DeskBox
+	{
+		float w, h;
+		void (*add)(Builder &, float, float);
+	};
+	const DeskBox box = pic.caseId == CaseId::LC	 ? DeskBox{kLCW, kLCH, addLCBox}
+						: pic.caseId == CaseId::IIcx ? DeskBox{kIIcxW, kIIcxH, addIIcxBox}
+													 : DeskBox{kMacIIW, kMacIIH, addMacIIBox};
+	const float total = std::max(box.w, m.w);
+	const float boxX = (total - box.w) / 2;
 	const Placed placed = addMonitor(b, pic.monitor, s, (total - m.w) / 2, 0);
-	if (isLC) addLCBox(b, boxX, placed.h);
-	else addMacIIBox(b, boxX, placed.h);
+	box.add(b, boxX, placed.h);
 	pic.screen = {(total - m.w) / 2, 0, m.w, m.h};
-	pic.machine = {boxX, placed.h, boxW, boxH};
+	pic.machine = {boxX, placed.h, box.w, box.h};
 	addContent(b, placed.picture, c);
 }
 
@@ -505,7 +525,7 @@ struct CaseNameEntry
 	CaseId id;
 };
 
-constexpr std::array<CaseNameEntry, 11> kCaseNames = {{
+constexpr std::array<CaseNameEntry, 12> kCaseNames = {{
 	{"128K", CaseId::Mac128K},
 	{"512K", CaseId::Mac512K},
 	{"Plus", CaseId::Plus},
@@ -516,6 +536,7 @@ constexpr std::array<CaseNameEntry, 11> kCaseNames = {{
 	{"Classic", CaseId::Classic},
 	{"PB100", CaseId::PB100},
 	{"II", CaseId::MacII},
+	{"IIcx", CaseId::IIcx},
 	{"LC", CaseId::LC},
 }};
 
@@ -557,8 +578,8 @@ CaseId DefaultCaseFor(MacModel model)
 		case MacModel::PB100: return CaseId::PB100;
 		case MacModel::II:
 		case MacModel::IIFDHD:
-		case MacModel::IIx:
-		case MacModel::IIcx: return CaseId::MacII;
+		case MacModel::IIx: return CaseId::MacII;
+		case MacModel::IIcx: return CaseId::IIcx;
 		case MacModel::LC: return CaseId::LC;
 	}
 	return CaseId::MacII;
@@ -582,7 +603,7 @@ MachinePicture ComposeMachinePicture(const PictureInput &in)
 	const Screen s = screenOf(in);
 	const ScreenContent c = contentFor(in, s.depthLog2);
 	Builder b;
-	if (pic.caseId == CaseId::MacII || pic.caseId == CaseId::LC)
+	if (pic.caseId == CaseId::MacII || pic.caseId == CaseId::IIcx || pic.caseId == CaseId::LC)
 		composeDesk(b, pic, s, c);
 	else if (isNativeScreen(pic.caseId, s))
 		composeBuiltIn(b, pic, c);
