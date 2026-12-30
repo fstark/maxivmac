@@ -171,6 +171,25 @@ TEST_CASE("LaunchConfigFromMacEntry: without a screen in the file, the Mac has t
 	CHECK(config.screenDepth == 3); // 256 colors, not black and white
 }
 
+TEST_CASE("BuildMachineConfig: the video card has the memory that its screen needs, up to 6 MB")
+{
+	const auto memoryFor = [](uint16_t width, uint16_t height)
+	{
+		LaunchConfig launch;
+		launch.model = MacModel::II;
+		launch.screenW = width;
+		launch.screenH = height;
+		return BuildMachineConfig(launch).vidMemSize;
+	};
+	CHECK(memoryFor(640, 480) == 4u << 20);
+	CHECK(memoryFor(1400, 1100) == 6u << 20);
+	CHECK(memoryFor(2560, 1440) == 6u << 20);
+	CHECK(DeepestDepth(1400, 1100, 6u << 20) == 5);
+	CHECK(DeepestDepth(1600, 1200, 6u << 20) == 4);
+	CHECK(DeepestDepth(2560, 1440, 6u << 20) == 3);
+	CHECK(DeepestDepth(60000, 60000, 6u << 20) == 0);
+}
+
 TEST_CASE("ParseMacFile: errors say what is wrong, and where")
 {
 	const std::pair<const char *, const char *> cases[] = {

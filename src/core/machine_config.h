@@ -70,6 +70,26 @@ constexpr bool operator>=(MacModel a, MacModel b)
 	return static_cast<MacModel_ut>(a) >= static_cast<MacModel_ut>(b);
 }
 
+/*
+	The memory of the Mac II's video card.  In 32-bit mode its banks of 1 MB span 0xF9900000 to
+	0xF9E00000, and its ROM is right after.  In 24-bit mode only 4 MB is mapped, but the depths of
+	16 bpp and more require 32-Bit QuickDraw (= 32-bit addressing), so they always have it all.
+*/
+inline constexpr uint32_t kMaxCardMemory = 6u * 1024 * 1024;
+
+constexpr uint32_t ScreenBytes(uint32_t width, uint32_t height, int depth)
+{
+	return static_cast<uint32_t>((static_cast<uint64_t>(width) * height << depth) / 8);
+}
+
+// The most colors that a screen can have with this memory: 0 = 1 bpp, 3 = 8 bpp, 5 = 32 bpp
+constexpr int DeepestDepth(uint32_t width, uint32_t height, uint32_t memory)
+{
+	int depth = 5;
+	while (depth > 0 && ScreenBytes(width, height, depth) > memory) depth--;
+	return depth;
+}
+
 struct MachineConfig
 {
 	MacModel model = MacModel::II;
