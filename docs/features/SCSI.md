@@ -136,7 +136,7 @@ starts from another one.
 | | Wait | In the ROM |
 |---|---|---|
 | SE, SE FDHD, Classic | 15 s | `$400D24` |
-| Mac II, II FDHD | 20 s | `$408015EA` |
+| Mac II, II FDHD, IIx, IIcx, SE/30 | 20 s | `$408015EA` |
 | LC | 15 s | Measured: 16 s |
 | Plus | None | |
 
@@ -336,6 +336,7 @@ Apple's driver on them:
 (`scLoop`), they end the list, without an error. The last block stays in the drive, the driver sees
 an error, and the Mac ejects the disc. A Plus crashes.
 
+The IIx, IIcx and SE/30 have the ROM of the II FDHD, so the bug too, at `$408267FE`.
 The ROM of the LC doesn't have it: with the later drive too, it starts from our discs of 6.0.8 and 7.1.
 
 The ROM of the PowerBook 100 goes on after a loop. The drivers from 1995 bring their own copy of
@@ -484,8 +485,8 @@ all three:
   has a handler for them, for a disk that is too slow, and ours always answers at once.
 - **Shut Down** turns a Mac II off, and the emulator stops, with SCSI disks only too.
 
-The IIx, IIcx and SE/30 need a 68030 first
-([#16](https://github.com/fstark/maxivmac/issues/16)). The LC is a different machine
+The IIx, IIcx and SE/30 work as the Mac II, except that an access to an empty address is a bus
+error: see [M68030.md](M68030.md). The LC is a different machine
 ([#12](https://github.com/fstark/maxivmac/issues/12)).
 
 ---

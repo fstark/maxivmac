@@ -16,12 +16,12 @@ A static, immutable description of a Macintosh hardware platform.
 Defined in C++ as `constexpr` data.  Ships compiled into the binary.
 The user never edits a Model.
 
-Each of the 11 `MacModel` enum values has exactly one Model
+Each of the 14 `MacModel` enum values has exactly one Model
 definition.  A Model describes:
 
 - Identity: enum id, internal name (e.g. "Macintosh Plus"), CLI
   slug (e.g. `Plus`).
-- CPU: 68000 vs 68020, FPU, MMU.
+- CPU: 68000, 68020 or 68030, and FPU.
 - ROM: filename, expected MD5 checksum, size, base address.
 - Memory: default RAM size.
 - Screen: default width, height, depth (log₂ bpp).
@@ -182,9 +182,9 @@ A `.mac` file with zero disks is valid — the Mac boots to the
 
 ### Models
 
-All 11 `MacModel` values have Model definitions:
+All 14 `MacModel` values have Model definitions:
 Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD,
-Classic, PB100, II, IIFDHD, LC.
+Classic, PB100, II, IIFDHD, IIx, IIcx, SE30, LC.
 
 The 512K is the 128K with four times the memory, and the same ROM: `Mac128K.ROM` (`28BA4E50`). That ROM knows neither HFS
 nor 800 KB floppies, which is probably why our floppy of System 3.2 shows a sad Mac, `0F0064`. Systems 1.1 and 2.0 start.
@@ -195,9 +195,7 @@ here: `MacIIFDHD.ROM` (`97221136`), where the II has `MacII.ROM` (`9779D2C4`).
 The Twiggy prototypes and the Japanese Plus were removed. They weren't tested, and a Japanese Mac needs more than its
 ROM, starting with its keyboard.
 
-The IIx was removed: its ROM file was a copy of `MacII.ROM` (now `MacIIFDHD.ROM`) and it
-ran on the 68020 core, so it was a Mac II under another name. A real
-IIx needs 68030 emulation.
+The IIx, IIcx and SE/30 have the same ROM as the II FDHD, and a 68030: see [M68030.md](M68030.md).
 
 The LC has its own chips and two monitors: see [LC.md](LC.md).
 
@@ -213,7 +211,7 @@ One template for each Mac ships with the binary, in the order of the launcher:
 | `Macintosh 512K.mac` | `2.0.dsk` |
 | `Macintosh 512Ke.mac` | `3.2.dsk` |
 | `Macintosh Plus.mac`, `SE`, `SE FDHD`, `Classic` | `6.0.8.hfs` |
-| `Macintosh II.mac`, `II FDHD`, `LC` | `7.1.hfs` |
+| `Macintosh II.mac`, `II FDHD`, `IIx`, `IIcx`, `SE30`, `LC` | `7.1.hfs` |
 
 **They share their disks,** as they never change. A template says `disks/7.1.hfs`, like any machine. If it doesn't have
 that file, maxivmac takes `templates/disks/7.1.hfs`. "Make it mine" and "Keep this Mac" copy it into the new machine. Only

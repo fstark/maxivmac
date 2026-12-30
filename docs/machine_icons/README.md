@@ -34,11 +34,10 @@ collected here.
   real cases, so a cosmetic `case` field in the `.mac` file overrides it:
   a beige or platinum Plus, a 512K drawn for a 512Ke, an SE with two
   floppies or with a hard disk. Emulation never reads this key. Only
-  machines maxivmac really emulates get a case: no SE/30 or IIcx while
-  there is no 68030. Default cases are listed in
+  machines maxivmac really emulates get a case. Default cases are listed in
   [MACS.md](MACS.md#emulated-models--default-case). Values (any letter
   case): `128K`, `512K`, `Plus`, `Plus-platinum`, `SE`, `SE-HD`,
-  `SE-FDHD`, `Classic`, `PB100`, `II`, `LC`.
+  `SE-FDHD`, `Classic`, `PB100`, `II`, `IIcx`, `LC`.
 - **Badges:** a generic fruit shape on Apple machines, a plain nameplate
   on generic monitors.
 - **The screen setting picks the monitor.** Standard Apple resolutions get

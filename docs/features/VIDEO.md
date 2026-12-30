@@ -45,6 +45,9 @@ are at different ROM offsets.  Always 1 bpp.
   switch to Thousands/Millions via Monitors CP after boot.
 * **PRAM gate:** `PRAM[0x48]` = `0x80 + bootDepth`
 
+The IIx and IIcx have the same card. **The SE/30 has a small one inside**, in slot `$E`: 512×342, black and white, with
+32 KB of video memory. It is the same code, with a single mode. Its byte of the PRAM is `$70`. See [M68030.md](M68030.md#the-screen-of-the-se30).
+
 ### 2.4 PowerBook 100
 
 * **Location:** dedicated VRAM at `g_vidMem`, address `0x00FA0000`

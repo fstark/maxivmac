@@ -216,7 +216,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | CPU-6 | `CAS2` long form wrote only words, and loaded the update registers on failure. *Inherited.* | **Done** (#114). Wrong results | R | S |
 | CPU-7 | 68020 `MOVEM` with predecrement stored the wrong value for its own address register. | **Done** (#114). Wrong value in memory | R | S |
 | CPU-8 | `MOVEC` with an unknown register, and format-2 frames, stacked a wrong address. | **Done** (#115). CPU detection code could fail | R | S |
-| CPU-9 | **No bus errors.** Unmapped reads return 0. Address errors are **done** (#48): odd accesses crash on the 68000, odd jumps on every model | Buggy guest software appears to work. The address errors found two such bugs in our own code, in the disk driver and the INIT | C | M |
+| CPU-9 | **No bus errors.** Unmapped reads return 0. Address errors are **done** (#48): odd accesses crash on the 68000, odd jumps on every model. Bus errors are **done** on the 68030 ([M68030.md](features/M68030.md)). Not on the 68000 and 68020, where they also exist | Buggy guest software appears to work. The address errors found two such bugs in our own code, in the disk driver and the INIT | C | M |
 | ~~CPU-10~~ | ~~**FPU gaps** (`fpu_emdev.h`): no exceptions, no packed decimal, `FSAVE`/`FRESTORE` accept two addressing modes each, 68040 opcodes are accepted.~~ Done; the few differences left are in [FPU.md](features/FPU.md). | Wrong results or F-line exceptions | C | M |
 | CPU-11 | **The Mac II uses the times of a 68000**, with no instruction cache. The errors in `LEA`, `PEA`, `MULU` and `MULS` are done (#118). | Timing | C | L |
 
@@ -238,7 +238,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | DEV-12 | Partitioned images: only the first HFS partition is mounted, and sizes overflow from 2 GB (`sony.cpp:391`). | Unsigned maths; check against the file size | C | M |
 | DEV-13 | Disk writes were not flushed or synced, and `fclose` errors were ignored. | **Partly done** with [COW files](features/COW.md): errors are reported, and killing the emulator loses nothing. A power cut on the host can still lose recent changes | C | S |
 | DEV-14 | **The PowerBook 100 never boots.** The ROM loops forever at `$905402`, waiting for ADB start-up to finish (the Mac SE ROM has the same code, see section 8); `pmu.cpp` has no ADB command. Past that, it would have no disk: the `.Sony` patch is skipped for this model (`rom.cpp:441`), and IWM and SCSI are stubs. *Inherited.* | Hide the model. To support it: PMU ADB commands, then a `.Sony` patch for its ROM | R | S to hide, L to support |
-| DEV-15 | **`MacII.ROM` was the ROM of the later Mac II.** Its checksum is `97221136`: the Mac II with the FDHD upgrade, the IIx, the IIcx and the SE/30. The reference setup accepts it for the II, but its first choice is `9779D2C4`, the second ROM of the 800K Mac II. | **Done.** `MacII.ROM` is now `9779D2C4`. The other one is `MacIIFDHD.ROM`, for the new `MacIIFDHD` model, and [#16](https://github.com/fstark/maxivmac/issues/16) needs it | R | S |
+| DEV-15 | **`MacII.ROM` was the ROM of the later Mac II.** Its checksum is `97221136`: the Mac II with the FDHD upgrade, the IIx, the IIcx and the SE/30. The reference setup accepts it for the II, but its first choice is `9779D2C4`, the second ROM of the 800K Mac II. | **Done.** `MacII.ROM` is now `9779D2C4`. The other one is `MacIIFDHD.ROM`, for the new `MacIIFDHD` model, and the IIx, IIcx and SE/30 use it | R | S |
 | DEV-16 | SE FDHD: the ROM's own disk driver answers status calls 6 (format list) and 10 (MFM status). The replacement returns `statusErr` for both (`sony.cpp:1391`). | Answer both calls | C | S |
 | DEV-17 | Mac II, System 6 without 32-Bit QuickDraw: Monitors offers "Thousands", and choosing it garbles the screen and hangs the Mac. | Plain System 6 stops at 256 colours: direct colour came with 32-Bit QuickDraw (1989), which is built into System 7. **Done.** Our card now hides these modes until 32-Bit QuickDraw is there, as a real one: see [VIDEO.md](features/VIDEO.md#who-chooses-the-colours-and-the-size) | C | S |
 | DEV-18 | **The delays the ROM measures at startup were wrong above 1x:** on the Mac II from 8x (so at the default 16x), on the SE and Classic at 32x. The VIA timer stood still during the extra cycles, so the count behind `TimeDBRA` wrapped. SCSI timeouts were over 100 times too long, and the SE took 10 s to boot at 32x instead of 1 s. | **Done.** Timer 2 keeps running until the ROM turns on the 60 Hz interrupt | R | S |
@@ -260,7 +260,7 @@ EX = `src/core/extn_extfs.cpp`, DR = `macsrc/init/drive.c`.
 | PMU (PowerBook 100) | Partial | ADB commands, real clock (see DEV-14) |
 | SCSI | Partial | CD audio, network card, scanner: see [SCSI.md](features/SCSI.md) |
 | IWM | Stub | Real floppy I/O, copy-protected disks |
-| PMMU / 68030 | Absent | Needed for the IIx, IIcx and SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) |
+| PMMU / 68030 | **Done**, for the IIx, IIcx and SE/30: see [M68030.md](features/M68030.md) | Without its caches |
 
 ### 4.4 Application and UI
 
@@ -356,11 +356,11 @@ Ordered by value to users, given the personas in `FEATURES.md`.
 | Downloadable builds | Today, installing means compiling | PKG-1, PKG-2 | M |
 | **Save states** | High value for players and for debugging. Headless runs have `checkpoint` and `restore`, which fork the process: gone when the emulator exits, and they rule out threads (only `--time-limit` has one, started again after each fork). Saved states could take over behind the same commands | Device state in objects (section 6) | L |
 | SCSI hard disk and CD-ROM | Several volumes, System installers | **Done**, on the command line ([#55](https://github.com/fstark/maxivmac/issues/55)) | L |
-| 68030: IIx, IIcx, SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) | Models named in the personas (`FEATURES.md`) | CPU tests, PMMU, bus errors | L |
+| 68030: IIx, IIcx, SE/30 ([#16](https://github.com/fstark/maxivmac/issues/16)) | Models named in the personas (`FEATURES.md`) | **Done**: [M68030.md](features/M68030.md) | L |
 | MCP server for the debugger | Specified in `MCP.md`; nothing exists yet | DBG-3, DBG-7, DBG-8 | M |
 | Low-memory snapshot as debugger commands (later) | "What changed since I clicked?": copy $000-$FFF, then list the globals that differ, with typed values, or break when one changes. The old graphical debugger had a version of this, but that debugger was unusable and was removed. `info globals` shows no values today | | S-M |
 | ~~Audio capture to a file~~ ([#39](https://github.com/fstark/maxivmac/issues/39)) | Makes sound testable. **Done**: `--audio-out`. Its first find: the Mac II startup sound is almost flat | DEV-4 | S-M |
-| Classic II ([#12](https://github.com/fstark/maxivmac/issues/12)) | Sound Manager testing | 68030 | L |
+| Classic II ([#12](https://github.com/fstark/maxivmac/issues/12)) | Sound Manager testing | The 68030 is there; its chips are nearly those of the LC | L |
 | LocalTalk between instances | Networked games | New SCC packet layer. The old code is in `7618a0d^:src/devices/scc.cpp`, its transports in `origin/reference:src/LTOVRUDP.h` (UDP) and `LTOVRBPF.h` (macOS, needs root) | L |
 | Real floppy emulation | Copy-protected disks | Real IWM | L |
 | Gamepad, multi-monitor choice, accessibility | Comfort | | M |
@@ -580,7 +580,8 @@ Pick by interest; each item is independent once phase 4 is done.
 
 - [ ] Save states
 - [x] Address errors (CPU-9, #48)
-- [ ] Bus errors (CPU-9), then the 68030 with the IIx, IIcx and SE/30
+- [x] The 68030, with the IIx, IIcx and SE/30 (#16)
+- [ ] Bus errors on the 68000 and 68020 (CPU-9)
 - [x] SCSI disks and CD-ROM (#55), on the command line
 - [ ] MCP server on the debug server
 - [ ] Emulation on its own thread

@@ -1,6 +1,7 @@
 # Mac II Hardware Emulation Architecture
 
 This document describes the Mac II emulation as implemented in this codebase.
+The IIx, IIcx and SE/30 are the same Macs with a 68030: see [M68030.md](features/M68030.md).
 It covers every device and subsystem relevant to the Mac II model, the wire bus
 interconnects, the main-loop tick sequence, and the interrupt priority chain.
 

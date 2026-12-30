@@ -36,7 +36,7 @@ src/
   config/       — mac_file.cpp/.h  (parse .mac bundle files)
   core/         — Machine, MachineConfig, WireBus, ICTScheduler, Rig, config_loader,
                   emulation_config, emulator_config, state_recorder, extn_* extension blocks
-  cpu/          — cpu.cpp (entry), m68k.cpp (68000/68020), m68k_tables.cpp, disasm.cpp,
+  cpu/          — cpu.cpp (entry), m68k.cpp (68000/68020), m68k_030.h and mmu_68030.cpp (68030), m68k_tables.cpp, disasm.cpp,
                   fpu_math.h, trap_counter, trap_defs, trap_tracer
   debugger/     — debugger, commands (break/exec/memory/trace/…), expression evaluator,
                   script engine, symbols, dbg_client, dbg_io
@@ -96,6 +96,9 @@ Key flags: `--model`, `--rom`, `--romdir`, `--ram`, `--screen`, `--speed`, `--sc
 | PB100 | 68000 | 256 KB | 640×400×1 | ASC | PMU |
 | II | 68020+FPU | 256 KB | 640×480×8 | ASC | ADB |
 | IIFDHD | 68020+FPU | 256 KB | 640×480×8 | ASC | ADB |
+| IIx | 68030+FPU | 256 KB | 640×480×8 | ASC | ADB |
+| IIcx | 68030+FPU | 256 KB | 640×480×8 | ASC | ADB |
+| SE30 | 68030+FPU | 256 KB | 512×342×1 | ASC | ADB |
 | LC | 68020 | 512 KB | 512×384×8 | V8 | Egret |
 
 ## MachineConfig Key Fields
@@ -133,7 +136,7 @@ constants live in `src/core/emulation_config.h`:
 | `kMostDrives` | 32 | The most that `--drives` can ask for |
 | `NumPbufs` | 4 | Disk parameter block buffer count |
 
-CPU feature flags (`Use68020`, `EmFPU`, `EmMMU`) are now pure runtime fields in
+The processor (`cpu`) and its FPU (`emFPU`) are runtime fields of
 `MachineConfig` — no compile-time defines.  The dispatch table is fixed up in
 `M68KITAB_setup()` based on the runtime values.
 

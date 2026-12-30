@@ -4,7 +4,7 @@
 
 ```
 src/core/        — Core emulation (machine config, main loop, extensions)
-src/cpu/         — 68000/68020 CPU emulator and instruction decode tables
+src/cpu/         — 68000/68020/68030 CPU emulator and instruction decode tables
 src/devices/     — Hardware device emulation (VIA, SCC, IWM, SCSI, ADB, etc.)
 src/debugger/    — Interactive debugger, scripting, breakpoints
 src/guest/       — Guest memory introspection (dialog detection, etc.)
@@ -95,7 +95,7 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 
 | Flag | Description |
 |------|-------------|
-| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `MacIIFDHD`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512K`, `Mac512Ke`, `MacLC`.  Without it, or a `.mac` file, the launcher opens (an error with `--headless`) |
+| `--model=MODEL` | Mac model: `MacPlus`, `MacSE`, `MacII`, `MacIIFDHD`, `MacIIx`, `MacIIcx`, `MacSE30`, `Classic`, `PB100`, `SEFDHD`, `Mac128K`, `Mac512K`, `Mac512Ke`, `MacLC`.  Without it, or a `.mac` file, the launcher opens (an error with `--headless`) |
 | `--rom=PATH` | Path to ROM file (auto-detected from model if omitted) |
 | `--romdir=DIR` | Directory to search for ROM files |
 | `--ram=SIZE` | RAM size: `512K`, `1M`, `2M`, `2.5M`, `4M`, `8M` (default: model-specific) |
@@ -108,7 +108,7 @@ emulator or a tool such as hfsutils can't modify them at the same time.
 | `--unthrottled` | With `--headless`: don't wait for real time. Implies `--speed=1x`, so the Mac gets the right CPU time per tick, only sooner |
 | `--silent` | Disable audio output |
 | `--discard-disks` | Never write to the disk images: what the Mac writes to its disks is lost when it is closed. Several emulators can then use one image. See [COW.md](features/COW.md#2-flush-or-discard) |
-| `--scsi0=PATH` to `--scsi6=PATH` | A SCSI hard disk at this ID, from an image with partitions or a blank one. MacPlus, MacSE, SEFDHD, Classic, MacII, MacIIFDHD and MacLC. See [SCSI.md](features/SCSI.md) |
+| `--scsi0=PATH` to `--scsi6=PATH` | A SCSI hard disk at this ID, from an image with partitions or a blank one. MacPlus, MacSE, SEFDHD, Classic, MacII, MacIIFDHD, MacIIx, MacIIcx, MacSE30 and MacLC. See [SCSI.md](features/SCSI.md) |
 | `--scsi4=daynaport` | An Ethernet card at this ID, a DaynaPORT SCSI/Link. See [ETHERNET.md](features/ETHERNET.md#2-the-scsi-card) |
 | `--scsi3=cd:PATH` | A CD-ROM drive at this ID, with a disc: an ISO image, only read. `--scsi3=cd:` is an empty drive. See [SCSI.md](features/SCSI.md#a-cd-rom) |
 | `--disk-cost=LATENCYms,RATE` | Make each disk read or write take time, e.g. `5ms,250`: 5 ms, then 250 KB/s (default: none). `off` lets a script set it later |
