@@ -25,3 +25,6 @@ Pixels RasterizeMachinePicture(const MachinePicture &picture, int size, float sc
 
 // Empty if it can't be read
 Pixels LoadPng(const std::string &path);
+
+// Each pixel becomes a square of `times` pixels
+Pixels Enlarged(const Pixels &pixels, int times);

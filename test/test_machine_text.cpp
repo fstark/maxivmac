@@ -29,6 +29,15 @@ TEST_CASE("machine text: screen")
 	entry.screenW = 832;
 	entry.screenH = 624;
 	CHECK(ScreenText(entry) == "832 × 624, up to millions of colors");
+	entry.screenW = 1600; // the card has 6 MB at most
+	entry.screenH = 1200;
+	CHECK(ScreenText(entry) == "1600 × 1200, up to thousands of colors");
+	entry.screenW = 2560;
+	entry.screenH = 1440;
+	CHECK(ScreenText(entry) == "2560 × 1440, up to 256 colors");
+	entry.screenW = 2880;
+	entry.screenH = 1800;
+	CHECK(ScreenText(entry) == "2880 × 1800, up to 16 colors");
 	entry.multipleScan = true;
 	CHECK(ScreenText(entry) == "Multiple Scan, up to millions of colors");
 	MacFileEntry lc;
