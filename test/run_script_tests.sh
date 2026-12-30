@@ -2105,6 +2105,19 @@ t_tool_disk() {
 }
 run tool_disk t_tool_disk
 
+# t_read_me MODEL SYSTEM: TeachText shows the README
+t_read_me() {
+	begin "read_me-$1" read_me no-disk
+	cp "$DIR/extras/disks/$2.hfs" "$T/cwd/disk.hfs"
+	cp "$DIR/data/system/tools.hfs" "$T/cwd/"
+	DISK_ARG='disk.hfs tools.hfs'
+	emu "$1" read_me
+	expect_rc 0
+	end
+}
+run read_me-MacPlus t_read_me MacPlus 6.0.8
+run read_me-MacII t_read_me MacII 7.1
+
 # ── The INIT ───────────────────────────────────────────────────────────
 
 # Installed from the Tool Disk.  Then the Mac has a SCSI disk and a shared folder too.
