@@ -178,8 +178,9 @@ float MachinePanel::monitorPopup(Ui &ui, float x, float y, float width)
 	if (edit_.entry().multipleScan)
 		y += ui.paragraph(x, y, width, "With System 7.5, you choose the size in the Mac, in its Monitors control panel. An earlier "
 									   "System stays at " + SizeText(screen.width, screen.height) + ".", Font::Label, kQuiet) + 6;
-	y += ui.paragraph(x, y, width, "You choose the colors in the Mac, in Monitors: up to 256 with System 6, and millions with "
-								   "System 7.", Font::Label, kQuiet);
+	const std::string colors = model == MacModel::LC ? "256, and thousands on a 12-inch monitor with System 7."
+													 : "256 with System 6, and millions with System 7.";
+	y += ui.paragraph(x, y, width, "You choose the colors in the Mac, in Monitors: up to " + colors, Font::Label, kQuiet);
 	return y - top;
 }
 

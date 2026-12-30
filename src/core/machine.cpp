@@ -2112,14 +2112,12 @@ extern bool g_debuggerActive;
 
 void PowerOff_ChangeNtfy()
 {
-	if (!VIA2_iB2) PowerOff();
-}
-
-void PowerOff()
-{
-	// Scripting: check power-off breakpoints before quitting
-	if (g_debuggerActive) CheckPowerOffBreakpoints();
-	g_forceMacOff = true;
+	if (!VIA2_iB2)
+	{
+		// Scripting: check power-off breakpoints before quitting
+		if (g_debuggerActive) CheckPowerOffBreakpoints();
+		g_forceMacOff = true;
+	}
 }
 
 /* user event queue utilities */

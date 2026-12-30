@@ -41,7 +41,15 @@ TEST_CASE("memory size: the banks")
 	CHECK(BanksOf(MacModel::Plus, 8192) == Banks{8192, 0});
 	CHECK(BanksOf(MacModel::II, 2048) == Banks{1024, 1024});
 	CHECK(BanksOf(MacModel::II, 5120) == Banks{4096, 1024});
+	/* The LC: two modules, then the 2 MB that are soldered */
+	CHECK(BanksOf(MacModel::LC, 2048) == Banks{0, 2048});
+	CHECK(BanksOf(MacModel::LC, 4096) == Banks{2048, 2048});
+	CHECK(BanksOf(MacModel::LC, 6144) == Banks{4096, 2048});
+	CHECK(BanksOf(MacModel::LC, 10240) == Banks{8192, 2048});
 	/* No chip has these: the rest is lost */
+	CHECK(BanksOf(MacModel::LC, 512) == Banks{0, 2048});
+	CHECK(BanksOf(MacModel::LC, 8192) == Banks{4096, 2048});
+	CHECK(BanksOf(MacModel::LC, 65536) == Banks{8192, 2048});
 	CHECK(BanksOf(MacModel::Plus, 3584) == Banks{2048, 1024});
 	CHECK(BanksOf(MacModel::Plus, 2049) == Banks{2048, 0});
 }

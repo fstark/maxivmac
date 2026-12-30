@@ -32,6 +32,7 @@ enum class CaseId : uint8_t
 	Classic,
 	PB100,
 	MacII,
+	LC,
 };
 
 enum class MonitorId : uint8_t

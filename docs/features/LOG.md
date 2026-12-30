@@ -23,6 +23,7 @@ square brackets:
 | SLIP | SLIP | Serial Line IP codec |
 | VID | Video | Video card emulation (Mac II) |
 | SCSI | SCSI disks | Every command that a disk receives, and the errors |
+| EGRET | Egret | What the LC and its Egret say to each other: `<-` from the Mac, `->` to it. See [LC.md](LC.md) |
 
 ## Enabling channels
 

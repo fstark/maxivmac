@@ -1,0 +1,14 @@
+title: Turn on 32-Bit Addressing to use more than 8 MB
+roms: MacLC
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacII MacIIFDHD
+when: more-than-8-mb
+
+With 10 MB, System 7 finds all of the memory, but counts part of it as its own. Your programs only
+get about 7 MB.
+
+To use it all, turn on 32-Bit Addressing in the Memory control panel, and restart. Your programs then
+get about 9 MB.
+
+It is off at first because a few old programs can't use long addresses. If one crashes, turn it off.
+
+A Mac II also needs MODE32 for this. An LC doesn't: its ROM can use long addresses.

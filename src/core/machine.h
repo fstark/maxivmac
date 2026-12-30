@@ -96,7 +96,6 @@ extern void DoReportAbnormalID(uint16_t id, char *s);
 
 extern void VIAorSCCinterruptChngNtfy();
 extern void MemOverlay_ChangeNtfy();
-extern void PowerOff();
 
 extern bool g_interruptButton;
 extern void SetInterruptButton(bool v);

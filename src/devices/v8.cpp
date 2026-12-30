@@ -20,6 +20,7 @@ constexpr uint32_t kEnable = 0x13;
 constexpr uint32_t kRegisterMask = 0x13;
 
 constexpr uint8_t kAddr32 = 0x08; // in kOutputs
+constexpr uint8_t kHas2MB = 0x04; // in kRamConfig, only read: the size of the soldered memory
 
 // Interrupts, in kFlags and kEnable
 constexpr uint8_t kAnySlot = 0x02;
@@ -110,7 +111,7 @@ uint32_t V8Device::accessRegister(uint32_t data, bool writeMem, uint32_t reg)
 		switch (reg)
 		{
 			case kOutputs: return outputs_;
-			case kRamConfig: return ramConfig_ | 0x04;
+			case kRamConfig: return ramConfig_ | kHas2MB;
 			case kSlots: return slots_;
 			case kFlags: return flags_;
 			case kVideoConfig: return (videoConfig_ & ~0x38) | (monitor() << 3);

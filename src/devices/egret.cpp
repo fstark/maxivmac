@@ -1,6 +1,7 @@
 #include "devices/egret.h"
 
 #include "core/common.h"
+#include "core/diag.h"
 #include "core/ict_scheduler.h"
 #include "core/rig.h"
 #include "core/wire_bus.h"
@@ -9,8 +10,8 @@
 
 #include "devices/adb_shared.h"
 
-#include <cstdio>
-#include <cstdlib>
+#include <format>
+#include <string>
 
 namespace
 {
@@ -43,19 +44,13 @@ constexpr uint8_t kFromPolling = 0x40;
 // Where the PRAM is in the memory of the chip
 constexpr uint16_t kPramAt = 0x100;
 
-bool IsLogging()
-{
-	static const bool is = std::getenv("EGRET_LOG") != nullptr;
-	return is;
-}
-
 void Log(const char *what, std::span<const uint8_t> bytes)
 {
-	if (!IsLogging()) return;
-	std::fprintf(stderr, "EGRET %s", what);
+	if (!Diag().isEnabled(DiagSubsystem::EGRET)) return;
+	std::string text;
 	for (const uint8_t b : bytes)
-		std::fprintf(stderr, " %02X", b);
-	std::fprintf(stderr, "\n");
+		text += std::format(" {:02X}", b);
+	DIAG(EGRET, "%s%s\n", what, text.c_str());
 }
 } // namespace
 
@@ -64,7 +59,7 @@ void EgretDevice::reset()
 	command_.clear();
 	replies_.clear();
 	sent_ = 0;
-	isSending_ = isSessionSeen_ = wasFull_ = isByteDue_ = isByteWaiting_ = false;
+	isSending_ = isSessionSeen_ = wasFull_ = wasSession_ = isByteDue_ = isByteWaiting_ = false;
 	isAutoPolling_ = false;
 	secondMode_ = 0;
 	g_wires.set(Wire_VIA1_iB3, 1);
@@ -84,10 +79,13 @@ static void Schedule()
 void EgretDevice::lineChangeNtfy()
 {
 	const bool isFull = g_wires.get(Wire_VIA1_iB4) != 0;
+	const bool isSession = g_wires.get(Wire_VIA1_iB5) != 0;
+	if (isSending_ && isSession && !wasSession_) isSessionSeen_ = isByteDue_ = true;
+	wasSession_ = isSession;
 	if (isFull != wasFull_)
 	{
-		if (!isSending_)
-			isByteWaiting_ |= isFull && g_wires.get(Wire_VIA1_iB5);
+		if (!isSending_ || isMacSending())
+			isByteWaiting_ |= isFull && isSession;
 		else if (isSessionSeen_)
 			isByteDue_ |= !isFull;
 		wasFull_ = isFull;
@@ -98,23 +96,12 @@ void EgretDevice::lineChangeNtfy()
 void EgretDevice::doTask()
 {
 	const bool isSession = g_wires.get(Wire_VIA1_iB5) != 0;
-	const bool isFull = g_wires.get(Wire_VIA1_iB4) != 0;
-	if (IsLogging() && std::getenv("EGRET_LOG")[0] == '2')
-		std::fprintf(stderr, "EGRET lines session %d full %d sending %d\n", isSession, isFull, isSending_);
 
 	if (isSending_)
 	{
-		if (!isSessionSeen_)
-		{
-			if (isSession)
-			{
-				isSessionSeen_ = true;
-				isByteDue_ = true;
-			}
-		}
-		else if (!isSession)
-			endSending();
-		if (isSending_ && isByteDue_) send();
+		if (isByteWaiting_) giveWay();
+		else if (isSessionSeen_ && !isSession) endSending();
+		else if (isByteDue_ && !isMacSending()) send();
 	}
 	else if (isSession)
 	{
@@ -144,6 +131,26 @@ bool EgretDevice::shiftIn(uint8_t value)
 	if ((via->d_.ACR & kShiftMode) != kShiftInExternal) return false;
 	via->shiftInData(value);
 	return true;
+}
+
+bool EgretDevice::isMacSending() const
+{
+	constexpr uint8_t kShiftOut = 0x10;
+	return (rig_->findDevice<VIA1Device>()->d_.ACR & kShiftOut) != 0;
+}
+
+/*
+	Both started at the same time.  The Mac waits until its byte is out, sees that the Egret
+	talks, and stops: it sends its command again later.  So the byte is lost, and the Egret
+	starts again when the Mac listens.
+*/
+void EgretDevice::giveWay()
+{
+	(void)rig_->findDevice<VIA1Device>()->shiftOutData();
+	g_wires.set(Wire_VIA1_iB3, 0);
+	isByteWaiting_ = isSessionSeen_ = isByteDue_ = false;
+	sent_ = 0;
+	DIAG(EGRET, "both started: the Mac sends again\n");
 }
 
 void EgretDevice::startSending()
@@ -181,7 +188,6 @@ void EgretDevice::send()
 
 void EgretDevice::endSending()
 {
-	if (IsLogging()) std::fprintf(stderr, "EGRET sent %zu bytes\n", sent_);
 	g_wires.set(Wire_VIA1_iB3, 1);
 	isSending_ = isByteDue_ = false;
 	replies_.pop_front();
@@ -278,7 +284,8 @@ void EgretDevice::runPseudo(const Packet &command)
 			for (size_t i = 4; i < command.size(); i++)
 				setMemory(static_cast<uint16_t>(kPramAt + ((address + i - 4) & 0xFF)), command[i]);
 			break;
-		case kPowerDown: PowerOff(); break;
+		/* The switch of an LC is mechanical */
+		case kPowerDown: break;
 		case kReset: g_wantMacReset = true; return;
 		case kSetPollRate: pollRate_ = at(2); break;
 		case kGetPollRate: reply.push_back(pollRate_); break;
@@ -288,7 +295,7 @@ void EgretDevice::runPseudo(const Packet &command)
 			reply.push_back(static_cast<uint8_t>(devices_));
 			break;
 		case kSetSecondMode: secondMode_ = at(2); break;
-		default: Log("   unknown", command); break;
+		default: Log("ignored:", command); break;
 	}
 	queue(std::move(reply));
 }

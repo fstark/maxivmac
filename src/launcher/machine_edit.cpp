@@ -27,7 +27,7 @@ using storage::ImageKind;
 std::span<const MacModel> OfferedModels()
 {
 	using enum MacModel;
-	static constexpr std::array kModels = {Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD, Classic, LC, II, IIFDHD};
+	static constexpr std::array kModels = {Mac128K, Mac512K, Mac512Ke, Plus, SE, SEFDHD, Classic, II, IIFDHD, LC};
 	return kModels;
 }
 
@@ -141,6 +141,23 @@ static std::string FitMemory(MacFileEntry &entry)
 	return now + (isTooMuch ? ", the most this Mac can have." : ": this Mac can't have " + MemoryText(wanted) + ".");
 }
 
+/* Of the other model: is it one that this Mac can have too? */
+static bool FitsScreen(const MacFileEntry &entry)
+{
+	const bool isMultipleScanPossible = Monitors(entry.model).back().isMultipleScan;
+	return ScreenProblem(entry.model, entry.screenW, entry.screenH).empty() &&
+		   (!entry.multipleScan || isMultipleScanPossible);
+}
+
+/* "12-inch" */
+static std::string MonitorName(const MacFileEntry &entry)
+{
+	const ScreenSize screen = ScreenOf(entry);
+	for (const Monitor &monitor : Monitors(entry.model))
+		if (monitor.width == screen.width && monitor.height == screen.height) return monitor.name;
+	return {};
+}
+
 std::string MachineEdit::setModel(MacModel model)
 {
 	const MacModel before = entry_.model;
@@ -154,7 +171,7 @@ std::string MachineEdit::setModel(MacModel model)
 		note = "Memory is now " + MemoryText(MemoryKB(entry_)) + ".";
 
 	const bool isSameKind = HasMonitor(before) == HasMonitor(model) && CanHaveAnySize(before) == CanHaveAnySize(model);
-	if (!isSameKind)
+	if (!isSameKind || !FitsScreen(entry_))
 	{
 		entry_.screenW = entry_.screenH = 0;
 		entry_.screenDepth.reset();
@@ -163,7 +180,9 @@ std::string MachineEdit::setModel(MacModel model)
 	if (HasMonitor(before) && !HasMonitor(model))
 		note = WithSpace(note) + "It has its own screen, so the monitor is gone.";
 	else if (!HasMonitor(before) && HasMonitor(model))
-		note = WithSpace(note) + "It needs a monitor: it now has a 13-inch one.";
+		note = WithSpace(note) + "It needs a monitor: it now has a " + MonitorName(entry_) + " one.";
+	else if (HasMonitor(model) && ScreenOf(entry_) != screenBefore)
+		note = WithSpace(note) + "It now has a " + MonitorName(entry_) + " monitor.";
 	else if (ScreenOf(entry_) != screenBefore)
 		note = WithSpace(note) + "It has its original screen.";
 
