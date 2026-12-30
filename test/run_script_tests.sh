@@ -1867,10 +1867,22 @@ t_scsi_shutdown() {
 }
 run scsi_shutdown with_scsi "$WORK/6.0.8.img" t_scsi_shutdown
 
+# never_opened IMAGE: puts back the 30 blocks of 6.0.8.hfs that opening its Control Panel for the
+# first time changed, so that the next time is the first one again
+never_opened() {
+	from=0
+	for run in "2 2" "1613 2" "1616 4" "3208 4" "3608 1" "4369 1" "4846 14" "4972 2"; do
+		dd if="$SCRIPTS/first_control_panel.bin" of="$1" bs=512 conv=notrunc \
+			skip=$from seek="${run% *}" count="${run#* }" 2>/dev/null
+		from=$((from + ${run#* }))
+	done
+}
+
 # The user closes the window: the Mac flushes its disks first, so the next start works.  The
 # Control Panel of System 6 doesn't do it right: see docs/features/COW.md.
 t_close_window() {
 	begin "close_window-$1" close_window
+	never_opened "$IMAGE"
 	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
 	emu "$1" close_window --diag=extfs
 	expect_rc 0
@@ -1886,6 +1898,7 @@ run close_window-LC t_close_window LC
 # The same as a power cut, or the test above proves nothing
 t_power_cut() {
 	begin power_cut close_window
+	never_opened "$IMAGE"
 	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
 	sed 's/^close$/exit 0/' "$T/close_window.dbg" >"$T/cut.dbg"
 	emu MacPlus cut
@@ -1896,9 +1909,23 @@ t_power_cut() {
 }
 run power_cut t_power_cut
 
+# The disk that we ship survives it: its Control Panel was already opened (#131)
+t_shipped_disk() {
+	begin "shipped_disk-$1" close_window
+	printf 'wait text "Special" 60s\nexit 0\n' >"$T/again.dbg"
+	sed 's/^close$/exit 0/' "$T/close_window.dbg" >"$T/cut.dbg"
+	emu "$1" cut
+	expect_rc 0
+	emu "$1" again
+	expect_rc 0
+	end
+}
+for model in MacPlus MacII; do run shipped_disk-$model t_shipped_disk $model; done
+
 # Reboot flushes the disks too.  "guest reset" doesn't: the Mac never gets back to the Finder.
 t_reboot() {
 	begin "$1" close_window
+	never_opened "$IMAGE"
 	command=$2 code=$3
 	sed "s/^close\$/guest $command\nwait for 5s\nwait text \"Special\" 60s\nexit 0/" "$T/close_window.dbg" >"$T/restart.dbg"
 	emu MacPlus restart --diag=extfs
