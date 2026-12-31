@@ -206,6 +206,9 @@ const std::vector<Instruction> kFpuInstructions = {
 	{"FMOVEM FP0-FP3,(A4)", 1, {0xF214, 0xF0F0}},
 	{"FMOVEM (A4),FP0-FP3", 1, {0xF214, 0xD0F0}},
 	{"FSINCOS.X (A0),FP2:FP1", 1, {0xF210, 0x48B2}},
+	/* The most accesses that one instruction can do: see kMaxCompleted */
+	{"FMOVEM ([0.L,A2],0.L),FP0-FP7", 0, {0xF232, 0xD0FF, 0x0173, 0, 0, 0, 0}},
+	{"FMOVEM FP0-FP7,([0.L,A2],0.L)", 0, {0xF232, 0xF0FF, 0x0173, 0, 0, 0, 0}},
 };
 
 struct Outcome
@@ -362,7 +365,7 @@ Outcome runScenario(PagedMachine &m, const Instruction &instruction, const Scena
 	m.handler(9, {0x5278, kTraceCount, 0x4E73}); /* ADDQ.W #1,kTraceCount ; RTE */
 
 	Outcome o;
-	o.result = m.runFor(400);
+	o.result = m.runFor(1200);
 	o.numBusErrors = m.numBusErrors;
 	o.pc = m68k_getPC_public();
 	o.deviceLog = g_deviceLog;
@@ -841,6 +844,108 @@ TEST_CASE("68030: an interrupt waits until the interrupted instruction ends (8-2
 	CHECK(r.d[1] == 0x12345678);
 	CHECK(r.a[0] == 0x5014);
 	CHECK(m.longAt(r.a[7] + 2) == kCode + 6 + 6 + 16 + 4 + 2);
+}
+
+namespace
+{
+
+/* MOVE.L (A0)+,D1 meets a missing page.  Then ADDQ.L #1,D2 ; BRA.S *-2 runs for ever.  Stops when
+   the handler is about to return, with the page in memory and the interrupts off. */
+void startLoopAfterFault(PagedMachine &m)
+{
+	m.map();
+	m.remove(5);
+	m.long_(0x5010, 0x12345678);
+	m.begin().setA(0, 0x5010).setD(1, 0).setD(2, 0);
+	m.enable();
+	m.op({0x46FC, 0x2000}); /* MOVE #$2000,SR */
+	m.op({0x2218, 0x5282, 0x60FC});
+	m.handler(2, {0x60FE, 0xF000, 0x2400, 0x4E73}); /* BRA * ; PFLUSHA ; RTE */
+	const uint32_t handler = m.longAt(8);
+	m68k_reset();
+	for (int i = 0; i < 100 && m68k_getPC_public() != handler; i++)
+		m68k_go_nCycles(16 * kCycleScale);
+	REQUIRE(m68k_getPC_public() == handler);
+	m.restore(5);
+	m68k_setSR_public(0x2700);
+	m68k_setPC_public(handler + 2);
+}
+
+constexpr int kLongSlice = 100000 * kCycleScale;
+
+} // namespace
+
+TEST_CASE("68030: an interrupt comes right after the interrupted instruction, not later")
+{
+	PagedMachine m;
+	startLoopAfterFault(m);
+	m.setInterrupt(1); /* the RTE allows it */
+	m68k_go_nCycles(kLongSlice);
+	m.setInterrupt(0);
+	uint32_t d[8], a[8];
+	m68k_getRegs(d, a);
+	CHECK(m68k_getPC_public() == kHandlers + 25 * 2);
+	CHECK(d[1] == 0x12345678);
+	CHECK(d[2] == 0);
+}
+
+TEST_CASE("68030: the Mac knows about a new disk right after the interrupted instruction")
+{
+	PagedMachine m;
+	startLoopAfterFault(m);
+	const uint32_t handler = m.longAt(8);
+	for (int i = 0; i < 1000 && m68k_getPC_public() >= handler; i++)
+		m68k_go_nCycles(kCycleScale);
+	uint32_t d[8], a[8];
+	m68k_getRegs(d, a);
+	/* After the RTE, and before the instruction */
+	REQUIRE(m68k_getPC_public() < handler);
+	REQUIRE(d[1] == 0);
+	DiskInsertedPsuedoException(kHandlers + 40 * 2, 1);
+	m68k_go_nCycles(kLongSlice);
+	m68k_getRegs(d, a);
+	CHECK(m68k_getPC_public() == kHandlers + 40 * 2);
+	CHECK(d[1] == 0x12345678);
+	CHECK(d[2] == 0);
+}
+
+TEST_CASE("68030 faults: two instructions use a device, and the opcode of the second is missing")
+{
+	/* They are on both sides of the start of a page */
+	const auto run = [](uint16_t first, uint16_t second, bool isMissing)
+	{
+		PagedMachine m;
+		m.map();
+		m.device();
+		g_isDeviceCounting = true;
+		std::string log;
+		g_onDeviceWrite = [&log](uint32_t v) { log += " " + std::to_string(v & 0xFF); };
+		m.word_(kTested - 2, first);
+		m.word_(kTested, second);
+		m.word_(kTested + 2, 0x4E40);
+		if (isMissing) m.remove(kTested >> 12);
+		m.begin().setA(3, kDevicePage).setD(1, 0x11).setD(2, 0x22);
+		m.enable().op({0x4EF9, 0x0000, kTested - 2});
+		m.onBusError = [&m](uint32_t frame) { m.restore(faultAddress(m, frame) >> 12); };
+		const Result r = m.run();
+		g_onDeviceWrite = nullptr;
+		g_isDeviceCounting = false;
+		CHECK(r.exception == 32);
+		CHECK(m.numBusErrors == (isMissing ? 1 : 0));
+		return g_deviceLog + log + ", D1 " + std::to_string(r.d[1]) + ", D2 " + std::to_string(r.d[2]);
+	};
+	struct Pair
+	{
+		const char *name;
+		uint16_t first, second;
+	};
+	for (const Pair &p : {Pair{"MOVE.B (A3),D1 ; MOVE.B (A3),D2", 0x1213, 0x1413},
+						  Pair{"MOVE.B D1,(A3) ; MOVE.B D2,(A3)", 0x1681, 0x1682},
+						  Pair{"MOVE.B (A3),D1 ; MOVE.B D2,(A3)", 0x1213, 0x1682}})
+	{
+		CAPTURE(p.name);
+		CHECK(run(p.first, p.second, true) == run(p.first, p.second, false));
+	}
 }
 
 TEST_CASE("68030: the vectors and the frames are the supervisor's (8-5)")

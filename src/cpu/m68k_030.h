@@ -65,17 +65,23 @@ struct CompletedAccess
 	uint32_t oldValue = 0;
 };
 
-/* MOVEM has 16 registers, and FMOVEM 24 longs */
-constexpr int kMaxCompleted = 32;
+/* The most is 42, when FMOVEM stores 8 registers through a pointer, and the handler does each access
+   itself: 4 for each register, and one more where the page ends; 2 for a pointer across two pages;
+   7 words of code.  The rest is a margin. */
+constexpr int kMaxCompleted = 48;
 
 class CompletedAccesses
 {
 public:
 	bool isEmpty() const { return num_ == 0; }
 	void clear() { num_ = 0; }
-	void add(const CompletedAccess &a)
+	/* Of the instruction at pc */
+	void add(uint32_t pc, const CompletedAccess &a)
 	{
-		if (num_ < kMaxCompleted) list_[num_++] = a;
+		if (num_ < kMaxCompleted)
+			list_[num_++] = a;
+		else
+			reportFull(pc);
 	}
 	/* The first one that this execution didn't use yet */
 	CompletedAccess *find(uint32_t addr, unsigned size, bool isWrite, bool isFetch)
@@ -116,6 +122,17 @@ public:
 	}
 
 private:
+	/* This access will be done twice, or its bus error comes back for ever */
+	static void reportFull(uint32_t pc)
+	{
+		static std::optional<uint32_t> s_lastPC;
+		if (std::exchange(s_lastPC, pc) == pc) return;
+		std::fprintf(stderr,
+					 "Error: the instruction at $%08X has more than %d accesses: "
+					 "it can't start again after a bus error\n",
+					 pc, kMaxCompleted);
+	}
+
 	std::array<CompletedAccess, kMaxCompleted> list_;
 	int num_ = 0;
 };
@@ -322,7 +339,7 @@ static uint32_t ReadPiece(uint32_t addr, unsigned size)
 		{
 			const uint32_t v = ReadDevice(p, t.physical, size);
 			if (s_cpuAccess)
-				s_completed.add({addr, v, static_cast<uint8_t>(size), false, false, true});
+				s_completed.add(s_instructionPC, {addr, v, static_cast<uint8_t>(size), false, false, true});
 			return v;
 		}
 	}
@@ -392,7 +409,7 @@ static void WritePiece(uint32_t addr, unsigned size, uint32_t v)
 			/* Only now: it can fault too, if it's a command for the host */
 			if (s_cpuAccess)
 			{
-				s_completed.add({addr, v, static_cast<uint8_t>(size), true, false, true});
+				s_completed.add(s_instructionPC, {addr, v, static_cast<uint8_t>(size), true, false, true});
 				FinishHostCommand();
 			}
 			return;
@@ -1054,13 +1071,13 @@ static void ResumeFrom(const ReturnFrame &f, uint32_t pc)
 		else
 		{
 			const unsigned sizeBits = (f.oldStatus >> 4) & 3;
-			s_completed.add({f.address, f.input, static_cast<uint8_t>(sizeBits == 0 ? 4 : sizeBits),
+			s_completed.add(f.pc, {f.address, f.input, static_cast<uint8_t>(sizeBits == 0 ? 4 : sizeBits),
 							 (f.oldStatus & kReadCycle) == 0, false, false, oldValue.has_value(),
 							 oldValue.value_or(0)});
 		}
 	}
 	if ((cleared & kRerunStageB) != 0)
-		s_completed.add({f.stageBAddress, f.stageB, 2, false, true, false});
+		s_completed.add(f.pc, {f.stageBAddress, f.stageB, 2, false, true, false});
 
 	s_isResuming = true;
 	if (s_isDiscarding || !s_completed.isEmpty())
@@ -1093,6 +1110,9 @@ static void Step030()
 	func_pointer_t d;
 
 	SaveState(s_start);
+	/* Before the opcode is read: that can fault, and what the last instruction did isn't for this one */
+	const bool isResumed = std::exchange(s_isResuming, false);
+	if (!isResumed) s_completed.clear();
 	s_phase = Phase::Fetch;
 	DecodeNextInstruction(&d, &cycles, &y);
 	V_MaxCyclesToGo -= cycles;
@@ -1113,8 +1133,6 @@ static void Step030()
 		s_start.pc = s_instructionPC;
 	}
 
-	const bool isResumed = std::exchange(s_isResuming, false);
-	if (!isResumed) s_completed.clear();
 	s_phase = Phase::Instruction;
 	d();
 	s_isHandlerStarting = false;
@@ -1177,9 +1195,11 @@ static bool RunSome030()
 	}
 	/* At least one, for the trace.  The next opcode isn't read before it's needed: it could
 	   fault, and a trace or an interrupt comes first. */
+	/* After a resumed instruction, look again at what is pending: it had to wait for it */
+	const bool isResuming = s_isResuming;
 	do
 		Step030();
-	while (V_MaxCyclesToGo > 0);
+	while (V_MaxCyclesToGo > 0 && !isResuming);
 	if (isFlowTraced && !s_flowChanged) V_regs.TracePending = false;
 	return true;
 }
