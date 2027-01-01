@@ -99,7 +99,7 @@ The ROM looks for an FPU with `MOVES`, in the space of the coprocessors. Without
 ## Not there
 
 - The slot for a card (PDS), such as the Apple IIe card.
-- The LC II and Classic II use the same chips, or nearly, but have a 68030.
+- The LC II and Classic II use the same chips, or nearly, but have a [68030](M68030.md).
 
 ## Tests
 

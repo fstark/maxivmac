@@ -1,6 +1,6 @@
 title: System 6 stops at 256 colors
-roms: MacII MacIIFDHD
-roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacLC
+roms: MacII MacIIFDHD MacIIx MacIIcx
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacSE30 MacLC
 
 With System 6, the Monitors control panel stops at 256 colors, even if your video card can show
 thousands or millions.
@@ -8,7 +8,7 @@ thousands or millions.
 To get them all, add Apple's 32-Bit QuickDraw: drag it to the System Folder, and restart. It is on
 the Printing Tools floppy of System 6.0.8, in the Apple Color folder. System 7 has it built in.
 
-The ROM of a Mac II can only draw in 256 colors. Apple released 32-Bit QuickDraw in May 1989, then
+The ROM of this Mac can only draw in 256 colors. Apple released 32-Bit QuickDraw in May 1989, then
 put it in the ROM of later Macs, from the IIci on.
 
 In maxivmac, the template "Macintosh II, System 6" already has it.

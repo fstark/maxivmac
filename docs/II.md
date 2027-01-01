@@ -1,6 +1,7 @@
 # Mac II Hardware Emulation Architecture
 
 This document describes the Mac II emulation as implemented in this codebase.
+The IIx, IIcx and SE/30 are the same Macs with a 68030: see [M68030.md](features/M68030.md).
 It covers every device and subsystem relevant to the Mac II model, the wire bus
 interconnects, the main-loop tick sequence, and the interrupt priority chain.
 
@@ -12,9 +13,8 @@ Source: `src/core/model_defs.h` — `kModelDefs` (II entry); `src/core/machine_c
 
 | Field             | Value                       | Notes                                               |
 |-------------------|-----------------------------|-----------------------------------------------------|
-| `use68020`        | `true`                      | 68020 CPU                                           |
+| `cpu`             | `CpuKind::M68020`           | 68020 CPU                                           |
 | `emFPU`           | `true`                      | 68881 FPU present                                   |
-| `emMMU`           | `false`                     | No 68851 PMMU (32-bit mode via software/VIA2)       |
 | `ramASize`        | `0x00400000` (4 MB)         | Bank A                                              |
 | `ramBSize`        | `0x00400000` (4 MB)         | Bank B (total 8 MB)                                 |
 | `romSize`         | `0x00040000` (256 KB)       | Mac II ROM                                          |

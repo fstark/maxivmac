@@ -35,6 +35,7 @@ enum class DiagSubsystem : uint8_t
 	SCSI,  /* [SCSI]  SCSI targets: CDBs, data phases, status    */
 	EGRET, /* [EGRET] keyboard, mouse, clock and PRAM of the LC  */
 	PMU,   /* [PMU]   the power manager of the PowerBook 100      */
+	BUS,   /* [BUS]   bus errors of a 68030                      */
 	kCount
 };
 

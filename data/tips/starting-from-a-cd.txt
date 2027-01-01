@@ -1,5 +1,5 @@
 title: Some old CDs only start from an old drive
-roms: MacPlus MacSE SEFDHD Classic MacII MacIIFDHD
+roms: MacPlus MacSE SEFDHD Classic MacII MacIIFDHD MacIIx MacIIcx MacSE30
 roms-ok: Mac128K Mac512K Mac512Ke PB100 MacLC
 when: cd-drive
 

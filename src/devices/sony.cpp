@@ -311,6 +311,17 @@ bool SonyDevice::hasNewDisk() const
 	return (g_sonyInsertedMask & ~s_sonyMountedMask) != 0;
 }
 
+/*
+	What tells the Mac about a disk runs at once, even with the interrupts off.  The ROM of a
+	PowerBook turns them off to talk to its power manager, and has only 40 microseconds to see each
+	answer.  It missed one, and waited for ever as it started.
+*/
+static bool IsMacBusy()
+{
+	constexpr uint16_t kInterruptMask = 0x0700;
+	return g_rig->config().emPMU && (m68k_getSR_public() & kInterruptMask) != 0;
+}
+
 void SonyDevice::update()
 {
 	if (s_delayUntilNextInsert != 0)
@@ -319,7 +330,7 @@ void SonyDevice::update()
 	}
 	else
 	{
-		if (s_mountCallBack != 0)
+		if (s_mountCallBack != 0 && !IsMacBusy())
 		{
 			DriveIndex i;
 
@@ -455,13 +466,19 @@ static tMacErr Drive_EjectDelete(DriveIndex driveNo)
 	return result;
 }
 
-/* The disks stay in their drives: the guest mounts them again as it boots. */
+/* The disks stay in their drives: the guest mounts them again as it boots, when the driver is told
+   about each of them. */
+static void ForgetMountedDisks()
+{
+	s_sonyMountedMask = 0;
+	s_delayUntilNextInsert = 0;
+	s_mountCallBack = 0;
+}
+
 void SonyDevice::reset()
 {
-	s_sonyMountedMask = 0; // so that the driver is told about each disk again
-	s_delayUntilNextInsert = 0;
+	ForgetMountedDisks();
 	s_quitOnEject = false;
-	s_mountCallBack = 0;
 	diskWait_.reset();
 	PutBackEjectedDisks();
 }
@@ -1132,7 +1149,9 @@ static tMacErr Sony_Control(uint32_t p)
 
 					if (get_vm_word(dvl + kQType) != 0)
 					{
-						put_vm_long(ParamBlk + kcsParam, g_diskIconAddr);
+						/* Our romBase won't do: it's the address in 24-bit mode */
+						static constexpr uint32_t kROMBase = 0x02AE;
+						put_vm_long(ParamBlk + kcsParam, get_vm_long(kROMBase) + g_diskIconOffset);
 						result = tMacErr::noErr;
 					}
 					else
@@ -1258,18 +1277,37 @@ static tMacErr Sony_Close(uint32_t p)
 	return tMacErr::closErr; /* Can't Close Driver */
 }
 
+/* Are they in the Mac's list?  Not after MODE32, which goes through the startup of the ROM twice
+   without a reset. */
+static bool HasDrives()
+{
+	static constexpr uint32_t kDrvQHead = 0x0308 + 2;
+	static constexpr int kMaxDrives = 100; /* if the list is damaged */
+	if (s_mountCallBack == 0) return false;
+	const uint32_t ours = DriveVarsLocation(0) + kQLink;
+	uint32_t drive = get_vm_long(kDrvQHead);
+	for (int i = 0; drive != 0 && i < kMaxDrives; i++)
+	{
+		if (drive == ours) return true;
+		drive = get_vm_long(drive);
+	}
+	return false;
+}
+
 static tMacErr Sony_OpenA(uint32_t p)
 {
 #if SONY_DO_LOG
 	dbglog_WriteNote("Sony : OpenA");
 #endif
 
-	if (s_mountCallBack != 0)
+	if (HasDrives())
 	{
 		return tMacErr::opWrErr; /* driver already open */
 	}
 	else
 	{
+		ForgetMountedDisks();
+
 		uint32_t L = FIRST_DRIVE_VARS_OFFSET + EACH_DRIVE_VARS_SIZE * g_driveCount;
 
 		if (L < MIN_SON_VARS_SIZE)

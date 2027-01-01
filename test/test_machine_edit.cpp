@@ -103,7 +103,7 @@ TEST_CASE("machine edit: a model without SCSI")
 
 TEST_CASE("machine edit: the models that are offered")
 {
-	CHECK(OfferedModels().size() == 11);
+	CHECK(OfferedModels().size() == 14);
 }
 
 TEST_CASE("machine edit: every choice of memory is one that a file can have")

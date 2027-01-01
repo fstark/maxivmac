@@ -89,7 +89,9 @@ std::span<const uint32_t> VideoMemorySizes(MacModel model)
 	switch (model)
 	{
 		case MacModel::II:
-		case MacModel::IIFDHD: return kCard;
+		case MacModel::IIFDHD:
+		case MacModel::IIx:
+		case MacModel::IIcx: return kCard;
 		case MacModel::LC: return kLC;
 		default: return {};
 	}

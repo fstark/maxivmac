@@ -1,5 +1,5 @@
-title: A Mac II needs help to use more than 8 MB
-roms: MacII MacIIFDHD
+title: This Mac needs help to use more than 8 MB
+roms: MacII MacIIFDHD MacIIx MacIIcx MacSE30
 roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacLC
 when: more-than-8-mb
 
@@ -9,7 +9,7 @@ only get about 7 MB.
 To use it all, install MODE32, an extension by Connectix, and restart. Then turn on 32-Bit Addressing
 in the Memory control panel, and restart again. MODE32 needs System 7.
 
-The ROM of a Mac II was written for short addresses, of 24 bits, that can't reach more than 8 MB.
+The ROM of this Mac was written for short addresses, of 24 bits, that can't reach more than 8 MB.
 MODE32 replaces the parts of it that can't use longer ones. A few old programs can't either: if one
 crashes, turn 32-Bit Addressing off.
 

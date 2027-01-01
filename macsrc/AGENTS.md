@@ -37,6 +37,10 @@ Full GUI with progress bar and drag-and-drop support.
 the host.  Uses the disk and pbuf extensions.  Full GUI with progress
 bar and drag-and-drop support.
 
+### tests/bigmemory/
+**Big Memory** — Application.  Fills and checks 5 MB, and sends a part through a file,
+to test virtual memory.  Assembly, built on the host with `build.py`.
+
 ## Build Infrastructure
 
 - **build.hfs** — A bootable Mac II / System 6.0.8 disk image with

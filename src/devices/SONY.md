@@ -48,7 +48,7 @@ The base address in ROM is model-specific:
 | 128 K | `0x1690` |
 | Plus/512 Ke | `0x17D30` |
 | SE/Classic | `0x34680` |
-| II/IIx | `0x2D72C` |
+| II, II FDHD, IIx, IIcx, SE/30 | `0x2D72C` |
 
 The driver name is `.Sony`.
 

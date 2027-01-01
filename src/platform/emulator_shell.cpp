@@ -228,7 +228,7 @@ bool EmulatorShell::initMachine()
 	/* Query host desktop size (SDL is initialized by initPlatform)
 	   and inform the video subsystem so it can add host-derived
 	   resolutions. */
-	if (g_rig->config().emVidCard)
+	if (g_rig->config().emVidCard && !g_rig->config().hasBuiltInCard())
 	{
 		PlatformDisplayBounds db;
 		if (backend_->getDisplayBounds(&db) && db.w > 0 && db.h > 0)

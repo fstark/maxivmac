@@ -224,7 +224,62 @@ TEST_CASE("DeepestDepth: the most colors that fit in the video memory")
 		{
 			CAPTURE(row.width);
 			CHECK(DeepestDepth(row.width, row.height, 0x40000u << i) == row.depths[i]);
+			CHECK(DeepestDepth(MacModel::II, row.width, row.height, 0x40000u << i) == row.depths[i]);
 		}
+}
+
+TEST_CASE("DeepestDepth: a IIx reaches 1 MB of its card with 256 colors or fewer")
+{
+	static constexpr uint32_t k4MB = 0x400000;
+	for (const MacModel model : {MacModel::IIx, MacModel::IIcx})
+	{
+		CHECK(DeepestDepth(model, 1152, 870, k4MB) == 5);
+		CHECK(DeepestDepth(model, 1152, 870, k4MB, kDeepestPalette) == 3); // Apple's largest
+		CHECK(DeepestDepth(model, 1600, 1200, k4MB) == 4);
+		CHECK_FALSE(IsDepthThere(model, 1600, 1200, 3, k4MB));
+		CHECK(DeepestDepth(model, 1600, 1200, k4MB, kDeepestPalette) == 2);
+		CHECK(DeepestDepth(model, 2560, 1440, k4MB) == 1);
+		CHECK(DeepestDepth(model, 640, 480, 0x80000) == 3);
+		CHECK_FALSE(IsDepthThere(model, 5120, 2880, 0, k4MB));
+		CHECK_FALSE(ScreenProblem(model, 5120, 2880).empty());
+	}
+	CHECK(IsDepthThere(MacModel::II, 1600, 1200, 3, k4MB));
+	/* A screen of exactly 1 or 4 MB */
+	CHECK_FALSE(IsDepthThere(MacModel::IIx, 1024, 1024, 3, k4MB));
+	CHECK_FALSE(IsDepthThere(MacModel::IIx, 1024, 1024, 3, 0x100000));
+	CHECK_FALSE(IsDepthThere(MacModel::IIx, 1024, 1024, 5, k4MB));
+	CHECK(IsDepthThere(MacModel::IIx, 1024, 1023, 3, k4MB));
+	CHECK(IsDepthThere(MacModel::II, 1024, 1024, 5, k4MB));
+	CHECK(ScreenProblem(MacModel::II, 5120, 2880).empty());
+}
+
+TEST_CASE("the numbers of the video modes have no gap")
+{
+	struct Row
+	{
+		MacModel model;
+		uint16_t width, height;
+		std::vector<int> depths; // of the modes 0x80, 0x81...
+	};
+	const Row kRows[] = {
+		{MacModel::II, 1600, 1200, {0, 1, 2, 3, 4}},	 {MacModel::IIx, 1600, 1200, {0, 1, 2, 4}},
+		{MacModel::IIcx, 1365, 1536, {0, 1, 4}},	 {MacModel::IIx, 1152, 870, {0, 1, 2, 3, 4, 5}},
+		{MacModel::IIx, 2560, 1440, {0, 1}},			 {MacModel::SE30, 512, 342, {0, 1, 2, 3, 4, 5}},
+	};
+	static constexpr uint32_t k4MB = 0x400000;
+	for (const Row &row : kRows)
+	{
+		CAPTURE(row.width);
+		std::vector<int> depths;
+		for (int mode = 0x80; mode <= 0x85; mode++)
+		{
+			const int depth = DepthOfVideoMode(row.model, row.width, row.height, k4MB, mode);
+			if (depth > 5 || !IsDepthThere(row.model, row.width, row.height, depth, k4MB)) continue;
+			depths.push_back(depth);
+			CHECK(VideoModeOf(row.model, row.width, row.height, k4MB, depth) == mode);
+		}
+		CHECK(depths == row.depths);
+	}
 }
 
 TEST_CASE("ParseMacFile: a monitor, and what it is plugged into")
@@ -382,8 +437,8 @@ TEST_CASE("ScanMacDirectory: scans dist/templates")
 		CHECK(macs.emplace(e.model, e.drives[0].image).second); // a second one has another System
 		CHECK(fs::exists("extras/" + e.drives[0].image));
 	}
-	CHECK(models.size() == 11); // all of them
-	CHECK(macs.size() == 12);	// two Mac IIs
+	CHECK(models.size() == 14); // all of them
+	CHECK(macs.size() == 15);	// two Mac IIs
 }
 
 TEST_CASE("ValidateMacEntry: ROM present")
@@ -422,6 +477,9 @@ TEST_CASE("ScreenProblem: the LC knows two monitors")
 	CHECK(ScreenProblem(MacModel::LC, 0, 0).empty());
 	CHECK(ScreenProblem(MacModel::LC, 512, 384).empty());
 	CHECK(ScreenProblem(MacModel::LC, 640, 480).empty());
+	CHECK(ScreenProblem(MacModel::SE30, 512, 342).empty());
+	CHECK_FALSE(ScreenProblem(MacModel::SE30, 640, 480).empty());
+	CHECK(ScreenProblem(MacModel::IIcx, 1152, 870).empty());
 	CHECK(ScreenProblem(MacModel::LC, 640, 870) ==
 		  "a MacLC can't have a screen of 640x870: use 512x384 or 640x480");
 }
@@ -431,6 +489,10 @@ TEST_CASE("ScreenProblem: video memory")
 	CHECK(ScreenProblem(MacModel::II, 0, 0, 512).empty());
 	CHECK(ScreenProblem(MacModel::II, 0, 0, 3072) ==
 		  "a MacII can't have 3M of video memory: use 512K, 1M, 2M or 4M");
+	CHECK(ScreenProblem(MacModel::IIx, 0, 0, 1024).empty());
+	CHECK(ScreenProblem(MacModel::IIcx, 0, 0, 4096).empty());
+	CHECK(ScreenProblem(MacModel::SE30, 0, 0, 512) ==
+		  "a MacSE30 has its own screen, so its video memory can't be chosen");
 	CHECK(ScreenProblem(MacModel::LC, 0, 0, 1024) == "a MacLC can't have 1M of video memory: use 256K or 512K");
 	CHECK(ScreenProblem(MacModel::Plus, 0, 0, 512) ==
 		  "a MacPlus has its own screen, so its video memory can't be chosen");
@@ -440,14 +502,14 @@ TEST_CASE("ScreenProblem: video memory")
 	CHECK_FALSE(ScreenProblem(MacModel::II, 65535, 65535).empty());
 }
 
-TEST_CASE("ValidateMacEntry: each Mac II has its own ROM")
+TEST_CASE("ValidateMacEntry: the Macs of the II family have their ROM")
 {
 	if (!fs::is_directory("data/roms"))
 	{
 		MESSAGE("Skipping: data/roms not found");
 		return;
 	}
-	for (MacModel model : {MacModel::II, MacModel::IIFDHD})
+	for (MacModel model : {MacModel::II, MacModel::IIFDHD, MacModel::IIx, MacModel::IIcx, MacModel::SE30})
 	{
 		MacFileEntry e;
 		e.model = model;

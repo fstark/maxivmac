@@ -377,13 +377,11 @@ device-enable flags:
 bool emVIA1 = true;
 bool emADB  = true;
 bool emFPU  = true;
-bool emMMU  = false;
 ```
 
-Other config booleans use a descriptive `use` or `include` prefix:
+Other config booleans use a descriptive prefix, such as `include`:
 
 ```cpp
-bool use68020 = true;
 bool includeVidMem = true;
 ```
 
@@ -422,7 +420,7 @@ bool AnyDiskInserted();
 | Constants | `kPascalCase` | `kKeepMaskControl` |
 | Utility macros | `UPPER_SNAKE_CASE` | `POW_OF_2()` |
 | Wire IDs | `Wire_SignalName` | `Wire_SoundDisable` |
-| Config booleans | `emXxx` / `useXxx` | `emFPU`, `use68020` |
+| Config booleans | `emXxx` | `emFPU` |
 | Boolean state pairs | `s_haveXxx` / `s_wantXxx` | `s_haveCursorHidden` |
 
 ---

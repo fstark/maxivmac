@@ -12,9 +12,8 @@ Source: `src/core/model_defs.h` — `kModelDefs` (Plus entry); `src/core/machine
 
 | Field             | Value                  | Notes                                          |
 |-------------------|------------------------|-------------------------------------------------|
-| `use68020`        | `false`                | 68000 CPU                                       |
+| `cpu`             | `CpuKind::M68000`      | 68000 CPU                                       |
 | `emFPU`           | `false`                | No FPU                                          |
-| `emMMU`           | `false`                | No MMU (24-bit addressing only)                 |
 | `ramASize`        | `0x00400000` (4 MB)    | Single RAM bank                                 |
 | `ramBSize`        | `0`                    | No bank B                                       |
 | `romSize`         | `0x00020000` (128 KB)  | Plus ROM                                        |

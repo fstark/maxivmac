@@ -1,0 +1,27 @@
+# The ROM of a PowerBook turns the interrupts off to talk to its power manager.  Our driver must not
+# tell the Mac about the startup disk meanwhile.  Here, a small program keeps them off for some ticks
+# and looks at the stack: what tells the Mac would write there.
+set default-timeout 200s
+# After the driver has opened, and before the first tick
+wait $9053F6
+# move #$2700,sr; move.l #$55555555,-4(a7); move.l #600000,d0; subq.l #1,d0; bne.s *-2;
+# move.l -4(a7),d0; nop; jmp $9053F6
+set *$120000.w = $46FC
+set *$120002.w = $2700
+set *$120004.w = $2F7C
+set *$120006.l = $55555555
+set *$12000A.w = $FFFC
+set *$12000C.w = $203C
+set *$12000E.l = 600000
+set *$120012.w = $5380
+set *$120014.w = $66FC
+set *$120016.w = $202F
+set *$120018.w = $FFFC
+set *$12001A.w = $4E71
+set *$12001C.w = $4EF9
+set *$12001E.l = $9053F6
+set pc = $120000
+wait $12001A
+print d0
+wait text "Trash"
+exit 0

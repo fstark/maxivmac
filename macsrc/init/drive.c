@@ -1072,6 +1072,30 @@ short DispatchHFS(char *pb, short selector)
 /* ================================================================ */
 
 /*
+	The driver of our drives.  Nothing calls it: it's there because our drives have its number,
+	and some of Apple's code follows it to the name of the driver.  With 32-bit addressing and no
+	driver, the Memory control panel stops a Mac that has a 68030 as it starts.
+*/
+static void InstallDriver(void)
+{
+	static unsigned char name[] = "\p.SharedDrive";
+	short unit = -kOurDrvrRefNum - 1;
+	Handle *entry = *(Handle **)kUTableBase + unit;
+	Handle dce;
+	Ptr driver;
+
+	if (unit >= *(short *)kUnitNtryCnt || *entry != NULL) return;
+	dce = NewHandleSysClear(kDCELen);
+	driver = NewPtrSysClear(kDrvrName + sizeof(name) + 2);
+	if (dce == NULL || driver == NULL) return;
+	/* No flags: it can't read, write, control nor tell its status */
+	BlockMove(name, driver + kDrvrName, name[0] + 1);
+	*(Ptr *)*dce = driver;
+	*(short *)(*dce + kDCtlRefNum) = kOurDrvrRefNum;
+	*entry = dce;
+}
+
+/*
 	Allocate a VCB and DQE for a newly-mounted drive discovered
 	via kExtFSPollMount.  Called both from the jGNEFilter and from
 	the INIT boot loop.
@@ -1137,6 +1161,7 @@ void MountNewDrive(Globals *g, short slot, short vRefNum, short driveNum)
 				*(short *)(dqe + 16) = (short)(sectors & 0xFFFF);
 				*(short *)(dqe + 18) = (short)((sectors >> 16) & 0xFFFF);
 			}
+			InstallDriver();
 			AddDrive(kOurDrvrRefNum, driveNum, (DrvQElPtr)(dqe + 4));
 			g->dqe[slot] = dqe;
 		}

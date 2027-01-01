@@ -7,10 +7,6 @@
 #include "devices/device.h"
 #include <cstdint>
 
-/* VendorUse2 of the card in slot 9: the size that Monitors chose for the next start, as the ID of its
-   sResource.  The byte before it is the depth, kept by the System. */
-inline constexpr uint8_t kVideoSizeInPRAM = 0x49;
-
 Pram CurrentPram();
 void SetPram(const Pram &pram); // before the Mac starts
 // For the Egret, which has the clock and the PRAM of the LC

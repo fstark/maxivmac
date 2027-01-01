@@ -14,6 +14,7 @@ manual, which is in [maxivmac-docs](https://github.com/fstark/maxivmac-docs/blob
   same.
 - **`FATANH` of 1 is +infinity, and of -1 is -infinity.** The manual has them the other way around
   (4-20, 6-13). Mathematics and Motorola's own code for the 68040 agree with us.
+- **On a 68030, it is a 68882:** `FSAVE` writes its frames, of 60 bytes when idle. Nothing else differs.
 - **No busy frame.** A real FPU can be interrupted by `FSAVE` in the middle of an instruction. Ours has
   always finished it, so it never writes such a frame, and refuses to load one. A step of MacTest
   Pro's FPU test needs it.

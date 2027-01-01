@@ -29,7 +29,8 @@ static int countRole(const MachinePicture &pic, Role role)
 TEST_CASE("Case names round-trip and ignore case")
 {
 	for (CaseId id : {CaseId::Mac128K, CaseId::Mac512K, CaseId::Plus, CaseId::PlusPlatinum, CaseId::SE,
-					  CaseId::SEHD, CaseId::SEFDHD, CaseId::Classic, CaseId::PB100, CaseId::MacII, CaseId::LC})
+					  CaseId::SEHD, CaseId::SEFDHD, CaseId::Classic, CaseId::PB100, CaseId::MacII, CaseId::IIcx,
+					  CaseId::LC})
 		CHECK(ParseCaseName(CaseName(id)) == id);
 	CHECK(ParseCaseName("plus-PLATINUM") == CaseId::PlusPlatinum);
 	CHECK_FALSE(ParseCaseName("SE/30"));
@@ -46,6 +47,9 @@ TEST_CASE("Default case per model")
 	CHECK(DefaultCaseFor(MacModel::PB100) == CaseId::PB100);
 	CHECK(DefaultCaseFor(MacModel::II) == CaseId::MacII);
 	CHECK(DefaultCaseFor(MacModel::IIFDHD) == CaseId::MacII);
+	CHECK(DefaultCaseFor(MacModel::IIx) == CaseId::MacII);
+	CHECK(DefaultCaseFor(MacModel::IIcx) == CaseId::IIcx);
+	CHECK(DefaultCaseFor(MacModel::SE30) == CaseId::SEFDHD);
 	CHECK(DefaultCaseFor(MacModel::LC) == CaseId::LC);
 }
 
@@ -74,6 +78,14 @@ TEST_CASE("LC is under its 12-inch monitor, and smaller than a Mac II")
 	const MachinePicture pic = ComposeMachinePicture(input(MacModel::LC));
 	CHECK(pic.monitor == MonitorId::Rgb12);
 	CHECK(pic.machine.h < pic.screen.h / 3);
+}
+
+TEST_CASE("IIcx is as high as a Mac II, and not as wide as its monitor")
+{
+	const MachinePicture pic = ComposeMachinePicture(input(MacModel::IIcx));
+	CHECK(pic.monitor == MonitorId::Rgb13);
+	CHECK(pic.machine.w < pic.screen.w);
+	CHECK(ComposeMachinePicture(input(MacModel::SE30)).monitor == MonitorId::None);
 }
 
 TEST_CASE("Mac II uses the model's default screen")

@@ -160,7 +160,7 @@ enum
 
 #define kcom_callcheck 0x5B17
 
-extern uint32_t g_diskIconAddr;
+extern uint32_t g_diskIconOffset; /* in the ROM */
 
 extern void MemoryReset();
 

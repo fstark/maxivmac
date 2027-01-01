@@ -1,7 +1,6 @@
 #!/bin/sh
 # Record golden files for all listed models.
 # Re-run this whenever you intentionally change emulator behaviour.
-# Model name = ROM base name (e.g. MacPlus → MacPlus.ROM).
 #
 # Usage:  ./test/record.sh                    # record all listed models
 #         ./test/record.sh MacPlus             # record only MacPlus
@@ -21,7 +20,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # ── Models to record ──────────────────────────────────
 # Add new models here as they become bootable.
-ALL_MODELS="MacPlus MacSE MacII MacIIFDHD Classic Mac512Ke"
+ALL_MODELS="MacPlus MacSE MacII MacIIFDHD MacIIx MacIIcx MacSE30 Classic Mac512Ke"
 # PB100 Mac128K
 
 if [ $# -gt 0 ]; then
@@ -41,9 +40,17 @@ if [ ! -f "$DISK_SRC" ]; then
     exit 1
 fi
 
+# The ROM of a model, whose name is that of the model, except for those that share one
+rom_of() {
+    case "$1" in
+        MacIIx | MacIIcx | MacSE30) echo "$ROMS/MacIIFDHD.ROM" ;;
+        *) echo "$ROMS/$1.ROM" ;;
+    esac
+}
+
 # ── Record ─────────────────────────────────────────────
 for MODEL in $MODELS; do
-    ROM_PATH="$ROMS/$MODEL.ROM"
+    ROM_PATH="$(rom_of "$MODEL")"
     if [ ! -f "$ROM_PATH" ]; then
         echo "ERROR: ROM not found: $ROM_PATH"
         exit 1

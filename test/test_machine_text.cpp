@@ -33,8 +33,11 @@ TEST_CASE("machine text: screen")
 {
 	const auto text = [](const MacFileEntry &entry) { return ScreenText(entry, {3008, 1692}); }; // one size, whatever the host's
 	CHECK(text(WithScreen(MacModel::Plus, 0, 0)) == "512 × 342, black and white");
+	CHECK(text(WithScreen(MacModel::SE30, 0, 0)) == "512 × 342, black and white");
 	CHECK(text(WithScreen(MacModel::PB100, 0, 0)) == "640 × 400, black and white");
 	CHECK(text(WithScreen(MacModel::II, 0, 0)) == "640 × 480, millions of colors");
+	CHECK(text(WithScreen(MacModel::IIx, 0, 0)) == "640 × 480, millions of colors");
+	CHECK(text(WithScreen(MacModel::IIcx, 0, 0, 512)) == "640 × 480, 256 colors");
 	CHECK(text(WithScreen(MacModel::II, 0, 0, 1024)) == "640 × 480, thousands of colors");
 	CHECK(text(WithScreen(MacModel::II, 0, 0, 512)) == "640 × 480, 256 colors");
 	CHECK(text(WithScreen(MacModel::II, 1152, 870)) == "1152 × 870, millions of colors");
@@ -48,6 +51,9 @@ TEST_CASE("machine text: screen")
 	CHECK(VideoMemoryKB(WithScreen(MacModel::II, 0, 0)) == 4096);
 	CHECK(VideoMemoryKB(WithScreen(MacModel::LC, 0, 0)) == 256);
 	CHECK(VideoMemoryKB(WithScreen(MacModel::Plus, 0, 0)) == 0);
+	CHECK(VideoMemoryKB(WithScreen(MacModel::IIx, 0, 0)) == 4096);
+	CHECK(VideoMemoryKB(WithScreen(MacModel::IIcx, 0, 0)) == 4096);
+	CHECK(VideoMemoryKB(WithScreen(MacModel::SE30, 0, 0)) == 0);
 	CHECK(VideoMemoryKB(WithScreen(MacModel::PB100, 0, 0)) == 0);
 }
 
@@ -94,17 +100,22 @@ TEST_CASE("machine text: the largest size for each number of colors")
 	CHECK(LargestScreens(MultipleScan(2048), host) == Screens{{832, 624, 5}, {1152, 870, 4}, {1728, 1117, 3}});
 	CHECK(LargestScreens(MultipleScan(512), host) == Screens{{512, 384, 4}, {832, 624, 3}, {1152, 870, 2}, {1728, 1117, 1}});
 	CHECK(LargestScreens(MultipleScan(4096), {}) == Screens{{1152, 870, 5}});
+	MacFileEntry iix = MultipleScan(2048);
+	iix.model = MacModel::IIx; // no 256 colors in 1728 × 1117
+	CHECK(LargestScreens(iix, host) == Screens{{832, 624, 5}, {1152, 870, 4}, {1728, 1117, 2}});
 	CHECK(LargestScreens(WithScreen(MacModel::LC, 0, 0), host) == Screens{{512, 384, 3}});
 }
 
 TEST_CASE("the sizes of a Multiple Scan monitor")
 {
-	const auto count = [](MonitorSize host, uint32_t kilobytes) { return MultipleScanSizes(host, kilobytes * 1024).size(); };
+	const auto count = [](MonitorSize host, uint32_t kilobytes) { return MultipleScanSizes(MacModel::II, host, kilobytes * 1024).size(); };
 	CHECK(count({}, 4096) == 6);
 	CHECK(count({1728, 1117}, 4096) == 8);
 	CHECK(count({1150, 868}, 4096) == 7); // nearly one of Apple's, so only its half
 	CHECK(count({800, 600}, 4096) == 7);   // half of it is too small
 	CHECK(count({3008, 1692}, 512) == 7);  // too large, even in black and white
+	CHECK(MultipleScanSizes(MacModel::II, {5120, 2880}, 4096 * 1024).size() == 8);
+	CHECK(MultipleScanSizes(MacModel::IIx, {5120, 2880}, 4096 * 1024).size() == 7); // only its half
 }
 
 TEST_CASE("machine text: capacity")

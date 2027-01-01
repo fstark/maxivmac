@@ -1,6 +1,6 @@
 title: The LC fits in an IKEA Kallax
 roms: MacLC
-roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacII MacIIFDHD
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacII MacIIFDHD MacIIx MacIIcx MacSE30
 when: 12-inch-monitor
 
 If you own a real one: an LC with its 12-inch monitor on top fits in an IKEA Kallax shelf.

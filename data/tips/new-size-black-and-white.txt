@@ -1,6 +1,6 @@
 title: A new screen size starts in black and white
-roms: MacII MacIIFDHD
-roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacLC
+roms: MacII MacIIFDHD MacIIx MacIIcx
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacSE30 MacLC
 when: multiple-scan-monitor
 
 In System 7.1, the Options of the Monitors control panel change the size of the screen, after a

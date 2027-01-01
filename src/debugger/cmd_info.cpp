@@ -15,6 +15,7 @@
 #include "core/machine.h"
 #include "core/rig.h"
 #include "cpu/m68k.h"
+#include "cpu/mmu_68030.h"
 #include "cpu/trap_counter.h"
 
 #include "devices/via.h"
@@ -253,6 +254,68 @@ static void InfoSymbol(Debugger &dbg, const std::vector<Token> &args)
 static void InfoInsn(Debugger &dbg)
 {
 	dbg.io().write("Instructions executed: %" PRIu64 "\n", g_instructionCount);
+}
+
+/* Where an address of the program is, and how the tables lead there */
+static void InfoAddress(Debugger &dbg, Mmu68030 &mmu, uint32_t addr)
+{
+	auto &io = dbg.io();
+	const unsigned functionCode = m68k_getDataFunctionCode();
+	io.write("Logical $%08X", addr);
+	const auto t = mmu.peek(addr, functionCode);
+	if (t.isValid)
+		io.write(" = physical $%08X", t.physical);
+	else
+		io.write(": not there");
+	if (!mmu.isTranslating())
+	{
+		io.write(" (the MMU is off)\n");
+		return;
+	}
+
+	const auto inspection = mmu.inspect(addr, functionCode);
+	if (inspection.isTransparent)
+	{
+		io.write(" (transparent: TT0 or TT1)\n");
+		return;
+	}
+	const uint16_t status = inspection.status;
+	if ((status & Mmu68030::kLimitViolation) != 0) io.write(", past a limit");
+	if ((status & Mmu68030::kBusError) != 0) io.write(", its table isn't in memory");
+	if ((status & Mmu68030::kSupervisorOnly) != 0) io.write(", supervisor only");
+	if ((status & Mmu68030::kWriteProtected) != 0) io.write(", write-protected");
+	if ((status & Mmu68030::kModified) != 0) io.write(", modified");
+	if (inspection.lastDescriptor != 0)
+		io.write(", descriptor at physical $%08X", inspection.lastDescriptor);
+	io.write("\n");
+}
+
+static void InfoMMU(Debugger &dbg, const std::vector<Token> &args)
+{
+	Mmu68030 *mmu = m68k_getMMU();
+	if (mmu == nullptr)
+	{
+		dbg.io().write("This Mac has no MMU: all addresses are physical.\n");
+		return;
+	}
+	const std::string text = JoinTokens(args, 1);
+	if (!text.empty())
+	{
+		uint32_t addr;
+		if (EvalArg(dbg, text, "address", addr)) InfoAddress(dbg, *mmu, addr);
+		return;
+	}
+
+	auto &io = dbg.io();
+	const auto isOn = [&](int n) { return (mmu->tt(n) & 0x8000) != 0 ? "on" : "off"; };
+	io.write("TC=%08X  (%s, pages of %u bytes)\n", mmu->tc(), mmu->isTranslating() ? "on" : "off",
+			 mmu->pageMask() + 1);
+	io.write("CRP=%08X %08X  SRP=%08X %08X\n", mmu->crp().limit, mmu->crp().table, mmu->srp().limit,
+			 mmu->srp().table);
+	io.write("TT0=%08X  (%s)  TT1=%08X  (%s)  MMUSR=%04X\n", mmu->tt(0), isOn(0), mmu->tt(1),
+			 isOn(1), mmu->status());
+	io.write("The debugger shows logical addresses, those of the program.  "
+			 "'info mmu <addr>' gives the physical one.\n");
 }
 
 static void InfoVIA(Debugger &dbg)
@@ -525,7 +588,7 @@ void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 	if (args.empty() || args[0].isEnd())
 	{
 		dbg.usage(
-			"info <break|reg|trace|traps|globals|types|symbol|insn|via|scrap|console|script|time>");
+			"info <break|reg|trace|traps|globals|types|symbol|insn|mmu|via|scrap|console|script|time>");
 		return;
 	}
 
@@ -542,6 +605,8 @@ void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 		InfoSymbol(dbg, args);
 	else if (sub == "insn")
 		InfoInsn(dbg);
+	else if (sub == "mmu")
+		InfoMMU(dbg, args);
 	else if (sub == "trace")
 		InfoTrace(dbg);
 	else if (sub == "types")
@@ -560,7 +625,7 @@ void CmdInfo(Debugger &dbg, const std::vector<Token> &args)
 	}
 	else
 		dbg.error("unknown info sub-command '%s'.  Available: break, reg, trace, traps, globals, "
-				  "types, symbol, insn, via, scrap, console, script, time",
+				  "types, symbol, insn, mmu, via, scrap, console, script, time",
 				  sub.c_str());
 }
 

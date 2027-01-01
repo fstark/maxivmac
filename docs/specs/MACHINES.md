@@ -41,7 +41,7 @@ My Mac II.mac/
 ### Templates
 
 The app comes with one machine to start from for each Mac that maxivmac emulates: 128K, 512K, 512Ke, Plus, SE, SE FDHD,
-Classic, II and II FDHD. Each is a folder, and never changes. So templates can share their disks: the app has each System
+Classic, II, II FDHD, IIx, IIcx, SE/30 and LC. Each is a folder, and never changes. So templates can share their disks: the app has each System
 once, in `templates/disks`.
 
 | | |
@@ -250,7 +250,7 @@ Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISK
 
 1. **Where are the user's machines?** *Proposed:* in `macs/`, in the user's data folder. One elsewhere can be opened with a
    double-click, but isn't on the shelf.
-2. **Which models do we offer?** *Proposed, done:* all eleven, from the 128K to the LC. Those whose ROM is
+2. **Which models do we offer?** *Proposed, done:* all fourteen, from the 128K to the SE/30. Those whose ROM is
    missing are gray.
 3. **Which memory sizes work for each model?** **Done:** each one was started, and asked how much it has.
 
@@ -259,7 +259,7 @@ Sharing one disk between several Macs is a separate subject: see [DISKS.md](DISK
    | 512Ke | 512 KB, 1, 2 and 4 MB |
    | Plus, SE, SE FDHD, Classic | 1, 2 and 4 MB. With 8 MB, they see 4 |
    | II | 2 and 8 MB. It has two equal banks, which can't be of 2 MB: with 4 MB, it sees 2. It doesn't start with more than 16 |
-   | II FDHD | 2, 8, 32 and 128 MB. Its System uses more than 8 only with 32-bit addressing |
+   | II FDHD, IIx, IIcx, SE/30 | 2, 8, 32 and 128 MB. Its System uses more than 8 only with 32-bit addressing |
 4. **What about the `page` and `active` fields?** **Done:** the shelves replace the pages, and `active` is gone too.
 5. **How do we show that a disk forgets its changes?** The drawings say "40 MB, forgets". To be seen with some use.
 6. **The plain `.mac` files of `data/macs`,** for development: on which shelf? **None:** they are gone.

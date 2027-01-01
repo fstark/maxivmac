@@ -10,6 +10,7 @@
 #include "core/extn_clip.h" /* guestConsoleAppend */
 #include "core/diag.h"
 #include "debugger/debugger.h"
+#include "cpu/m68k.h"
 #include "cpu/trap_defs.h"
 #include "lang/type_registry.h"
 
@@ -20,8 +21,6 @@
 
 /* ioFlAttrib offset used to pick CInfoPBRec variant */
 static constexpr uint32_t kPB_ioFlAttrib = 30;
-
-extern uint8_t get_vm_byte(uint32_t addr);
 
 /* ------------------------------------------------------------------ */
 /*  Trap name tables                                                  */
@@ -176,6 +175,7 @@ static constexpr uint16_t kFlagHFS = 0x0001;
 
 void extfsLogTrap(uint16_t trapWord, uint32_t pbAddr, uint16_t action, int16_t err, uint16_t flags)
 {
+	const GuestLookScope look;
 	bool isHFS = (flags & kFlagHFS) != 0;
 
 	bool isHFSDispatch = isHFS && (trapWord <= 0xFF);

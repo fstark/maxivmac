@@ -263,9 +263,9 @@ void PrintUsage(const char *progname)
 			"Options win over what the .mac file says.  Disks and shared folders are added.\n"
 			"\n"
 			"Options:\n"
-			"  --model=MODEL    Mac model: MacPlus, MacSE, MacII,\n"
-			"                   MacIIFDHD, Classic, PB100, SEFDHD, Mac128K, Mac512K,\n"
-			"                   Mac512Ke, MacLC.\n"
+			"  --model=MODEL    Mac model: MacPlus, MacSE, MacII, MacIIFDHD, MacIIx,\n"
+			"                   MacIIcx, MacSE30, Classic, PB100, SEFDHD, Mac128K,\n"
+			"                   Mac512K, Mac512Ke, MacLC.\n"
 			"                   Without it, or a .mac file, the launcher opens to choose\n"
 			"                   a machine\n"
 			"  --rom=PATH       Path to ROM file (auto-detected from model if omitted)\n"
@@ -279,7 +279,8 @@ void PrintUsage(const char *progname)
 			"  --drives=N       Disk drives, from 1 to 32 (default: 6)\n"
 			"  --screen=WxHxD   Screen size: 512x342x1, 640x480x8, etc.\n"
 			"  --video-memory=SIZE  How many colors fit: 512K, 1M, 2M or 4M (default) for a\n"
-			"                   MacII or MacIIFDHD, 256K (default) or 512K for a MacLC\n"
+			"                   MacII, MacIIFDHD, MacIIx or MacIIcx, 256K (default) or\n"
+			"                   512K for a MacLC\n"
 			"  --speed=Nx       CPU speed, compared with a real Mac: 1x to 32x, or max\n"
 			"                   (default: 16x)\n"
 			"  --scale=N        Window scale factor (default: 2)\n"
@@ -294,8 +295,8 @@ void PrintUsage(const char *progname)
 			"  --scsi0=PATH     A SCSI hard disk, at an ID from 0 to 6 (--scsi6=PATH): the image\n"
 			"                   of a whole disk, as \"imgutil mkdisk\" makes them, or a blank\n"
 			"                   one from \"imgutil mkblank\", to format in the Mac.  For a\n"
-			"                   MacPlus, MacSE, SEFDHD, Classic, PB100, MacLC, MacII\n"
-			"                   or MacIIFDHD\n"
+			"                   MacPlus, MacSE, SEFDHD, Classic, PB100, MacLC, MacII,\n"
+			"                   MacIIFDHD, MacIIx, MacIIcx or MacSE30\n"
 			"  --scsi3=cd:PATH  A SCSI CD-ROM drive, with a data disc: an ISO image, which is\n"
 			"                   never written.  --scsi3=cd: is an empty drive.  \"guest cd\" in\n"
 			"                   the debugger changes the disc.  The Mac needs Apple's driver\n"
@@ -784,13 +785,17 @@ std::string ScreenProblem(MacModel model, uint16_t width, uint16_t height, uint3
 {
 	if (std::string problem = VideoMemoryProblem(model, videoMemoryKB); !problem.empty()) return problem;
 	const uint32_t videoMemory = videoMemoryKB ? videoMemoryKB : StandardVideoMemory(model);
-	if (videoMemory && ScreenBytes(width, height, 0) > videoMemory * 1024)
+	if (videoMemory && !IsDepthThere(model, width, height, 0, videoMemory * 1024))
 		return "a screen of " + std::to_string(width) + "x" + std::to_string(height) + " needs more than " +
-			   MemorySizeText(videoMemory) + " of video memory, even in black and white";
+			   MemorySizeText(PaletteMemory(model, videoMemory * 1024) / 1024) +
+			   " of video memory, even in black and white";
 	const bool isMonitorOfLC = (width == 512 && height == 384) || (width == 640 && height == 480);
 	if (model == MacModel::LC && width != 0 && !isMonitorOfLC)
 		return "a MacLC can't have a screen of " + std::to_string(width) + "x" + std::to_string(height) +
 			   ": use 512x384 or 640x480";
+	if (model == MacModel::SE30 && width != 0 && !(width == 512 && height == 342))
+		return "a MacSE30 can't have a screen of " + std::to_string(width) + "x" + std::to_string(height) +
+			   ": its own is 512x342";
 	if (model == MacModel::PB100 && width != 0 && (width != 640 || height != 400))
 		return "a PB100 can't have a screen of " + std::to_string(width) + "x" +
 			   std::to_string(height) + ": its own is 640x400";
@@ -818,8 +823,9 @@ MachineConfig BuildMachineConfig(const LaunchConfig &launch)
 	{
 		config.screenDepth = launch.screenDepth;
 	}
-	config.multipleScan = launch.multipleScan;
+	config.multipleScan = launch.multipleScan && !config.hasBuiltInCard();
 	config.isMonitorGray = launch.isMonitorGray;
+	if (config.hasBuiltInCard()) config.screenDepth = 0;
 
 	if (launch.videoMemoryKB) config.vidMemSize = launch.videoMemoryKB * 1024;
 	if (config.emV8)

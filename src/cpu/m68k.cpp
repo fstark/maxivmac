@@ -18,9 +18,13 @@
 #include "core/machine_config.h"
 #include "core/state_recorder.hpp"
 #include "core/abnormal_ids.h"
+#include "core/diag.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cstring>
+#include <deque>
 #include <utility>
 #include <cinttypes>
 #include <cstdio>
@@ -32,6 +36,7 @@
 #include "cpu/disasm.h"
 
 #include "cpu/m68k.h"
+#include "cpu/mmu_68030.h"
 #include "cpu/packed_decimal.h"
 #include "cpu/trap_counter.h"
 #include "cpu/trap_tracer.h"
@@ -186,6 +191,11 @@ InstructionCount g_instructionCount = 0;
 InstructionCount g_logStart = 0;
 InstructionCount g_logEnd = 0;
 
+static inline uint16_t CurrentOpcode()
+{
+	return static_cast<uint16_t>(regs.CurDecOp - regs.disp_table);
+}
+
 #define ui5r_MSBisSet(x) (((int32_t)(x)) < 0)
 
 #define Bool2Bit(x) ((x) ? 1 : 0)
@@ -237,8 +247,13 @@ register uint8_t *g_pc_pHi asm(r_pc_pHi);
 static uint32_t DumpTable[kNumIKinds];
 #endif
 
+/* Set once in MINEM68K_Init, as s_cpuConfig */
+static bool s_is68030 = false;
+
 static void Recalc_PC_Block();
-static uint32_t Recalc_PC_BlockReturnUi5r(uint32_t v);
+static void NextPCBlock();
+static uint32_t NextPCBlockReturnUi5r(uint32_t v);
+static void CheckFetched();
 
 static inline uint16_t nextiword()
 /* NOT sign extended */
@@ -248,7 +263,7 @@ static inline uint16_t nextiword()
 
 	if (V_pc_p >= V_pc_pHi) [[unlikely]]
 	{
-		Recalc_PC_Block();
+		NextPCBlock();
 	}
 
 	return r;
@@ -261,7 +276,7 @@ static inline uint32_t nextiSByte()
 
 	if (V_pc_p >= V_pc_pHi) [[unlikely]]
 	{
-		return Recalc_PC_BlockReturnUi5r(r);
+		return NextPCBlockReturnUi5r(r);
 	}
 
 	return r;
@@ -275,7 +290,7 @@ static inline uint32_t nextiSWord()
 
 	if (V_pc_p >= V_pc_pHi) [[unlikely]]
 	{
-		return Recalc_PC_BlockReturnUi5r(r);
+		return NextPCBlockReturnUi5r(r);
 	}
 
 	return r;
@@ -340,8 +355,30 @@ struct AddressError
 	bool instruction = true; /* false while handling another exception */
 };
 
+/* ── Bus errors ──────────────────────────────────────────
+
+	Of a 68030, when its MMU refuses an access, or nothing answers.  The same way.
+	See m68k_030.h.
+*/
+
+struct AccessFault
+{
+	uint32_t addr;
+	uint8_t size;
+	bool isWrite;
+	bool isFetch; /* of an instruction */
+	uint8_t functionCode;
+	uint32_t data; /* that it wanted to write */
+};
+
 /* The CPU is running, and not reading or writing for the emulator or the debugger */
 static bool s_cpuAccess = false;
+
+/* A command of the Mac to the host is running, and can stop at a page that isn't in memory */
+static bool s_isHostCommand = false;
+
+/* The emulator reads or writes for itself: no watchpoint should see it */
+static bool s_isUnwatched = false;
 
 static uint32_t s_instructionPC = 0;
 
@@ -363,7 +400,7 @@ private:
    fast one */
 static void CheckOddData(uint32_t addr, AddressError::Kind kind)
 {
-	if (s_cpuAccess && !s_cpuConfig->use68020) throw AddressError{addr, kind};
+	if (s_cpuAccess && !s_cpuConfig->has68020()) throw AddressError{addr, kind};
 }
 
 /* Before the PC changes: the 68000 saves the one it had */
@@ -776,6 +813,82 @@ static inline void UnDecodeNextInstruction(uint16_t Cycles)
 #endif
 }
 
+/* The log, the tests and the debugger, once the opcode is fetched.  True if the debugger changed
+   the PC or the instruction. */
+[[gnu::always_inline]] static inline bool BeforeInstruction()
+{
+	/* Log instructions in [g_logStart, g_logEnd) to stderr */
+	{
+		uint32_t pc = m68k_getpc() - 2;
+		if (g_logEnd > 0)
+		{
+			if (g_instructionCount >= g_logStart && g_instructionCount < g_logEnd)
+			{
+				uint16_t opcode = static_cast<uint16_t>(V_regs.CurDecOp - V_regs.disp_table);
+				std::fprintf(
+					stdout,
+					"%" PRIu64
+					" %08X: %04X c=%d D=%08X %08X %08X %08X %08X %08X %08X %08X A=%08X %08X "
+					"%08X %08X %08X %08X %08X %08X\n",
+					g_instructionCount, (unsigned int)pc, (unsigned int)opcode,
+					(int)V_MaxCyclesToGo, (unsigned)m68k_dreg(0), (unsigned)m68k_dreg(1),
+					(unsigned)m68k_dreg(2), (unsigned)m68k_dreg(3), (unsigned)m68k_dreg(4),
+					(unsigned)m68k_dreg(5), (unsigned)m68k_dreg(6), (unsigned)m68k_dreg(7),
+					(unsigned)m68k_areg(0), (unsigned)m68k_areg(1), (unsigned)m68k_areg(2),
+					(unsigned)m68k_areg(3), (unsigned)m68k_areg(4), (unsigned)m68k_areg(5),
+					(unsigned)m68k_areg(6), (unsigned)m68k_areg(7));
+				std::fflush(stdout);
+			}
+			if (g_instructionCount == g_logEnd)
+			{
+				std::exit(0);
+			}
+		}
+
+		/* StateRecorder hook */
+		if (g_recorder.active())
+		{
+			uint16_t sr = m68k_getSR();
+			uint32_t dregs[8] = {m68k_dreg(0), m68k_dreg(1), m68k_dreg(2), m68k_dreg(3),
+								 m68k_dreg(4), m68k_dreg(5), m68k_dreg(6), m68k_dreg(7)};
+			uint32_t aregs[8] = {m68k_areg(0), m68k_areg(1), m68k_areg(2), m68k_areg(3),
+								 m68k_areg(4), m68k_areg(5), m68k_areg(6), m68k_areg(7)};
+			g_recorder.cpu(g_instructionCount, pc, sr, dregs, aregs);
+		}
+
+		g_instructionCount++;
+
+		if (g_tracer.active())
+		{
+			g_tracer.checkReturn(m68k_getpc() - 2);
+		}
+	}
+
+	{
+		uint32_t pc = m68k_getpc() - 2;
+		DisasmOneOrSave(pc);
+#if WantBreakPoint
+		if (BreakPointAddress == pc)
+		{
+			BreakPointAction();
+		}
+#endif
+
+		/* Debugger per-instruction hook */
+		if (g_debuggerActive)
+		{
+			s_fetchedBytes = 2;
+			Debugger::instance()->instructionHook(pc);
+			s_fetchedBytes = 0;
+			if (!s_refetch) [[likely]]
+				return false;
+			s_refetch = false;
+			return true;
+		}
+	}
+	return false;
+}
+
 static void m68k_go_MaxCycles()
 {
 	uint16_t Cycles;
@@ -798,79 +911,12 @@ static void m68k_go_MaxCycles()
 	{
 		V_regs.CurDecOpY = y;
 
-		/* Log instructions in [g_logStart, g_logEnd) to stderr */
+		if (BeforeInstruction()) [[unlikely]]
 		{
-			uint32_t pc = m68k_getpc() - 2;
-			if (g_logEnd > 0)
-			{
-				if (g_instructionCount >= g_logStart && g_instructionCount < g_logEnd)
-				{
-					uint16_t opcode = do_get_mem_word(V_pc_p - 2);
-					std::fprintf(
-						stdout,
-						"%" PRIu64
-						" %08X: %04X c=%d D=%08X %08X %08X %08X %08X %08X %08X %08X A=%08X %08X "
-						"%08X %08X %08X %08X %08X %08X\n",
-						g_instructionCount, (unsigned int)pc, (unsigned int)opcode,
-						(int)V_MaxCyclesToGo, (unsigned)m68k_dreg(0), (unsigned)m68k_dreg(1),
-						(unsigned)m68k_dreg(2), (unsigned)m68k_dreg(3), (unsigned)m68k_dreg(4),
-						(unsigned)m68k_dreg(5), (unsigned)m68k_dreg(6), (unsigned)m68k_dreg(7),
-						(unsigned)m68k_areg(0), (unsigned)m68k_areg(1), (unsigned)m68k_areg(2),
-						(unsigned)m68k_areg(3), (unsigned)m68k_areg(4), (unsigned)m68k_areg(5),
-						(unsigned)m68k_areg(6), (unsigned)m68k_areg(7));
-					std::fflush(stdout);
-				}
-				if (g_instructionCount == g_logEnd)
-				{
-					std::exit(0);
-				}
-			}
-
-			/* StateRecorder hook */
-			if (g_recorder.active())
-			{
-				uint16_t sr = m68k_getSR();
-				uint32_t dregs[8] = {m68k_dreg(0), m68k_dreg(1), m68k_dreg(2), m68k_dreg(3),
-									 m68k_dreg(4), m68k_dreg(5), m68k_dreg(6), m68k_dreg(7)};
-				uint32_t aregs[8] = {m68k_areg(0), m68k_areg(1), m68k_areg(2), m68k_areg(3),
-									 m68k_areg(4), m68k_areg(5), m68k_areg(6), m68k_areg(7)};
-				g_recorder.cpu(g_instructionCount, pc, sr, dregs, aregs);
-			}
-
-			g_instructionCount++;
-
-			if (g_tracer.active())
-			{
-				g_tracer.checkReturn(m68k_getpc() - 2);
-			}
-		}
-
-		{
-			uint32_t pc = m68k_getpc() - 2;
-			DisasmOneOrSave(pc);
-#if WantBreakPoint
-			if (BreakPointAddress == pc)
-			{
-				BreakPointAction();
-			}
-#endif
-
-			/* Debugger per-instruction hook */
-			if (g_debuggerActive)
-			{
-				s_fetchedBytes = 2;
-				Debugger::instance()->instructionHook(pc);
-				s_fetchedBytes = 0;
-				if (s_refetch)
-				{
-					/* The debugger changed the PC or the instruction */
-					s_refetch = false;
-					UnDecodeNextInstruction(Cycles);
-					DecodeNextInstruction(&d, &Cycles, &y);
-					V_MaxCyclesToGo -= Cycles;
-					V_regs.CurDecOpY = y;
-				}
-			}
+			UnDecodeNextInstruction(Cycles);
+			DecodeNextInstruction(&d, &Cycles, &y);
+			V_MaxCyclesToGo -= Cycles;
+			V_regs.CurDecOpY = y;
 		}
 
 		s_instructionPC = m68k_getpc() - 2;
@@ -991,6 +1037,19 @@ static void put_long_misaligned(uint32_t addr, uint32_t l)
 
 #define put_long put_long_misaligned
 
+/* An operand's address is being read, and not yet the operand: only for a 68030 */
+static bool s_isReadingPointer = false;
+
+/* Of a memory indirect address */
+static uint32_t ReadPointer(uint32_t addr)
+{
+	if (!s_is68030) return get_long(addr);
+	s_isReadingPointer = true;
+	const uint32_t v = get_long(addr);
+	s_isReadingPointer = false;
+	return v;
+}
+
 static uint32_t get_disp_ea(uint32_t base)
 {
 	uint16_t dp = nextiword();
@@ -1000,7 +1059,7 @@ static uint32_t get_disp_ea(uint32_t base)
 	{
 		regd = (int32_t)(int16_t)regd;
 	}
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		regd <<= (dp >> 9) & 3;
 		if (dp & 0x0100)
@@ -1061,7 +1120,7 @@ static uint32_t get_disp_ea(uint32_t base)
 			{
 				if ((dp & 0x04) != 0)
 				{
-					base = get_long(base);
+					base = ReadPointer(base);
 					base += regd;
 					/* ReportAbnormal("Extension Word: postindex"); */
 					/* used by Sys 7.5.5 boot */
@@ -1069,7 +1128,7 @@ static uint32_t get_disp_ea(uint32_t base)
 				else
 				{
 					base += regd;
-					base = get_long(base);
+					base = ReadPointer(base);
 					/* ReportAbnormal("Extension Word: preindex"); */
 					/* used by Sys 7.5.5 boot */
 				}
@@ -2068,7 +2127,7 @@ static inline void DecodeSetDstValue(uint32_t v)
 */
 static inline void DecodeReadThenSetDstValue(uint32_t v)
 {
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		DecodeSetDstValue(v);
 	}
@@ -4075,6 +4134,8 @@ static void DoCodeBraB()
 static void DoCodeBraW()
 {
 	/* note that pc not incremented here */
+	if (V_pc_p >= V_pc_pHi) [[unlikely]]
+		CheckFetched();
 	BranchBy((int32_t)(int16_t)(uint16_t)do_get_mem_word(V_pc_p));
 }
 
@@ -4102,7 +4163,7 @@ static void SkipiWord()
 
 	if (V_pc_p >= V_pc_pHi) [[unlikely]]
 	{
-		Recalc_PC_Block();
+		NextPCBlock();
 	}
 }
 
@@ -4388,7 +4449,7 @@ static void DoCodeJsr()
 	uint32_t DstAddr = DecodeDst();
 
 	/* The 68000 goes there before it saves the return address.  BSR does the reverse. */
-	if (!s_cpuConfig->use68020) CheckJump(DstAddr);
+	if (!s_cpuConfig->has68020()) CheckJump(DstAddr);
 
 	m68k_areg(7) -= 4;
 	put_long(m68k_areg(7), m68k_getpc());
@@ -4488,7 +4549,7 @@ static void m68k_setCR(uint16_t newcr)
 static uint16_t m68k_getSR()
 {
 	uint16_t sr = m68k_getCR() | (V_regs.t1 << 15) | (V_regs.s << 13) | (V_regs.intmask << 8);
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		sr |= (V_regs.t0 << 14) | (V_regs.m << 12);
 	}
@@ -4519,16 +4580,20 @@ static void SetExternalInterruptPending()
 	NeedToGetOut();
 }
 
+static void SupervisorChanged();
+static uint32_t ReadVector(uint32_t addr);
+
 static void m68k_setSR(uint16_t newsr)
 {
 	uint32_t *pnewstk;
 	uint32_t *poldstk = (V_regs.s != 0)
-							? ((s_cpuConfig->use68020 && V_regs.m != 0) ? &V_regs.msp : &V_regs.isp)
+							? ((s_cpuConfig->has68020() && V_regs.m != 0) ? &V_regs.msp : &V_regs.isp)
 							: &V_regs.usp;
 	uint32_t oldintmask = V_regs.intmask;
+	const flagtype wasSupervisor = V_regs.s;
 
 	V_regs.t1 = (newsr >> 15) & 1;
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		V_regs.t0 = (newsr >> 14) & 1;
 		if (V_regs.t0 != 0)
@@ -4538,7 +4603,7 @@ static void m68k_setSR(uint16_t newsr)
 		}
 	}
 	V_regs.s = (newsr >> 13) & 1;
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		V_regs.m = (newsr >> 12) & 1;
 		if (V_regs.m != 0)
@@ -4550,7 +4615,7 @@ static void m68k_setSR(uint16_t newsr)
 	V_regs.intmask = (newsr >> 8) & 7;
 
 	pnewstk = (V_regs.s != 0)
-				  ? ((s_cpuConfig->use68020 && V_regs.m != 0) ? &V_regs.msp : &V_regs.isp)
+				  ? ((s_cpuConfig->has68020() && V_regs.m != 0) ? &V_regs.msp : &V_regs.isp)
 				  : &V_regs.usp;
 
 	if (poldstk != pnewstk)
@@ -4571,40 +4636,63 @@ static void m68k_setSR(uint16_t newsr)
 	s_flowChanged = true;
 
 	m68k_setCR(newsr);
+	if (s_is68030 && V_regs.s != wasSupervisor) SupervisorChanged();
 }
 
 static constexpr int kBusErrorVector = 2;
 static constexpr int kAddressErrorVector = 3;
+static constexpr int kMmuConfigurationVector = 56;
 
-/* Of the bus or address error being handled, for the 68020 */
-static uint32_t s_faultAddr = 0;
-static bool s_faultInSupervisor = false;
-
-/*
-	The long bus fault frame (format $B) of the 68020, down to its format word.
-	Software looks at the address; the rest is internal to the chip.
-*/
-static void PushLongFaultFrame(uint32_t addr, int nr)
+/* What a 68020 or a 68030 saves for a bus or address error: the long frame, format $B.  The rest
+   of the frame is internal to the chip. */
+struct LongFaultFrame
 {
-	static constexpr uint16_t kReadWord = 0x0060;
-	static constexpr uint16_t kProgram = 0x0002, kSupervisor = 0x0004;
+	uint16_t status = 0;
+	uint32_t address = 0; /* of the data */
+	uint32_t output = 0;  /* that it wanted to write */
+	uint32_t stageBAddress = 0;
 
+	/* Ours, for the RTE: see m68k_030.h */
+	uint32_t token = 0;
+	uint32_t pc = 0;
+	uint16_t oldStatus = 0;
+};
+static LongFaultFrame s_faultFrame;
+
+/* Down to its format word */
+static void PushLongFaultFrame(const LongFaultFrame &f, int nr)
+{
 	auto word = [](uint16_t w) { put_word(m68k_areg(7) -= 2, w); };
 	auto lng = [](uint32_t l) { put_long(m68k_areg(7) -= 4, l); };
 
-	for (int i = 0; i < 11; i++)
-		lng(0);		  /* internal registers, version */
-	lng(0);			  /* data input buffer */
-	lng(0);			  /* internal registers */
-	lng(addr);		  /* stage B address */
-	lng(0), lng(0);	  /* internal registers */
-	lng(0);			  /* data output buffer */
-	lng(0);			  /* internal registers */
-	lng(addr);		  /* data cycle fault address */
-	word(0), word(0); /* instruction pipe, stages B and C */
-	word(kReadWord | kProgram | (s_faultInSupervisor ? kSupervisor : 0));
+	for (int i = 0; i < 6; i++)
+		lng(0); /* internal registers */
+	lng(uint32_t{f.oldStatus} << 16);
+	lng(f.pc);
+	lng(f.token);
+	lng(0), lng(0);		  /* internal registers, version */
+	lng(0);				  /* data input buffer */
+	lng(0);				  /* internal registers */
+	lng(f.stageBAddress); /* stage B address */
+	lng(0), lng(0);		  /* internal registers */
+	lng(f.output);		  /* data output buffer */
+	lng(0);				  /* internal registers */
+	lng(f.address);		  /* data cycle fault address */
+	word(0), word(0);	  /* instruction pipe, stages B and C */
+	word(f.status);
 	word(0); /* internal register */
 	word(static_cast<uint16_t>(0xB000 + nr * 4));
+}
+
+/* A 68020: software looks at the address */
+static LongFaultFrame SimpleFaultFrame(uint32_t addr)
+{
+	static constexpr uint16_t kReadWord = 0x0060;
+	static constexpr uint16_t kProgram = 0x0002, kSupervisor = 0x0004;
+	LongFaultFrame f;
+	f.status = kReadWord | kProgram | (V_regs.s ? kSupervisor : 0);
+	f.address = f.stageBAddress = addr;
+	return f;
 }
 
 /* What a coprocessor adds to the frame of an exception in the middle of its instruction */
@@ -4637,7 +4725,7 @@ static bool IsInterrupt(int nr)
    others, such as an illegal instruction, there is none. */
 static bool IsInstructionTrap(int nr)
 {
-	return (nr >= 5 && nr <= 7) || (nr >= 32 && nr <= 47);
+	return (nr >= 5 && nr <= 7) || (nr >= 32 && nr <= 47) || nr == kMmuConfigurationVector;
 }
 
 /*
@@ -4665,10 +4753,11 @@ static void ExceptionTo(uint32_t newpc, int nr)
 	if (0 == V_regs.s)
 	{
 		V_regs.usp = m68k_areg(7);
-		m68k_areg(7) = (s_cpuConfig->use68020 && V_regs.m != 0) ? V_regs.msp : V_regs.isp;
+		m68k_areg(7) = (s_cpuConfig->has68020() && V_regs.m != 0) ? V_regs.msp : V_regs.isp;
 		V_regs.s = 1;
+		if (s_is68030) SupervisorChanged();
 	}
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		switch (nr)
 		{
@@ -4676,6 +4765,7 @@ static void ExceptionTo(uint32_t newpc, int nr)
 			case 6: /* CHK, CHK2 */
 			case 7: /* cpTRAPcc, TRAPCcc, TRAPv */
 			case 9: /* Trace */
+			case kMmuConfigurationVector:
 				m68k_areg(7) -= 4;
 				put_long(m68k_areg(7), s_instructionPC);
 				m68k_areg(7) -= 2;
@@ -4683,7 +4773,7 @@ static void ExceptionTo(uint32_t newpc, int nr)
 				break;
 			case kBusErrorVector:
 			case kAddressErrorVector:
-				PushLongFaultFrame(s_faultAddr, nr);
+				PushLongFaultFrame(s_faultFrame, nr);
 				break;
 			default:
 				if (s_coprocessorFault)
@@ -4701,7 +4791,7 @@ static void ExceptionTo(uint32_t newpc, int nr)
 	m68k_areg(7) -= 2;
 	put_word(m68k_areg(7), saveSR);
 	V_regs.t1 = 0;
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		V_regs.t0 = 0;
 		if (V_regs.m != 0 && IsInterrupt(nr)) SwitchToInterruptStack(nr, saveSR);
@@ -4715,11 +4805,11 @@ static void ExceptionTo(uint32_t newpc, int nr)
 static void Exception(int nr)
 {
 	uint32_t vectorAddr = 4 * nr;
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		vectorAddr += V_regs.vbr;
 	}
-	ExceptionTo(get_long(vectorAddr), nr);
+	ExceptionTo(ReadVector(vectorAddr), nr);
 }
 
 
@@ -4766,7 +4856,7 @@ static void DoCodeMOVEMRmML()
 
 	/* If it is in the list, the 68020 stores the address register minus one operand, and
 	   the 68000 its initial value */
-	if (s_cpuConfig->use68020) *dstp = p - 4;
+	if (s_cpuConfig->has68020()) *dstp = p - 4;
 	for (z = 16; --z >= 0;)
 	{
 		if ((regmask & (1 << (15 - z))) != 0)
@@ -6417,7 +6507,7 @@ static void DoPrivilegeViolation()
 static void DoCodeMoveSREa()
 {
 	/* Move from SR 0100000011mmmrrr */
-	if (s_cpuConfig->use68020 && 0 == V_regs.s)
+	if (s_cpuConfig->has68020() && 0 == V_regs.s)
 	{
 		DoPrivilegeViolation();
 	}
@@ -6535,7 +6625,7 @@ static void DoCodeMOVEMRmMW()
 
 	/* If it is in the list, the 68020 stores the address register minus one operand, and
 	   the 68000 its initial value */
-	if (s_cpuConfig->use68020) *dstp = p - 2;
+	if (s_cpuConfig->has68020()) *dstp = p - 2;
 	for (z = 16; --z >= 0;)
 	{
 		if ((regmask & (1 << (15 - z))) != 0)
@@ -6743,6 +6833,15 @@ static void FormatError()
 	Exception(14);
 }
 
+/* What the handler of a bus error left in the frame, for a 68030: see m68k_030.h */
+struct ReturnFrame
+{
+	uint16_t status, oldStatus, stageB;
+	uint32_t address, stageBAddress, input, token, pc;
+};
+static std::optional<ReturnFrame> ReadReturnFrame(uint32_t frame);
+static void ResumeFrom(const ReturnFrame &f, uint32_t pc);
+
 static void DoCodeRte()
 {
 	/* Rte 0100111001110011 */
@@ -6756,6 +6855,7 @@ static void DoCodeRte()
 		uint32_t NewSR;
 		uint32_t stackp;
 		bool isCopy;
+		std::optional<ReturnFrame> faultFrame;
 		do
 		{
 			isCopy = false;
@@ -6765,7 +6865,7 @@ static void DoCodeRte()
 			NewPC = get_long(stackp);
 			stackp += 4;
 
-			if (s_cpuConfig->use68020)
+			if (s_cpuConfig->has68020())
 			{
 				uint16_t format = get_word(stackp);
 				stackp += 2;
@@ -6799,6 +6899,15 @@ static void DoCodeRte()
 					case 11:
 						REPORT_ABNORMAL_ID(AbnormalID::kCPU_rte_stack_frame_format_11,
 										   "rte stack frame format 11");
+						if (s_is68030)
+						{
+							faultFrame = ReadReturnFrame(m68k_areg(7));
+							if (!faultFrame)
+							{
+								FormatError();
+								return;
+							}
+						}
 						stackp += 84;
 						break;
 					default:
@@ -6811,6 +6920,7 @@ static void DoCodeRte()
 		} while (isCopy);
 		m68k_areg(7) = stackp;
 		m68k_setSR(NewSR);
+		if (faultFrame) ResumeFrom(*faultFrame, NewPC);
 		m68k_setpc(NewPC);
 	}
 }
@@ -7013,6 +7123,8 @@ static void DoCodeMoveUSPR()
 	}
 }
 
+static void ProbeReadModifyWrite(uint32_t addr, unsigned size);
+
 static void DoCodeTas()
 {
 	/* Tas 0100101011mmmrrr */
@@ -7023,13 +7135,30 @@ static void DoCodeTas()
 
 	HaveSetUpFlags();
 
+	const bool isInMemory = (CurrentOpcode() & 0x38) != 0;
+	if (isInMemory) ProbeReadModifyWrite(V_regs.ArgAddr.mem, 1);
+
 	dstvalue |= 0x80;
 
 	ArgSetDstValue(dstvalue);
 }
 
+/* On a 68030, all the instructions of the coprocessor 0, its MMU, are for the supervisor, those
+   that it doesn't have too: 9-65 in its manual */
+static bool IsForSupervisorMMU()
+{
+	static constexpr uint32_t kCoprocessorMask = 0x0E00;
+	const auto opcode = static_cast<uint32_t>(V_regs.CurDecOp - V_regs.disp_table);
+	return s_cpuConfig->has68030() && (opcode & kCoprocessorMask) == 0;
+}
+
 static void DoCodeFdefault()
 {
+	if (0 == V_regs.s && IsForSupervisorMMU())
+	{
+		DoPrivilegeViolation();
+		return;
+	}
 	BackupPC();
 	Exception(0xB);
 }
@@ -7170,6 +7299,14 @@ static void SkipiLong()
 
 	if (V_pc_p >= V_pc_pHi) [[unlikely]]
 	{
+		if (s_is68030)
+		{
+			/* Each word can be missing */
+			V_pc_p -= 4;
+			SkipiWord();
+			SkipiWord();
+			return;
+		}
 		Recalc_PC_Block();
 	}
 }
@@ -7302,6 +7439,7 @@ static void DoCAS()
 			break;
 	}
 	dstvalue = DecodeGetSetDstValue();
+	ProbeReadModifyWrite(V_regs.ArgAddr.mem, V_regs.CurDecOpY.v[0].ArgDat);
 
 	{
 		int flgs = ((int32_t)srcvalue) < 0;
@@ -7385,6 +7523,8 @@ static void DoCAS2()
 
 	const int32_t memory1 = sized(isWord ? get_word(address1) : get_long(address1));
 	const int32_t memory2 = sized(isWord ? get_word(address2) : get_long(address2));
+	ProbeReadModifyWrite(address1, isWord ? 2 : 4);
+	ProbeReadModifyWrite(address2, isWord ? 2 : 4);
 
 	NeedDefaultLazyAllFlags(); /* X doesn't change */
 	CompareForCAS2(memory1, sized(compare1), isWord);
@@ -7423,11 +7563,12 @@ static bool IsMissingCoprocessor(uint32_t functionCode, uint32_t addr)
 
 static void TakeBusError(uint32_t addr)
 {
-	s_faultAddr = addr;
-	s_faultInSupervisor = V_regs.s != 0;
+	s_faultFrame = SimpleFaultFrame(addr);
 	m68k_setpc(s_instructionPC);
 	Exception(kBusErrorVector);
 }
+
+static void DoMOVES030(uint16_t extra);
 
 static void DoMOVES()
 {
@@ -7440,6 +7581,11 @@ static void DoMOVES()
 	else
 	{
 		uint16_t extra = nextiword_nm();
+		if (s_is68030)
+		{
+			DoMOVES030(extra);
+			return;
+		}
 		if (extra & 0x0800)
 		{
 			uint32_t src = V_regs.regs[(extra >> 12) & 0x0F];
@@ -7753,6 +7899,11 @@ static void DoCodeDivL()
 	}
 }
 
+/* The bits of the CACR that can be read again.  The others clear the caches, which we don't
+   have, or don't exist. */
+static constexpr uint32_t kCacr68020 = 0x0003;
+static constexpr uint32_t kCacr68030 = 0x3313;
+
 static void DoMoveToControl()
 {
 	if (0 == V_regs.s)
@@ -7777,7 +7928,7 @@ static void DoMoveToControl()
 				/* ReportAbnormal("DoMoveToControl: dfc"); */
 				break;
 			case 0x0002:
-				V_regs.cacr = v & 0x3;
+				V_regs.cacr = v & (s_cpuConfig->has68030() ? kCacr68030 : kCacr68020);
 				/* ReportAbnormal("DoMoveToControl: cacr"); */
 				/* used by Sys 7.5.5 boot */
 				break;
@@ -7791,7 +7942,7 @@ static void DoMoveToControl()
 				/* happens on entering macsbug */
 				break;
 			case 0x0802:
-				V_regs.caar = v & 0xfc;
+				V_regs.caar = s_cpuConfig->has68030() ? v : v & 0xfc;
 				/* ReportAbnormal("DoMoveToControl: caar"); */
 				/* happens on entering macsbug */
 				break;
@@ -7977,6 +8128,8 @@ static void DoCodeUnpk()
 	DecodeSetDstValue(val);
 }
 
+static void PutBitField(uint32_t addr, const uint8_t *bytes, unsigned size);
+
 static void DoBitField()
 {
 	uint32_t tmp;
@@ -8129,7 +8282,11 @@ static void DoBitField()
 			break;
 	}
 
-	if (newtmp != tmp)
+	/* BFCHG, BFCLR, BFSET and BFINS.  The same value again matters only to an MMU. */
+	const uint32_t operation = V_regs.CurDecOpY.v[0].ArgDat;
+	const bool isWritten = operation == 2 || operation == 4 || operation >= 6;
+
+	if (newtmp != tmp || (s_is68030 && isWritten))
 	{
 
 		if (width != 0)
@@ -8170,7 +8327,7 @@ static void DoBitField()
 				{
 					bf1 |= bfa[0] & mask;
 				}
-				put_byte(dsta + 0, bf1);
+				bfa[0] = bf1;
 			}
 			if (offwid > 8)
 			{
@@ -8179,7 +8336,7 @@ static void DoBitField()
 				{
 					bf1 |= (bfa[1] & (0xFF >> (offwid - 8)));
 				}
-				put_byte(dsta + 1, bf1);
+				bfa[1] = bf1;
 			}
 			if (offwid > 16)
 			{
@@ -8188,7 +8345,7 @@ static void DoBitField()
 				{
 					bf1 |= (bfa[2] & (0xFF >> (offwid - 16)));
 				}
-				put_byte(dsta + 2, bf1);
+				bfa[2] = bf1;
 			}
 			if (offwid > 24)
 			{
@@ -8197,14 +8354,15 @@ static void DoBitField()
 				{
 					bf1 |= (bfa[3] & (0xFF >> (offwid - 24)));
 				}
-				put_byte(dsta + 3, bf1);
+				bfa[3] = bf1;
 			}
 			if (offwid > 32)
 			{
 				bf1 = newtmp << (8 - offset);
 				bf1 |= (bfa[4] & (0xFF >> (offwid - 32)));
-				put_byte(dsta + 4, bf1);
+				bfa[4] = bf1;
 			}
+			PutBitField(dsta, bfa, (offwid + 7) / 8);
 		}
 	}
 }
@@ -8407,60 +8565,6 @@ static void SetArgValueB(uint32_t v)
 }
 
 
-static void DoCodeMMU()
-{
-	/*
-		Emulate enough of MMU for System 7.5.5 universal
-		to boot on Mac Plus 68020. There is one
-		spurious "PMOVE TC, (A0)".
-		And implement a few more PMOVE operations seen
-		when running Disk Copy 6.3.3 and MacsBug.
-	*/
-	uint16_t opcode = ((uint16_t)(V_regs.CurDecOpY.v[0].AMd) << 8) | V_regs.CurDecOpY.v[0].ArgDat;
-	if (opcode == 0xF010)
-	{
-		uint16_t ew = (int)nextiword_nm();
-		if (ew == 0x4200)
-		{
-			/* PMOVE TC, (A0) */
-			/* fprintf(stderr, "0xF010 0x4200\n"); */
-			if (DecodeModeRegister(4))
-			{
-				SetArgValueL(0);
-				return;
-			}
-		}
-		else if ((ew == 0x4E00) || (ew == 0x4A00))
-		{
-			/* PMOVE CRP, (A0) and PMOVE SRP, (A0) */
-			/* fprintf(stderr, "0xF010 %x\n", ew); */
-			if (DecodeModeRegister(4))
-			{
-				SetArgValueL(0x7FFF0001);
-				V_regs.ArgAddr.mem += 4;
-				SetArgValueL(0);
-				return;
-			}
-		}
-		else if (ew == 0x6200)
-		{
-			/* PMOVE MMUSR, (A0) */
-			/* fprintf(stderr, "0xF010 %x\n", ew); */
-			if (DecodeModeRegister(2))
-			{
-				SetArgValueW(0);
-				return;
-			}
-		}
-		/* fprintf(stderr, "extensions %x\n", ew); */
-		BackupPC();
-	}
-	/* fprintf(stderr, "opcode %x\n", (int)opcode); */
-	REPORT_ABNORMAL_ID(AbnormalID::kCPU_MMU_op, "MMU op");
-	DoCodeFdefault();
-}
-
-
 #include "cpu/fpu_math.h"
 #include "cpu/fpu_arith.h"
 #include "cpu/fpu_emdev.h"
@@ -8523,8 +8627,14 @@ static void SetUpMATC(MATCp CurMATC, ATTEntryPtr p)
 	CurMATC->usebase = p->usebase;
 }
 
+static uint32_t Read030(uint32_t addr, unsigned size);
+static void Write030(uint32_t addr, unsigned size, uint32_t v);
+static void Recalc_PC_Block030();
+
 static uint32_t get_byte_ext(uint32_t addr)
 {
+	if (s_is68030) return static_cast<uint32_t>(static_cast<int8_t>(Read030(addr, 1)));
+
 	ATTEntryPtr p;
 	uint8_t *m;
 	uint32_t AccFlags;
@@ -8571,6 +8681,8 @@ Label_Retry:
 
 static void put_byte_ext(uint32_t addr, uint32_t b)
 {
+	if (s_is68030) return Write030(addr, 1, b & 0xFF);
+
 	ATTEntryPtr p;
 	uint8_t *m;
 	uint32_t AccFlags;
@@ -8613,6 +8725,8 @@ Label_Retry:
 
 static uint32_t get_word_ext(uint32_t addr)
 {
+	if (s_is68030) return static_cast<uint32_t>(static_cast<int16_t>(Read030(addr, 2)));
+
 	uint32_t Data;
 
 	if (0 != (addr & 0x01))
@@ -8673,6 +8787,8 @@ static uint32_t get_word_ext(uint32_t addr)
 
 static void put_word_ext(uint32_t addr, uint32_t w)
 {
+	if (s_is68030) return Write030(addr, 2, w & 0xFFFF);
+
 	if (0 != (addr & 0x01))
 	{
 		CheckOddData(addr, AddressError::Write);
@@ -8728,6 +8844,8 @@ static void put_word_ext(uint32_t addr, uint32_t w)
 
 static uint32_t get_long_misaligned_ext(uint32_t addr)
 {
+	if (s_is68030) return Read030(addr, 4);
+
 	uint32_t hi = get_word(addr);
 	uint32_t lo = get_word(addr + 2);
 	uint32_t Data = ((hi << 16) & 0xFFFF0000) | (lo & 0x0000FFFF);
@@ -8737,12 +8855,16 @@ static uint32_t get_long_misaligned_ext(uint32_t addr)
 
 static void put_long_misaligned_ext(uint32_t addr, uint32_t l)
 {
+	if (s_is68030) return Write030(addr, 4, l);
+
 	put_word(addr, l >> 16);
 	put_word(addr + 2, l);
 }
 
 static void Recalc_PC_Block()
 {
+	if (s_is68030) return Recalc_PC_Block030();
+
 	ATTEntryPtr p;
 	uint32_t curpc = m68k_getpc();
 
@@ -8776,14 +8898,21 @@ Label_Retry:
 	}
 }
 
-static uint32_t Recalc_PC_BlockReturnUi5r(uint32_t v)
+/* After a word was read, that was the last one of its block */
+static void NextPCBlock()
+{
+	if (s_is68030) CheckFetched();
+	Recalc_PC_Block();
+}
+
+static uint32_t NextPCBlockReturnUi5r(uint32_t v)
 {
 	/*
 		Used to prevent compiler from saving
 		register on the stack in calling
-		functions, when Recalc_PC_Block isn't being called.
+		functions, when NextPCBlock isn't being called.
 	*/
-	Recalc_PC_Block();
+	NextPCBlock();
 
 	return v;
 }
@@ -8826,8 +8955,7 @@ static void EnterAddressError68000(const AddressError &e)
 /* The 68020 saves the address of the instruction that jumped */
 static void EnterAddressError68020(const AddressError &e)
 {
-	s_faultAddr = e.addr;
-	s_faultInSupervisor = V_regs.s != 0;
+	s_faultFrame = SimpleFaultFrame(e.addr);
 	m68k_setpc(s_instructionPC);
 	Exception(kAddressErrorVector);
 }
@@ -8846,6 +8974,18 @@ static const char *Describe(AddressError::Kind kind)
 	return "jump to";
 }
 
+static void Halt(const char *article, const char *what)
+{
+	V_regs.Halted = true;
+	std::fprintf(stderr, "The CPU halted: double fault after %s %s, at $%08X\n", article, what,
+				 s_instructionPC);
+	if (g_debuggerActive)
+	{
+		const HostAccess host;
+		Debugger::instance()->haltHook(what);
+	}
+}
+
 static void TakeAddressError(const AddressError &e)
 {
 	char what[64];
@@ -8860,22 +9000,19 @@ static void TakeAddressError(const AddressError &e)
 	V_MaxCyclesToGo -= (50 * kCycleScale + 4 * RD_AVG_XTRA_CYC + 7 * WR_AVG_XTRA_CYC);
 	try
 	{
-		if (s_cpuConfig->use68020)
+		if (s_cpuConfig->has68020())
 			EnterAddressError68020(e);
 		else
 			EnterAddressError68000(e);
 	}
+	/* Such as an odd stack pointer: there is nowhere to save the first error */
 	catch (const AddressError &)
 	{
-		/* Such as an odd stack pointer: there is nowhere to save the first error */
-		V_regs.Halted = true;
-		std::fprintf(stderr, "The CPU halted: double fault after an %s, at $%08X\n", what,
-					 s_instructionPC);
-		if (g_debuggerActive)
-		{
-			const HostAccess host;
-			Debugger::instance()->haltHook(what);
-		}
+		Halt("an", what);
+	}
+	catch (const AccessFault &)
+	{
+		Halt("an", what);
 	}
 }
 
@@ -8896,17 +9033,20 @@ static void do_trace()
 	NeedToGetOut();
 }
 
+/* Time goes on: the debugger can stop, and a script's `wait` can end */
+static void WaitHalted()
+{
+	if (!g_debuggerActive) return;
+	Debugger::instance()->instructionHook(m68k_getpc());
+	s_refetch = false;
+}
+
 /* False if the CPU is waiting */
 static bool RunSome()
 {
 	if (V_regs.Halted) [[unlikely]]
 	{
-		/* Time goes on: the debugger can stop, and a script's `wait` can end */
-		if (g_debuggerActive)
-		{
-			Debugger::instance()->instructionHook(m68k_getpc());
-			s_refetch = false;
-		}
+		WaitHalted();
 		return false;
 	}
 	if (V_regs.TracePending)
@@ -8931,6 +9071,8 @@ static bool RunSome()
 	return true;
 }
 
+#include "cpu/m68k_030.h"
+
 void m68k_go_nCycles(uint32_t n)
 {
 	Em_Enter();
@@ -8940,7 +9082,7 @@ void m68k_go_nCycles(uint32_t n)
 	{
 		try
 		{
-			if (!RunSome())
+			if (!(s_is68030 ? RunSome030() : RunSome()))
 			{
 				/* Only an interrupt or a reset can end this, and none arrives before
 				   we return */
@@ -8952,6 +9094,11 @@ void m68k_go_nCycles(uint32_t n)
 		catch (const AddressError &e)
 		{
 			TakeAddressError(e);
+			if (s_is68030) AddressErrorTaken030();
+		}
+		catch (const AccessFault &e)
+		{
+			TakeAccessFault(e);
 		}
 		V_MaxCyclesToGo += V_regs.MoreCyclesToGo;
 		V_regs.MoreCyclesToGo = 0;
@@ -9062,6 +9209,80 @@ void put_vm_long(uint32_t addr, uint32_t l)
 	Em_Exit();
 }
 
+void get_vm_block(uint32_t addr, std::span<uint8_t> to)
+{
+	size_t done = 0;
+	const auto readRest = [&](auto &&keep)
+	{
+		for (; done < to.size(); done++)
+			keep(get_vm_byte(addr + static_cast<uint32_t>(done)));
+	};
+	if (!s_is68030 || !s_isHostCommand)
+	{
+		readRest([&](uint8_t b) { to[done] = b; });
+		return;
+	}
+	if (s_command.inputAddr != addr || s_command.inputSize != to.size())
+	{
+		s_command.input.clear();
+		s_command.inputAddr = addr;
+		s_command.inputSize = to.size();
+	}
+	done = s_command.input.size();
+	readRest([](uint8_t b) { s_command.input.push_back(b); });
+	std::ranges::copy(s_command.input, to.begin());
+}
+
+bool m68k_translate(uint32_t addr, bool isWrite, uint32_t &size, uint32_t &physical)
+{
+	physical = addr;
+	if (!s_is68030) return true;
+	const HostAccess host;
+	const auto access = isWrite ? Mmu68030::Access::Write : Mmu68030::Access::Read;
+	const auto t = Translate(addr, DataFunctionCode(), access);
+	if (!t.isValid)
+	{
+		if (CanFault()) RaiseAccessFault(addr, 1, isWrite, 0);
+		return false;
+	}
+	physical = t.physical;
+	const uint32_t offset = addr & t.blockMask;
+	if (size > t.blockMask - offset) size = t.blockMask - offset + 1;
+	return true;
+}
+
+GuestCommandScope::GuestCommandScope()
+{
+	s_isHostCommand = true;
+	/* Those of a first try that didn't end */
+	s_command.lateWrites.clear();
+}
+
+GuestCommandScope::~GuestCommandScope()
+{
+	s_isHostCommand = false;
+}
+
+GuestLookScope::GuestLookScope() : wasHostCommand_(s_isHostCommand)
+{
+	s_isHostCommand = false;
+}
+
+GuestLookScope::~GuestLookScope()
+{
+	s_isHostCommand = wasHostCommand_;
+}
+
+UnwatchedScope::UnwatchedScope()
+{
+	s_isUnwatched = true;
+}
+
+UnwatchedScope::~UnwatchedScope()
+{
+	s_isUnwatched = false;
+}
+
 void SetHeadATTel(ATTEntryPtr p)
 {
 	Em_Enter();
@@ -9079,6 +9300,7 @@ void SetHeadATTel(ATTEntryPtr p)
 	V_regs.pc_pLo = V_pc_p;
 	V_pc_pHi = V_regs.pc_pLo + 2;
 	V_regs.HeadATTel = p;
+	if (s_is68030) Recalc_PC_Block();
 
 	Em_Exit();
 }
@@ -9101,6 +9323,11 @@ void m68k_InvalidateMATC()
 
 void DiskInsertedPsuedoException(uint32_t newpc, uint32_t data)
 {
+	if (s_is68030)
+	{
+		s_diskEvents.push_back({newpc, data});
+		return;
+	}
 	Em_Enter();
 	ExceptionTo(newpc, 0);
 	m68k_areg(7) -= 4;
@@ -9167,6 +9394,7 @@ void m68k_reset()
 
 	do_put_mem_word(V_regs.fakeword, 0x4AFC);
 	/* illegal instruction opcode */
+	if (s_is68030) Reset030();
 
 	/* Sets the MC68000 reset jump vector... */
 	m68k_setpc(get_long(0x00000004));
@@ -9190,7 +9418,7 @@ void m68k_reset()
 	V_regs.Halted = false;
 	V_regs.intmask = 7;
 
-	if (s_cpuConfig->use68020)
+	if (s_cpuConfig->has68020())
 	{
 		V_regs.sfc = 0;
 		V_regs.dfc = 0;
@@ -9206,6 +9434,7 @@ void m68k_reset()
 void MINEM68K_Init(uint8_t *fIPL, const MachineConfig *config)
 {
 	s_cpuConfig = config;
+	s_is68030 = config->has68030();
 	regs.fIPL = fIPL;
 #ifdef r_regs
 	regs.save_regs = &regs;
@@ -9272,6 +9501,12 @@ void m68k_refetch()
 bool m68k_peekByte(uint32_t addr, uint8_t &out)
 {
 	Em_Enter();
+	if (s_is68030)
+	{
+		const auto t = s_mmu.peek(addr, DataFunctionCode());
+		if (!t.isValid) return false;
+		addr = t.physical;
+	}
 	ATTEntryPtr p = V_regs.HeadATTel;
 	while ((addr & p->cmpmask) != p->cmpvalu)
 		p = p->Next;
@@ -9279,6 +9514,16 @@ bool m68k_peekByte(uint32_t addr, uint8_t &out)
 	if (ok) out = *(p->usebase + (addr & p->usemask));
 	Em_Exit();
 	return ok;
+}
+
+Mmu68030 *m68k_getMMU()
+{
+	return s_is68030 ? &s_mmu : nullptr;
+}
+
+unsigned m68k_getDataFunctionCode()
+{
+	return DataFunctionCode();
 }
 
 uint32_t m68k_getUSP()

@@ -58,6 +58,9 @@ TEST_CASE("battery: what the PRAM says")
 	CHECK(settings["Wait for a disk at ID 0"] == "Yes");
 	CHECK(settings["32-bit addressing"] == "On");
 	CHECK(settings["Speaker volume"] == "2 of 7");
+	CHECK(Settings(MacModel::IIcx, pram) == settings);
+	CHECK(Settings(MacModel::SE30, pram)["32-bit addressing"] == "On");
+	CHECK_FALSE(Settings(MacModel::SE30, pram).contains("First screen"));
 	pram[0x7B] = 0xDD;
 	CHECK(Settings(MacModel::SE, pram)["Startup disk"] == "SCSI ID 2");
 	CHECK_FALSE(Settings(MacModel::SE, pram).contains("32-bit addressing"));

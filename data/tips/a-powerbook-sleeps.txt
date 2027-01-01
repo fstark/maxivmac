@@ -1,6 +1,6 @@
 title: A black screen? Your PowerBook sleeps
 roms: PB100
-roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic MacII MacIIFDHD MacLC
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic MacII MacIIFDHD MacIIx MacIIcx MacSE30 MacLC
 
 To wake it, press a key or click. It goes on where it was.
 
