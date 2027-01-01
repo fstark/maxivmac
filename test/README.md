@@ -36,6 +36,9 @@ The tests run in parallel, one per CPU; `JOBS=1`
 runs them one at a time.
 `KEEP=1` keeps the work directory (screenshots, logs) for inspection.
 
+After the path of maxivmac, name the tests to run only these, such as `error-point`, or `'*-SE30*'` in
+quotes for all those of a Mac. A name that matches no test is an error.
+
 The report shows the time of each test, which depends on what else is running, and the
 slowest ones.
 

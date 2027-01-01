@@ -2,7 +2,7 @@
 # Script integration tests: boot the reference disk headless and drive the
 # emulated Mac with the .dbg scripts in test/scripts/.
 #
-# Usage:  test/run_script_tests.sh [path/to/maxivmac [NAME...]]   (only the tests with these names)
+# Usage:  test/run_script_tests.sh [path/to/maxivmac [NAME...]]   (only these tests, or '*-MacPlus*')
 #         (or EMU=path/to/maxivmac test/run_script_tests.sh)
 # Exit:   0 if every test passes.  KEEP=1 keeps the work directory.
 #
@@ -77,9 +77,18 @@ now_ms() {
 	esac
 }
 
+# is_wanted NAME: no name was asked for, or this one, or a pattern that it matches
+FOUND=" " # the names and patterns of ONLY that matched a test
 is_wanted() {
-	case "$ONLY" in "  " | *" $1 "*) return 0 ;; esac
-	return 1
+	[ "$ONLY" != "  " ] || return 0
+	wanted=1
+	set -f
+	for pattern in $ONLY; do
+		# shellcheck disable=SC2254
+		case "$1" in $pattern) wanted=0 FOUND="$FOUND$pattern " ;; esac
+	done
+	set +f
+	return $wanted
 }
 
 # run NAME FUNCTION [args...]: start a test in the background, in its own
@@ -115,7 +124,7 @@ not_on_windows() {
 	shift
 	if [ $WINDOWS = 0 ]; then
 		run "$@"
-	else
+	elif is_wanted "$1"; then
 		NAMES="$NAMES $1"
 		printf '%-28s SKIP (%s)\n' "$1" "$reason" >"$WORK/$1.log"
 		: >"$WORK/$1.skipped"
@@ -3282,6 +3291,19 @@ run disk_twice t_disk_twice
 wait
 PASS=0
 FAIL=0
+UNKNOWN=0
+set -f
+for pattern in $ONLY; do
+	case "$FOUND" in
+	*" $pattern "*) ;;
+	*)
+		echo "ERROR: no test is called $pattern"
+		UNKNOWN=1
+		;;
+	esac
+done
+set +f
+[ -n "$NAMES" ] || exit 1
 SKIP=0
 set --
 for name in $NAMES; do
@@ -3330,4 +3352,4 @@ awk '
 
 echo ""
 echo "Script tests: $PASS passed, $FAIL failed, $SKIP skipped"
-[ $FAIL = 0 ] && [ $PASS -gt 0 ]
+[ $FAIL = 0 ] && [ $PASS -gt 0 ] && [ $UNKNOWN = 0 ]
