@@ -1,0 +1,24 @@
+# On a screen of 1600 x 1200, chooses in the Monitors of 7.1 what comes after 16 colors, and restarts.
+set default-timeout 200s
+wait text "Trash"
+wait for 8s
+guest click icon "Macintosh" double
+wait for 6s
+guest click icon "System Folder" double
+wait for 6s
+guest click icon "Control Panels" double
+wait text "Monitors"
+wait for 12s
+guest type "mon"
+wait for 2s
+guest key cmd-O
+wait text "Characteristics of selected monitor:"
+wait for 5s
+guest click 200 119
+wait for 10s
+guest click 114 51
+wait for 12s
+guest menu "Special" "Restart"
+wait text "Trash"
+wait for 15s
+exit 0

@@ -1,6 +1,6 @@
 title: Several SCSI disks can crash a Plus
 roms: MacPlus
-roms-ok: Mac128K Mac512K Mac512Ke MacSE SEFDHD Classic MacII MacIIFDHD MacLC PB100
+roms-ok: Mac128K Mac512K Mac512Ke MacSE SEFDHD Classic MacII MacIIFDHD MacIIx MacIIcx MacSE30 MacLC PB100
 when: several-scsi-disks
 
 A Macintosh Plus can crash when it starts, if it has several hard disks, or a hard disk and a CD.

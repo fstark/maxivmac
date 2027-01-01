@@ -270,6 +270,7 @@ t_boot_wait() {
 run boot_wait-MacPlus t_boot_wait MacPlus
 run boot_wait-MacII t_boot_wait MacII
 run boot_wait-MacIIFDHD t_boot_wait MacIIFDHD
+for model in IIx IIcx SE30; do run boot_wait-$model t_boot_wait $model; done
 run boot_wait-LC t_boot_wait LC
 
 # On a larger screen, the ROM is patched to draw its icons elsewhere (#78).  720 puts the
@@ -301,6 +302,7 @@ t_cpu_timing() {
 for speed in 1x 2x 4x 6x 8x 16x 32x; do
 	run cpu_timing-MacSE-$speed t_cpu_timing MacSE $speed '0273 0115'
 	run cpu_timing-MacII-$speed t_cpu_timing MacII $speed '04E5 022A'
+	run cpu_timing-IIx-$speed t_cpu_timing IIx $speed '04E5 022A'
 done
 
 # A program that times a loop must find 1/speed of the time at 1x, and never 0
@@ -329,6 +331,7 @@ t_timed_loop() {
 run timed_loop-MacPlus t_timed_loop MacPlus '$EFE9FE'
 run timed_loop-MacSE t_timed_loop MacSE '$EFE9FE'
 run timed_loop-MacII t_timed_loop MacII '$50F00800'
+run timed_loop-IIx t_timed_loop IIx '$50F00800'
 run timed_loop-LC t_timed_loop LC '$50F00800'
 run timed_loop-PB100 t_timed_loop PB100 '$F70800'
 
@@ -350,6 +353,7 @@ run rom_checksum-MacPlus t_rom_checksum MacPlus '$FFFE'
 run rom_checksum-MacSE t_rom_checksum MacSE '$1FFFE'
 run rom_checksum-MacII t_rom_checksum MacII '$1FFFE'
 run rom_checksum-MacIIFDHD t_rom_checksum MacIIFDHD '$1FFFE'
+for model in IIx IIcx SE30; do run rom_checksum-$model t_rom_checksum $model '$1FFFE'; done
 run rom_checksum-LC t_rom_checksum LC '$3FFFE' rom_checksum-LC --ram=4M
 run rom_checksum-PB100 t_rom_checksum PB100 '$1FFFE'
 
@@ -680,12 +684,14 @@ t_restart() {
 }
 run restart-MacPlus t_restart MacPlus restart
 run restart-MacII t_restart MacII restart
+for model in IIx IIcx SE30; do run restart-$model t_restart $model restart; done
 run restart-LC t_restart LC restart
 run restart-PB100 t_restart PB100 restart
 run restart_reset-MacPlus t_restart MacPlus restart_reset
 run restart_reset-MacSE t_restart MacSE restart_reset
 run reset-MacPlus t_restart MacPlus reset
 run reset-MacII t_restart MacII reset
+for model in IIx SE30; do run reset-$model t_restart $model reset; done
 run reset-LC t_restart LC reset
 run reset-PB100 t_restart PB100 reset
 
@@ -855,8 +861,8 @@ run audio_out t_audio_out
 # The Mac II ROM fades its startup sound with a CPU loop, so it must play at 1x
 # even when the Mac is faster.  It lasts 1.5 s, or 92 ticks, around silence.
 t_startup_sound() {
-	begin startup_sound time
-	emu MacII time --audio-out=boot.wav
+	begin "startup_sound-$1" time
+	emu "$1" time --audio-out=boot.wav
 	expect_rc 0
 	[ "$(loud "$T/cwd/boot.wav" 80 8)" -gt 2000 ] || fail "the startup sound is too short"
 	[ "$(loud "$T/cwd/boot.wav" 100 20)" = 0 ] || fail "the startup sound doesn't stop"
@@ -865,7 +871,21 @@ t_startup_sound() {
 	near "$mean" 0 1000 "average level of the startup sound"
 	end
 }
-run startup_sound t_startup_sound
+for model in MacII IIx SE30; do run startup_sound-$model t_startup_sound $model; done
+
+# The Sound Manager of System 7.1, through the interrupts of the sound chip
+t_beep_find() {
+	begin "beep_find-$1" beep_find no-disk
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/7.1.hfs"
+	chmod u+w "$T/cwd/7.1.hfs"
+	DISK_ARG=7.1.hfs
+	emu "$1" beep_find --audio-out=beep.wav
+	expect_rc 0
+	[ "$(loud "$T/cwd/beep.wav" 120 1200)" = 0 ] || fail "there is a sound before the beep"
+	[ "$(loud "$T/cwd/beep.wav" 1320 20000)" -gt 2000 ] || fail "no beep"
+	end
+}
+for model in MacII IIx SE30; do run beep_find-$model t_beep_find $model; done
 
 # The PowerBook 100 beeps with its own sound chip, without a VIA2 to tell the Mac
 t_beep() {
@@ -1757,17 +1777,23 @@ run scsi-LC-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart LC 'Picture 1' ''
 run scsi-PB100-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart PB100 'Screen 0' ''
 run scsi-PB100-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart PB100 'Picture 1' ''
 run scsi-MacIIFDHD-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart MacIIFDHD 'Picture 1' ''
+for model in IIx IIcx SE30; do
+	screen='--screen=640x480x1'
+	[ $model != SE30 ] || screen=''
+	run scsi-$model-6.0.8 with_scsi "$WORK/6.0.8.img" t_scsi_restart $model 'Screen 0' "$screen"
+	run scsi-$model-7.1 with_scsi "$WORK/7.1.img" t_scsi_restart $model 'Picture 1' ''
+done
 
 # The ROM can't draw in millions of colors: it starts in 256 (mode 83), then the System goes back (85)
 t_restart_millions() {
-	begin restart_millions restart_millions
-	emu MacII restart_millions --diag=vid
+	begin "restart_millions-$1" restart_millions
+	emu "$1" restart_millions --diag=vid
 	expect_rc 0
 	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
 	[ "$modes" = "83 85 83 85 " ] || fail "the modes of the screen are $modes"
 	end
 }
-run restart_millions with_scsi "$WORK/7.1.img" t_restart_millions
+for model in MacII IIx IIcx; do run restart_millions-$model with_scsi "$WORK/7.1.img" t_restart_millions $model; done
 
 # The Mac shows the disk of the second drive, also when it takes long to start
 t_second_floppy() {
@@ -1780,7 +1806,17 @@ t_second_floppy() {
 	end
 }
 run second_floppy-LC t_second_floppy LC
-run second_floppy-PB100 t_second_floppy PB100
+for model in PB100 IIx IIcx SE30; do run second_floppy-$model t_second_floppy $model; done
+
+# At 16x, because at 1x the Mac knows about the disk before this
+t_disk_while_busy() {
+	begin disk_while_busy disk_while_busy
+	emu PB100 disk_while_busy --speed=16x
+	expect_rc 0
+	expect_out '^\$55555555'
+	end
+}
+run disk_while_busy t_disk_while_busy
 run second_floppy-Mac512Ke t_second_floppy Mac512Ke
 
 # t_memory MODEL SIZE KILOBYTES: the size that the Finder shows
@@ -1796,6 +1832,7 @@ for model in MacPlus MacSE SEFDHD Classic; do run memory-$model-2.5M t_memory $m
 run memory-MacPlus-3M t_memory MacPlus 3M 3,072K
 run memory-MacPlus-8M t_memory MacPlus 8M 4,096K
 run memory-MacII-5M t_memory MacII 5M 5,120K
+for model in IIx IIcx SE30; do run memory-$model-8M t_memory $model 8M 8,192K; done
 for size in "2M 2,048K" "4M 4,096K" "6M 6,144K" "10M 10,240K"; do
 	run "memory-LC-${size% *}" t_memory LC ${size}
 done
@@ -1893,6 +1930,7 @@ t_shut_down() {
 	end
 }
 run shut_down-LC t_shut_down LC
+run shut_down-SE30 t_shut_down SE30
 
 # Those that switch themselves off, or sleep, with a disk image and with a SCSI disk
 t_power() {
@@ -1968,26 +2006,26 @@ t_big_monitor() {
 run big_monitor t_big_monitor
 
 t_system6_colors() {
-	begin system6_colors system6_colors
-	emu MacII system6_colors --diag=vid
+	begin "system6_colors-$1" system6_colors
+	emu "$1" system6_colors --diag=vid
 	expect_rc 0
 	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
 	[ "$modes" = "83 83 " ] || fail "the modes of the screen are $modes"
 	end
 }
-run system6_colors with_scsi "$WORK/6.0.8.img" t_system6_colors
+for model in MacII IIcx; do run system6_colors-$model with_scsi "$WORK/6.0.8.img" t_system6_colors $model; done
 
 # The disk of the template "Macintosh II, System 6"
 t_system6_millions() {
-	begin system6_millions system6_millions no-disk
+	begin "system6_millions-$1" system6_millions no-disk
 	cp "$DIR/extras/disks/6.0.8-color.hfs" "$T/cwd/disk.hfs"
-	emu MacII system6_millions --diag=vid
+	emu "$1" system6_millions --diag=vid
 	expect_rc 0
 	modes=$(sed -n 's/.*SetVidMode.*mode=0x//p' "$T/out.txt" | tr '\n' ' ')
 	[ "$modes" = "83 85 83 85 " ] || fail "the modes of the screen are $modes"
 	end
 }
-run system6_millions t_system6_millions
+for model in MacII IIx; do run system6_millions-$model t_system6_millions $model; done
 
 # size_of FILE.png: its width and height
 size_of() { od -An -tu1 -j16 -N8 "$1" | awk 'NF { print $3 * 256 + $4 "x" $7 * 256 + $8 }'; }
@@ -1998,14 +2036,14 @@ expect_size() {
 
 # Monitors of System 6 can also change the size, with 32-Bit QuickDraw
 t_system6_size() {
-	begin system6_size system6_size no-disk
+	begin "system6_size-$1" system6_size no-disk
 	cp "$DIR/extras/disks/6.0.8-color.hfs" "$T/cwd/disk.hfs"
-	emu MacII system6_size --diag=vid
+	emu "$1" system6_size --diag=vid
 	expect_rc 0
 	expect_size "$T/restarted.png" 832x624
 	end
 }
-run system6_size t_system6_size
+for model in MacII IIx; do run system6_size-$model t_system6_size $model; done
 
 # A size chosen in Monitors of 7.1 is used after a restart, and kept while the Mac is off.  If the monitor
 # doesn't have it any more, the Mac starts in the size of that monitor, and Options has no list.
@@ -2031,8 +2069,50 @@ t_screen_size() {
 	grep -q '"512 x 384"' "$T/screen_size_fixed.txt" && fail "a fixed monitor has a list of sizes"
 	end
 }
-run screen_size-II t_screen_size II
-run screen_size-IIFDHD t_screen_size IIFDHD
+for model in II IIFDHD IIx IIcx; do run screen_size-$model t_screen_size $model; done
+
+# The SE/30 has the same card code, in slot $E, with one size: the Options have no list
+t_screen_size_built_in() {
+	begin "$1" screen_size no-disk
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	sed '/^guest click text "832 x 624"/,$d' "$SCRIPTS/screen_size.dbg" >"$T/screen_size.dbg"
+	printf 'guest screenshot "options.png"\nexit 0\n' >>"$T/screen_size.dbg"
+	emu MacSE30 screen_size --diag=vid
+	expect_rc 0
+	expect_size "$T/options.png" 512x342
+	expect_out 'res\[0\]: id=1 512x342'
+	! grep -q 'res\[1\]\|"[0-9]* x [0-9]*"' "$T/out.txt" || fail "a list of sizes"
+	end
+}
+run screen_size-SE30 t_screen_size_built_in
+
+# t_thousands_after_16 MODEL DEPTH CHOSEN: with 24-bit addresses, a 68030 Mac reaches 1 MB of the card.  256 colors would need
+# more here, so thousands come after 16 colors.  Our Mac II has 256.  A bus error in the card's slot, or in the next
+# one, is a screen drawn too far.
+t_thousands_after_16() {
+	begin "thousands_after_16-$1" thousands_after_16 no-disk
+	cp "$DIR/extras/disks/7.1.hfs" "$T/cwd/disk.hfs"
+	emu "$1" thousands_after_16 --screen=1600x1200x8 --diag=vid,bus
+	expect_rc 0
+	expect_out "boot=1600x1200 depth=$2 "
+	[ "$(grep -A1 'SetVidMode → mode=0x83' "$T/out.txt" | grep -c "the depth is now $3")" = 2 ] || fail "the mode isn't used, or isn't kept"
+	! grep 'bus error' "$T/out.txt" | grep -q '\$F9\|\$FA0' || fail "drawn outside of the card"
+	end
+}
+run thousands_after_16-MacII t_thousands_after_16 MacII 3 3
+for model in MacIIx MacIIcx; do run thousands_after_16-$model t_thousands_after_16 $model 2 4; done
+
+# QuickDraw reads past the last pixel, so a screen of exactly 1 MB is too large for 256 colors on these
+t_screen_of_1MB() {
+	begin "screen_of_1MB-$1" memory
+	sed 's/2,560K/8,192K/' "$T/memory.dbg" >"$T/size.dbg"
+	emu "$1" size --screen=1024x1024x8 --diag=vid
+	expect_rc 0
+	expect_out "boot=1024x1024 depth=$2 "
+	end
+}
+run screen_of_1MB-MacII t_screen_of_1MB MacII 3
+run screen_of_1MB-MacIIx t_screen_of_1MB MacIIx 2
 
 # A restart in a size with fewer colors looks like any other start in that size: white and black are right
 t_screen_size_colors() {
@@ -2053,16 +2133,49 @@ t_screen_size_colors() {
 }
 run screen_size_colors t_screen_size_colors
 
+# t_video_address MODEL SLOT: the SE/30 has its screen in slot $E, and the others in slot 9
 t_video_address() {
 	begin "video_address-$1" video_address
+	sed "s/F9/F$2/g; s/F${2}9/F$2$2/g" "$SCRIPTS/video_address.dbg" >"$T/video_address.dbg"
 	emu "$1" video_address
 	expect_rc 0
 	expect_out 'CB2: 01'
-	expect_out 'F9000004: 12345678'
-	expect_out 'F9900004: 9ABCDEF0'
+	expect_out "F${2}000004: 12345678"
+	expect_out "F$2${2}00004: 9ABCDEF0"
 	end
 }
-for model in MacII MacIIFDHD; do run video_address-$model t_video_address $model; done
+for model in MacII MacIIFDHD IIx IIcx; do run video_address-$model t_video_address $model 9; done
+run video_address-SE30 t_video_address SE30 E
+
+# The emulator looks at the mouse itself, all the time: no watchpoint must stop on that
+t_watch_mouse() {
+	begin "watch_mouse-$1" watch_mouse
+	emu "$1" watch_mouse
+	expect_rc 0
+	! grep -q 'read of \$0000082C' "$T/out.txt" || fail "a watchpoint saw the emulator"
+	end
+}
+for model in MacPlus MacII IIx; do
+	run watch_mouse-$model t_watch_mouse $model
+done
+
+# A program fills more memory than the Mac has, and checks it (macsrc/tests/bigmemory)
+t_virtual_memory() {
+	begin "virtual_memory-$1" virtual_memory
+	cp "$DIR/macsrc/tests/bigmemory/Big Memory.dsk" "$T/cwd/floppy.dsk"
+	# An SE/30 can't turn itself off
+	[ "$1" != SE30 ] || sed -i.bak 's/^wait off$/wait for 20s/' "$T/virtual_memory.dbg"
+	emu "$1" virtual_memory --ram=2M --diag=bus
+	expect_rc 0
+	expect_out 'pages of 4096 bytes'
+	expect_out 'text match "Memory good"'
+	faults=$(grep -c 'BUS.*function code 1$' "$T/out.txt")
+	[ "$faults" -gt 2000 ] || fail "only $faults absent pages"
+	end
+}
+for model in IIx IIcx SE30; do
+	run virtual_memory-$model with_scsi "$WORK/7.1.img" t_virtual_memory $model
+done
 
 # The same tests as for the .Sony disks: every sector is there, or none
 run scsi_killed with_scsi "$WORK/6.0.8.img" t_disk_killed
@@ -2107,6 +2220,7 @@ t_scsi_and_sony() {
 }
 run scsi_and_sony with_scsi "$WORK/two.img" t_scsi_and_sony
 run scsi_and_sony-MacII on MacII with_scsi "$WORK/two.img" t_scsi_and_sony
+run scsi_and_sony-IIx on IIx with_scsi "$WORK/two.img" t_scsi_and_sony
 
 # The Mac shuts down, and the emulator stops although the SCSI disk is never ejected
 t_scsi_shutdown() {
@@ -2147,6 +2261,7 @@ t_close_window() {
 }
 run close_window-MacPlus t_close_window MacPlus
 run close_window-MacII t_close_window MacII
+run close_window-SE30 t_close_window SE30
 run close_window-LC t_close_window LC
 run close_window-PB100 t_close_window PB100
 
@@ -2496,7 +2611,7 @@ t_many_drives() {
 	expect_out '"tools.hfs" can.t be inserted: all 6 drives have a disk'
 	end
 }
-for model in MacPlus MacII PB100; do run many_drives-$model t_many_drives $model; done
+for model in MacPlus MacII PB100 IIx SE30; do run many_drives-$model t_many_drives $model; done
 
 # t_read_me MODEL SYSTEM: TeachText shows the README
 t_read_me() {
@@ -2515,16 +2630,19 @@ run read_me-MacII t_read_me MacII 7.1
 
 # Installed from the Tool Disk.  Then the Mac has a SCSI disk and a shared folder too.
 t_init() {
-	begin "$1" init_install
+	begin "init-$MODEL" init_install
 	cp "$SCRIPTS/init_disks.dbg" "$T/"
 	cp "$DIR/data/system/tools.hfs" "$WORK/6.0.8.img" "$T/cwd/"
 	mkdir "$T/cwd/shared"
 	echo a >"$T/cwd/shared/a"
 	DISK_ARG='disk.hfs tools.hfs'
-	emu MacPlus init_install
+	# A PowerBook switches itself off at Shut Down, which would end the script too early
+	installer="$MODEL"
+	[ "$MODEL" = PB100 ] && installer=MacPlus
+	emu "$installer" init_install
 	expect_rc 0
 	DISK_ARG=disk.hfs
-	emu "$2" init_disks --diag=extfs,init --scsi0=6.0.8.img --shared=shared
+	emu "$MODEL" init_disks --diag=extfs,init --scsi0=6.0.8.img --shared=shared
 	expect_rc 0
 	expect_out '1 drives mounted'
 	expect_out '^\$54455354'
@@ -2532,8 +2650,7 @@ t_init() {
 	grep -q 'guest unmount' "$T/out.txt" && fail "the shared folder was ejected"
 	end
 }
-run init t_init init MacPlus
-run init-PB100 t_init init-PB100 PB100
+for model in MacPlus PB100 SE30; do run init-$model on $model t_init; done
 
 # ── The mouse ──────────────────────────────────────────────────────────
 

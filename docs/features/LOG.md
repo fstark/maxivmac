@@ -25,6 +25,7 @@ square brackets:
 | SCSI | SCSI disks | Every command that a disk receives, and the errors |
 | EGRET | Egret | What the LC and its Egret say to each other: `<-` from the Mac, `->` to it. See [LC.md](LC.md) |
 | PMU | Power manager | What the PowerBook 100 and its power manager say to each other: `<-` from the Mac, `->` to it, and when it sleeps and wakes. See [POWERBOOK100.md](POWERBOOK100.md) |
+| BUS | Bus errors | Each bus error of a 68030, with the address and the instruction. Those of an empty slot or of a doubtful pointer are normal: programs try them on purpose. See [M68030.md](M68030.md) |
 
 ## Enabling channels
 

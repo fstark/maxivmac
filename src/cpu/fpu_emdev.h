@@ -394,20 +394,35 @@ static void DoCodeFPU_dflt()
 	DoCodeFdefault();
 }
 
-/* The frames of a 68881, from the M68000 Family Programmer's Reference Manual, 6-11 to
+/* The frames of a 68881 or a 68882, from the M68000 Family Programmer's Reference Manual, 6-11 to
    6-16.  The high byte of the format word is the version of the FPU, 0 in an empty frame;
    the low byte is the size of the rest.  We never save a BUSY frame, because each instruction
    ends before the next one starts.
 
    The rest is in the MC68881/MC68882 User's Manual, 6-28 to 6-34.  In an idle frame of ours,
-   no instruction or transfer is pending, and an exception can be: a flag of 0 means that it is. */
-static constexpr uint16_t kFpuNullFormat = 0x0018;
-static constexpr uint16_t kFpuIdleFormat = 0x1F18;
+   no instruction or transfer is pending, and an exception can be: a flag of 0 means that it is.
+
+   That of a 68882 has 32 bytes more, before the operand of the exception.  They are internal to the
+   chip: ours are 0.  It is also the only difference between the two that software sees, besides
+   the speed. */
+static constexpr uint16_t kFpuIdleVersion = 0x1F00;
 static constexpr uint32_t kFpuNullFrameSize = 4;
 static constexpr uint32_t kFpuIdleFrameSize = 28;
+static constexpr uint32_t kFpuInternalSize = 32; /* of a 68882 */
 static constexpr uint32_t kFpuNoCommand = 0x0000FFFF;
 static constexpr uint32_t kFpuNothingPending = 0x7C00FFFF;
 static constexpr uint32_t kFpuNoExceptionPending = 0x08000000;
+
+/* The Macs with a 68030 have a 68882 */
+static uint32_t FpuInternalSize()
+{
+	return s_cpuConfig->has68030() ? kFpuInternalSize : 0;
+}
+
+static uint16_t FpuFrameFormat(uint16_t version)
+{
+	return static_cast<uint16_t>(version | (kFpuIdleFrameSize + FpuInternalSize() - 4));
+}
 
 static void DoCodeFPU_Save()
 {
@@ -419,7 +434,8 @@ static void DoCodeFPU_Save()
 
 	const uint16_t themode = (V_regs.CurDecOpY.v[0].ArgDat >> 3) & 7;
 	const uint16_t thereg = V_regs.CurDecOpY.v[0].ArgDat & 7;
-	const uint32_t size = fpu_dat.isReset ? kFpuNullFrameSize : kFpuIdleFrameSize;
+	const uint32_t size = fpu_dat.isReset ? kFpuNullFrameSize
+												  : kFpuIdleFrameSize + FpuInternalSize();
 
 	/* Predecrement, or what can be written to */
 	if (3 == themode || (7 == themode && thereg > 1) || !DecodeAddrModeRegister(size))
@@ -429,15 +445,19 @@ static void DoCodeFPU_Save()
 	}
 	else if (fpu_dat.isReset)
 	{
-		put_long(V_regs.ArgAddr.mem, kFpuNullFormat << 16);
+		put_long(V_regs.ArgAddr.mem, FpuFrameFormat(0) << 16);
 	}
 	else
 	{
-		put_long(V_regs.ArgAddr.mem, kFpuIdleFormat << 16);
+		put_long(V_regs.ArgAddr.mem, FpuFrameFormat(kFpuIdleVersion) << 16);
 		put_long(V_regs.ArgAddr.mem + 4, kFpuNoCommand);
-		write_long_double(V_regs.ArgAddr.mem + 8, &fpu_dat.exceptionalOperand);
-		put_long(V_regs.ArgAddr.mem + 20, 0); /* operand register */
-		put_long(V_regs.ArgAddr.mem + 24,
+		const uint32_t internalSize = FpuInternalSize();
+		for (uint32_t i = 0; i < internalSize; i += 4)
+			put_long(V_regs.ArgAddr.mem + 8 + i, 0);
+		const uint32_t rest = V_regs.ArgAddr.mem + internalSize;
+		write_long_double(rest + 8, &fpu_dat.exceptionalOperand);
+		put_long(rest + 20, 0); /* operand register */
+		put_long(rest + 24,
 				 kFpuNothingPending & ~(fpu_dat.isExceptionPending ? kFpuNoExceptionPending : 0));
 		fpu_dat.isExceptionPending = false;
 	}
@@ -469,13 +489,14 @@ static void DoCodeFPU_Restore()
 	{
 		ResetFPU();
 	}
-	else if (kFpuIdleFormat == format)
+	else if (FpuFrameFormat(kFpuIdleVersion) == format)
 	{
 		fpu_dat.isReset = false;
-		read_long_double(frame + 8, &fpu_dat.exceptionalOperand);
+		const uint32_t rest = frame + FpuInternalSize();
+		read_long_double(rest + 8, &fpu_dat.exceptionalOperand);
 		/* The handler can change this flag, to clear an exception or to cause one */
-		fpu_dat.isExceptionPending = (get_long(frame + 24) & kFpuNoExceptionPending) == 0;
-		if (3 == themode) m68k_areg(thereg) = frame + kFpuIdleFrameSize;
+		fpu_dat.isExceptionPending = (get_long(rest + 24) & kFpuNoExceptionPending) == 0;
+		if (3 == themode) m68k_areg(thereg) = rest + kFpuIdleFrameSize;
 	}
 	else
 	{

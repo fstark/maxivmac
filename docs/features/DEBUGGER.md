@@ -332,7 +332,8 @@ manual: `$14(A0,D0.W*4)` and, on a 68020, `([$14,A0],D1.L*4,-$8)`.
 `???` stands for the operands of a few 68020 instructions that it only knows by
 name: `CAS`, `CAS2`, `CHK2`, `CMP2`, `MOVES`, `PACK`, `UNPK` and those on bit
 fields.  It doesn't know their length either, so the lines after them can be
-wrong.  FPU instructions are shown as their first word only.
+wrong.  FPU instructions are shown as their first word only.  `PMOVE`, `PFLUSH`,
+`PLOAD` and `PTEST`, for the MMU of a 68030, are complete.
 
 ### Trap Tracing
 
@@ -462,6 +463,7 @@ CInfoPBRec                union    108
 | Command | Description |
 |---------|-------------|
 | `info insn` | Print current instruction count |
+| `info mmu [addr]` | 68030: the registers of its MMU, or where an address is (see below) |
 | `info time` | Print the time, to measure how long something takes (see below) |
 | `info script` | Show pending script state, default timeout, active waits |
 | `log [N]` | Show last N guest console log lines (default 20) |
@@ -524,11 +526,30 @@ stop-on-address-error = on          Stop, or fail the script, when the Mac makes
 unthrottled           = off         Don't wait for real time (headless only)
 ```
 
+### Logical and physical addresses
+
+The MMU of a 68030 (IIx, IIcx, SE/30) turns the *logical* addresses of the programs into
+*physical* ones.  The debugger only uses logical addresses, everywhere: registers, `x`,
+`disas`, breakpoints and watchpoints.  They are those of the program that is stopped.
+
+`info mmu <addr>` gives the physical one, and says why a page can't be used:
+
+```
+(dbg) info mmu
+TC=80F84500  (on, pages of 32768 bytes)
+CRP=7FFF0002 40800050  SRP=00000000 00000000
+TT0=00000000  (off)  TT1=00000000  (off)  MMUSR=0000
+(dbg) info mmu $812345
+Logical $00812345 = physical $40812345, modified, descriptor at physical $40800070
+```
+
+Looking doesn't change anything: neither the used bits of the tables, nor MMUSR.
+
 ### Address errors
 
 A 68000 can't read or write a word or a long at an odd address, and no Mac can jump
 to one.  The Mac then gets an address error, as on real hardware: usually a bomb with
-ID 02.  A 68020 (Mac II) reads and writes anywhere.
+ID 02.  A 68020 or a 68030 (Mac II, IIx) reads and writes anywhere.
 
 The debugger stops at the start of the Mac's handler, and shows the instruction that
 did it:
@@ -872,6 +893,7 @@ All guest interaction commands use the `guest` prefix.
 | `guest reboot` | Flush the disks, then restart, like the overlay's Reboot |
 | `guest reset` | Restart at once, a power cut; disks stay in |
 | `guest disk list` | Show the disks in the drives, and if their changes are kept |
+| `guest disk insert <path>` | Put a disk image in the first free drive |
 | `guest disk keep <drive> on\|off` | Keep or discard the changes to a disk (see SCRIPTING.md) |
 | `guest cd list` | Show the CD-ROM drives, and their discs |
 | `guest cd insert <id> <path>` | Insert or change the disc of a drive (see SCRIPTING.md) |

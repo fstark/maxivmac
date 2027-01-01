@@ -276,7 +276,7 @@ struct Match
 };
 
 /* From the middle of an icon's name to the middle of the icon, in the Finder */
-static constexpr int kIconAboveName = 22;
+static constexpr int kIconAboveName = 16;
 
 static bool FindClickTarget(Debugger &dbg, const std::string &kind, const std::string &name,
 							Point &out)

@@ -43,6 +43,8 @@
 #define kCheckVal 0x841339E2UL
 #define kVCBQHdr 0x0356
 #define kDrvQHdr 0x0308
+#define kUTableBase 0x011C
+#define kUnitNtryCnt 0x01D2
 #define kFCBSPtr 0x034E
 #define kDefVCBPtr 0x0352
 #define kBootDrive 0x0210
@@ -65,6 +67,11 @@
    actual storage; these numbers are only what we tell the Finder. */
 #define kAllocBlkSize 32768L  /* 32 KB allocation blocks */
 #define kTotalAllocBlks 32000 /* 32000 * 32KB ~ 1 GB */
+
+/* Drivers (from Inside Macintosh II-188) */
+#define kDCELen 40
+#define kDCtlRefNum 24
+#define kDrvrName 18
 
 /* VCB field offsets (from Inside Macintosh IV) */
 #define kVcbNxtCNID 38 /* LONGINT — next unused CNID */

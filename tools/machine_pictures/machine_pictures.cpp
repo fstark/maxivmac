@@ -65,6 +65,9 @@ std::vector<Sample> samples()
 		{"II 1152x870x1", withScreen(MacModel::II, 1152, 870, 0)},
 		{"II 1152x870x8", withScreen(MacModel::II, 1152, 870, 3)},
 		{"II 1024x768x8", withScreen(MacModel::II, 1024, 768, 3)},
+		{"IIcx", withScreen(MacModel::IIcx, 640, 480, 3)},
+		{"LC", withScreen(MacModel::LC, 512, 384, 3)},
+		{"SE/30", withScreen(MacModel::SE30, 512, 342, 0)},
 		{"Plus 728x474x1", withScreen(MacModel::Plus, 728, 474, 0)},
 		{"SE 1024x768x1", withScreen(MacModel::SE, 1024, 768, 0)},
 	};

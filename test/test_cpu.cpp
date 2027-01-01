@@ -7,6 +7,8 @@
 	model over many values instead of with a few constants.
 */
 
+#include "bare_machine.h"
+
 #include "core/common.h"
 #include "core/machine_config.h"
 #include "cpu/disasm.h"
@@ -47,12 +49,14 @@ void Debugger::addressErrorHook(uint32_t, const std::string &) {}
 void Debugger::haltHook(const std::string &) {}
 
 void CustomReset() {}
-/* What a device sees: one letter per access */
-static std::string s_deviceLog;
-uint32_t MMDV_Access(ATTEntryPtr, uint32_t, bool writeMem, bool, uint32_t)
+std::string g_deviceLog;
+bool g_isDeviceCounting = false;
+std::function<void(uint32_t)> g_onDeviceWrite;
+uint32_t MMDV_Access(ATTEntryPtr, uint32_t data, bool writeMem, bool, uint32_t)
 {
-	s_deviceLog += writeMem ? 'W' : 'R';
-	return 0;
+	if (writeMem && g_onDeviceWrite) g_onDeviceWrite(data);
+	g_deviceLog += writeMem ? 'W' : 'R';
+	return g_isDeviceCounting ? static_cast<uint32_t>(g_deviceLog.size() * 0x0123) & 0xFFFF : 0;
 }
 bool MemAccessNtfy(ATTEntryPtr)
 {
@@ -67,204 +71,8 @@ void dbglog_writeReturn() {}
 void dbglog_writelnNum(char *, int32_t) {}
 void ScriptCaptureText(std::string_view, std::string_view) {}
 
-/* ── A bare machine ───────────────────────────────────── */
-
 namespace
 {
-
-constexpr uint32_t kCode = 0x1000;
-constexpr uint32_t kData = 0x4000;
-constexpr uint32_t kHandlers = 0x0800; /* one BRA * per exception vector */
-constexpr uint32_t kLongHandlers = 0x8000;
-constexpr uint32_t kDevice = 0x100000;
-
-constexpr int kFlagC = 1, kFlagV = 2, kFlagZ = 4, kFlagN = 8, kFlagX = 16;
-
-struct Result
-{
-	uint32_t d[8];
-	uint32_t a[8];
-	int ccr;
-	int exception; /* vector number, 0 if the code ran to its end */
-};
-
-class BareMachine
-{
-public:
-	explicit BareMachine(bool is68020, bool hasFpu = false)
-	{
-		config_.use68020 = is68020;
-		config_.emFPU = hasFpu;
-		config_.emMMU = false;
-
-		att_.Access = kATTA_readwritereadymask;
-		att_.usemask = sizeof(ram_) - 1;
-		att_.usebase = ram_;
-
-		MINEM68K_Init(&ipl_, &config_);
-		clear();
-		SetHeadATTel(&att_);
-	}
-
-	/* The memory as it was at the start.  A new machine takes much longer. */
-	void clear()
-	{
-		std::memset(ram_, 0, sizeof(ram_));
-		long_(0, 0x2000);
-		long_(4, kCode);
-		for (uint32_t v = 2; v < 256; v++)
-		{
-			long_(v * 4, kHandlers + v * 2);
-			word_(kHandlers + v * 2, 0x60FE);
-		}
-	}
-
-	void word_(uint32_t addr, uint16_t w)
-	{
-		ram_[addr] = static_cast<uint8_t>(w >> 8);
-		ram_[addr + 1] = static_cast<uint8_t>(w);
-	}
-	void long_(uint32_t addr, uint32_t l)
-	{
-		word_(addr, static_cast<uint16_t>(l >> 16));
-		word_(addr + 2, static_cast<uint16_t>(l));
-	}
-	void byte_(uint32_t addr, uint8_t b) { ram_[addr] = b; }
-	uint16_t wordAt(uint32_t addr) const
-	{
-		return static_cast<uint16_t>((ram_[addr] << 8) | ram_[addr + 1]);
-	}
-	uint32_t longAt(uint32_t addr) const
-	{
-		return (uint32_t{wordAt(addr)} << 16) | wordAt(addr + 2);
-	}
-
-	/* Start a new program */
-	BareMachine &begin()
-	{
-		pc_ = kCode;
-		return *this;
-	}
-	BareMachine &op(std::initializer_list<uint16_t> words)
-	{
-		for (uint16_t w : words)
-		{
-			word_(pc_, w);
-			pc_ += 2;
-		}
-		return *this;
-	}
-	/* MOVE.L #v,Dn */
-	BareMachine &setD(int n, uint32_t v)
-	{
-		return op({static_cast<uint16_t>(0x203C | (n << 9)), static_cast<uint16_t>(v >> 16),
-				   static_cast<uint16_t>(v)});
-	}
-	/* MOVEA.L #v,An */
-	BareMachine &setA(int n, uint32_t v)
-	{
-		return op({static_cast<uint16_t>(0x207C | (n << 9)), static_cast<uint16_t>(v >> 16),
-				   static_cast<uint16_t>(v)});
-	}
-	/* MOVE #v,CCR */
-	BareMachine &setCCR(int v) { return op({0x44FC, static_cast<uint16_t>(v)}); }
-
-	/* What an exception handler runs, before it stops */
-	BareMachine &handler(int vector, std::initializer_list<uint16_t> words)
-	{
-		uint32_t addr = kLongHandlers + vector * 32;
-		long_(vector * 4, addr);
-		for (uint16_t w : words)
-		{
-			word_(addr, w);
-			addr += 2;
-		}
-		return *this;
-	}
-
-	/* A device at kDevice, which fills s_deviceLog */
-	BareMachine &device()
-	{
-		att_.cmpmask = deviceAtt_.cmpmask = kDevice;
-		deviceAtt_.cmpvalu = kDevice;
-		deviceAtt_.Access = kATTA_mmdvmask;
-		deviceAtt_.Next = &att_;
-		SetHeadATTel(&deviceAtt_);
-		s_deviceLog.clear();
-		return *this;
-	}
-
-	/* Run from the start until the end of the program or an exception */
-	Result run()
-	{
-		const uint32_t end = pc_;
-		op({0x60FE}); /* BRA * */
-
-		ipl_ = 0;
-		m68k_reset();
-		return resume(end);
-	}
-
-	/* How long an instruction takes on average, in clocks: how often does it run in 8000? */
-	double clocks(uint32_t d0, std::initializer_list<uint16_t> code)
-	{
-		begin().setD(0, d0).setA(0, kData).setA(7, 0x1F000);
-		const uint32_t start = pc_;
-		while (pc_ < kData - 16)
-			op(code);
-		ipl_ = 0;
-		m68k_reset();
-		while (m68k_getPC_public() < start)
-			m68k_go_nCycles(1);
-		const uint32_t from = m68k_getPC_public();
-		m68k_go_nCycles(8000 * kCycleScale);
-		return 8000.0 * 2 * code.size() / (m68k_getPC_public() - from);
-	}
-
-	/* Where the processor is after the first instruction of the program */
-	uint32_t pcAfterOne()
-	{
-		ipl_ = 0;
-		m68k_reset();
-		m68k_go_nCycles(1);
-		return m68k_getPC_public();
-	}
-
-	/* Change the interrupt level, as the VIA does, then run on */
-	Result interrupt(uint8_t level)
-	{
-		ipl_ = level;
-		m68k_IPLchangeNtfy();
-		return resume(pc_ - 2);
-	}
-
-private:
-	Result resume(uint32_t end)
-	{
-		Result r{};
-		r.exception = -1; /* never finished */
-		for (int i = 0; i < 1000 && r.exception < 0; i++)
-		{
-			m68k_go_nCycles(16 * kCycleScale);
-			const uint32_t pc = m68k_getPC_public();
-			if (pc == end)
-				r.exception = 0;
-			else if (pc >= kHandlers && pc < kHandlers + 512)
-				r.exception = static_cast<int>((pc - kHandlers) / 2);
-		}
-		r.ccr = m68k_getSR_public() & 0x1F;
-		m68k_getRegs(r.d, r.a);
-		return r;
-	}
-
-	MachineConfig config_{};
-	ATTer att_{};
-	ATTer deviceAtt_{};
-	uint8_t ipl_ = 0;
-	/* More than 64 KB, or a displacement that lost its sign would still work */
-	uint8_t ram_[0x20000] = {};
-	uint32_t pc_ = kCode;
-};
 
 /* ── Models ───────────────────────────────────────────── */
 
@@ -1357,7 +1165,7 @@ TEST_CASE("cpu: a 68000 reads what CLR, Scc and MOVE from SR overwrite, a 68020 
 			BareMachine m(is68020);
 			const Result r = m.device().begin().setA(0, kDevice).op({c.opcode}).run();
 			CHECK(r.exception == 0);
-			CHECK(s_deviceLog == (is68020 ? c.on68020 : c.on68000));
+			CHECK(g_deviceLog == (is68020 ? c.on68020 : c.on68000));
 		}
 	}
 }
@@ -2225,14 +2033,19 @@ namespace
 {
 
 /* The text of the first instruction, with its number of words if it isn't that of WORDS */
-std::string disassembled(std::initializer_list<uint16_t> words)
+std::string disassembled(std::initializer_list<uint16_t> words, CpuKind cpu = CpuKind::M68020)
 {
-	BareMachine m(true);
+	BareMachine m(cpu);
 	m.begin().op(words);
 	uint32_t pc = kCode;
 	std::string text = Disassemble(pc);
 	const size_t length = (pc - kCode) / 2;
 	return length == words.size() ? text : text + " in " + std::to_string(length) + " words";
+}
+
+std::string disassembled030(std::initializer_list<uint16_t> words)
+{
+	return disassembled(words, CpuKind::M68030);
 }
 
 } // namespace
@@ -2300,6 +2113,26 @@ TEST_CASE("disassembler: numbers are hexadecimal, and offsets have a sign")
 	CHECK(disassembled({0x4C41, 0x0802}) == "DIVSL.L D1, D2:D0");
 }
 
+TEST_CASE("disassembler: the MMU of the 68030")
+{
+	CHECK(disassembled030({0xF010, 0x4200}) == "PMOVE TC, (A0)");
+	CHECK(disassembled030({0xF038, 0x4000, 0x0CB1}) == "PMOVE $CB1, TC");
+	CHECK(disassembled030({0xF010, 0x4C00}) == "PMOVE (A0), CRP");
+	CHECK(disassembled030({0xF028, 0x4900, 0x0008}) == "PMOVEFD $8(A0), SRP");
+	CHECK(disassembled030({0xF010, 0x0E00}) == "PMOVE TT1, (A0)");
+	CHECK(disassembled030({0xF010, 0x6200}) == "PMOVE MMUSR, (A0)");
+	CHECK(disassembled030({0xF000, 0x2400}) == "PFLUSHA");
+	CHECK(disassembled030({0xF000, 0x30F5}) == "PFLUSH #$5, #$7");
+	CHECK(disassembled030({0xF011, 0x3889}) == "PFLUSH D1, #$4, (A1)");
+	CHECK(disassembled030({0xF011, 0x2000}) == "PLOADW SFC, (A1)");
+	CHECK(disassembled030({0xF011, 0x2201}) == "PLOADR DFC, (A1)");
+	CHECK(disassembled030({0xF011, 0x9F55}) == "PTESTR #$5, (A1), #$7, A2");
+	CHECK(disassembled030({0xF011, 0x8011}) == "PTESTW #$1, (A1), #$0");
+
+	/* The others show it as any F-line */
+	CHECK(disassembled({0xF000}) == "$F000");
+}
+
 TEST_CASE("disassembler: the instructions that only a 68020 has")
 {
 	CHECK(disassembled({0x8348, 0x0030}) == "PACK -(A0), -(A1), #$30");
@@ -2352,7 +2185,7 @@ TEST_CASE("disassembler: the FPU")
 
 	/* Not instructions of the FPU: only the first word */
 	CHECK(disassembled({0xF200, 0x2000}) == "$F200 in 1 words");
-	CHECK(disassembled({0xF010, 0x4200}) == "$F010 in 1 words");
+	CHECK(disassembled({0xF410, 0x4200}) == "$F410 in 1 words");
 
 	/* Nor these: the FPU can't use those addresses, or those reserved codes */
 	CHECK(disassembled({0xF33C, 0x1234, 0x5678}) == "$F33C in 1 words");

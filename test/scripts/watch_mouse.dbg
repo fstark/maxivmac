@@ -1,0 +1,9 @@
+# The emulator itself looks at the position of the mouse, all the time.  No watchpoint must see it:
+# in an idle Mac, no instruction reads $82C.
+set default-timeout 200s
+wait text "Trash"
+wait for 5s
+rwatch 0x82c 2
+wait for 3s
+info break
+exit 0

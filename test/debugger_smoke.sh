@@ -290,7 +290,7 @@ refuse() {
 # Tests 32-34: no machine, or an unknown one (UI-15)
 refuse "headless without a machine" "--headless needs a machine" --headless
 refuse "headless with only a disk" "--headless needs a machine" --headless extras/disks/6.0.8.hfs
-refuse "unknown model" "unknown model 'MacIIx'" --headless --model=MacIIx
+refuse "unknown model" "unknown model 'MacIIci'" --headless --model=MacIIci
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

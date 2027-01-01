@@ -1,5 +1,5 @@
 /*
-	cmd_disk.cpp — Debugger command: keep or discard the changes to a disk
+	cmd_disk.cpp — Debugger command: insert a disk, keep or discard its changes
 */
 
 #include "debugger/cmd_util.h"
@@ -29,6 +29,13 @@ void CmdDisk(Debugger &dbg, const std::vector<Token> &args)
 	{
 		ListDisks(dbg.io());
 	}
+	else if (sub == "insert" && !args[1].isEnd())
+	{
+		if (Sony_Insert1(JoinTokens(args, 1).c_str(), false))
+			ListDisks(dbg.io());
+		else
+			dbg.error("the disk was not inserted");
+	}
 	else if (sub == "keep" && args[1].isNumberUpTo(UINT16_MAX))
 	{
 		bool keep = false;
@@ -41,6 +48,6 @@ void CmdDisk(Debugger &dbg, const std::vector<Token> &args)
 	}
 	else
 	{
-		dbg.usage("guest disk list | keep <drive> on|off");
+		dbg.usage("guest disk list | insert <path> | keep <drive> on|off");
 	}
 }

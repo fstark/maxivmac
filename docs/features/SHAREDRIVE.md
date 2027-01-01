@@ -314,7 +314,7 @@ catalog.
 |------|-------|---------|
 | `kOurVRefNum` | −32000 | Volume reference number |
 | `kOurDriveNum` | 40 | Drive queue number, far from those that SCSI drivers take (7 and up) |
-| `kOurDrvrRefNum` | −64 | Driver reference number |
+| `kOurDrvrRefNum` | −64 | Driver reference number. The driver is empty: it is there for code that follows the number to its name |
 | `kRootDirID` | 2 | HFS root directory ID |
 | `kAllocBlkSize` | 32 KB | Virtual allocation block size |
 | `kTotalAllocBlks` | 32000 | size of the drive until the host gives the real one |

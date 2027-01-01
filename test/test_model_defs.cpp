@@ -8,9 +8,9 @@
 #include "core/model_defs.h"
 #include "core/config_loader.h"
 
-TEST_CASE("ModelDef table has 11 entries")
+TEST_CASE("ModelDef table has an entry for each Mac")
 {
-	CHECK(kModelDefs.size() == 11);
+	CHECK(kModelDefs.size() == 14);
 }
 
 TEST_CASE("ModelDef table covers all MacModel values")
@@ -18,7 +18,7 @@ TEST_CASE("ModelDef table covers all MacModel values")
 	constexpr MacModel allModels[] = {
 		MacModel::Mac128K, MacModel::Mac512K, MacModel::Mac512Ke, MacModel::Plus, MacModel::SE,
 		MacModel::SEFDHD,  MacModel::Classic, MacModel::PB100,	  MacModel::II,	  MacModel::IIFDHD,
-		MacModel::LC,
+		MacModel::LC,	   MacModel::IIx,	  MacModel::IIcx,	  MacModel::SE30,
 	};
 	for (auto m : allModels)
 	{
@@ -35,7 +35,7 @@ TEST_CASE("ModelDefFor returns correct entry for Plus")
 	CHECK(def->id == MacModel::Plus);
 	CHECK(def->name == "MacPlus");
 	CHECK(def->slug == "Plus");
-	CHECK(def->use68020 == false);
+	CHECK(def->cpu == CpuKind::M68000);
 	CHECK(def->rom.size == 0x00020000);
 	CHECK(def->rom.base == 0x00400000);
 	CHECK(def->rom.filename == "MacPlus.ROM");
@@ -53,7 +53,7 @@ TEST_CASE("ModelDefFor returns correct entry for II")
 	CHECK(def->id == MacModel::II);
 	CHECK(def->name == "MacII");
 	CHECK(def->slug == "II");
-	CHECK(def->use68020 == true);
+	CHECK(def->cpu == CpuKind::M68020);
 	CHECK(def->emFPU == true);
 	CHECK(def->emVIA2 == true);
 	CHECK(def->rom.size == 0x00040000);
@@ -72,7 +72,7 @@ TEST_CASE("The II FDHD is a II with another ROM")
 	const MachineConfig fdhd = MachineConfigForModel(MacModel::IIFDHD);
 	CHECK(ii.isIIFamily());
 	CHECK(fdhd.isIIFamily());
-	CHECK(fdhd.use68020 == ii.use68020);
+	CHECK(fdhd.cpu == ii.cpu);
 	CHECK(fdhd.emFPU == ii.emFPU);
 	CHECK(fdhd.ramSize() == ii.ramSize());
 	CHECK(fdhd.extnBlockBase == ii.extnBlockBase);
@@ -128,7 +128,9 @@ TEST_CASE("ParseModelName accepts slug")
 	CHECK(m == MacModel::Plus);
 	CHECK(ParseModelName("II", m));
 	CHECK(m == MacModel::II);
-	CHECK_FALSE(ParseModelName("IIx", m));
+	CHECK(ParseModelName("SE30", m));
+	CHECK(m == MacModel::SE30);
+	CHECK_FALSE(ParseModelName("IIci", m));
 }
 
 TEST_CASE("ParseModelName accepts legacy aliases")

@@ -43,8 +43,9 @@ static CmdEntry s_guestCmds[] = {
 	 "guest drive unmount <slot>\n  Unmount and release shared drive by slot number.\n"
 	 "guest drive list\n  Show all mounted shared drives.\n",
 	 "Guest"},
-	{"disk", "", CmdDisk, "Keep or discard the changes to a disk",
+	{"disk", "", CmdDisk, "Insert a disk, keep or discard its changes",
 	 "guest disk list\n  Show the disks in the drives, and if their changes are kept.\n"
+	 "guest disk insert <path>\n  Put a disk image in the first free drive.\n"
 	 "guest disk keep <drive> on|off\n"
 	 "  Off: what the guest wrote to this disk since it was inserted, and writes from\n"
 	 "  now on, is lost when the emulator ends.  On: it goes to the disk image.\n",

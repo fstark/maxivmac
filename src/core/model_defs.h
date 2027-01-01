@@ -1,7 +1,7 @@
 /*
 	model_defs.h
 
-	Constexpr table of hardware facts for all 12 Mac models.
+	Constexpr table of hardware facts for all Mac models.
 	Authoritative source — MachineConfigForModel() reads from this.
 */
 
@@ -35,9 +35,8 @@ struct ModelDef
 	std::string_view slug; // CLI / .mac file key
 
 	// CPU
-	bool use68020;
+	CpuKind cpu;
 	bool emFPU;
-	bool emMMU;
 
 	// Memory
 	uint32_t ramASize;
@@ -75,11 +74,11 @@ struct ModelDef
 };
 
 // clang-format off
-inline constexpr std::array<ModelDef, 11> kModelDefs = {{
+inline constexpr std::array<ModelDef, 14> kModelDefs = {{
 	// --- Mac128K ---
 	{
 		MacModel::Mac128K, "Mac128K", "128K",
-		false, false, false,
+		CpuKind::M68000, false,
 		0x00020000, 0,
 		{"Mac128K.ROM", 0x00010000, 0x00400000,
 		 "db7e6d3205a2b48023fba5aa867ac6d6"},
@@ -93,7 +92,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- Mac512K ---
 	{
 		MacModel::Mac512K, "Mac512K", "512K",
-		false, false, false,
+		CpuKind::M68000, false,
 		0x00080000, 0,                               // RAM: 512K
 		{"Mac128K.ROM", 0x00010000, 0x00400000,
 		 "db7e6d3205a2b48023fba5aa867ac6d6"},         // ROM: that of the 128K
@@ -107,7 +106,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- Mac512Ke ---
 	{
 		MacModel::Mac512Ke, "Mac512Ke", "512Ke",
-		false, false, false,
+		CpuKind::M68000, false,
 		0x00080000, 0,                               // RAM: 512K
 		{"Mac512Ke.ROM", 0x00020000, 0x00400000,
 		 "8a41e0754ffd1bb00d8183875c55164c"},         // ROM: 128KB
@@ -121,7 +120,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- Plus ---
 	{
 		MacModel::Plus, "MacPlus", "Plus",
-		false, false, false,
+		CpuKind::M68000, false,
 		0x00400000, 0,                               // RAM: 4MB
 		{"MacPlus.ROM", 0x00020000, 0x00400000,
 		 "8a41e0754ffd1bb00d8183875c55164c"},         // ROM: 128KB
@@ -135,7 +134,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- SE ---
 	{
 		MacModel::SE, "MacSE", "SE",
-		false, false, false,
+		CpuKind::M68000, false,
 		0x00400000, 0,                               // RAM: 4MB
 		{"MacSE.ROM", 0x00040000, 0x00400000,
 		 "9fb38bdcc0d53d9d380897ee53dc1322"},         // ROM: 256KB
@@ -149,7 +148,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- SEFDHD ---
 	{
 		MacModel::SEFDHD, "SEFDHD", "SEFDHD",
-		false, false, false,
+		CpuKind::M68000, false,
 		0x00400000, 0,
 		{"SEFDHD.ROM", 0x00040000, 0x00400000,
 		 "886444d7abc1185112391b8656c7e448"},
@@ -163,7 +162,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- Classic ---
 	{
 		MacModel::Classic, "Classic", "Classic",
-		false, false, false,
+		CpuKind::M68000, false,
 		0x00400000, 0,
 		{"Classic.ROM", 0x00080000, 0x00400000,
 		 "c229bb677cb41b84b780c9e38a09173e"},         // ROM: 512KB
@@ -177,7 +176,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- PB100 ---
 	{
 		MacModel::PB100, "PB100", "PB100",
-		false, false, false,
+		CpuKind::M68000, false,
 		0x00200000, 0x00200000,                       // RAM: 2 MB on the board, and a card
 		{"PB100.ROM", 0x00040000, 0x00900000,
 		 "dd390f7c86a730caac46fd522f8b2665"},         // ROM: 256KB, base 0x900000
@@ -191,7 +190,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- II ---
 	{
 		MacModel::II, "MacII", "II",
-		true, true, false,                            // 68020, FPU, no MMU
+		CpuKind::M68020, true,
 		0x00400000, 0x00400000,                       // RAM: 4MB+4MB
 		{"MacII.ROM", 0x00040000, 0x00800000,
 		 "66223be1497460f1e60885eeb35e03cc"},         // ROM: 256KB, base 0x800000
@@ -205,7 +204,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- IIFDHD: a II with the SuperDrive upgrade, which came with the ROM of the IIx ---
 	{
 		MacModel::IIFDHD, "MacIIFDHD", "IIFDHD",
-		true, true, false,                            // 68020, FPU, no MMU
+		CpuKind::M68020, true,
 		0x00400000, 0x00400000,                       // RAM: 4MB+4MB
 		{"MacIIFDHD.ROM", 0x00040000, 0x00800000,
 		 "2a8a4c7f2a38e0ab0771f59a9a0f1ee4"},         // ROM: 256KB, base 0x800000
@@ -219,7 +218,7 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 	// --- LC ---
 	{
 		MacModel::LC, "MacLC", "LC",
-		true, false, false,                           // 68020, no FPU, no MMU
+		CpuKind::M68020, false,
 		0x00000000, 0x00200000,                       // RAM: no modules, 2MB soldered
 		{"MacLC.ROM", 0x00080000, 0x00A00000,
 		 "5d8662dfab70ac34663d6d54393f5018"},         // ROM: 512KB
@@ -229,6 +228,48 @@ inline constexpr std::array<ModelDef, 11> kModelDefs = {{
 		false, true, 0x00040000, 0,                   // vid mem 256KB, no slot
 		0x50F0C000, 7,
 		2, 16384, 60, 20
+	},
+	// --- IIx: a II FDHD with a 68030 ---
+	{
+		MacModel::IIx, "MacIIx", "IIx",
+		CpuKind::M68030, true,
+		0x00400000, 0x00400000,                       // RAM: 4MB+4MB
+		{"MacIIFDHD.ROM", 0x00040000, 0x00800000,
+		 "2a8a4c7f2a38e0ab0771f59a9a0f1ee4"},         // ROM: that of the II FDHD
+		{640, 480, 3},                               // 8bpp
+		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
+		true, false,                                  // ASC, no classic sound
+		true, true, 0x00400000, 0x002000,             // vid card, vid mem 4MB, vid ROM 8KB
+		0x50F0C000, 7,                               // Mac II extn base
+		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
+	},
+	// --- IIcx: a IIx with three slots ---
+	{
+		MacModel::IIcx, "MacIIcx", "IIcx",
+		CpuKind::M68030, true,
+		0x00400000, 0x00400000,                       // RAM: 4MB+4MB
+		{"MacIIFDHD.ROM", 0x00040000, 0x00800000,
+		 "2a8a4c7f2a38e0ab0771f59a9a0f1ee4"},         // ROM: that of the II FDHD
+		{640, 480, 3},                               // 8bpp
+		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
+		true, false,                                  // ASC, no classic sound
+		true, true, 0x00400000, 0x002000,             // vid card, vid mem 4MB, vid ROM 8KB
+		0x50F0C000, 7,                               // Mac II extn base
+		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
+	},
+	// --- SE/30: a IIx with the screen of the SE ---
+	{
+		MacModel::SE30, "MacSE30", "SE30",
+		CpuKind::M68030, true,
+		0x00400000, 0x00400000,                       // RAM: 4MB+4MB
+		{"MacIIFDHD.ROM", 0x00040000, 0x00800000,
+		 "2a8a4c7f2a38e0ab0771f59a9a0f1ee4"},         // ROM: that of the II FDHD
+		{512, 342, 0},                               // built in
+		true, true, true, false, true, false,         // VIA1, VIA2, ADB, no classic kbd, RTC, no PMU
+		true, false,                                  // ASC, no classic sound
+		true, true, 0x00008000, 0x002000,             // seen as a card, vid mem 32KB (one page of two), vid ROM 8KB
+		0x50F0C000, 7,                               // Mac II extn base
+		2, 16384, 60, 20                             // clockMult=2, maxATTListN=20
 	},
 }};
 // clang-format on
@@ -249,13 +290,13 @@ const ModelDef *ModelDefForSlug(std::string_view slug);
 // --- Static assertions for critical fields ---
 
 // Table has the right size
-static_assert(kModelDefs.size() == 11, "kModelDefs must have 11 entries");
+static_assert(kModelDefs.size() == 14, "kModelDefs must have 14 entries");
 
 // Verify every model has correct id, rom size/base, CPU, and screen
 static_assert(kModelDefs[0].id == MacModel::Mac128K);
 static_assert(kModelDefs[0].rom.size == 0x00010000);
 static_assert(kModelDefs[0].rom.base == 0x00400000);
-static_assert(kModelDefs[0].use68020 == false);
+static_assert(kModelDefs[0].cpu == CpuKind::M68000);
 
 static_assert(kModelDefs[1].id == MacModel::Mac512K);
 static_assert(kModelDefs[1].rom.filename == kModelDefs[0].rom.filename);
@@ -291,7 +332,7 @@ static_assert(kModelDefs[7].screen.width == 640);
 static_assert(kModelDefs[7].screen.height == 400);
 
 static_assert(kModelDefs[8].id == MacModel::II);
-static_assert(kModelDefs[8].use68020 == true);
+static_assert(kModelDefs[8].cpu == CpuKind::M68020);
 static_assert(kModelDefs[8].emFPU == true);
 static_assert(kModelDefs[8].emVIA2 == true);
 static_assert(kModelDefs[8].rom.base == 0x00800000);
@@ -302,7 +343,7 @@ static_assert(kModelDefs[8].clockMult == 2);
 static_assert(kModelDefs[8].maxATTListN == 20);
 
 static_assert(kModelDefs[9].id == MacModel::IIFDHD);
-static_assert(kModelDefs[9].use68020 == true);
+static_assert(kModelDefs[9].cpu == CpuKind::M68020);
 static_assert(kModelDefs[9].emVIA2 == true);
 static_assert(kModelDefs[9].rom.base == 0x00800000);
 
@@ -310,7 +351,20 @@ static_assert(kModelDefs[10].id == MacModel::LC);
 static_assert(kModelDefs[10].rom.size == 0x00080000);
 static_assert(kModelDefs[10].ramBSize == 0x00200000);
 
+static_assert(kModelDefs[11].id == MacModel::IIx);
+static_assert(kModelDefs[11].cpu == CpuKind::M68030);
+static_assert(kModelDefs[11].rom.filename == kModelDefs[9].rom.filename);
+
+static_assert(kModelDefs[12].id == MacModel::IIcx);
+static_assert(kModelDefs[12].cpu == CpuKind::M68030);
+static_assert(kModelDefs[12].rom.filename == kModelDefs[9].rom.filename);
+
+static_assert(kModelDefs[13].id == MacModel::SE30);
+static_assert(kModelDefs[13].cpu == CpuKind::M68030);
+static_assert(kModelDefs[13].rom.filename == kModelDefs[9].rom.filename);
+static_assert(kModelDefs[13].screen.depth == 0);
+
 // Verify ModelDefFor works at compile time for key models
 static_assert(ModelDefFor(MacModel::Plus)->rom.size == 0x00020000);
-static_assert(ModelDefFor(MacModel::II)->use68020 == true);
+static_assert(ModelDefFor(MacModel::II)->cpu == CpuKind::M68020);
 static_assert(ModelDefFor(MacModel::PB100)->emPMU == true);

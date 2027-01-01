@@ -1,6 +1,6 @@
 title: Colors on a gray monitor
-roms: MacII MacIIFDHD
-roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacLC
+roms: MacII MacIIFDHD MacIIx MacIIcx
+roms-ok: Mac128K Mac512K Mac512Ke MacPlus MacSE SEFDHD Classic PB100 MacSE30 MacLC
 when: gray-12-inch-monitor
 
 The Monitors control panel offers you colors, although this 12-inch monitor only shows grays. Nothing

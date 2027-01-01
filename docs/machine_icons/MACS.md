@@ -33,16 +33,13 @@ Conventions:
 | `PB100` | PB100 | PowerBook 100 | — |
 | `II` | II | Macintosh II | — |
 | `IIFDHD` | II | Macintosh II, with the FDHD upgrade | — |
+| `IIx` | II | Macintosh II: the case is the same | — |
+| `IIcx` | IIcx | Macintosh IIcx | — |
+| `SE30` | SE-FDHD | Macintosh SE FDHD: the case is the same | SE-HD |
 | `LC` | LC | Macintosh LC | — |
 
-There used to be an `IIx` model. It was removed because it was a Mac II
-under another name: its ROM file was byte-for-byte our Mac II ROM, and it
-ran on the 68020 core. A real IIx needs a 68030. We have its ROM, shared with
-the IIcx, the SE/30 and the II FDHD: `MacIIFDHD.ROM`.
-
-Only machines we actually emulate get a case. The SE/30 and IIcx (both
-68030) are kept under [Not emulated yet](#not-emulated-yet) so the
-research isn't lost.
+Only machines we actually emulate get a case. The IIci is kept under
+[Not emulated yet](#not-emulated-yet) so the research isn't lost.
 
 ---
 
@@ -60,6 +57,7 @@ pixel count and the dpi, not measured.
 | Macintosh Plus | **M0001A** | 1986-01 | same as 128K | same | 7.5 kg | Beige, platinum from 1987-01 | 1 × 800K |
 | Macintosh SE | **M5010** | 1987-03 | 13.6 × 9.69 × 10.9 | 34.5 × 24.6 × 27.7 | 7.7 kg | Platinum | 2 bays, one above the other; on floppy + HD units the upper slot is plugged and has a drive LED |
 | Macintosh SE FDHD | **M5011** | 1989-08 | same as SE | same | 7.7 kg | Platinum | 1 × 1.44 MB (+ HD in the other bay) |
+| Macintosh SE/30 | **M5119** | 1989-01 | same as SE | same | 8.8 kg | Platinum *(unverified)* | 1 × 1.44 MB |
 | Macintosh Classic | **M0420** (also M1420; which is more common is unverified) | 1990-10 | 13.2 × 9.7 × 11.2 | 33.5 × 24.6 × 28.4 | 7.3 kg | Platinum *(unverified)* | 1 × 1.44 MB |
 
 Notes:
@@ -88,6 +86,8 @@ when open is 21.6 cm (the closed depth).
 | Case | Model No. | Intro | H × W × D (in) | (cm) | Weight | Colour | Front floppy |
 |---|---|---|---|---|---|---|---|
 | Macintosh II | **M5000** | 1987-03 | 5.5 × 18.7 × 14.4 | 14 × 47.5 × 36.6 | 10.9 kg | Platinum | 2 bays (1 or 2 × 800K) |
+| Macintosh IIx | **M5840** | 1988-09 | same as II | same | 10.9 kg | Platinum | 1 or 2 × 1.44 MB |
+| Macintosh IIcx | **M5650** | 1989-03 | 5.5 × 11.9 × 14.4 | 14 × 30.2 × 36.6 | 6.2 kg | Platinum *(unverified)* | 1 × 1.44 MB. It can stand upright or lie flat |
 | Macintosh LC | **M0350** *(unverified)* | 1990-10 | 2.9 × 12.2 × 15.3 *(unverified)* | 7.4 × 31 × 38.9 | 4 kg *(unverified)* | Platinum | 1 × 1.44 MB |
 
 Mac II front, from design write-ups:
@@ -103,19 +103,13 @@ The exact position of the logo and slots is *(unverified)*. Check photos.
 
 ## Not emulated yet
 
-All four have a 68030, which maxivmac does not emulate (see
-[MACS.md, emulated models](#emulated-models--default-case)). Kept for when
-that changes.
+We have its [68030](../features/M68030.md), but not its other chips. Kept for when that changes.
 
 | Case | Model No. | Intro | H × W × D (in) | (cm) | Weight | Colour | Front floppy |
 |---|---|---|---|---|---|---|---|
-| Macintosh SE/30 (compact) | **M5119** | 1989-01 | 13.6 × 9.69 × 10.9 | 34.5 × 24.6 × 27.7 | 8.8 kg | Platinum *(unverified)* | 1 × 1.44 MB |
-| Macintosh IIx (modular) | **M5840** | 1988-09 | same as II | same | 10.9 kg | Platinum | 1 or 2 × 1.44 MB |
-| Macintosh IIcx (modular) | **M5650** | 1989-03 | 5.5 × 11.9 × 14.4 | 14 × 30.2 × 36.6 | 6.2 kg | Platinum *(unverified)* | 1 × 1.44 MB |
-| Macintosh IIci (modular) | **M5780** | 1989-09 | same as IIcx | same | 6.2 kg | Platinum *(unverified)* | 1 × 1.44 MB |
+| Macintosh IIci (modular) | **M5780** | 1989-09 | 5.5 × 11.9 × 14.4 | 14 × 30.2 × 36.6 | 6.2 kg | Platinum *(unverified)* | 1 × 1.44 MB |
 
-The IIx, IIcx and SE/30 share one ROM. The IIcx can stand upright or lie
-flat.
+The IIci has the case of the IIcx.
 
 ---
 
@@ -133,6 +127,7 @@ both together.
 | Classic | face 0–312, lower panel from 233, foot 312–335, inset 8 | 19, 29, 205, 177 | 30, 41, 183, 150 | x 107–198, y 244 | logo at 30, 262, name to its right | drive light at 206, 244 | Classic photo, three-quarter view (rough) |
 | PowerBook 100 (lid) | estimate | 36, 18, 207, 135 | LCD 42.5, 24, 194, 121 | — | — | trackball, keyboard rows | not measured |
 | II | estimate | — | — | x 255–345 and 362–452, y 73 | logo at 36, 72 | top line at y 26, bottom recess 18 mm | not measured |
+| IIcx | estimate, 302 × 140 | — | — | x 186–280, y 55 | logo at 26, 104 | top line at y 26, light at 26, 55 | not measured |
 | LC | estimate, 310 × 74 | — | — | x 188–284, y 26 | logo at 22, 24 | line at y 40, light at 22, 56 | not measured |
 
 The picture is centred in the glass. A compact Mac's 512×342 picture is

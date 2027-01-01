@@ -57,7 +57,7 @@ extern void put_vm_byte(uint32_t addr, uint8_t b);
 extern void put_vm_word(uint32_t addr, uint16_t w);
 extern void put_vm_long(uint32_t addr, uint32_t l);
 
-uint32_t g_diskIconAddr;
+uint32_t g_diskIconOffset;
 
 // The RESET instruction.
 void CustomReset()
@@ -609,8 +609,6 @@ static uint32_t extnAccess(uint32_t Data, bool writeMem, uint32_t addr)
 			s_paramAddrHi = (uint16_t)-1;
 			if (kcom_callcheck == get_vm_word(p + EXTN_DAT_CHECKVAL))
 			{
-				put_vm_word(p + EXTN_DAT_CHECKVAL, 0);
-
 				switch (get_vm_word(p + EXTN_DAT_EXTENSION))
 				{
 					case kExtnFindExtn:
@@ -636,6 +634,8 @@ static uint32_t extnAccess(uint32_t Data, bool writeMem, uint32_t addr)
 									static_cast<uint16_t>(tMacErr::controlErr));
 						break;
 				}
+				/* Last: with a 68030, the command can start again */
+				put_vm_word(p + EXTN_DAT_CHECKVAL, 0);
 			}
 		}
 		break;
@@ -656,6 +656,7 @@ class ExtnDevice : public Device
 public:
 	uint32_t access(uint32_t data, bool writeMem, uint32_t addr) override
 	{
+		const GuestCommandScope command;
 		return extnAccess(data, writeMem, addr);
 	}
 	void reset() override {}
@@ -907,12 +908,18 @@ constexpr uint32_t kBase = 0x00F00000;
 constexpr uint32_t kMask = 0x00F1E000;
 } // namespace io24
 
+/* Of the Mac II family.  Otherwise the map of 24 bits. */
+static bool Is32BitMap()
+{
+	return !g_rig->config().hasMapSwitch() || ADDR32;
+}
+
 /* Mac II: I/O space setup */
 static void SetUp_io()
 {
 	ATTer r{};
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kVIA1;
@@ -928,7 +935,7 @@ static void SetUp_io()
 	r.device = g_rig->findDevice<VIA1Device>();
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kVIA2;
@@ -944,7 +951,7 @@ static void SetUp_io()
 	r.device = g_rig->findDevice<VIA2Device>();
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kSCC;
@@ -960,7 +967,7 @@ static void SetUp_io()
 	r.device = g_rig->findDevice<SCCDevice>();
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kExtn;
@@ -976,7 +983,7 @@ static void SetUp_io()
 	r.device = &g_extnDevice;
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kSCSI;
@@ -995,11 +1002,11 @@ static void SetUp_io()
 	/* The fast transfers, SCSIHsk and SCSIDMA in the low memory of the Mac */
 	for (const uint32_t offset : {io32::kSCSIHsk, io32::kSCSIDma})
 	{
-		r.cmpvalu = (ADDR32 ? io32::kBase : io24::kBase) | offset;
+		r.cmpvalu = (Is32BitMap() ? io32::kBase : io24::kBase) | offset;
 		AddToATTList(&r);
 	}
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kASC;
@@ -1015,7 +1022,7 @@ static void SetUp_io()
 	r.device = g_rig->findDevice<ASCDevice>();
 	AddToATTList(&r);
 
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		r.cmpmask = io32::kMask;
 		r.cmpvalu = io32::kBase | io32::kIWM;
@@ -1173,9 +1180,11 @@ static void SetUp_address32()
 	AddToATTList(&r);
 
 
-	/* Standard NuBus space */
+	/* Standard NuBus space.  The addresses in these comments are those of slot 9. */
+	const uint32_t slot = cfg.videoSlot();
+	const uint32_t slotBase = 0xF0000000 | slot << 24;
 	r.cmpmask = ~((1 << 20) - 1);
-	r.cmpvalu = 0xF9F00000;
+	r.cmpvalu = slotBase | 0x00F00000;
 	r.usemask = cfg.vidROMSize - 1;
 	r.usebase = g_vidROM;
 	r.Access = kATTA_readreadymask;
@@ -1187,7 +1196,7 @@ static void SetUp_address32()
 	{
 		constexpr uint32_t kBank = 0x00100000;
 		uint32_t banks = std::clamp<uint32_t>((cfg.vidMemSize + kBank - 1) / kBank, 1, 4);
-		for (uint32_t base : {0xF9900000u, 0xF9000000u})
+		for (uint32_t base : {slotBase | slot << 20, slotBase})
 			for (uint32_t b = 0; b < banks; b++)
 			{
 				r.cmpmask = ~(kBank - 1);
@@ -1205,7 +1214,7 @@ static void SetUp_address32()
 /* Mac II: address space dispatcher */
 static void SetUp_address_II()
 {
-	if (ADDR32)
+	if (Is32BitMap())
 	{
 		SetUp_address32();
 	}
@@ -1899,9 +1908,9 @@ uint8_t *get_real_address0(uint32_t L, bool WritableMem, uint32_t addr, uint32_t
 {
 	uint32_t bankleft;
 	uint8_t *p;
-	ATTEntryPtr q;
+	ATTEntryPtr q = nullptr;
 
-	q = get_address_realblock1(WritableMem, addr);
+	if (m68k_translate(addr, WritableMem, L, addr)) q = get_address_realblock1(WritableMem, addr);
 	if (nullptr == q)
 	{
 		*actL = 0;

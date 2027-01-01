@@ -109,10 +109,11 @@ class System7:
     disk = '7.1.hfs'
     folders = {'control panel': ':System Folder:Control Panels:', 'extension': ':System Folder:Extensions:',
                'application': ':'}
+    # The Finder needs 9 seconds to show the control panels.  Until then, it ignores Command-O.
     open_mactcp = ('guest click icon "Macintosh" double\nwait for 6s\n'
                    'guest click icon "System Folder" double\nwait for 6s\n'
                    # The first time, the Finder loads all their icons, and ignores the keyboard meanwhile
-                   'guest click icon "Control Panels" double\nwait for 10s\n'
+                   'guest click icon "Control Panels" double\nwait for 12s\n'
                    'guest type "mact"\nwait for 5s\nguest key cmd-O\nwait text "2.0.6"\nwait for 6s\n')
     close_mactcp = 'guest click 114 51\nwait for 10s\n'
     adapter, more, address = (259, 80), (222, 294), (230, 222)
@@ -139,6 +140,11 @@ guest key cmd-W
 wait for 6s
 guest menu "Special" "Restart"
 ''' + START
+
+
+class System7SmallScreen(System7):
+    """On the 512x342 screen of an SE/30, which is that of the Plus"""
+    dialog = (0, 0)
 
 
 def configure(system):
@@ -253,7 +259,8 @@ class Setup:
 
 
 def setups():
-    for model, system in ('MacPlus', System6), ('LC', System7), ('PB100', PowerBook7), ('MacII', System7):
+    for model, system in (('MacPlus', System6), ('LC', System7), ('PB100', PowerBook7), ('MacII', System7), ('IIx', System7),
+                          ('SE30', System7SmallScreen)):
         ping_host = PING % system.open_item.format('MacTCP Ping')
         again = SLEEP + ping_host if model == 'PB100' else ''
         slip_again = again and SLEEP + RECONNECT_SLIP % system.open_item.format('InterSLIP Setup') + ping_host

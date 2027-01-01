@@ -56,6 +56,40 @@ static VIAConfig MakeVIA2Config_MacII()
 	return v;
 }
 
+// The Macs with the ROM of the II FDHD and a 68030 differ by two lines that the ROM reads:
+//
+//	        PA6 of VIA1   PB3 of VIA2, the map switch of the Mac II
+//	IIx          0             0
+//	IIcx         1             1
+//	SE/30        1             0
+
+static VIAConfig MakeVIA1Config_PA6High()
+{
+	constexpr uint8_t kPA6 = 0x40;
+	VIAConfig v = MakeVIA1Config_MacII();
+	v.oraFloatVal |= kPA6;
+	return v;
+}
+
+static VIAConfig MakeVIA2Config_68030(bool pb3)
+{
+	constexpr uint8_t kPB3 = 0x08;
+	VIAConfig v = MakeVIA2Config_MacII();
+	if (!pb3) v.orbFloatVal &= ~kPB3;
+	v.orbCanOut &= ~kPB3;
+	return v;
+}
+
+// Its screen interrupts as slot $E, on PA5, instead of slot $9
+static VIAConfig MakeVIA2Config_SE30()
+{
+	VIAConfig v = MakeVIA2Config_68030(false);
+	v.oraCanIn = 0x20;
+	v.portAWires[0] = Wire_VIA2_iA0;
+	v.portAWires[5] = Wire_VBLinterrupt;
+	return v;
+}
+
 // Helper for Plus/128K/512K VIA1 config (no VIA2)
 static VIAConfig MakeVIA1Config_Plus()
 {
@@ -176,7 +210,12 @@ static VIAConfig MakeVIA1ConfigFor(MacModel model)
 
 		case MacModel::II:
 		case MacModel::IIFDHD:
+		case MacModel::IIx:
 			return MakeVIA1Config_MacII();
+
+		case MacModel::IIcx:
+		case MacModel::SE30:
+			return MakeVIA1Config_PA6High();
 
 		case MacModel::LC:
 			return MakeVIA1Config_LC();
@@ -191,6 +230,12 @@ static VIAConfig MakeVIA2ConfigFor(MacModel model)
 		case MacModel::II:
 		case MacModel::IIFDHD:
 			return MakeVIA2Config_MacII();
+		case MacModel::IIx:
+			return MakeVIA2Config_68030(false);
+		case MacModel::IIcx:
+			return MakeVIA2Config_68030(true);
+		case MacModel::SE30:
+			return MakeVIA2Config_SE30();
 		default:
 			return VIAConfig{};
 	}
@@ -205,9 +250,8 @@ MachineConfig MachineConfigForModel(MacModel model)
 
 	MachineConfig c;
 	c.model = def->id;
-	c.use68020 = def->use68020;
+	c.cpu = def->cpu;
 	c.emFPU = def->emFPU;
-	c.emMMU = def->emMMU;
 	c.ramASize = def->ramASize;
 	c.ramBSize = def->ramBSize;
 	c.romSize = def->rom.size;

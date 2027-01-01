@@ -116,6 +116,9 @@ It talks with the Mac through VIA 1, a byte at a time: port A has the byte, and 
   PMU waits for the end of the command, and calls again at each tick until the Mac asks why.
 - **Both can start at the same time.** The PMU gives way: it drops what it found, which stays in the queue of keys and
   clicks for the next time.
+- **Nothing may stop the Mac in an exchange.** The ROM turns the interrupts off, and then has only 40 µs to see each answer.
+  Our floppy driver tells the Mac about a disk even with the interrupts off, so on this Mac it waits for a tick where they are
+  on. Before that, about one start in a hundred stayed gray at Max, on a busy computer.
 - **If the Mac leaves in the middle of a command,** for example when it restarts, the PMU is ready again after a second.
 - **The PRAM has 128 bytes,** not 256: `$00` to `$1F`, `$40` to `$5F`, `$70` to `$8F`, and `$E0` to `$FF`.
 

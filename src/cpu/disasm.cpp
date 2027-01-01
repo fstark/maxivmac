@@ -11,6 +11,7 @@
 #include "cpu/m68k_tables.h"
 
 #include "cpu/disasm.h"
+#include "cpu/m68k.h"
 
 #include <bit>
 #include <cstdio>
@@ -56,39 +57,20 @@ static uint32_t Disasm_pc;
 		(if pc points to memory mapped device)
 */
 
-static uint8_t *Disasm_pcp;
-static uint32_t Disasm_pc_blockmask;
-static uint8_t Disasm_pcp_dummy[2] = {0, 0};
-
-extern ATTEntryPtr FindATTel(uint32_t addr);
-
-static void Disasm_Find_pcp()
+/* False where there is no memory */
+static bool Disasm_readWord(uint32_t addr, uint16_t &word)
 {
-	ATTEntryPtr p;
-
-	p = FindATTel(Disasm_pc);
-	if (0 == (p->Access & kATTA_readreadymask))
-	{
-		Disasm_pcp = Disasm_pcp_dummy;
-		Disasm_pc_blockmask = 0;
-	}
-	else
-	{
-		Disasm_pc_blockmask = p->usemask & ~p->cmpmask;
-		Disasm_pc_blockmask = Disasm_pc_blockmask & ~(Disasm_pc_blockmask + 1);
-		Disasm_pcp = p->usebase + (Disasm_pc & p->usemask);
-	}
+	uint8_t hi, lo;
+	if (!m68k_peekByte(addr, hi) || !m68k_peekByte(addr + 1, lo)) return false;
+	word = static_cast<uint16_t>((hi << 8) | lo);
+	return true;
 }
 
 static uint16_t Disasm_nextiword()
 {
-	uint16_t r = do_get_mem_word(Disasm_pcp);
-	Disasm_pcp += 2;
+	uint16_t r = 0;
+	(void)Disasm_readWord(Disasm_pc, r);
 	Disasm_pc += 2;
-	if (0 == (Disasm_pc_blockmask & Disasm_pc))
-	{
-		Disasm_Find_pcp();
-	}
 	return r;
 }
 
@@ -113,9 +95,7 @@ static uint32_t Disasm_nextSignedWord()
 
 static void Disasm_setpc(uint32_t newpc)
 {
-	/* Even for the same address: the memory map may have changed */
 	Disasm_pc = newpc;
-	Disasm_Find_pcp();
 }
 
 /* -- opcode field extraction ---- */
@@ -3220,8 +3200,132 @@ static inline void DisasmCodeE()
 	}
 }
 
+/* -- the MMU of the 68030 ---- */
+
+static void DisasmMmuFunctionCode(uint32_t field)
+{
+	if ((field & 0x18) == 0x10)
+	{
+		out_str("#");
+		out_num(field & 7);
+	}
+	else if ((field & 0x18) == 0x08)
+		DisasmModeRegister(0, field & 7);
+	else
+		out_str(field == 0 ? "SFC" : field == 1 ? "DFC" : "?");
+}
+
+static void DisasmPMOVE(uint32_t extra)
+{
+	const char *name = nullptr;
+	switch (extra >> 10)
+	{
+		case 0x02:
+			name = "TT0";
+			break;
+		case 0x03:
+			name = "TT1";
+			break;
+		case 0x10:
+			name = "TC";
+			break;
+		case 0x12:
+			name = "SRP";
+			break;
+		case 0x13:
+			name = "CRP";
+			break;
+		case 0x18:
+			name = "MMUSR";
+			break;
+		default:
+			name = "???";
+			break;
+	}
+	const bool isToMemory = (extra & 0x0200) != 0;
+	const bool isFlushDisabled = (extra & 0x0100) != 0;
+	DisasmStartOne(isFlushDisabled ? "PMOVEFD " : "PMOVE ");
+	if (isToMemory)
+	{
+		out_str(name);
+		out_str(", ");
+	}
+	DisasmModeRegister(Disasm_mode, Disasm_reg);
+	if (!isToMemory)
+	{
+		out_str(", ");
+		out_str(name);
+	}
+}
+
+static void DisasmMMU()
+{
+	const uint32_t extra = Disasm_nextiword();
+	const uint32_t start = Disasm_pc;
+	const bool isRead = (extra & 0x0200) != 0;
+
+	switch (extra >> 13)
+	{
+		case 0:
+		case 2:
+		case 3:
+			DisasmPMOVE(extra);
+			return;
+		case 1:
+			if (extra == 0x2400)
+			{
+				DisasmStartOne("PFLUSHA");
+				return;
+			}
+			if ((extra & 0x1C00) == 0) /* PLOAD */
+			{
+				DisasmStartOne(isRead ? "PLOADR " : "PLOADW ");
+				DisasmMmuFunctionCode(extra & 0x1F);
+				out_str(", ");
+				DisasmModeRegister(Disasm_mode, Disasm_reg);
+				return;
+			}
+			if ((extra & 0x1700) == 0x1000)
+			{
+				DisasmStartOne("PFLUSH ");
+				DisasmMmuFunctionCode(extra & 0x1F);
+				out_str(", #");
+				out_num((extra >> 5) & 7);
+				if ((extra & 0x0800) != 0)
+				{
+					out_str(", ");
+					DisasmModeRegister(Disasm_mode, Disasm_reg);
+				}
+				return;
+			}
+			break;
+		case 4:
+			DisasmStartOne(isRead ? "PTESTR " : "PTESTW ");
+			DisasmMmuFunctionCode(extra & 0x1F);
+			out_str(", ");
+			DisasmModeRegister(Disasm_mode, Disasm_reg);
+			out_str(", #");
+			out_num((extra >> 10) & 7);
+			if ((extra & 0x0100) != 0)
+			{
+				out_str(", ");
+				DisasmModeRegister(1, (extra >> 5) & 7);
+			}
+			return;
+		default:
+			break;
+	}
+	Disasm_pc = start - 2;
+	DisasmFLine();
+}
+
 static inline void DisasmCodeF()
 {
+	if ((Disasm_opcode & 0x0FC0) == 0 && m68k_getMMU() != nullptr)
+	{
+		DisasmMMU();
+		return;
+	}
 	const uint32_t afterOpcode = Disasm_pc;
 	const size_t length = s_out->size();
 	if (DisasmFpu()) return;
@@ -3298,7 +3402,8 @@ std::string Disassemble(uint32_t &pc)
 	s_out = &result;
 
 	Disasm_setpc(pc);
-	const bool readable = Disasm_pcp != Disasm_pcp_dummy;
+	uint16_t first;
+	const bool readable = Disasm_readWord(pc, first);
 	m68k_Disasm_one();
 	pc = Disasm_pc;
 	if (!readable) result = "(no memory here)";

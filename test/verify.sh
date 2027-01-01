@@ -1,7 +1,7 @@
 #!/bin/sh
 # Non-regression test runner.
 # Verifies every model that has a .golden file in test/, all at once.
-# Golden files are named <MODEL>.golden where MODEL = ROM base name.
+# Golden files are named <MODEL>.golden.
 # A difference in CPU state or in device I/O is a failure.
 #
 # Usage:  ./test/verify.sh [MODEL...]
@@ -40,18 +40,26 @@ else
     done
 fi
 
+# The ROM of a model, whose name is that of the model, except for those that share one
+rom_of() {
+    case "$1" in
+        MacIIx | MacIIcx | MacSE30) echo "$ROMS/MacIIFDHD.ROM" ;;
+        *) echo "$ROMS/$1.ROM" ;;
+    esac
+}
+
 # ── Run tests ──────────────────────────────────────────
 # Each model gets its own disk copy, because the emulator writes to it.
 verify_model() {
     cp "$DISK_SRC" "$WORK/$1.hfs" || return 1
-    "$EMU" --userdir="$WORK/$1" --model="$1" --rom="$ROMS/$1.ROM" --headless --silent \
+    "$EMU" --userdir="$WORK/$1" --model="$1" --rom="$(rom_of "$1")" --headless --silent \
            --verify="$TESTDIR/$1.golden" "$WORK/$1.hfs" \
            >"$WORK/$1.log" 2>&1 &&
         grep -q "^PASS" "$WORK/$1.log" && : >"$WORK/$1.ok"
 }
 
 for MODEL in $MODELS; do
-    [ -f "$ROMS/$MODEL.ROM" ] && verify_model "$MODEL" &
+    [ -f "$(rom_of "$MODEL")" ] && verify_model "$MODEL" &
 done
 wait
 
@@ -60,8 +68,8 @@ PASS=0
 FAIL=0
 SKIP=0
 for MODEL in $MODELS; do
-    if [ ! -f "$ROMS/$MODEL.ROM" ]; then
-        printf "%-14s SKIP  (%s.ROM not found)\n" "$MODEL" "$MODEL"
+    if [ ! -f "$(rom_of "$MODEL")" ]; then
+        printf "%-14s SKIP  (%s not found)\n" "$MODEL" "$(rom_of "$MODEL")"
         SKIP=$((SKIP + 1))
     elif [ -f "$WORK/$MODEL.ok" ]; then
         printf "%-14s PASS\n" "$MODEL"

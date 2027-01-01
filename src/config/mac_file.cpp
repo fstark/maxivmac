@@ -70,6 +70,9 @@ bool HasScsi(MacModel model)
 		case MacModel::PB100:
 		case MacModel::II:
 		case MacModel::IIFDHD:
+		case MacModel::IIx:
+		case MacModel::IIcx:
+		case MacModel::SE30:
 		case MacModel::LC: return true;
 		default: return false;
 	}

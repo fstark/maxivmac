@@ -11,6 +11,7 @@
 #include "core/extn_clip.h"
 #include "core/diag.h"
 #include "core/pict_convert.h"
+#include "cpu/m68k.h"
 #include "platform/host_pasteboard.h"
 
 #include <algorithm>
@@ -20,10 +21,6 @@
 #include <vector>
 
 /* Guest RAM access */
-extern uint8_t get_vm_byte(uint32_t addr);
-extern void put_vm_byte(uint32_t addr, uint8_t b);
-extern uint16_t get_vm_word(uint32_t addr);
-extern uint32_t get_vm_long(uint32_t addr);
 
 /* ── State for two-pass compositing ──────────────────── */
 
@@ -97,8 +94,7 @@ static std::optional<Picture> ReadPictureFromGuest(uint32_t structPtr)
 
 	const uint32_t baseAddr = get_vm_long(structPtr);
 	p.pixels.resize(size);
-	for (size_t i = 0; i < size; ++i)
-		p.pixels[i] = get_vm_byte(baseAddr + static_cast<uint32_t>(i));
+	get_vm_block(baseAddr, p.pixels);
 	return p;
 }
 
@@ -109,8 +105,8 @@ void HandlePictExport(uint32_t regParam[], uint16_t &regResult)
 	const uint32_t structPtr = regParam[0];
 	const uint32_t pass = regParam[1]; /* 0 = white bg, 1 = black bg */
 
-	const std::optional<Picture> white = std::exchange(s_whitePass, std::nullopt);
 	std::optional<Picture> pict = ReadPictureFromGuest(structPtr);
+	const std::optional<Picture> white = std::exchange(s_whitePass, std::nullopt);
 	regResult = 1;
 	if (!pict)
 	{
