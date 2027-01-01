@@ -52,6 +52,7 @@ private:
 
 	DeskWindow window_;
 	SDL_Window *mac_ = nullptr;
+	bool isMacWanted_ = false; // after a click here
 	desk::Ui ui_;
 	uint64_t lastFrame_ = 0;
 	float driveScroll_ = 0, diskScroll_ = 0;

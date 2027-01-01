@@ -5,6 +5,7 @@
 #include "platform/common/mac_disk_box.h"
 #include "core/config_loader.h"
 #include "core/floppy_drives.h"
+#include "core/machine.h"
 #include "core/main.h"
 #include "core/rig.h"
 #include "guest/asked_disk.h"
@@ -198,7 +199,7 @@ bool OfferDisk(const std::string &path)
 	auto disk = LookAtDisk(path);
 	/* Without a CD-ROM drive, the disk driver finds the volume of some of them */
 	const bool isForBox = disk && (!disk->isCd || std::ranges::any_of(s_box.drives(), &DiskBox::Drive::isCd) ||
-								   storage::LookAtImage(path).volumeName.empty());
+								   !storage::LookAtImage(path).isForMac);
 	if (!isForBox) return Sony_Insert1(path.c_str(), false);
 	const size_t index = s_box.addDisk(*disk);
 	if (s_box.chosen() == index) s_box.chooseNone(); // given again, it stays chosen
@@ -248,14 +249,17 @@ static void LookAtCdDrives()
 		}
 }
 
-/* After a reset, the memory still has the list of before, until the Mac has checked it */
-static bool s_isMemoryOld = false;
+static bool s_hasStarted = false;
 
 static void LookAtVolumes()
 {
 	const auto volumes = guest::KnownVolumes();
-	if (!volumes || volumes->empty()) s_isMemoryOld = false;
-	if (!volumes || s_isMemoryOld) return;
+	if (!volumes) return;
+	if (!s_hasStarted && !volumes->empty() && guest::HasOpenedProgram())
+	{
+		s_hasStarted = true;
+		s_box.noteStart();
+	}
 	for (size_t i = 0; i < s_box.disks().size(); i++)
 	{
 		const uint32_t address = s_box.disks()[i].volume;
@@ -271,9 +275,11 @@ void TickDiskBox()
 	static constexpr int kLookEvery = 4;
 	static int s_ticks = 0;
 	if (!s_hasBox) return;
-	const bool isTime = ++s_ticks % kLookEvery == 0;
-	if (isTime || s_isMemoryOld) LookAtVolumes();
-	if (isTime) LookAtCdDrives();
+	if (++s_ticks % kLookEvery == 0)
+	{
+		LookAtVolumes();
+		LookAtCdDrives();
+	}
 	s_box.noteAsked(guest::TakeAskedVolume());
 	TickKeys();
 	if (const auto insertion = s_box.tick()) (void)Insert(*insertion);
@@ -284,7 +290,8 @@ void RestartDiskBox()
 	if (!s_hasBox) return;
 	(void)guest::TakeAskedVolume();
 	s_keyTick = -1;
-	s_isMemoryOld = true;
+	guest::ForgetVolumes(g_ram);
+	s_hasStarted = false;
 	for (const DiskBox::Insertion &insertion : s_box.restart(HasScsiHardDisk() || IsHardDiskInDrive()))
 		(void)Insert(insertion);
 }

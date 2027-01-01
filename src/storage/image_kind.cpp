@@ -103,6 +103,8 @@ ImageInfo LookAtImage(const fs::path &path)
 	const bool isBlank = !start.empty() && std::ranges::all_of(start, [](uint8_t b) { return b == 0; });
 	const bool isPartitioned = WordAt(start, 0) == kDriverDescriptor;
 	info.canWrite = CanWrite(path);
+	info.isForMac = isVolume || isPartitioned;
+	if (isVolume) info.volumeName = VolumeName(start);
 	if (IsRawCd(start))
 		info.kind = ImageKind::RawCdrom;
 	else if (IsIso9660(in) || ((isVolume || isPartitioned) && IsNamedAsCd(path)))
@@ -110,10 +112,7 @@ ImageInfo LookAtImage(const fs::path &path)
 	else if (isPartitioned)
 		info.kind = ImageKind::HardDisk;
 	else if (isVolume)
-	{
 		info.kind = ImageKind::Volume;
-		info.volumeName = VolumeName(start);
-	}
 	else if (isBlank)
 		info.kind = std::ranges::contains(kFloppies, info.size) ? ImageKind::BlankFloppy : ImageKind::BlankDisk;
 	return info;

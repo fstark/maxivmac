@@ -3102,18 +3102,20 @@ box_start_again() {
 	sed -n '/C0DE3/,$p' "$T/out.txt" >"$T/again.txt"
 }
 
-# It can't start from the floppy that is in the drive, and gets its own back
+# It can't start from the floppy that is in the drive, and gets its own back.  The Tool Disk has no System.
 t_box_wrong_floppy() {
-	begin box_wrong_floppy short no-disk
-	box_mac Plus
-	dd if=/dev/zero of="$T/Mine.mac/disks/tools.dsk" bs=1024 count=800 2>/dev/null
-	box_start_again 'guest disk box disk tools
-guest key cmd-shift-1
-wait for 2s'
+	begin "$2" short no-disk
+	box_mac "$1" ', "insertAskedDisk": false'
+	box_start_again 'guest disk box disk maxivmac Tools
+guest disk box drive Internal
+wait for 4s
+guest disk box'
+	expect_out '^maxivmac Tools, Internal'
 	expect_out '^System Tools, Internal' "$T/again.txt"
 	end
 }
-run box_wrong_floppy t_box_wrong_floppy
+run box_wrong_floppy-Plus t_box_wrong_floppy Plus
+run box_wrong_floppy-SE t_box_wrong_floppy SE
 
 # A disk that was ejected long before the restart isn't part of it
 t_box_old_eject() {

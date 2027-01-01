@@ -245,6 +245,7 @@ TEST_CASE("When the Mac can't start from the floppy that is in the drive, it get
 	box.noteInserted(drive, projects);
 
 	CHECK(box.restart(false).empty());
+	box.noteVolume(drive, 0x2000, "Projects"); // the ROM mounts it before it looks for a System
 	SUBCASE("It rejects it")
 	{
 		box.noteEjected(drive);
@@ -260,7 +261,7 @@ TEST_CASE("When the Mac can't start from the floppy that is in the drive, it get
 	}
 	SUBCASE("It starts from it after all")
 	{
-		box.noteVolume(drive, 0x1000, "Projects");
+		box.noteStart();
 		box.noteEjected(drive);
 		CHECK(!Wait(box));
 		CHECK(box.restart(false) == std::vector<Insertion>{{drive, projects}}); // from now on

@@ -90,8 +90,7 @@ std::string BoxWindow::open(const std::string &macName, SDL_Window *mac)
 	ui_ = {};
 	drag_ = {};
 	mac_ = mac;
-	/* The user goes from one window to the other all the time: one click must be enough */
-	SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+	isMacWanted_ = false;
 	diskCount_ = TheDiskBox().disks().size();
 	if (!isScripted) PlaceBeside(mac, window_.sdl(), width_);
 	return {};
@@ -100,7 +99,6 @@ std::string BoxWindow::open(const std::string &macName, SDL_Window *mac)
 void BoxWindow::close()
 {
 	window_.close();
-	SDL_ResetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH);
 }
 
 bool BoxWindow::handleEvent(const SDL_Event &event)
@@ -114,9 +112,15 @@ bool BoxWindow::handleEvent(const SDL_Event &event)
 	}
 	/* As if it was dropped on the Mac */
 	if (event.type == SDL_EVENT_DROP_FILE) return false;
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+	{
+		/* Without the focus, it forgot where the mouse is */
+		SDL_Event motion{};
+		motion.motion = {.type = SDL_EVENT_MOUSE_MOTION, .windowID = event.button.windowID, .x = event.button.x, .y = event.button.y};
+		window_.handleEvent(motion);
+	}
 	window_.handleEvent(event);
-	/* There is nothing to type here */
-	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && !UiScript::get().isActive()) SDL_RaiseWindow(mac_);
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) isMacWanted_ = true;
 	return true;
 }
 
@@ -149,7 +153,14 @@ bool BoxWindow::update(bool followsScript)
 	ui_.begin();
 	draw();
 	ui_.end();
+	/* There is nothing to type here.  Only once the click is done: without the focus, there is no mouse. */
+	const bool isDone = !drag_ && !ImGui::IsMouseDown(ImGuiMouseButton_Left);
 	window_.endFrame();
+	if (isMacWanted_ && isDone)
+	{
+		isMacWanted_ = false;
+		if (!script.isActive()) SDL_RaiseWindow(mac_);
+	}
 	return std::exchange(wantsToAdd_, false);
 }
 
@@ -274,7 +285,7 @@ void BoxWindow::drawDisk(size_t index, float x, float y, const Rect &view)
 void BoxWindow::drawDrag()
 {
 	static constexpr float kLeast = 5;
-	if (!drag_) return;
+	if (!drag_ || !ImGui::IsMousePosValid()) return;
 	const ImVec2 mouse = ImGui::GetMousePos();
 	if (std::hypot(mouse.x - drag_->from.x, mouse.y - drag_->from.y) > kLeast) drag_->hasMoved = true;
 	if (drag_->hasMoved)

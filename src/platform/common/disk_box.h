@@ -82,8 +82,8 @@ public:
 	void setInsertsNext(bool inserts); // forgets which ones were in a drive
 
 	/* ── What happens in the Mac ── */
-	// The disks that are in the drives are those that it starts with.  Also once the first one is
-	// mounted: the user may have given it another one.
+	// The disks that are in the drives are those that it starts with.  Again once it has started: the
+	// user may have given it another one.
 	void noteStart();
 	void noteInserted(size_t drive, size_t disk);
 	void noteEjected(size_t drive);
@@ -107,5 +107,4 @@ private:
 	std::vector<Drive> drives_;
 	std::optional<size_t> chosen_, asked_;
 	bool insertsAsked_ = true, insertsNext_ = false;
-	bool isStarting_ = true;
 };

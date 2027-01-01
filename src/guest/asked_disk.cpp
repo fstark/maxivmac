@@ -1,6 +1,7 @@
 #include "guest/asked_disk.h"
 #include "guest/guest_mem.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace guest
@@ -14,6 +15,8 @@ constexpr uint16_t kPleaseInsert = 30;
 /* Low memory */
 constexpr GuestAddr kRequestedVolume = 0x3EE; // ReqstVol
 constexpr GuestAddr kFirstVolume = 0x356 + 2;  // VCBQHdr
+constexpr GuestAddr kProgramName = 0x910;	   // CurApName
+constexpr uint8_t kLongestName = 31;
 
 /* A volume control block: "Inside Macintosh: Files" */
 constexpr uint32_t kSignature = 8, kName = 44, kDrive = 72;
@@ -49,6 +52,21 @@ std::optional<std::vector<Volume>> KnownVolumes()
 		volumes.push_back({vcb, peek16(vcb + kDrive), peekPString(vcb + kName)});
 	}
 	return volumes;
+}
+
+/* When the Mac is switched on, this is zeros, or what the ROM fills the memory with */
+bool HasOpenedProgram()
+{
+	uint8_t length = 0;
+	return m68k_peekByte(kProgramName, length) && length > 0 && length <= kLongestName;
+}
+
+/* In the memory itself: the Mac sees its ROM at these addresses for a moment */
+void ForgetVolumes(uint8_t *ram)
+{
+	if (ram == nullptr) return;
+	std::fill_n(ram + kFirstVolume, 4, uint8_t{0});
+	ram[kProgramName] = 0;
 }
 
 } // namespace guest

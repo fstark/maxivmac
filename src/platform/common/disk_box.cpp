@@ -6,7 +6,6 @@
 #include "core/floppy_drives.h"
 
 #include <algorithm>
-#include <utility>
 
 /* The Mac finishes with the disk that came out.  Some can say which one they want only then. */
 static constexpr int kTicksToSettle = 30;
@@ -115,6 +114,10 @@ void DiskBox::setInsertsNext(bool inserts)
 
 void DiskBox::noteStart()
 {
+	for (Drive &drive : drives_)
+		drive.startDisk = {};
+	/* It started from one that came out at once, or from a hard disk */
+	if (std::ranges::none_of(disks_, [](const Disk &disk) { return disk.drive && !disk.isCd; })) return;
 	for (Disk &disk : disks_)
 		disk.firstDrive = disk.isCd ? std::nullopt : disk.drive;
 }
@@ -134,7 +137,6 @@ void DiskBox::noteEjected(size_t drive)
 {
 	Drive &from = drives_[drive];
 	if (!from.disk) return;
-	if (disks_[*from.disk].volume != 0) from.startDisk = {}; // the Mac has started
 	disks_[*from.disk].drive = {};
 	from.disk = {};
 	from.ticksToSettle = kTicksToSettle;
@@ -144,7 +146,6 @@ void DiskBox::noteVolume(size_t drive, uint32_t volume, const std::string &name)
 {
 	if (!drives_[drive].disk) return;
 	const size_t mounted = *drives_[drive].disk;
-	if (std::exchange(isStarting_, false)) noteStart();
 	for (size_t i = 0; i < disks_.size(); i++)
 		if (disks_[i].volume == volume && i != mounted) disks_[i].volume = 0;
 	disks_[mounted].volume = volume;
@@ -212,7 +213,6 @@ std::optional<DiskBox::Insertion> DiskBox::tick()
 std::vector<DiskBox::Insertion> DiskBox::restart(bool hasHardDisk)
 {
 	asked_ = {};
-	isStarting_ = true;
 	for (Disk &disk : disks_)
 		disk.volume = 0;
 	for (Drive &drive : drives_)

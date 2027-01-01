@@ -32,4 +32,10 @@ struct Volume
 /// Nothing if its list can't be read now, as when it starts
 std::optional<std::vector<Volume>> KnownVolumes();
 
+/// It has a System, and opened its first program.  The ROM alone can already mount a volume.
+bool HasOpenedProgram();
+
+/// At a reset: the memory still says what was there before, until the ROM has checked it
+void ForgetVolumes(uint8_t *ram);
+
 } // namespace guest
