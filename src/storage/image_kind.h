@@ -28,7 +28,7 @@ struct ImageInfo
 	ImageKind kind = ImageKind::Unknown;
 	uint64_t size = 0;
 	bool canWrite = true;  // the file
-	std::string volumeName; // of a Volume, or a CD that has one
+	std::string volumeName = {}; // of a Volume, or a CD that has one
 	bool isForMac = false; // a Mac volume, or Apple partitions: a CD can have neither
 };
 

@@ -21,7 +21,7 @@ public:
 	struct Disk
 	{
 		std::string path;
-		std::string label;	 // the name of the volume, or of the file
+		std::string label = {}; // the name of the volume, or of the file
 		uint32_t sizeKB = 0; // of a floppy
 		bool isCd = false;
 		std::optional<size_t> drive = {}; // the one it is in
