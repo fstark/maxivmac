@@ -784,3 +784,40 @@ TEST_CASE("Disk I/O: no room for what comes after a checkpoint")
 	CHECK(StartOf(drives.image) == Pattern(512, 2));
 	CHECK(drives.cowCount() == 0);
 }
+
+TEST_CASE("Disk I/O: with real floppy drives, each disk goes in one that takes it")
+{
+	Drives drives;
+	std::vector<std::string> events;
+	SetFloppyDrives(FloppyDrivesOf(MacModel::Plus),
+					{[&](DriveIndex drive, const std::string &path)
+					 { events.push_back("in " + std::to_string(drive) + " " + fs::path(path).filename().string()); },
+					 [&](DriveIndex drive) { events.push_back("out " + std::to_string(drive)); }});
+	const auto make = [&](const char *name, size_t kilobytes)
+	{
+		WriteWhole(drives.folder.path / name, Bytes(kilobytes * 1024, 0));
+		return drives.folder.path / name;
+	};
+	const fs::path floppy = make("floppy", 800), other = make("other", 400), dense = make("dense", 1440);
+
+	CHECK(drives.insert(make("volume", 5000))); // after the real drive
+	CHECK(drives.insert(floppy));
+	CHECK(events == std::vector<std::string>{"in 1 volume", "in 0 floppy"});
+	CHECK(InsertOrder(1) < InsertOrder(0)); // the Mac starts from the first
+	CHECK_FALSE(drives.insert(other));
+	CHECK(TakeDiskProblems().contains("there is a disk in the drive"));
+	CHECK(drives.insert(dense)); // the Plus can't read it, so it isn't a floppy for it
+	CHECK(events.back() == "in 2 dense");
+
+	events.clear();
+	NoteGuestEject(0);
+	NoteGuestEject(1);
+	NoteGuestEject(2);
+	for (const DriveIndex drive : {0, 1, 2})
+		CHECK(vSonyEject(drive) == tMacErr::noErr);
+	PutBackEjectedDisks(); // the floppy is for the box
+	CHECK(events == std::vector<std::string>{"out 0", "out 1", "out 2", "in 1 volume"});
+
+	SetFloppyDrives({}, {});
+	g_driveCount = kStandardDrives;
+}

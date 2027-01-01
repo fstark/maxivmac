@@ -62,6 +62,8 @@ TEST_CASE("image kind")
 	const Place place;
 	CHECK(LookAtImage(place.floppy).kind == ImageKind::BlankFloppy);
 	CHECK(LookAtImage(place.system).kind == ImageKind::Volume);
+	CHECK(LookAtImage("extras/disks/3.2.dsk").volumeName == "System Tools");
+	CHECK(LookAtImage("extras/disks/1.1.dsk").volumeName == "System Disk"); // MFS
 	CHECK(LookAtImage(place.hardDisk).kind == ImageKind::HardDisk);
 	CHECK(LookAtImage(place.blankDisk).kind == ImageKind::BlankDisk);
 	CHECK(LookAtImage(place.cd).kind == ImageKind::Cdrom);

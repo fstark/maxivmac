@@ -1577,7 +1577,7 @@ t_discard_shipped() {
 	: >"$T/data/.installed"
 	printf '{"model": "Plus", "drives": [{"image": "@disks/disk.hfs"}]}\n' >"$T/x.mac"
 	echo 'wait text "Trash" 120s
-guest disk keep 0 on' >"$T/keep.dbg"
+guest disk keep 1 on' >"$T/keep.dbg"
 	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --datadir="$T/data" \
 		--dbg-script="$T/keep.dbg" "$T/x.mac" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
@@ -1603,7 +1603,7 @@ guest disk list' >"$T/try.dbg"
 		--dbg-script="$T/try.dbg" "$T/data/templates/Try me.mac/" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 0
-	expect_out '^drive 0: disk.hfs, changes discarded'
+	expect_out '^drive 1: disk.hfs, changes discarded' # drive 0 is for floppies
 	expect_untouched "$T/data/templates/Try me.mac/disks/disk.hfs"
 	end
 }
@@ -1620,7 +1620,7 @@ guest disk list' >"$T/try.dbg"
 		--dbg-script="$T/try.dbg" "$TEMPLATES/$2.mac" </dev/null >"$T/out.txt" 2>&1)
 	RC=$?
 	expect_rc 0
-	expect_out "^drive 0: $3, changes discarded"
+	expect_out "^drive [01]: $3, changes discarded" # drive 0 is for real floppies
 	expect_same_disk "$TEMPLATES/disks/$3"
 	end
 }
@@ -2934,6 +2934,217 @@ t_template_mine() {
 	end
 }
 run template_mine t_template_mine
+
+# ── The box of disks ──────────────────────────────────────────────────
+# A Plus with one drive, which starts from System 3.2, and the Tool Disk in its box
+
+# box_mac MODEL [JSON]: in $T/Mine.mac
+box_mac() {
+	mkdir -p "$T/Mine.mac/disks"
+	cp "$DIR/extras/disks/3.2.dsk" "$T/Mine.mac/disks/system.dsk"
+	cp "$DIR/data/system/tools.hfs" "$T/Mine.mac/disks/tools.dsk"
+	chmod u+w "$T/Mine.mac/disks/system.dsk" "$T/Mine.mac/disks/tools.dsk"
+	printf '{"model": "%s", "drives": [{"image": "disks/system.dsk"}], "box": [{"image": "disks/tools.dsk"}]%s}\n' \
+		"$1" "${2:-}" >"$T/Mine.mac/machine.json"
+}
+box_emu() {
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --headless --silent --unthrottled --dbg-script="$T/box.dbg" "$@" \
+		"$T/Mine.mac" </dev/null >"$T/out.txt" 2>&1)
+	RC=$?
+	expect_rc 0
+}
+
+# One drive: the Mac ejects a disk, the chosen one goes in, and then the Mac gets back the one that it asks for
+t_box_asked() {
+	begin box_asked short no-disk
+	box_mac Plus
+	cat >"$T/box.dbg" <<-'EOF'
+		wait text "Trash" 60s
+		wait for 10s
+		guest disk box
+		guest disk box disk maxivmac Tools
+		guest disk box drive Internal
+		wait for 12s
+		print $C0DE1
+		guest disk box
+		guest click 472 45 double
+		wait for 12s
+		print $C0DE2
+		guest disk box
+	EOF
+	box_emu
+	expect_out '^Eject one for maxivmac Tools'
+	sed -n '/C0DE1/,/C0DE2/p' "$T/out.txt" >"$T/chosen.txt"
+	expect_out '^maxivmac Tools, Internal' "$T/chosen.txt"
+	expect_out '^System Tools, in the box' "$T/chosen.txt"
+	sed -n '/C0DE2/,$p' "$T/out.txt" >"$T/asked.txt"
+	expect_out '^System Tools, Internal' "$T/asked.txt"
+	end
+}
+run box_asked t_box_asked
+
+# The same when the user does the swaps
+t_box_not_asked() {
+	begin box_not_asked short no-disk
+	box_mac Plus ', "insertAskedDisk": false'
+	cat >"$T/box.dbg" <<-'EOF'
+		wait text "Trash" 60s
+		wait for 10s
+		guest disk box disk maxivmac Tools
+		guest disk box drive Internal
+		wait for 12s
+		guest click 472 45 double
+		wait for 12s
+		print $C0DE2
+		guest disk box
+	EOF
+	box_emu
+	sed -n '/C0DE2/,$p' "$T/out.txt" >"$T/asked.txt"
+	expect_out '^System Tools, in the box' "$T/asked.txt"
+	expect_out '^maxivmac Tools, in the box' "$T/asked.txt"
+	end
+}
+run box_not_asked t_box_not_asked
+
+# Without a hard disk, the Mac starts again from the same floppy
+t_box_restart() {
+	begin box_restart short no-disk
+	box_mac Plus
+	cat >"$T/box.dbg" <<-'EOF'
+		wait text "Trash" 60s
+		wait for 10s
+		guest key cmd-shift-1
+		wait for 5s
+		guest disk box
+		guest reset
+		wait text "Trash" 60s
+		print $C0DE3
+		guest disk box
+	EOF
+	box_emu
+	expect_out '^System Tools, in the box'
+	sed -n '/C0DE3/,$p' "$T/out.txt" >"$T/again.txt"
+	expect_out '^System Tools, Internal' "$T/again.txt"
+	end
+}
+run box_restart t_box_restart
+
+# A hard disk is in a drive of its own, and the Mac starts from it if it comes first.  A floppy that
+# was ejected isn't in its way.
+t_box_hard_disk() {
+	begin box_hard_disk short no-disk
+	box_mac Plus
+	cp "$DISK" "$T/Mine.mac/disks/hard.hfs"
+	printf '{"model": "Plus", "drives": [{"image": "disks/hard.hfs"}, {"image": "disks/system.dsk"}]}\n' \
+		>"$T/Mine.mac/machine.json"
+	cat >"$T/box.dbg" <<-'EOF'
+		wait text "Trash" 60s
+		wait for 10s
+		guest disk list
+		guest key cmd-shift-1
+		wait for 5s
+		guest reset
+		wait text "Trash" 60s
+		print $C0DE3
+		guest disk list
+		guest disk box
+		x/1bp $910
+	EOF
+	box_emu
+	expect_out '^drive 0: system.dsk'
+	expect_out '^drive 1: hard.hfs'
+	sed -n '/C0DE3/,$p' "$T/out.txt" >"$T/again.txt"
+	expect_out '^drive 1: hard.hfs' "$T/again.txt"
+	expect_out '^System Tools, in the box' "$T/again.txt"
+	end
+}
+run box_hard_disk t_box_hard_disk
+
+# A drive can't read all floppies, and a large volume isn't a floppy
+t_box_refused() {
+	begin box_refused short no-disk
+	box_mac 512K
+	cp "$DIR/extras/disks/2.0.dsk" "$T/Mine.mac/disks/system.dsk"
+	cat >"$T/box.dbg" <<-'EOF'
+		guest disk box disk maxivmac Tools
+		guest disk box
+	EOF
+	box_emu
+	expect_out '^No drive reads 800K'
+	end
+}
+run box_refused t_box_refused
+
+# Three floppies to start with: a Mac from before the box keeps its three drives
+t_box_old_mac() {
+	begin box_old_mac short no-disk
+	box_mac Plus
+	for i in 1 2 3; do dd if=/dev/zero of="$T/Mine.mac/disks/$i.dsk" bs=1024 count=800 2>/dev/null; done
+	printf '{"model": "Plus", "drives": [{"image": "disks/1.dsk"}, {"image": "disks/2.dsk"}, {"image": "disks/3.dsk"}]}\n' \
+		>"$T/Mine.mac/machine.json"
+	echo 'guest disk box' >"$T/box.dbg"
+	box_emu
+	expect_out '^1, Internal'
+	expect_out '^2, External'
+	expect_out '^3, Drive 3'
+	end
+}
+run box_old_mac t_box_old_mac
+
+# Its window, which opens by itself
+t_box_window() {
+	begin box_window short no-disk
+	echo quit >"$T/quit.txt"
+	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
+		echo "SKIP (no display)"
+		: >"$WORK/box_window.skipped"
+		return
+	fi
+	box_mac Plus ', "speed": "16x"'
+	dd if=/dev/zero of="$T/large.dsk" bs=1024 count=1440 2>/dev/null
+	printf 'wait text "Trash" 60s\nwait for 10s\nguest screenshot "%s/ready.png"\nwait for 600s\n' "$T" >"$T/box.dbg"
+	cat >"$T/ui.txt" <<-EOF
+		after $T/ready.png
+		wait 300
+		shot $T/start.png
+		wait 100
+		absent Internal: Try to eject
+		click maxivmac Tools
+		wait 200
+		click maxivmac Tools
+		wait 200
+		absent Internal: Try to eject
+		click maxivmac Tools
+		wait 200
+		shot $T/chosen.png
+		wait 100
+		click Internal: Try to eject
+		wait 3000
+		absent Internal: Try to eject
+		shot $T/inserted.png
+		wait 100
+		drop 100 100 $T/large.dsk
+		wait 500
+		expect large
+		shot $T/large.png
+		wait 100
+		action close box
+		wait 200
+		action box
+		wait 200
+		expect large
+		quit
+	EOF
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --silent --time-limit=60 --dbg-script="$T/box.dbg" \
+		--ui-script="$T/ui.txt" "$T/Mine.mac" </dev/null >"$T/out.txt" 2>&1)
+	expect_file "$T/start.png"
+	expect_file "$T/chosen.png"
+	expect_file "$T/inserted.png"
+	expect_file "$T/large.png"
+	grep -q 'ui-script' "$T/out.txt" && fail "$(grep 'ui-script' "$T/out.txt")"
+	end
+}
+run box_window t_box_window
 
 # The edit panel: a new Mac with a floppy to create, then a change of model
 t_panel() {

@@ -314,6 +314,8 @@ std::string TextForFolder(const MacFileEntry &plain)
 	MacFileEntry entry = plain;
 	for (MacDrive &drive : entry.drives)
 		absolute(drive.image);
+	for (MacDrive &disk : entry.box)
+		absolute(disk.image);
 	for (auto &device : entry.scsi)
 		if (device) absolute(device->image);
 	for (std::string &folder : entry.sharedDirs)

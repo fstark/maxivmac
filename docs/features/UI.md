@@ -104,6 +104,11 @@ Always visible in the upper part of the panel.
 | Reboot | R | Flush the disks of the Mac, then restart it. They stay in their drives |
 | Power Off | Q | Flush the disks of the Mac, then quit ([COW.md](COW.md)) |
 
+### Disks…
+
+Shortcut **D**. Opens the window of the [drives and the box of disks](DISK_BOX.md), for a Mac that comes from a `.mac` file. What
+**Insert Disk** and a drop bring goes to that box too.
+
 ### Manage this Mac
 
 Opens the [edit panel](EDIT_PANEL.md) in a window beside the Mac. While you try a template, the button is

@@ -264,7 +264,7 @@ place of the other.
 A **fat floppy** is a volume that is too large for a real floppy, such as
 `7.1.hfs`.  The emulator's floppy drives take it, SCSI doesn't.
 
-Avoid: disk, for either of them in the UI
+Avoid: disk, for either of them in the UI, except in the window of the **box**, which has floppies and CDs
 
 ### ADB (Apple Desktop Bus)
 
