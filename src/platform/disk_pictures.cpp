@@ -87,7 +87,7 @@ static void DrawFloppy(Ui &ui, float x, float y, const DiskLook &look)
 	draw->AddRectFilled({x + 46, y + 4}, {x + 54, y + 19}, color);
 	const Rect paper{x + 7, y + 31, kDiskWidth - 14, kDiskHeight - 31};
 	box(paper, look.isAway ? kFadedPaper : kPaper);
-	DrawLabel(ui, {paper.x + 2, paper.y + 2, paper.w - 4, 32}, look);
+	DrawLabel(ui, {paper.x + 5, paper.y + 2, paper.w - 10, 32}, look);
 	draw->AddLine({paper.x + 6, paper.y + 36}, {paper.right() - 6, paper.y + 36}, look.isAway ? kFaded : kCaseLine);
 	ui.text(paper.x, paper.y + 38, FloppySizeText(look.sizeKB), Font::Small, look.isAway ? kFaded : kQuiet, paper.w,
 			Align::Center);

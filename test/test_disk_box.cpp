@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 using Insertion = DiskBox::Insertion;
 
@@ -44,7 +45,7 @@ TEST_CASE("The drives of each Mac")
 	CHECK(plus[1].name == "External");
 	CHECK(plus[2].name == "Drive 3");
 	const auto se = FloppyDrivesOf(MacModel::SE, 3);
-	CHECK(se[1].name == "Second internal");
+	CHECK(se[1].name == "Internal 2");
 	CHECK(se[2].name == "External");
 	CHECK(FloppyDrivesOf(MacModel::II, 3)[2].name == "Drive 3");
 }
@@ -229,4 +230,69 @@ TEST_CASE("When the Mac starts again")
 		box.choose(letters);
 		CHECK(box.restart(false) == std::vector<Insertion>{{drive, letters}});
 	}
+}
+
+TEST_CASE("When the Mac can't start from the floppy that is in the drive, it gets its own back")
+{
+	DiskBox box;
+	const size_t drive = box.addDrive("Internal", 800, 0);
+	const size_t system = Add(box, "System"), projects = Add(box, "Projects"), letters = Add(box, "Letters");
+	box.noteInserted(drive, system);
+	box.noteStart();
+	box.noteVolume(drive, 0x1000, "System");
+	box.noteEjected(drive);
+	(void)Wait(box);
+	box.noteInserted(drive, projects);
+
+	CHECK(box.restart(false).empty());
+	SUBCASE("It rejects it")
+	{
+		box.noteEjected(drive);
+		CHECK(Wait(box) == Insertion{drive, system});
+	}
+	SUBCASE("The chosen one goes first, and is rejected too")
+	{
+		box.choose(letters);
+		box.noteEjected(drive);
+		CHECK(Wait(box) == Insertion{drive, letters});
+		box.noteEjected(drive);
+		CHECK(Wait(box) == Insertion{drive, system});
+	}
+	SUBCASE("It starts from it after all")
+	{
+		box.noteVolume(drive, 0x1000, "Projects");
+		box.noteEjected(drive);
+		CHECK(!Wait(box));
+		CHECK(box.restart(false) == std::vector<Insertion>{{drive, projects}}); // from now on
+	}
+}
+
+TEST_CASE("The disk that the Mac asks for brings no other one")
+{
+	DiskBox box;
+	const size_t internal = box.addDrive("Internal", 800, 0);
+	box.addDrive("External", 800, 1);
+	const size_t system = Add(box, "System");
+	Add(box, "Letters");
+	box.setInsertsNext(true);
+	box.noteInserted(internal, system);
+	box.noteVolume(internal, 0x1000, "System");
+	box.setInsertsNext(false);
+	box.noteEjected(internal);
+	(void)Wait(box);
+	box.setInsertsNext(true);
+	box.noteAsked(0x1000);
+	CHECK(Wait(box) == Insertion{internal, system});
+	CHECK(!Wait(box));
+}
+
+TEST_CASE("Only the Mac can eject from a drive without a key")
+{
+	DiskBox box;
+	const size_t drive = box.addDrive("Drive 4", 800, 3, false);
+	const size_t system = Add(box, "System"), letters = Add(box, "Letters");
+	box.noteInserted(drive, system);
+	box.choose(letters);
+	CHECK(box.offerOf(drive) == DiskBox::Offer::None);
+	CHECK(box.message() == "Eject one for Letters");
 }

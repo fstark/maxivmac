@@ -241,7 +241,9 @@ bool EmulatorShell::initMachine()
 	if (!allocMyMemory()) return false;
 	if (!scanCommandLine()) return false;
 	if (!loadRom()) return false;
-	if (!loadInitialImages()) return false;
+	SetUpDrives(lc);
+	/* A .mac file says which disks its Mac has */
+	if (!HasDiskBox() && !loadInitialImages()) return false;
 	if (!InitLocationDat(NeedsFixedClock(lc))) return false;
 	if (!backend_->audioInit()) return false;
 	if (!createMainWindow()) return false;
@@ -251,7 +253,6 @@ bool EmulatorShell::initMachine()
 
 	/* Insert disk images from command line */
 	bool allInserted = true;
-	SetUpDrives(lc);
 	for (const auto &diskPath : lc.diskPaths)
 		allInserted &= Sony_Insert1(diskPath.c_str(), false);
 	for (int id = 0; const auto &device : lc.scsiDevices)

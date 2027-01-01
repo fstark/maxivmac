@@ -49,7 +49,7 @@ static bool HasExternalPort(MacModel model)
 
 std::vector<FloppyDrive> FloppyDrivesOf(MacModel model, uint32_t count)
 {
-	static constexpr std::array kInside = {"Internal", "Second internal"};
+	static constexpr std::array kInside = {"Internal", "Internal 2"};
 	const size_t inside = MostInside(model), all = count == 0 ? 1 : count;
 	std::vector<FloppyDrive> drives;
 	for (size_t i = 0; i < all; i++)

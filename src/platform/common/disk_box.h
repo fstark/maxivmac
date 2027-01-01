@@ -35,9 +35,11 @@ public:
 		uint32_t largestKB = 0; // of a floppy
 		bool isCd = false;
 		int number = 0; // for the disk driver, or the SCSI ID of a CD-ROM drive
+		bool canAskToEject = true;
 		std::optional<size_t> disk = {};
 
 		std::optional<size_t> lastDisk = {};
+		std::optional<size_t> startDisk = {}; // goes back if the Mac can't start from what is there
 		int ticksToSettle = 0; // something just came out: then it's decided what goes in
 	};
 	struct Insertion
@@ -46,7 +48,7 @@ public:
 		bool operator==(const Insertion &) const = default;
 	};
 
-	size_t addDrive(const std::string &name, uint32_t largestKB, int number);
+	size_t addDrive(const std::string &name, uint32_t largestKB, int number, bool canAskToEject = true);
 	size_t addCdDrive(const std::string &name, int id);
 	// The one that is there already if it has the same path
 	size_t addDisk(const Disk &disk);
@@ -80,7 +82,9 @@ public:
 	void setInsertsNext(bool inserts); // forgets which ones were in a drive
 
 	/* ── What happens in the Mac ── */
-	void noteStart(); // the disks that are in the drives are those that it starts with
+	// The disks that are in the drives are those that it starts with.  Also once the first one is
+	// mounted: the user may have given it another one.
+	void noteStart();
 	void noteInserted(size_t drive, size_t disk);
 	void noteEjected(size_t drive);
 	void noteVolume(size_t drive, uint32_t volume, const std::string &name);
@@ -103,4 +107,5 @@ private:
 	std::vector<Drive> drives_;
 	std::optional<size_t> chosen_, asked_;
 	bool insertsAsked_ = true, insertsNext_ = false;
+	bool isStarting_ = true;
 };

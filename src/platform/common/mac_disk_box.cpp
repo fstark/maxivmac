@@ -6,10 +6,12 @@
 #include "core/config_loader.h"
 #include "core/floppy_drives.h"
 #include "core/main.h"
+#include "core/rig.h"
 #include "guest/asked_disk.h"
 #include "platform/common/cd_drives.h"
 #include "platform/common/disk_io.h"
 #include "platform/common/keyboard_map.h"
+#include "platform/common/scsi_disks.h"
 #include "storage/image_kind.h"
 
 #include <algorithm>
@@ -80,6 +82,8 @@ static void TickKeys()
 	s_keyTick = s_keyTick == kLastKeyTick ? -1 : s_keyTick + 1;
 }
 
+static constexpr std::array<uint8_t, 3> kEjectKeys = {MKC_1, MKC_2, MKC_0};
+
 static void AskToEject(const DiskBox::Drive &drive)
 {
 	if (drive.isCd)
@@ -87,11 +91,11 @@ static void AskToEject(const DiskBox::Drive &drive)
 		if (const std::string problem = EjectDisc(drive.number); !problem.empty()) NoteDiskProblem(problem);
 		return;
 	}
-	static constexpr std::array<uint8_t, 3> kKeys = {MKC_1, MKC_2, MKC_0};
 	const auto index = static_cast<size_t>(drive.number);
-	if (index >= kKeys.size()) return NoteDiskProblem("Only the Mac can eject the disk in that drive.");
+	if (index >= kEjectKeys.size()) return NoteDiskProblem("Only the Mac can eject the disk in that drive.");
 	if (s_keyTick >= 0) return;
-	s_ejectKey = kKeys[index];
+	g_rig->askToWake();
+	s_ejectKey = kEjectKeys[index];
 	s_keyTick = 0;
 }
 
@@ -123,6 +127,14 @@ static void NoteEjected(DriveIndex driveNo)
 	if (driveNo < FloppyDriveCount()) s_box.noteEjected(driveNo);
 }
 
+static void NoteDisc(size_t drive, const std::string &path)
+{
+	auto disk = LookAtDisk(path).value_or(DiskBox::Disk{.path = path});
+	disk.isCd = true; // whatever its name
+	if (disk.label.empty()) disk.label = std::filesystem::path(path).stem().string();
+	s_box.noteInserted(drive, s_box.addDisk(disk));
+}
+
 /* ── Before the Mac starts ────────────────────────────── */
 
 /* The Macs that people already have keep all their floppies in drives */
@@ -142,12 +154,16 @@ void SetUpDrives(const LaunchConfig &launch)
 	const bool isCompared = !launch.recordPath.empty() || !launch.verifyPath.empty();
 	if (launch.macFilePath.empty() || isCompared) return;
 
-	auto drives = FloppyDrivesOf(launch.model, launch.driveCount);
-	const uint32_t needed = std::min(FloppiesToStart(launch, drives.front().largestKB), kMostDrives);
-	if (needed > drives.size()) drives = FloppyDrivesOf(launch.model, needed);
+	const uint32_t largestKB = FloppyDrivesOf(launch.model).front().largestKB;
+	const auto disks = static_cast<uint32_t>(std::min<size_t>(launch.diskPaths.size(), kMostDrives));
+	const uint32_t floppies = std::min(FloppiesToStart(launch, largestKB), disks);
+	/* A place for each disk first, then as many drives as were asked */
+	const uint32_t others = std::max(disks - floppies, std::min(kStandardDrives, kMostDrives - std::max(floppies, 1u)));
+	const uint32_t wanted = std::max({launch.driveCount, floppies, 1u});
+	const auto drives = FloppyDrivesOf(launch.model, std::min(wanted, kMostDrives - others));
 	for (size_t i = 0; i < drives.size(); i++)
-		s_box.addDrive(drives[i].name, drives[i].largestKB, static_cast<int>(i));
-	SetFloppyDrives(drives, {NoteInserted, NoteEjected});
+		s_box.addDrive(drives[i].name, drives[i].largestKB, static_cast<int>(i), i < kEjectKeys.size());
+	SetFloppyDrives(drives, others, {NoteInserted, NoteEjected});
 	s_hasBox = true;
 }
 
@@ -159,11 +175,7 @@ void FillDiskBox(const LaunchConfig &launch)
 	{
 		const std::string number = cdDrives.size() > 1 ? " " + std::to_string(cd.id) : "";
 		const size_t drive = s_box.addCdDrive("CD-ROM" + number, cd.id);
-		if (cd.path.empty()) continue;
-		auto disk = LookAtDisk(cd.path).value_or(DiskBox::Disk{.path = cd.path});
-		disk.isCd = true; // whatever its name
-		if (disk.label.empty()) disk.label = std::filesystem::path(cd.path).stem().string();
-		s_box.noteInserted(drive, s_box.addDisk(disk));
+		if (!cd.path.empty()) NoteDisc(drive, cd.path);
 	}
 	for (const std::string &path : launch.boxPaths)
 	{
@@ -185,7 +197,8 @@ bool OfferDisk(const std::string &path)
 	if (!s_hasBox || !IsDiskFile(path, false)) return !s_hasBox && Sony_Insert1(path.c_str(), false);
 	auto disk = LookAtDisk(path);
 	/* Without a CD-ROM drive, the disk driver finds the volume of some of them */
-	const bool isForBox = disk && (!disk->isCd || std::ranges::any_of(s_box.drives(), &DiskBox::Drive::isCd));
+	const bool isForBox = disk && (!disk->isCd || std::ranges::any_of(s_box.drives(), &DiskBox::Drive::isCd) ||
+								   storage::LookAtImage(path).volumeName.empty());
 	if (!isForBox) return Sony_Insert1(path.c_str(), false);
 	const size_t index = s_box.addDisk(*disk);
 	if (s_box.chosen() == index) s_box.chooseNone(); // given again, it stays chosen
@@ -220,21 +233,29 @@ void DragDisk(size_t disk, size_t drive)
 
 /* ── While the Mac runs ───────────────────────────────── */
 
-/* The System ejects a CD, and nobody tells us */
+/* The System ejects a CD, or a script inserts one, and nobody tells us */
 static void LookAtCdDrives()
 {
 	for (const CdDrive &cd : CdDrives())
 		for (size_t i = 0; i < s_box.drives().size(); i++)
 		{
 			const DiskBox::Drive &drive = s_box.drives()[i];
-			if (drive.isCd && drive.number == cd.id && drive.disk && cd.path.empty()) s_box.noteEjected(i);
+			if (!drive.isCd || drive.number != cd.id || drive.disk.has_value() == !cd.path.empty()) continue;
+			if (cd.path.empty())
+				s_box.noteEjected(i);
+			else
+				NoteDisc(i, cd.path);
 		}
 }
+
+/* After a reset, the memory still has the list of before, until the Mac has checked it */
+static bool s_isMemoryOld = false;
 
 static void LookAtVolumes()
 {
 	const auto volumes = guest::KnownVolumes();
-	if (!volumes) return;
+	if (!volumes || volumes->empty()) s_isMemoryOld = false;
+	if (!volumes || s_isMemoryOld) return;
 	for (size_t i = 0; i < s_box.disks().size(); i++)
 	{
 		const uint32_t address = s_box.disks()[i].volume;
@@ -250,26 +271,12 @@ void TickDiskBox()
 	static constexpr int kLookEvery = 4;
 	static int s_ticks = 0;
 	if (!s_hasBox) return;
-	if (++s_ticks % kLookEvery == 0)
-	{
-		LookAtVolumes();
-		LookAtCdDrives();
-	}
+	const bool isTime = ++s_ticks % kLookEvery == 0;
+	if (isTime || s_isMemoryOld) LookAtVolumes();
+	if (isTime) LookAtCdDrives();
 	s_box.noteAsked(guest::TakeAskedVolume());
 	TickKeys();
 	if (const auto insertion = s_box.tick()) (void)Insert(*insertion);
-}
-
-/* A SCSI disk, or a large volume in a drive of its own */
-static bool HasHardDisk()
-{
-	const auto &scsi = GetLaunchConfig().scsiDevices;
-	const bool isOnScsi = std::ranges::any_of(
-		scsi, [](const std::string &device)
-		{ return !device.empty() && !device.starts_with("cd:") && device != "daynaport"; });
-	const auto mounted = MountedDisks();
-	return isOnScsi || std::ranges::any_of(mounted, [](const MountedDisk &disk)
-										   { return disk.driveNo >= FloppyDriveCount(); });
 }
 
 void RestartDiskBox()
@@ -277,6 +284,7 @@ void RestartDiskBox()
 	if (!s_hasBox) return;
 	(void)guest::TakeAskedVolume();
 	s_keyTick = -1;
-	for (const DiskBox::Insertion &insertion : s_box.restart(HasHardDisk()))
+	s_isMemoryOld = true;
+	for (const DiskBox::Insertion &insertion : s_box.restart(HasScsiHardDisk() || IsHardDiskInDrive()))
 		(void)Insert(insertion);
 }

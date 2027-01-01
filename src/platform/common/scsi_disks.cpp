@@ -24,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /* Why this Mac can't have SCSI devices, or an empty string */
 static std::string WhyNoScsi(MacModel model)
@@ -76,6 +77,13 @@ static std::string WhyNotAScsiDisk(const DiskImage &image)
 	return "it has no driver descriptor, which every hard disk of a Mac starts with";
 }
 
+static std::vector<std::shared_ptr<DiskImage>> s_hardDisks;
+
+bool HasScsiHardDisk()
+{
+	return !std::ranges::all_of(s_hardDisks, [](const auto &disk) { return IsBlank(*disk); });
+}
+
 static bool AttachDisk(int id, const std::string &path)
 {
 	const std::shared_ptr<DiskImage> image = DiskImage::open(path);
@@ -96,6 +104,7 @@ static bool AttachDisk(int id, const std::string &path)
 						  { return image->write(at(block), data) == data.size(); }};
 	g_rig->findDevice<SCSIDevice>()->attachTarget(
 		id, std::make_unique<ScsiDisk>(id, std::move(medium)));
+	s_hardDisks.push_back(image);
 	return true;
 }
 

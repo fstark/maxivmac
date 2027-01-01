@@ -29,8 +29,8 @@ From the SE on, this comes from Apple's *Designing Cards and Drivers*. The older
 ### Large volumes
 
 An image that isn't the size of a real floppy, or that the drives of the Mac can't read, such as `7.1.hfs`, goes in one of 6
-drives that come **after** the real ones. So on a Mac with one drive, a floppy is in drive 0, and `7.1.hfs` in drive 1. The Mac still
-starts from the first disk of its file: the disks are inserted in that order. The window doesn't show these drives.
+drives that come **after** the real ones, or more if its file has more of them. So on a Mac with one drive, a floppy is in drive 0, and `7.1.hfs` in drive 1. The Mac still
+starts from the first disk of its file, also after a restart: see `DriveRank()`. The window doesn't show these drives.
 
 *Exception:* a floppy of the box, or one dropped on the window, never goes there. The window says that no drive reads it.
 
@@ -39,7 +39,8 @@ starts from the first disk of its file: the disks are inserted in that order. Th
 ## The window
 
 It opens by itself when a disk of the box isn't in a drive at the start. Otherwise, it is **Disks…** in the
-[overlay](UI.md#control-overlay). Closing it doesn't close the Mac.
+[overlay](UI.md#control-overlay). Closing it doesn't close the Mac. After a click in
+it, the keyboard goes back to the Mac.
 
 - **The drives** are on the left, and **the disks** on the right. A disk in a drive stays in its place, faded, with the name of its
   drive.
@@ -47,7 +48,8 @@ It opens by itself when a disk of the box isn't in a drive at the start. Otherwi
   could take it has a button: **Insert here**, or **Try to eject**. Click it again to change your mind.
 - **Or drag it** to a drive.
 - **Try to eject** presses Cmd-Shift-1 or Cmd-Shift-2 in the Mac, so that the Mac finishes with the disk first. It can be busy. Once
-  a drive is empty, the chosen disk goes in, whoever ejected.
+  a drive is empty, the chosen disk goes in, whoever ejected. From the fourth drive on, there is no such key, and no button.
+- **Click a disk that is in a drive:** the frame of its drive lights up for a second.
 - **Drop an image on the Mac,** or **Add a disk…**: it joins the box until the Mac is closed, and the same happens as with a click.
 
 ### The disk that the Mac asks for
@@ -71,8 +73,9 @@ first one after it in the box that hasn't been in a drive yet, and that this dri
 
 ### After a restart
 
-- **Without a hard disk,** the floppies that the Mac started with go back in their drives.
-- **With one,** on SCSI or a large volume, they stay in the box.
+- **Without a hard disk,** the floppies that the Mac last started with go back in their drives. If another one is there, and the Mac
+  can't start from it, it ejects it, and then gets its own.
+- **With one,** on SCSI or a large volume, they stay in the box. A blank SCSI disk, that nobody has formatted yet, doesn't count.
 
 ---
 

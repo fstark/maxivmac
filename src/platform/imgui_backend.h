@@ -11,6 +11,7 @@
 
 #include "platform/platform_backend.h"
 #include "platform/box_window.h"
+#include "platform/file_dialog.h"
 #include "platform/imgui_overlay.h"
 #include "platform/render_effect.h"
 #include "platform/running_panel.h"
@@ -210,6 +211,7 @@ private:
 	RunningPanel panel_;
 	bool pendingEdit_ = false;
 	BoxWindow box_;
+	FileDialog fileDialog_;
 	bool pendingBox_ = false;
 	void showBox();
 	bool isBesidesOpen() const { return panel_.isOpen() || box_.isOpen(); }
@@ -225,7 +227,7 @@ private:
 	void captureScreenshotToFile();
 	void saveIconSnapshot();
 	void removeIconSnapshot();
-	void openFileDialog();
+	void takeChosenFile();
 	void mountToolDisk();
 	void keepTemplate();
 	bool keepChanges(DriveIndex driveNo, bool keep);

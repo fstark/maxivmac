@@ -18,7 +18,7 @@ static constexpr float kOfferHeight = 30, kDrivePitch = kDriveHeight + kOfferHei
 static constexpr float kDisksLeft = kMargin + kDriveWidth + 2 * kGap;
 static constexpr float kCellWidth = kDiskWidth + 11, kCellHeight = kDiskHeight + 32;
 static constexpr float kBottom = 108; // two checkboxes, and a button or a message
-static constexpr size_t kMostRows = 4, kMostDriveRows = 4;
+static constexpr size_t kMostRows = 4;
 
 static size_t PerRow()
 {
@@ -35,10 +35,16 @@ static int Width()
 	return static_cast<int>(kDisksLeft + static_cast<float>(PerRow()) * kCellWidth - (kCellWidth - kDiskWidth) + kMargin);
 }
 
+/* When there are more, the next one is half visible, to show that the wheel gets there */
+static float RowsInView(size_t count)
+{
+	return count > kMostRows ? kMostRows + 0.45f : static_cast<float>(std::max<size_t>(count, 1));
+}
+
 static int Height()
 {
-	const float disks = static_cast<float>(std::clamp<size_t>(Rows(), 1, kMostRows)) * kCellHeight + kBottom;
-	const float drives = static_cast<float>(std::clamp<size_t>(TheDiskBox().drives().size(), 1, kMostDriveRows)) * kDrivePitch;
+	const float disks = RowsInView(Rows()) * kCellHeight + kBottom;
+	const float drives = RowsInView(TheDiskBox().drives().size()) * kDrivePitch;
 	return static_cast<int>(kTop + std::max(disks, drives));
 }
 
@@ -83,6 +89,9 @@ std::string BoxWindow::open(const std::string &macName, SDL_Window *mac)
 	if (!problem.empty()) return "The box of disks can't be opened: " + problem + ".";
 	ui_ = {};
 	drag_ = {};
+	mac_ = mac;
+	/* The user goes from one window to the other all the time: one click must be enough */
+	SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 	diskCount_ = TheDiskBox().disks().size();
 	if (!isScripted) PlaceBeside(mac, window_.sdl(), width_);
 	return {};
@@ -91,6 +100,7 @@ std::string BoxWindow::open(const std::string &macName, SDL_Window *mac)
 void BoxWindow::close()
 {
 	window_.close();
+	SDL_ResetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH);
 }
 
 bool BoxWindow::handleEvent(const SDL_Event &event)
@@ -105,6 +115,8 @@ bool BoxWindow::handleEvent(const SDL_Event &event)
 	/* As if it was dropped on the Mac */
 	if (event.type == SDL_EVENT_DROP_FILE) return false;
 	window_.handleEvent(event);
+	/* There is nothing to type here */
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && !UiScript::get().isActive()) SDL_RaiseWindow(mac_);
 	return true;
 }
 
@@ -186,15 +198,18 @@ void BoxWindow::drawDrive(size_t index, const Rect &place)
 	const DiskBox &box = TheDiskBox();
 	const DiskBox::Drive &drive = box.drives()[index];
 	const DiskBox::Offer offer = box.offerOf(index);
-	const bool isTarget = drag_ && drag_->hasMoved && box.canRead(index, drag_->disk);
+	const bool isDragging = drag_ && drag_->hasMoved;
+	const bool isTarget = isDragging && box.canRead(index, drag_->disk);
+	const bool isShown = shownDrive_ == index && SDL_GetTicks() < shownUntil_;
 	Rect rect = place;
 	if (offer != DiskBox::Offer::None) rect.h += kOfferHeight;
 	DiskLook inside;
 	if (drive.disk) inside = LookOf(box.disks()[*drive.disk], false);
 	DrawDrive(ui_, rect,
 			  {drive.name, drive.largestKB, drive.isCd, drive.disk ? &inside : nullptr,
-			   offer != DiskBox::Offer::None || isTarget});
-	if (ImGui::IsMousePosValid() && rect.contains(ImGui::GetMousePos())) driveUnderMouse_ = index;
+			   offer != DiskBox::Offer::None || isTarget || isShown});
+	const Rect target{rect.x, rect.y, rect.w, kDrivePitch}; // no gap for a disk to fall in
+	if (ImGui::IsMousePosValid() && target.contains(ImGui::GetMousePos())) driveUnderMouse_ = index;
 	if (offer == DiskBox::Offer::None) return;
 	const char *label = offer == DiskBox::Offer::Insert ? "Insert here" : "Try to eject";
 	const Rect button{rect.x + 12, place.bottom() + 1, rect.w - 24, 23};
@@ -212,18 +227,27 @@ void BoxWindow::drawDisks(float height)
 	{
 		const float x = kDisksLeft + static_cast<float>(i % PerRow()) * kCellWidth;
 		const float y = kTop + static_cast<float>(i / PerRow()) * kCellHeight - up;
-		if (y + kDiskHeight > view.y && y < view.bottom()) drawDisk(i, x, y);
+		if (y + kDiskHeight > view.y && y < view.bottom()) drawDisk(i, x, y, view);
 	}
 	ui_.draw()->PopClipRect();
 }
 
-void BoxWindow::drawDisk(size_t index, float x, float y)
+void BoxWindow::showDrive(size_t index)
+{
+	static constexpr uint64_t kShownMs = 900;
+	shownDrive_ = index;
+	shownUntil_ = SDL_GetTicks() + kShownMs;
+}
+
+void BoxWindow::drawDisk(size_t index, float x, float y, const Rect &view)
 {
 	const DiskBox &box = TheDiskBox();
 	const DiskBox::Disk &disk = box.disks()[index];
 	const Rect rect{x, y, kDiskWidth, kDiskHeight};
 	const bool isDragged = drag_ && drag_->disk == index && drag_->hasMoved;
-	const Mouse mouse = ui_.area(disk.label, rect);
+	/* Only the part that isn't under the checkboxes.  A script has no mouse. */
+	const bool isScripted = UiScript::get().hasMouse();
+	const bool isClicked = ui_.area(disk.label, rect).isClicked && (isScripted || view.contains(ImGui::GetMousePos()));
 	DrawDisk(ui_, x, y, LookOf(disk, disk.drive || isDragged));
 	if (disk.drive)
 	{
@@ -233,13 +257,13 @@ void BoxWindow::drawDisk(size_t index, float x, float y)
 		ui_.draw()->AddRectFilled({left, top}, {left + width, top + 17}, Rgb(0xe4d9c0), 8);
 		ui_.draw()->AddCircleFilled({left + 10, top + 8.5f}, 3.2f, kLed, 16);
 		ui_.text(left + 18, top + (17 - ui_.lineHeight(Font::Small)) / 2, name, Font::Small, kQuiet, width - 22);
+		if (isClicked) showDrive(*disk.drive);
 		return;
 	}
 	if (box.chosen() == index) ui_.draw()->AddRect({x - 5, y - 5}, {rect.right() + 5, rect.bottom() + 5}, kAction, 8, 0, 2.4f);
 	if (!box.isReadable(index)) DrawRefusal(ui_, x, y);
-	if (!mouse.isClicked) return;
-	/* A script has no mouse to release */
-	if (UiScript::get().hasMouse())
+	if (!isClicked) return;
+	if (isScripted) // nothing to release
 		ClickDisk(index);
 	else
 		drag_ = Drag{index, ImGui::GetMousePos()};

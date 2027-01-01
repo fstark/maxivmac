@@ -42,7 +42,8 @@ private:
 	void drawDrives(float height);
 	void drawDrive(size_t index, const desk::Rect &rect);
 	void drawDisks(float height);
-	void drawDisk(size_t index, float x, float y);
+	void drawDisk(size_t index, float x, float y, const desk::Rect &view);
+	void showDrive(size_t index);
 	void drawBottom(float y);
 	void drawDrag();
 	void endDrag();
@@ -50,11 +51,14 @@ private:
 	void fit();
 
 	DeskWindow window_;
+	SDL_Window *mac_ = nullptr;
 	desk::Ui ui_;
 	uint64_t lastFrame_ = 0;
 	float driveScroll_ = 0, diskScroll_ = 0;
 	std::optional<Drag> drag_;
 	std::optional<size_t> driveUnderMouse_;
+	size_t shownDrive_ = 0;
+	uint64_t shownUntil_ = 0;
 	size_t diskCount_ = 0;
 	int width_ = 0, height_ = 0;
 	bool wantsToAdd_ = false;

@@ -19,14 +19,15 @@ void InitDrives();
 void UnInitDrives();
 
 // The first drives are then those that the Mac had: they take the floppies that they can read, and
-// nothing else.  After them come drives for what is larger.  Without it, all take anything.
+// nothing else.  After them come others, for what is larger.  Without it, all take anything.
 struct DriveEvents
 {
 	std::function<void(DriveIndex driveNo, const std::string &path)> inserted;
 	std::function<void(DriveIndex driveNo)> ejected;
 };
-void SetFloppyDrives(std::vector<FloppyDrive> drives, DriveEvents events);
+void SetFloppyDrives(std::vector<FloppyDrive> drives, uint32_t otherDrives, DriveEvents events);
 size_t FloppyDriveCount();
+bool IsHardDiskInDrive(); // a volume that no floppy could hold
 
 tMacErr vSonyTransfer(bool isWrite, uint8_t *buffer, DriveIndex driveNo, uint32_t sonyStart,
 					  uint32_t sonyCount, uint32_t *sonyActCount);
@@ -55,6 +56,7 @@ std::string SetKeepsChanges(DriveIndex driveNo, bool keep);
 
 bool Sony_Insert1(const char *drivepath, bool silentfail); // silent if there is no such file
 bool InsertInDrive(DriveIndex driveNo, const std::string &path);
-// The Mac gets them in the order that they were inserted, and starts from the first
-uint32_t InsertOrder(DriveIndex driveNo);
+// When there are several disks, the Mac gets that of the lowest rank first, and starts from it.  With
+// real floppy drives, it's the order in which they were first used: that of the .mac file.
+uint32_t DriveRank(DriveIndex driveNo);
 void MakeNewDisk(uint32_t L, const char *drivename);

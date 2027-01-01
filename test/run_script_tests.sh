@@ -3091,6 +3091,124 @@ t_box_old_mac() {
 }
 run box_old_mac t_box_old_mac
 
+# box_start_again SETUP: what the script does before the reset, and then the disks in $T/again.txt
+box_start_again() {
+	{
+		printf 'wait text "Trash" 60s\nwait for 10s\n'
+		printf '%s\n' "$1"
+		printf 'guest reset\nwait text "Trash" 60s\nprint $C0DE3\nguest disk list\nguest disk box\n'
+	} >"$T/box.dbg"
+	box_emu
+	sed -n '/C0DE3/,$p' "$T/out.txt" >"$T/again.txt"
+}
+
+# It can't start from the floppy that is in the drive, and gets its own back
+t_box_wrong_floppy() {
+	begin box_wrong_floppy short no-disk
+	box_mac Plus
+	dd if=/dev/zero of="$T/Mine.mac/disks/tools.dsk" bs=1024 count=800 2>/dev/null
+	box_start_again 'guest disk box disk tools
+guest key cmd-shift-1
+wait for 2s'
+	expect_out '^System Tools, Internal' "$T/again.txt"
+	end
+}
+run box_wrong_floppy t_box_wrong_floppy
+
+# A disk that was ejected long before the restart isn't part of it
+t_box_old_eject() {
+	begin box_old_eject short no-disk
+	box_mac Plus
+	cp "$DISK" "$T/Mine.mac/disks/hard.hfs"
+	printf '{"model": "Plus", "drives": [{"image": "disks/system.dsk"}, {"image": "disks/hard.hfs"}]}\n' \
+		>"$T/Mine.mac/machine.json"
+	box_start_again 'guest key cmd-shift-2
+wait for 60s
+guest disk list
+guest key cmd-shift-1
+wait for 3s'
+	expect_out '^System Tools, Internal' "$T/again.txt"
+	grep -q hard.hfs "$T/again.txt" && fail "a disk ejected long ago came back"
+	end
+}
+run box_old_eject t_box_old_eject
+
+# A 1.4 MB floppy in a Mac that can't read it isn't a hard disk
+t_box_large_floppy() {
+	begin box_large_floppy short no-disk
+	box_mac Plus
+	dd if=/dev/zero of="$T/Mine.mac/disks/large.dsk" bs=1024 count=1440 2>/dev/null
+	printf '{"model": "Plus", "drives": [{"image": "disks/system.dsk"}, {"image": "disks/large.dsk"}]}\n' \
+		>"$T/Mine.mac/machine.json"
+	box_start_again 'guest key cmd-shift-1
+wait for 3s'
+	expect_out '^System Tools, Internal' "$T/again.txt"
+	end
+}
+run box_large_floppy t_box_large_floppy
+
+# A Mac without disks gets one, and then starts from it
+t_box_first_floppy() {
+	begin box_first_floppy short no-disk
+	box_mac Plus
+	printf '{"model": "Plus", "box": [{"image": "disks/system.dsk"}]}\n' >"$T/Mine.mac/machine.json"
+	cat >"$T/box.dbg" <<-'EOF'
+		wait for 20s
+		guest disk box disk System Tools
+		wait text "Trash" 60s
+		wait for 10s
+		guest key cmd-shift-1
+		wait for 3s
+		guest reset
+		wait text "Trash" 60s
+		print $C0DE3
+		guest disk box
+	EOF
+	box_emu
+	sed -n '/C0DE3/,$p' "$T/out.txt" >"$T/again.txt"
+	expect_out '^System Tools, Internal' "$T/again.txt"
+	end
+}
+run box_first_floppy t_box_first_floppy
+
+# As many drives as a file can ask for, and more large volumes than drives by default
+t_box_many_drives() {
+	begin box_many_drives short no-disk
+	box_mac Plus
+	for i in 1 2 3 4 5 6 7 8; do dd if=/dev/zero of="$T/Mine.mac/disks/$i.hfs" bs=1024 count=2000 2>/dev/null; done
+	printf '{"model": "Plus", "driveCount": 32, "drives": [%s{"image": "disks/8.hfs"}]}\n' \
+		"$(for i in 1 2 3 4 5 6 7; do printf '{"image": "disks/%s.hfs"}, ' $i; done)" >"$T/Mine.mac/machine.json"
+	echo 'guest disk list' >"$T/box.dbg"
+	box_emu
+	expect_out '^drive 24: 1.hfs'
+	expect_out '^drive 31: 8.hfs'
+	end
+}
+run box_many_drives t_box_many_drives
+
+# While a PowerBook sleeps, "Try to eject" wakes it
+t_box_asleep() {
+	begin box_asleep short no-disk
+	box_mac PB100
+	cat >"$T/box.dbg" <<-'EOF'
+		wait text "Trash" 90s
+		wait for 10s
+		guest menu "Special" "Sleep"
+		wait for 10s
+		guest disk box disk maxivmac Tools
+		guest disk box drive External
+		wait for 15s
+		guest disk box
+	EOF
+	cp "$DIR/extras/disks/6.0.8.hfs" "$T/Mine.mac/disks/hard.hfs"
+	printf '{"model": "PB100", "drives": [{"image": "disks/hard.hfs"}, {"image": "disks/system.dsk"}], "box": [{"image": "disks/tools.dsk"}]}\n' \
+		>"$T/Mine.mac/machine.json"
+	box_emu
+	expect_out '^maxivmac Tools, External'
+	end
+}
+run box_asleep t_box_asleep
+
 # Its window, which opens by itself
 t_box_window() {
 	begin box_window short no-disk

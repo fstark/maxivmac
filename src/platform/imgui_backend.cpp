@@ -359,7 +359,8 @@ void ImGuiBackend::runLoop()
 		shell_->setPanelInFront(panel_.hasFocus() || box_.hasFocus());
 		drawWindowedState();
 		if (const auto saved = panel_.update()) applyNow(*saved);
-		if (box_.update(!panel_.isOpen())) openFileDialog();
+		takeChosenFile();
+		if (box_.update(!panel_.isOpen())) fileDialog_.openImage(window_);
 	}
 	panel_.close();
 	box_.close();
@@ -446,9 +447,9 @@ void ImGuiBackend::drawWindowedState()
 	if (const auto choice = overlay_.takeKeepChoice()) keepChanges(choice->driveNo, choice->keep);
 	if (std::exchange(pendingKeepTemplate_, false)) keepTemplate();
 	if (std::exchange(pendingEdit_, false)) editMac();
-	const bool isCalled = TakeDiskBoxCall();
-	if (std::exchange(pendingBox_, false) || (isCalled && (uiState_ != UIState::Fullscreen || TheDiskBox().chosen())))
-		showBox();
+	const bool canCome = uiState_ != UIState::Fullscreen || TheDiskBox().chosen(); // or once it's in a window
+	const bool isCalled = canCome && TakeDiskBoxCall();
+	if (std::exchange(pendingBox_, false) || isCalled) showBox();
 }
 
 bool ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
@@ -946,7 +947,7 @@ void ImGuiBackend::executeAction(UIAction action)
 			   Sticky mode: keep overlay open until dialog resolves. */
 			if (overlayMode_ == OverlayMode::Peek || overlayMode_ == OverlayMode::PeekPending)
 				overlayMode_ = OverlayMode::Hidden;
-			openFileDialog();
+			fileDialog_.openImage(window_);
 			break;
 		case UIAction::MountToolDisk:
 			mountToolDisk();
@@ -1109,25 +1110,13 @@ void ImGuiBackend::captureScreenshotToFile()
 	SDL_ShowSaveFileDialog(screenshotSaveCallback, ctx, window_, filters, 2, "screenshot.png");
 }
 
-static void fileDialogCallback(void *userdata, const char *const *filelist, int filter)
+/* The overlay stays after Cancel */
+void ImGuiBackend::takeChosenFile()
 {
-	(void)filter;
-	auto *backend = static_cast<ImGuiBackend *>(userdata);
-	if (filelist && filelist[0])
-	{
-		backend->shell()->insertDiskOrRom(filelist[0], false);
-		backend->hideOverlay(); // disk inserted → dismiss overlay
-	}
-	// cancelled → overlay stays as-is
-}
-
-void ImGuiBackend::openFileDialog()
-{
-	static const SDL_DialogFileFilter filters[] = {
-		{"Disk Images", "dsk;img;hfs;dmg;iso;image;dc42"},
-		{"All Files", "*"},
-	};
-	SDL_ShowOpenFileDialog(fileDialogCallback, this, window_, filters, 2, nullptr, false);
+	const auto path = fileDialog_.poll();
+	if (!path) return;
+	shell_->insertDiskOrRom(path->c_str(), false);
+	hideOverlay();
 }
 
 void ImGuiBackend::uploadFramebuffer()

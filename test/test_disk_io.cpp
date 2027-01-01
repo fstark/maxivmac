@@ -789,7 +789,7 @@ TEST_CASE("Disk I/O: with real floppy drives, each disk goes in one that takes i
 {
 	Drives drives;
 	std::vector<std::string> events;
-	SetFloppyDrives(FloppyDrivesOf(MacModel::Plus),
+	SetFloppyDrives(FloppyDrivesOf(MacModel::Plus), kStandardDrives,
 					{[&](DriveIndex drive, const std::string &path)
 					 { events.push_back("in " + std::to_string(drive) + " " + fs::path(path).filename().string()); },
 					 [&](DriveIndex drive) { events.push_back("out " + std::to_string(drive)); }});
@@ -803,7 +803,8 @@ TEST_CASE("Disk I/O: with real floppy drives, each disk goes in one that takes i
 	CHECK(drives.insert(make("volume", 5000))); // after the real drive
 	CHECK(drives.insert(floppy));
 	CHECK(events == std::vector<std::string>{"in 1 volume", "in 0 floppy"});
-	CHECK(InsertOrder(1) < InsertOrder(0)); // the Mac starts from the first
+	CHECK(DriveRank(1) < DriveRank(0)); // the Mac starts from the first
+	CHECK(IsHardDiskInDrive());
 	CHECK_FALSE(drives.insert(other));
 	CHECK(TakeDiskProblems().contains("there is a disk in the drive"));
 	CHECK(drives.insert(dense)); // the Plus can't read it, so it isn't a floppy for it
@@ -818,6 +819,15 @@ TEST_CASE("Disk I/O: with real floppy drives, each disk goes in one that takes i
 	PutBackEjectedDisks(); // the floppy is for the box
 	CHECK(events == std::vector<std::string>{"out 0", "out 1", "out 2", "in 1 volume"});
 
-	SetFloppyDrives({}, {});
+	g_onTrueTime += 60 * 60;
+	CHECK(drives.insert(floppy));
+	NoteGuestEject(1);
+	CHECK(vSonyEject(1) == tMacErr::noErr);
+	events.clear();
+	PutBackEjectedDisks(); // the floppy stayed, so the Mac didn't shut down
+	CHECK(events.empty());
+	CHECK(DriveRank(1) < DriveRank(0));
+
+	SetFloppyDrives({}, kStandardDrives, {});
 	g_driveCount = kStandardDrives;
 }

@@ -49,7 +49,7 @@ static bool vSonyNextPendingInsert0(DriveIndex *driveNo)
 	for (DriveIndex i = 0; i < g_driveCount; ++i)
 	{
 		const bool isPending = (MountPending & ((uint32_t)1 << i)) != 0;
-		if (isPending && (first == kMostDrives || InsertOrder(i) < InsertOrder(first))) first = i;
+		if (isPending && (first == kMostDrives || DriveRank(i) < DriveRank(first))) first = i;
 	}
 	if (first == kMostDrives) return false;
 	*driveNo = first;
