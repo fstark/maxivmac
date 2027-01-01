@@ -18,6 +18,7 @@
 #include "core/abnormal_ids.h"
 #include "core/ict_scheduler.h"
 #include "platform/common/disk_io.h"
+#include "platform/common/mac_disk_box.h"
 #include "storage/disk_copy.h"
 #include "debugger/bp_power.h"
 #include "debugger/cmd_script.h"
@@ -41,20 +42,18 @@ static bool vSonyNextPendingInsert0(DriveIndex *driveNo)
 {
 	/* find next drive to Mount */
 	uint32_t MountPending = g_sonyInsertedMask & (~s_sonyMountedMask);
-	if (MountPending != 0)
-	{
-		DriveIndex i;
-		for (i = 0; i < g_driveCount; ++i)
-		{
-			if ((MountPending & ((uint32_t)1 << i)) != 0)
-			{
-				*driveNo = i;
-				return true; /* only one disk at a time */
-			}
-		}
-	}
+	if (MountPending == 0) return false;
 
-	return false;
+	/* only one disk at a time */
+	DriveIndex first = kMostDrives;
+	for (DriveIndex i = 0; i < g_driveCount; ++i)
+	{
+		const bool isPending = (MountPending & ((uint32_t)1 << i)) != 0;
+		if (isPending && (first == kMostDrives || DriveRank(i) < DriveRank(first))) first = i;
+	}
+	if (first == kMostDrives) return false;
+	*driveNo = first;
+	return true;
 }
 
 static tMacErr CheckReadableDrive(DriveIndex driveNo)
@@ -324,6 +323,7 @@ static bool IsMacBusy()
 
 void SonyDevice::update()
 {
+	TickDiskBox();
 	if (s_delayUntilNextInsert != 0)
 	{
 		--s_delayUntilNextInsert;
@@ -481,6 +481,7 @@ void SonyDevice::reset()
 	s_quitOnEject = false;
 	diskWait_.reset();
 	PutBackEjectedDisks();
+	RestartDiskBox();
 }
 
 /*

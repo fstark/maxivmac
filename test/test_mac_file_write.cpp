@@ -239,13 +239,27 @@ TEST_CASE("A plain file, for a folder")
 	MacFileEntry entry;
 	std::string error;
 	const std::string text = R"({ "name": "Dev", "model": "Plus", "drives": [ { "image": "a.hfs" },
-		{ "image": "@b.hfs" } ], "sharedFolders": [ "/c" ] })";
+		{ "image": "@b.hfs" } ], "sharedFolders": [ "/c" ], "box": [ { "image": "c.dsk" } ] })";
 	REQUIRE(ParseMacFileFromString(text, "dev.mac", entry, error));
 	entry.rawContent = text;
 	const MacFileEntry back = Parsed(TextForFolder(entry));
 	CHECK(back.name == "test"); // of its path
 	CHECK(back.drives[0].image == (std::filesystem::current_path() / "a.hfs").string());
 	CHECK(back.drives[1].image == "@b.hfs");
+	CHECK(back.box[0].image == (std::filesystem::current_path() / "c.dsk").string());
 	// On Windows, it gets the letter of the current drive, and backslashes
 	CHECK(back.sharedDirs[0] == std::filesystem::absolute("/c").lexically_normal().string());
+}
+
+TEST_CASE("The box of disks is written, and what was there stays")
+{
+	const std::string text = R"({ "model": "Plus", "box": [ { "image": "a.dsk", "note": "mine" } ] })";
+	MacFileEntry entry = Parsed(text);
+	entry.box.push_back({"b.dsk", false});
+	entry.insertsAskedDisk = false;
+	const std::string written = MacFileText(text, entry);
+	CHECK(written.contains("\"note\": \"mine\""));
+	const MacFileEntry back = Parsed(written);
+	CHECK(back.box == entry.box);
+	CHECK_FALSE(back.insertsAskedDisk);
 }

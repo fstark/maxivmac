@@ -6,7 +6,9 @@
 #include "debugger/dbg_io.h"
 #include "debugger/debugger.h"
 #include "platform/common/disk_io.h"
+#include "platform/common/mac_disk_box.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -22,12 +24,56 @@ static void ListDisks(DbgIO &io)
 									 : "changes discarded");
 }
 
+static void ListBox(DbgIO &io)
+{
+	const DiskBox &box = TheDiskBox();
+	for (size_t i = 0; i < box.disks().size(); i++)
+	{
+		const DiskBox::Disk &disk = box.disks()[i];
+		const std::string place = disk.drive ? box.drives()[*disk.drive].name : "in the box";
+		io.write("%s, %s%s\n", disk.label.c_str(), place.c_str(), box.chosen() == i ? ", chosen" : "");
+	}
+	if (const std::string message = box.message(); !message.empty()) io.write("%s\n", message.c_str());
+}
+
+/* As with a click in the drawer of the box */
+static void CommandBox(Debugger &dbg, const std::vector<Token> &args)
+{
+	const DiskBox &box = TheDiskBox();
+	const std::string verb = args[1].isEnd() ? "" : args[1].text;
+	const std::string name = verb.empty() || args[2].isEnd() ? "" : JoinTokens(args, 2);
+	if (!HasDiskBox()) return dbg.error("only a Mac from a .mac file has a box of disks");
+	if (verb == "disk")
+	{
+		const auto disk = std::ranges::find(box.disks(), name, &DiskBox::Disk::label);
+		if (disk == box.disks().end()) return dbg.error("there is no disk \"%s\" in the box", name.c_str());
+		ClickDisk(static_cast<size_t>(disk - box.disks().begin()));
+	}
+	else if (verb == "drive")
+	{
+		const auto drive = std::ranges::find(box.drives(), name, &DiskBox::Drive::name);
+		if (drive == box.drives().end()) return dbg.error("there is no drive \"%s\"", name.c_str());
+		ClickDrive(static_cast<size_t>(drive - box.drives().begin()));
+	}
+	else if (verb == "next" && (name == "on" || name == "off"))
+		TheDiskBox().setInsertsNext(name == "on");
+	else if (verb == "asked" && (name == "on" || name == "off"))
+		TheDiskBox().setInsertsAsked(name == "on");
+	else if (!verb.empty())
+		return dbg.usage("guest disk box [disk <name> | drive <name> | next on|off | asked on|off]");
+	ListBox(dbg.io());
+}
+
 void CmdDisk(Debugger &dbg, const std::vector<Token> &args)
 {
 	const std::string sub = args.empty() ? "" : args[0].text;
 	if (sub == "list" && args[1].isEnd())
 	{
 		ListDisks(dbg.io());
+	}
+	else if (sub == "box")
+	{
+		CommandBox(dbg, args);
 	}
 	else if (sub == "insert" && !args[1].isEnd())
 	{
@@ -48,6 +94,6 @@ void CmdDisk(Debugger &dbg, const std::vector<Token> &args)
 	}
 	else
 	{
-		dbg.usage("guest disk list | insert <path> | keep <drive> on|off");
+		dbg.usage("guest disk list | insert <path> | keep <drive> on|off | box ...");
 	}
 }

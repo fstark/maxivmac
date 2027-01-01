@@ -22,6 +22,12 @@ static constexpr struct
 
 void Ui::loadFonts(float scale)
 {
+	ImGui::GetIO().Fonts->Clear(); // those of a display with another density
+	addFonts(scale);
+}
+
+void Ui::addFonts(float scale)
+{
 	static constexpr ImWchar kRanges[] = {
 		0x0020, 0x024F, // Latin
 		0x0370, 0x052F, // Greek and Cyrillic, for names
@@ -31,7 +37,6 @@ void Ui::loadFonts(float scale)
 		0,
 	};
 	ImGuiIO &io = ImGui::GetIO();
-	io.Fonts->Clear(); // those of a display with another density
 	for (size_t i = 0; i < std::size(kFonts); i++)
 	{
 		const std::string path =
@@ -65,6 +70,23 @@ void Ui::begin()
 	ImGui::PopStyleVar(2);
 	draw_ = ImGui::GetWindowDrawList();
 	draw_->AddRectFilled({0, 0}, ImGui::GetIO().DisplaySize, kDesk);
+}
+
+void Ui::beginOver(const char *name, const Rect &rect, Clicks clicks)
+{
+	popupBefore_ = popup_;
+	isInPopup_ = false;
+	ImGui::SetNextWindowPos({rect.x, rect.y});
+	ImGui::SetNextWindowSize({rect.w, rect.h});
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+	ImGui::Begin(name, nullptr,
+				 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
+					 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
+					 ImGuiWindowFlags_NoScrollWithMouse |
+					 (clicks == Clicks::GoThrough ? ImGuiWindowFlags_NoMouseInputs : 0));
+	ImGui::PopStyleVar(2);
+	draw_ = ImGui::GetWindowDrawList();
 }
 
 void Ui::end()
@@ -202,12 +224,11 @@ bool Ui::link(std::string_view label, float x, float y, float most)
 	return mouse.isClicked;
 }
 
-bool Ui::checkbox(std::string_view label, float x, float y, bool isOn)
+bool Ui::checkbox(std::string_view label, float x, float y, bool isOn, Font font)
 {
 	static constexpr float kBox = 15;
-	const float height = lineHeight(Font::Body);
-	const Mouse mouse =
-		area(label, Rect{x, y, kBox + 8 + widthOf(label, Font::Body), height}.grown(4));
+	const float height = lineHeight(font);
+	const Mouse mouse = area(label, Rect{x, y, kBox + 8 + widthOf(label, font), height}.grown(4));
 	const float top = y + (height - kBox) / 2;
 	const ImVec2 from{x, top}, to{x + kBox, top + kBox};
 	draw_->AddRectFilled(from, to, isOn ? kAction : kWhite, 3);
@@ -217,7 +238,7 @@ bool Ui::checkbox(std::string_view label, float x, float y, bool isOn)
 		const ImVec2 tick[] = {{x + 3.5f, top + 7.5f}, {x + 6.5f, top + 10.5f}, {x + 11.5f, top + 4.5f}};
 		draw_->AddPolyline(tick, 3, kWhite, 0, 2);
 	}
-	text(x + kBox + 8, y, label, Font::Body, kInk);
+	text(x + kBox + 8, y, label, font, kInk);
 	return mouse.isClicked;
 }
 
@@ -285,6 +306,19 @@ bool Ui::textField(const char *name, const Rect &r, std::string &text, Font font
 }
 
 /* ── Shapes ───────────────────────────────────────────── */
+
+void Ui::card(const Rect &r, float rounding)
+{
+	draw_->PushClipRectFullScreen();
+	for (int i = 14; i > 0; i -= 2)
+	{
+		const auto size = static_cast<float>(i);
+		draw_->AddRectFilled({r.x - size, r.y + 4 - size}, {r.right() + size, r.bottom() + 4 + size}, Rgb(0x1e1408, 10),
+							 rounding + size);
+	}
+	draw_->AddRectFilled({r.x, r.y}, {r.right(), r.bottom()}, kCard, rounding);
+	draw_->PopClipRect();
+}
 
 void Ui::ring(const Rect &rect, float rounding)
 {

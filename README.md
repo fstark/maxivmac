@@ -216,6 +216,7 @@ Disks for more Systems, from 1.1 to 7.5.3, are in
 | **Ctrl+F** | Toggle fullscreen |
 | **Ctrl+P** | Toggle scaling mode (Pixel Perfect ↔ Stretched) |
 | **Ctrl+Z** | Zoom to largest integer scale that fits the screen |
+| **Ctrl+D** | Show or hide the drives and the box of disks |
 | **Ctrl+S** | Save screenshot to clipboard |
 | **Escape** | Dismiss overlay |
 

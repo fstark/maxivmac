@@ -464,6 +464,7 @@ before pasting.
 guest disk list
 guest disk insert <path>
 guest disk keep <drive> on|off
+guest disk box [disk <name> | drive <name> | next on|off | asked on|off]
 ```
 
 `list` shows the disks in the drives, counted from 0, e.g.
@@ -476,6 +477,13 @@ the image, or after a `checkpoint`.
 
 A script that must not change its disks is simpler with `--discard-disks`: no need to copy them
 first, and several can run from one image at the same time.
+
+`box` is for a Mac that comes from a `.mac` file. Alone, it shows each disk of the
+[box](DISK_BOX.md), e.g. `Projects, in the box` or `System Tools, Internal`, and what the drawer says. `disk` and `drive`
+click on one, by the name that it shows. `next` and `asked` are the two checkboxes. To insert, the Mac may have to eject first:
+wait a few seconds.
+
+On such a Mac, drive 0 is a floppy drive, and large volumes come after the real drives.
 
 ### guest cd
 

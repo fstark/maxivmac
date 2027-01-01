@@ -960,6 +960,12 @@ LaunchConfig LaunchConfigFromMacEntry(const MacFileEntry &entry, std::string_vie
 		lc.diskPaths.push_back(resolve(drive.image));
 		if (!drive.keepChanges) lc.disksToDiscard.push_back(lc.diskPaths.back());
 	}
+	for (const MacDrive &disk : entry.box)
+	{
+		lc.boxPaths.push_back(resolve(disk.image));
+		if (!disk.keepChanges) lc.disksToDiscard.push_back(lc.boxPaths.back());
+	}
+	lc.insertsAskedDisk = entry.insertsAskedDisk;
 	for (size_t id = 0; id < entry.scsi.size(); id++)
 	{
 		if (!entry.scsi[id]) continue;

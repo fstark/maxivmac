@@ -39,7 +39,8 @@ inline constexpr ImU32 kDesk = Rgb(0xc89f68), kCream = Rgb(0xf3ead8), kInk = Rgb
 					   kCaseLine = Rgb(0x8d897c), kDark = Rgb(0x2b2b2a),
 					   kLine = Rgb(0x7a5c36), kDashes = Rgb(0x6b4e2a), kRing = Rgb(0x1f5fd0),
 					   kPopup = Rgb(0xfffdf8), kNote = Rgb(0xf3dfb4), kLed = Rgb(0x4d9a52),
-					   kWhite = Rgb(0xffffff), kProblem = Rgb(0xa3281c);
+					   kWhite = Rgb(0xffffff), kProblem = Rgb(0xa3281c), kCard = Rgb(0xfdf9f1),
+					   kSoftLine = Rgb(0xbdac8d);
 /* What one does is solid, and what is chosen is light: they must not look the same */
 inline constexpr ImU32 kAction = Rgb(0x35618f), kActionOver = Rgb(0x44739f), kChosen = Rgb(0xdbe6f1);
 
@@ -72,10 +73,19 @@ class Ui
 public:
 	// In the context of the window, before a frame: see DeskWindow::prepare()
 	void loadFonts(float scale);
+	// The same, after those that are there
+	void addFonts(float scale);
 
 	// Each frame
 	void begin();
 	void end();
+	// Over a part of the window of a Mac, which shows around it.  end() ends it too.
+	enum class Clicks
+	{
+		Here,
+		GoThrough
+	};
+	void beginOver(const char *name, const Rect &rect, Clicks clicks);
 	ImDrawList *draw() const { return draw_; }
 
 	/* ── Text ──  One line, cut with "…" if it is wider than width (0: no limit) */
@@ -90,7 +100,7 @@ public:
 	Mouse area(std::string_view name, const Rect &rect);
 	bool button(std::string_view label, const Rect &rect, bool isMain = false, bool isEnabled = true);
 	bool link(std::string_view label, float x, float y, float width = 0); // underlined
-	bool checkbox(std::string_view label, float x, float y, bool isOn);
+	bool checkbox(std::string_view label, float x, float y, bool isOn, Font font = Font::Body);
 	// One of a list: with an outline if it is the current one
 	bool choice(std::string_view label, std::string_view note, const Rect &rect, bool isOn,
 				bool isEnabled = true, Align align = Align::Left);
@@ -100,6 +110,7 @@ public:
 	bool isTyping() const { return ImGui::GetIO().WantTextInput; }
 	bool isKeyPressed(ImGuiKey key) const { return ImGui::IsKeyPressed(key, false); }
 
+	void card(const Rect &rect, float rounding); // over the screen of a Mac, with a shadow
 	void ring(const Rect &rect, float rounding);
 	void dashes(const Rect &rect, float rounding, ImU32 color);
 	void plus(float x, float y, float size);

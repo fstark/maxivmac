@@ -16,6 +16,7 @@
 #include "platform/common/path_utils.h"
 #include "platform/common/dbglog_platform.h"
 #include "platform/common/disk_io.h"
+#include "platform/common/mac_disk_box.h"
 #include "platform/common/scsi_disks.h"
 #include "platform/common/rom_loader.h"
 #include "config/mac_file.h"
@@ -92,7 +93,7 @@ static bool Sony_Insert1a_impl(char *drivepath, bool silentfail)
 	}
 	else
 	{
-		return Sony_Insert1(drivepath, silentfail);
+		return silentfail ? Sony_Insert1(drivepath, true) : OfferDisk(drivepath);
 	}
 }
 
@@ -240,7 +241,9 @@ bool EmulatorShell::initMachine()
 	if (!allocMyMemory()) return false;
 	if (!scanCommandLine()) return false;
 	if (!loadRom()) return false;
-	if (!loadInitialImages()) return false;
+	SetUpDrives(lc);
+	/* A .mac file says which disks its Mac has */
+	if (!HasDiskBox() && !loadInitialImages()) return false;
 	if (!InitLocationDat(NeedsFixedClock(lc))) return false;
 	if (!backend_->audioInit()) return false;
 	if (!createMainWindow()) return false;
@@ -251,7 +254,7 @@ bool EmulatorShell::initMachine()
 	/* Insert disk images from command line */
 	bool allInserted = true;
 	for (const auto &diskPath : lc.diskPaths)
-		allInserted &= Sony_Insert1(const_cast<char *>(diskPath.c_str()), false);
+		allInserted &= Sony_Insert1(diskPath.c_str(), false);
 	for (int id = 0; const auto &device : lc.scsiDevices)
 	{
 		if (!device.empty()) allInserted &= AttachScsiDevice(id, device);
@@ -265,6 +268,8 @@ bool EmulatorShell::initMachine()
 		(void)ReportProblem({});
 		return false;
 	}
+
+	FillDiskBox(lc);
 
 	if (!ProgramMain()) return false;
 
@@ -750,6 +755,12 @@ void EmulatorShell::forceShowCursor()
 		haveCursorHidden_ = false;
 		backend_->showCursor();
 	}
+}
+
+void EmulatorShell::releaseCursor()
+{
+	wantCursorHidden_ = false;
+	forceShowCursor();
 }
 
 void EmulatorShell::leaveBackground()

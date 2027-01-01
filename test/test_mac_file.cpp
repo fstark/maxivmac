@@ -878,3 +878,30 @@ TEST_CASE("TwiceProblem: an image that is in the Mac twice")
 	fs::remove(folder / "b.hfs");
 	fs::remove(folder);
 }
+
+TEST_CASE("ParseMacFile: the box of disks")
+{
+	MachineFixture fx;
+	const std::string path =
+		MachineFixture::make(fx.root / "Dev.mac", R"({
+			"model": "Plus", "insertAskedDisk": false, "drives": [{"image": "disks/sys.hfs"}],
+			"box": [{"image": "disks/projects.dsk"}, {"image": "disks/games.iso", "keepChanges": false}]})")
+			.string();
+	MacFileEntry e;
+	std::string err;
+	REQUIRE(ParseMacFile(path, e, err));
+	REQUIRE(e.box.size() == 2);
+	CHECK(e.drives.size() == 1);
+	CHECK_FALSE(e.insertsAskedDisk);
+
+	const LaunchConfig lc = LaunchConfigFromMacEntry(e, "/data");
+	REQUIRE(lc.boxPaths.size() == 2);
+	CHECK(fs::path(lc.boxPaths[0]) == fs::path(path) / "disks/projects.dsk");
+	CHECK(lc.disksToDiscard == std::vector<std::string>{lc.boxPaths[1]});
+	CHECK_FALSE(lc.insertsAskedDisk);
+
+	REQUIRE(parse(R"({ "model": "Plus" })", e, err));
+	CHECK(e.insertsAskedDisk);
+	CHECK_FALSE(parse(R"({ "model": "Plus", "box": [ {} ] })", e, err));
+	CHECK(err.contains("box[0].image: is missing"));
+}

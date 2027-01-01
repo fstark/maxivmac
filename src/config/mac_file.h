@@ -52,6 +52,9 @@ struct MacFileEntry
 
 	// Disks (first = boot disk)
 	std::vector<MacDrive> drives;
+	// The other floppies and CDs of this Mac, which aren't in a drive when it starts
+	std::vector<MacDrive> box;
+	bool insertsAskedDisk = true; // "Please insert the disk": the Mac gets it from the box
 
 	// By ID.  7 is the Mac.
 	std::array<std::optional<MacScsiDevice>, 7> scsi;

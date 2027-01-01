@@ -298,3 +298,17 @@ TEST_CASE("System versions, as text and as the Mac has them")
 	CHECK(ParseSystemVersion("7.1") == 0x0710);
 	CHECK(ParseSystemVersion("x") == 0);
 }
+
+TEST_CASE("Copy a template: the disks of its box come too, also those that it shares")
+{
+	const Machines machines;
+	const fs::path from = machines.aTemplate();
+	const std::string json = R"({"model": "Plus", "box": [{"image": "disks/a.hfs"}, {"image": "disks/shared.dsk"}]})";
+	WriteWhole(from / "machine.json", Bytes(json.begin(), json.end()));
+	fs::create_directories(machines.data / "templates" / "disks");
+	WriteWhole(machines.data / "templates" / "disks" / "shared.dsk", Bytes(kDiskSize, 3));
+	const auto copy = CopyMachine(from.string(), "Mine");
+	REQUIRE(copy);
+	CHECK(fs::exists(fs::path(*copy) / "disks" / "a.hfs"));
+	CHECK(fs::exists(fs::path(*copy) / "disks" / "shared.dsk"));
+}

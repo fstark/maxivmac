@@ -248,15 +248,17 @@ std::string ReadImage(Fields &device, bool isNeeded)
 	return image.value_or("");
 }
 
-void ReadDrives(const Json &list, MacFileEntry &out)
+std::vector<MacDrive> ReadDrives(const Json &list, const std::string &where, MacFileEntry &out)
 {
+	std::vector<MacDrive> drives;
 	for (size_t i = 0; i < list.size(); i++)
 	{
-		Fields drive(list[i], "drives[" + std::to_string(i) + "]");
+		Fields drive(list[i], where + "[" + std::to_string(i) + "]");
 		const std::string image = ReadImage(drive, true);
-		out.drives.push_back({image, drive.boolean("keepChanges").value_or(true)});
+		drives.push_back({image, drive.boolean("keepChanges").value_or(true)});
 		drive.noteUnknown(out.unknownFields);
 	}
+	return drives;
 }
 
 void ReadScsi(const Json &json, MacFileEntry &out)
@@ -341,7 +343,9 @@ void ReadMachine(const Json &json, MacFileEntry &out)
 	if (screen && hasVideo) file.fail("screen", "is also in \"video\": remove one of them");
 	if (screen) ReadScreen(*screen, out);
 	if (hasVideo) ReadVideo(file.list("video"), out);
-	ReadDrives(file.list("drives"), out);
+	out.drives = ReadDrives(file.list("drives"), "drives", out);
+	out.box = ReadDrives(file.list("box"), "box", out);
+	out.insertsAskedDisk = file.boolean("insertAskedDisk").value_or(true);
 	out.driveCount = file.number("driveCount", kMostDrives).value_or(0);
 	if (const Json *scsi = file.find("scsi")) ReadScsi(*scsi, out);
 	if (const Json *network = file.find("network")) ReadNetwork(*network, out);
@@ -490,6 +494,8 @@ std::string TwiceProblem(const MacFileEntry &entry, std::string_view dataDir)
 	};
 	for (const MacDrive &drive : entry.drives)
 		add(drive.image, drive.keepChanges);
+	for (const MacDrive &disk : entry.box)
+		add(disk.image, disk.keepChanges);
 	for (const auto &device : entry.scsi)
 		if (device) add(device->image, device->type == MacScsiDevice::Type::Disk && device->keepChanges);
 	std::error_code ec;
@@ -566,6 +572,8 @@ void ValidateMacEntry(MacFileEntry &entry, std::string_view dataDir)
 	std::vector<std::string> images;
 	for (const MacDrive &drive : entry.drives)
 		images.push_back(drive.image);
+	for (const MacDrive &disk : entry.box)
+		images.push_back(disk.image);
 	for (const auto &device : entry.scsi)
 		if (device && !device->image.empty()) images.push_back(device->image);
 	for (const std::string &image : images)

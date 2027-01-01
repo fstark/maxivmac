@@ -89,6 +89,9 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
     { "image": "disks/7.1.hfs" },
     { "image": "/Users/me/Disks/Games.hfs", "keepChanges": false }
   ],
+  "box": [
+    { "image": "disks/Letters.dsk" }
+  ],
   "scsi": {
     "3": { "type": "cdrom", "image": "/Users/me/Disks/MacTest.iso" },
     "6": { "type": "disk", "image": "disks/big.img" }
@@ -113,7 +116,9 @@ A `machine.json`, or a plain `.mac` file, is JSON. Only `model` is required:
 | `video` | II, II FDHD, IIx, IIcx and LC: a list of what a monitor is plugged into, with exactly one item for now. `memory`: its video memory, `"512K"`, `"1M"`, `"2M"` or `"4M"` (default) for a Mac II, `"256K"` (default) or `"512K"` for an LC. It decides [how many colors there can be](VIDEO.md#video-memory). `monitor`: its `width` and `height`, even of one that never existed, such as 1600 × 1200 on a Mac II. The Mac can only use that size, unless `multipleScan` is `true`: it then chooses among all those of the card, and the width and height, now optional, are the ones it starts in. `gray`: `true` for a [gray monitor](VIDEO.md#gray-monitors), which shows 256 grays at most. A fixed 640 × 870 is gray without it, as Apple's Portrait Display: write `"gray": false` for a color monitor of that size, which the panel doesn't offer. `colors`, beside `memory`, is rarely useful: it is the number of colors a Mac II starts in, 256 by default and at most, until its System finds its own setting on the disk. See [VIDEO.md](VIDEO.md#who-chooses-the-colours-and-the-size) |
 | `screen` | The other Macs: `width` and `height` of the screen, for one that never existed. From the 128K to the Classic, the width must be a multiple of 16. On a Mac II or an LC, it is the old way to write the monitor, with `multipleScan` and `colors`. It still works, but not together with `video` |
 | `drives` | The disks, each with its `image`. The Mac tries them in order. Without any, the Mac asks for a disk. `keepChanges`: `false` loses what the Mac writes to it when it is closed. Default: `true`. The same image can be there twice only if both have `false` |
-| `driveCount` | How many disk drives there are, up to 32, for a System with many install floppies. Default: 6. The edit panel only shows the first six disks |
+| `box` | The floppies and CDs that aren't in a drive when the Mac starts, each with its `image` and `keepChanges`. See [DISK_BOX.md](DISK_BOX.md) |
+| `insertAskedDisk` | `false`: when the Mac says "Please insert the disk", the user does it. Default: `true`, the disk goes in by itself |
+| `driveCount` | How many floppy drives there are, up to 32. Default: one, or one for each floppy in `drives`. Large volumes don't count |
 | `scsi` | The devices, by ID, `"0"` to `"6"`. The `type` is `disk`, with an `image` and `keepChanges`, `cdrom`, with an `image` or none for an empty drive, or `daynaport`, an Ethernet card. See [SCSI.md](SCSI.md) |
 | `network` | `ethernet`: `true` for the network of maxivmac's own driver. `forwardedPorts`: each `host` port, such as `8080`, leads to a `guest` address and port. `"0.0.0.0:8080"` opens it to the whole network. `"protocol": "udp"` is possible. See [ETHERNET.md](ETHERNET.md) |
 | `sharedFolders` | Folders of the host, mounted as shared drives |

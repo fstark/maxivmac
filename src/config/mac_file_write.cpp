@@ -92,10 +92,10 @@ static std::string TextIn(const Json &object, const char *key)
 	return isText ? object[key].get<std::string>() : "";
 }
 
-static Json DrivesOf(const MacFileEntry &entry, const Json &current)
+static Json DrivesOf(const std::vector<MacDrive> &list, const Json &current)
 {
 	Json drives = Json::array();
-	for (const MacDrive &drive : entry.drives)
+	for (const MacDrive &drive : list)
 	{
 		Json json = Json::object();
 		if (current.is_array())
@@ -221,7 +221,9 @@ static void SetAll(Json &file, const MacFileEntry &entry)
 	const Json screen = part("screen");
 	Set(file, "screen", ScreenOf(entry, screen));
 	Set(file, "video", VideoOf(entry, part("video"), screen));
-	Set(file, "drives", DrivesOf(entry, part("drives")));
+	Set(file, "drives", DrivesOf(entry.drives, part("drives")));
+	Set(file, "box", DrivesOf(entry.box, part("box")));
+	Set(file, "insertAskedDisk", entry.insertsAskedDisk ? Json() : Json(false));
 	Set(file, "driveCount", entry.driveCount ? Json(entry.driveCount) : Json());
 	Set(file, "scsi", ScsiOf(entry, part("scsi")));
 	Set(file, "network", NetworkOf(entry, part("network")));
@@ -250,7 +252,7 @@ static std::string TextWith(const std::string &current, const MacFileEntry *befo
 	const auto isChanged = [&](const char *key) { return valueIn(was, key) != valueIn(is, key); };
 	/* The monitor is in one or the other */
 	const bool isMonitorChanged = isChanged("screen") || isChanged("video");
-	for (const char *key : {"description", "model", "memory", "screen", "video", "drives", "driveCount", "scsi",
+	for (const char *key : {"description", "model", "memory", "screen", "video", "drives", "box", "insertAskedDisk", "driveCount", "scsi",
 							"network", "sharedFolders", "modemPort", "case", "speed", "overlayKey"})
 	{
 		const bool isMonitor = key == std::string_view("screen") || key == std::string_view("video");
@@ -312,6 +314,8 @@ std::string TextForFolder(const MacFileEntry &plain)
 	MacFileEntry entry = plain;
 	for (MacDrive &drive : entry.drives)
 		absolute(drive.image);
+	for (MacDrive &disk : entry.box)
+		absolute(disk.image);
 	for (auto &device : entry.scsi)
 		if (device) absolute(device->image);
 	for (std::string &folder : entry.sharedDirs)

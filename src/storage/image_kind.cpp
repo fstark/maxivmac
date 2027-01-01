@@ -5,6 +5,7 @@
 #include "storage/image_kind.h"
 #include "storage/disk_copy.h"
 #include "storage/host_file.h"
+#include "util/macroman.h"
 
 #include <algorithm>
 #include <array>
@@ -69,6 +70,15 @@ static bool IsNamedAsCd(const fs::path &path)
 	return extension == ".iso" || extension == ".cdr" || extension == ".toast";
 }
 
+/* At the same place for HFS and MFS */
+static std::string VolumeName(std::span<const uint8_t> start)
+{
+	static constexpr size_t kName = 2 * kBlock + 36, kLongest = 27;
+	if (start.size() < kName + 1 + kLongest) return {};
+	const size_t length = std::min<size_t>(start[kName], kLongest);
+	return UTF8FromMacRoman(start.subspan(kName + 1, length));
+}
+
 ImageInfo LookAtImage(const fs::path &path)
 {
 	static constexpr uint32_t kDriverDescriptor = 0x4552, kHfs = 0x4244, kMfs = 0xD2D7;
@@ -93,6 +103,8 @@ ImageInfo LookAtImage(const fs::path &path)
 	const bool isBlank = !start.empty() && std::ranges::all_of(start, [](uint8_t b) { return b == 0; });
 	const bool isPartitioned = WordAt(start, 0) == kDriverDescriptor;
 	info.canWrite = CanWrite(path);
+	info.isForMac = isVolume || isPartitioned;
+	if (isVolume) info.volumeName = VolumeName(start);
 	if (IsRawCd(start))
 		info.kind = ImageKind::RawCdrom;
 	else if (IsIso9660(in) || ((isVolume || isPartitioned) && IsNamedAsCd(path)))

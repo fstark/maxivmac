@@ -20,6 +20,7 @@
 #include "core/main.h"
 #include "core/speed.h"
 #include "platform/common/disk_io.h"
+#include "platform/common/mac_disk_box.h"
 #include "platform/gl_texture.h"
 #include "core/emulation_config.h"
 
@@ -82,6 +83,7 @@ static constexpr std::array kShortcuts = {
 	ShortcutEntry{SDL_SCANCODE_RIGHT, UIAction::SpeedUp},
 	ShortcutEntry{SDL_SCANCODE_LEFT, UIAction::SpeedDown},
 	ShortcutEntry{SDL_SCANCODE_I, UIAction::InsertDisk},
+	ShortcutEntry{SDL_SCANCODE_D, UIAction::ShowDisks},
 	ShortcutEntry{SDL_SCANCODE_T, UIAction::MountToolDisk},
 	ShortcutEntry{SDL_SCANCODE_R, UIAction::Reboot},
 	ShortcutEntry{SDL_SCANCODE_N, UIAction::Interrupt},
@@ -205,7 +207,7 @@ void ImGuiBackend::runLoop()
 		while (SDL_PollEvent(&event))
 		{
 			if (panel_.handleEvent(event)) continue;
-			/* With the panel open, it isn't the last window: no SDL_EVENT_QUIT comes */
+			/* With another window open, it isn't the last one: no SDL_EVENT_QUIT comes */
 			if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) executeAction(UIAction::PowerOff);
 			ImGui_ImplSDL3_ProcessEvent(&event);
 
@@ -256,6 +258,11 @@ void ImGuiBackend::runLoop()
 				event.key.scancode == SDL_SCANCODE_ESCAPE)
 			{
 				overlayMode_ = OverlayMode::Hidden;
+				continue;
+			}
+			if (drawer_.isOpen() && event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_ESCAPE)
+			{
+				toggleDrawer();
 				continue;
 			}
 			/* Shortcut dispatch while overlay is visible.
@@ -329,6 +336,11 @@ void ImGuiBackend::runLoop()
 						continue;
 				}
 
+				if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) leaveDrawer(); // back to the Mac
+
+				/* The Mac repeats a key by itself.  This one can be the D of Ctrl-D, that it didn't see. */
+				if (event.type == SDL_EVENT_KEY_DOWN && event.key.repeat) continue;
+
 				PlatformEvent pe = translateSdlEvent(event);
 				const bool click = pe.type != PlatformEvent::Type::None;
 
@@ -357,6 +369,7 @@ void ImGuiBackend::runLoop()
 		shell_->setPanelInFront(panel_.hasFocus());
 		drawWindowedState();
 		if (const auto saved = panel_.update()) applyNow(*saved);
+		takeChosenFile();
 	}
 	panel_.close();
 }
@@ -392,12 +405,15 @@ void ImGuiBackend::drawWindowedState()
 	uploadFramebuffer();
 
 	/* ImGui frame */
+	followDisks();
+	loadFontsOverMac();
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
 	followScript();
 	ImGui::NewFrame();
 
 	drawEmulatorViewport();
+	drawOverMac();
 
 	/* Control overlay */
 	if (overlayMode_ != OverlayMode::Hidden)
@@ -519,12 +535,14 @@ void ImGuiBackend::comeToFront()
 void ImGuiBackend::followScript()
 {
 	UiScript &script = UiScript::get();
-	if (!panel_.isOpen()) script.nextFrame(); // the panel does it, for its own window
+	if (!panel_.isOpen()) script.nextFrame(); // the other window does it, for itself
 	if (script.wantsQuit()) g_requestMacOff = true;
 	const std::string action = script.takeAction();
 	if (action == "keep") executeAction(UIAction::KeepTemplate);
 	if (action == "restart") executeAction(UIAction::Reboot);
 	if (action == "panel") executeAction(UIAction::EditMac);
+	if (action == "disks") executeAction(UIAction::ShowDisks);
+	if (action == "zoom") executeAction(UIAction::Zoom);
 	if (action == "overlay") overlayMode_ = OverlayMode::Sticky;
 }
 
@@ -613,6 +631,74 @@ void ImGuiBackend::applyNow(const RunningPanel::Saved &saved)
 		showMessageBox("Edit", problem.c_str());
 }
 
+/* ── The disks, over the Mac ─────────────────────────── */
+
+/* Not before they are needed.  Again if the window went to another kind of display. */
+void ImGuiBackend::loadFontsOverMac()
+{
+	const float density = SDL_GetWindowPixelDensity(window_);
+	const float scale = density > 0 ? density : 1;
+	if (overMacScale_ == scale || (!drawer_.isVisible() && !toast_.isVisible())) return;
+	overMacScale_ = scale;
+	ImGui_ImplOpenGL3_DestroyFontsTexture(); // the next frame makes it again
+	ImFontAtlas *fonts = ImGui::GetIO().Fonts;
+	fonts->Clear();
+	fonts->AddFontDefault(); // the first one is that of the overlay
+	overMac_.addFonts(scale);
+}
+
+void ImGuiBackend::tell(const DiskNotices::Notice &notice)
+{
+	if (notice.opensDrawer) drawer_.open(DiskNotices::Drawer::OpenedByItself);
+	if (notice.closesDrawer) drawer_.closeSoon();
+	if (!notice.words.empty()) toast_.show(notice.words);
+}
+
+void ImGuiBackend::followDisks()
+{
+	if (!HasDiskBox()) return;
+	for (const DiskNews &news : TakeDiskNews())
+		tell(notices_.add(news, drawer_.state(), SDL_GetTicks()));
+	tell(notices_.wait(drawer_.state(), HasHardDisk(), SDL_GetTicks()));
+}
+
+void ImGuiBackend::drawOverMac()
+{
+	if (overMacScale_ == 0) return; // opened in this frame: its fonts come with the next one
+	const std::string key = std::string(OverlayKeyLabel(GetEmulatorConfig().overlayKey)) + "-D";
+	const bool isBelowOverlay = overlayMode_ == OverlayMode::Sticky || overlayMode_ == OverlayMode::Peek;
+	if (isBelowOverlay)
+		drawer_.forgetDrag();
+	else if (drawer_.draw(overMac_, key))
+		fileDialog_.openImage(window_);
+	if (drawer_.hasMouse()) shell_->releaseCursor();
+	toast_.draw(overMac_, key + ": disks");
+}
+
+void ImGuiBackend::toggleDrawer()
+{
+	overlayMode_ = OverlayMode::Hidden;
+	if (!drawer_.isOpen()) return drawer_.open(DiskNotices::Drawer::OpenedByUser);
+	TheDiskBox().chooseNone();
+	drawer_.close();
+}
+
+/* The disk that was chosen still waits: what has to come out can need a click in the Mac */
+void ImGuiBackend::leaveDrawer()
+{
+	if (!drawer_.isOpen()) return;
+	DiskBox &box = TheDiskBox();
+	const auto chosen = box.chosen();
+	drawer_.close();
+	if (!chosen) return;
+	if (box.isGoingIn(*chosen)) return;
+	bool isForEmptyDrive = false; // none will come out for it
+	for (size_t i = 0; i < box.drives().size(); i++)
+		isForEmptyDrive |= box.offerOf(i) == DiskBox::Offer::Insert;
+	if (isForEmptyDrive || !box.isReadable(*chosen)) return box.chooseNone();
+	toast_.show(box.disks()[*chosen].label + " goes in when a disk comes out");
+}
+
 /* ── State transitions ───────────────────────────────── */
 
 void ImGuiBackend::enterWindowed()
@@ -655,6 +741,8 @@ bool ImGuiBackend::imGuiConsumedEvent(const SDL_Event &event) const
 			   when the viewport is not hovered. */
 			return false;
 		case SDL_EVENT_KEY_DOWN:
+			if (drawer_.hasMouse()) return false; // there is nothing to type there
+			[[fallthrough]];
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		case SDL_EVENT_MOUSE_WHEEL:
 			/* Forward to the emulator only when the emulator viewport
@@ -924,7 +1012,7 @@ void ImGuiBackend::executeAction(UIAction action)
 			   Sticky mode: keep overlay open until dialog resolves. */
 			if (overlayMode_ == OverlayMode::Peek || overlayMode_ == OverlayMode::PeekPending)
 				overlayMode_ = OverlayMode::Hidden;
-			openFileDialog();
+			fileDialog_.openImage(window_);
 			break;
 		case UIAction::MountToolDisk:
 			mountToolDisk();
@@ -941,6 +1029,9 @@ void ImGuiBackend::executeAction(UIAction action)
 			break;
 		case UIAction::EditMac:
 			pendingEdit_ = canEditMac(); // after the frame, as it opens a window
+			break;
+		case UIAction::ShowDisks:
+			if (HasDiskBox()) toggleDrawer();
 			break;
 		case UIAction::KeepTemplate:
 			pendingKeepTemplate_ = true; // after the frame, as it opens a box
@@ -966,7 +1057,7 @@ void ImGuiBackend::mountToolDisk()
 	}
 
 	shell_->insertDiskOrRom(ToolDiskPath().c_str(), false);
-	overlay_.flash("Tool Disk mounted", 1500);
+	if (isToolDiskMounted()) overlay_.flash("Tool Disk mounted", 1500);
 }
 
 bool ImGuiBackend::isToolDiskAvailable() const
@@ -1084,25 +1175,13 @@ void ImGuiBackend::captureScreenshotToFile()
 	SDL_ShowSaveFileDialog(screenshotSaveCallback, ctx, window_, filters, 2, "screenshot.png");
 }
 
-static void fileDialogCallback(void *userdata, const char *const *filelist, int filter)
+/* The overlay stays after Cancel */
+void ImGuiBackend::takeChosenFile()
 {
-	(void)filter;
-	auto *backend = static_cast<ImGuiBackend *>(userdata);
-	if (filelist && filelist[0])
-	{
-		backend->shell()->insertDiskOrRom(filelist[0], false);
-		backend->hideOverlay(); // disk inserted → dismiss overlay
-	}
-	// cancelled → overlay stays as-is
-}
-
-void ImGuiBackend::openFileDialog()
-{
-	static const SDL_DialogFileFilter filters[] = {
-		{"Disk Images", "dsk;img;hfs;dmg;iso;image;dc42"},
-		{"All Files", "*"},
-	};
-	SDL_ShowOpenFileDialog(fileDialogCallback, this, window_, filters, 2, nullptr, false);
+	const auto path = fileDialog_.poll();
+	if (!path) return;
+	shell_->insertDiskOrRom(path->c_str(), false);
+	hideOverlay();
 }
 
 void ImGuiBackend::uploadFramebuffer()
@@ -1271,6 +1350,7 @@ bool ImGuiBackend::createWindow(const char *title, int width, int height, bool f
 	}
 	SetMaxivmacIcon(window_); // until showPictureInDock() has that of the Mac
 
+	overMacScale_ = 0;
 	glContext_ = SDL_GL_CreateContext(window_);
 	if (!glContext_)
 	{

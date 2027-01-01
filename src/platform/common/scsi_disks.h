@@ -10,3 +10,6 @@
 // "cd:" for an empty drive, or "daynaport".  Opens the image and connects the device, until the program ends.
 // If it can't, the user is told why.
 bool AttachScsiDevice(int id, const std::string &what);
+
+// One that isn't blank: after Apple's tool has formatted it, it counts
+bool HasScsiHardDisk();

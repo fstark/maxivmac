@@ -895,6 +895,7 @@ All guest interaction commands use the `guest` prefix.
 | `guest disk list` | Show the disks in the drives, and if their changes are kept |
 | `guest disk insert <path>` | Put a disk image in the first free drive |
 | `guest disk keep <drive> on\|off` | Keep or discard the changes to a disk (see SCRIPTING.md) |
+| `guest disk box` | Show or use the box of disks (see SCRIPTING.md) |
 | `guest cd list` | Show the CD-ROM drives, and their discs |
 | `guest cd insert <id> <path>` | Insert or change the disc of a drive (see SCRIPTING.md) |
 | `guest cd eject <id>` | Take the disc out |

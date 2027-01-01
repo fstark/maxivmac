@@ -5,6 +5,7 @@
 
 #include "platform/common/disk_io.h"
 #include "config/mac_file.h"
+#include "storage/image_kind.h"
 #include "util/macroman.h"
 
 #include <algorithm>
@@ -13,20 +14,51 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 static std::array<std::shared_ptr<DiskImage>, kMostDrives> s_disks;
+static std::array<uint32_t, kMostDrives> s_insertedAt; // counted in insertions
+static std::array<uint32_t, kMostDrives> s_rank;	   // 0 until the drive is used
+static uint32_t s_insertions = 0;
+
+/* The drives that the Mac had: none if all take anything */
+static std::vector<FloppyDrive> s_floppyDrives;
+static DriveEvents s_events;
+
+void SetFloppyDrives(std::vector<FloppyDrive> drives, uint32_t otherDrives, DriveEvents events)
+{
+	s_floppyDrives = std::move(drives);
+	s_events = std::move(events);
+	s_rank = {};
+	g_driveCount = std::min(static_cast<uint32_t>(s_floppyDrives.size()) + otherDrives, kMostDrives);
+}
+
+size_t FloppyDriveCount()
+{
+	return s_floppyDrives.size();
+}
 
 /* The disk in a drive, or nullptr */
 static DiskImage *DiskIn(DriveIndex driveNo)
 {
 	DiskImage *disk = driveNo < g_driveCount ? s_disks[driveNo].get() : nullptr;
 	return disk && disk->isOpen() ? disk : nullptr;
+}
+
+static constexpr uint32_t kMaxFloppySize = 1500 * 1024; /* 1.44 MB, plus header and tags */
+
+bool IsHardDiskInDrive()
+{
+	for (DriveIndex i = static_cast<DriveIndex>(FloppyDriveCount()); i < g_driveCount; i++)
+		if (const DiskImage *disk = DiskIn(i); disk && disk->size() > kMaxFloppySize) return true;
+	return false;
 }
 
 /* ── For the disk driver ──────────────────────────────── */
@@ -73,6 +105,7 @@ static tMacErr vSonyEject0(DriveIndex driveNo, bool deleteit)
 
 	const auto disk = std::exchange(s_disks[driveNo], nullptr);
 	if (disk) deleteit ? disk->closeAndDelete() : disk->close();
+	if (disk && s_events.ejected) s_events.ejected(driveNo);
 	return tMacErr::noErr;
 }
 
@@ -120,24 +153,33 @@ struct EjectedDisk
 	DriveIndex driveNo;
 	std::string path;
 	bool isFloppy;
-	uint32_t tick;
 };
 
 static std::vector<EjectedDisk> s_ejectedDisks; /* the latest run of ejects */
+static uint32_t s_lastEjectTick = 0;
+static uint32_t s_insertionsAtEject = 0;
 
 /* Ejects further apart than this are not part of the same shutdown. */
 static constexpr uint32_t kEjectRunTicks = 5 * 60;
-static constexpr uint32_t kMaxFloppySize = 1500 * 1024; /* 1.44 MB, plus header and tags */
-
 void NoteGuestEject(DriveIndex driveNo)
 {
 	const DiskImage *disk = DiskIn(driveNo);
 	if (disk == nullptr) return;
 
-	if (!s_ejectedDisks.empty() && g_onTrueTime - s_ejectedDisks.back().tick > kEjectRunTicks)
-		s_ejectedDisks.clear();
+	if (g_onTrueTime - s_lastEjectTick > kEjectRunTicks) s_ejectedDisks.clear();
+	s_lastEjectTick = g_onTrueTime;
+	s_insertionsAtEject = s_insertions;
+	if (driveNo >= FloppyDriveCount()) // the box puts the others back
+		s_ejectedDisks.push_back({driveNo, disk->path(), disk->size() <= kMaxFloppySize});
+}
 
-	s_ejectedDisks.push_back({driveNo, disk->path(), disk->size() <= kMaxFloppySize, g_onTrueTime});
+/* A floppy that the box inserted since is no reason to lose a hard disk.  One that was there shows that
+   the Mac didn't eject everything, as when it ends. */
+static bool IsDiskLeft()
+{
+	for (DriveIndex i = 0; i < g_driveCount; i++)
+		if (vSonyIsInserted(i) && (i >= FloppyDriveCount() || s_insertedAt[i] <= s_insertionsAtEject)) return true;
+	return false;
 }
 
 /*
@@ -147,10 +189,10 @@ void NoteGuestEject(DriveIndex driveNo)
 void PutBackEjectedDisks()
 {
 	auto disks = std::exchange(s_ejectedDisks, {});
-	if (AnyDiskInserted()) return;
+	if (IsDiskLeft()) return;
 
 	/* Same order as before: the guest starts from the first drive */
-	std::ranges::sort(disks, {}, &EjectedDisk::driveNo);
+	std::ranges::sort(disks, {}, [](const EjectedDisk &disk) { return DriveRank(disk.driveNo); });
 	const bool floppiesOnly = std::ranges::all_of(disks, &EjectedDisk::isFloppy);
 	for (auto &disk : disks)
 	{
@@ -194,21 +236,64 @@ std::string SetKeepsChanges(DriveIndex driveNo, bool keep)
 
 /* ── Inserting ────────────────────────────────────────── */
 
+/* Of an image, or 0 if it isn't a floppy */
+static uint32_t FloppySizeOf(const std::string &path)
+{
+	const storage::ImageInfo info = storage::LookAtImage(path);
+	const uint64_t kilobytes = info.size / 1024;
+	const bool isFloppy = info.size % 1024 == 0 && kilobytes <= UINT16_MAX && IsFloppySize(static_cast<uint32_t>(kilobytes));
+	return isFloppy && info.kind != storage::ImageKind::Cdrom ? static_cast<uint32_t>(kilobytes) : 0;
+}
+
+static std::optional<DriveIndex> FirstFreeDrive(size_t from, size_t to)
+{
+	for (size_t i = from; i < to; i++)
+		if (!vSonyIsInserted(i)) return static_cast<DriveIndex>(i);
+	return {};
+}
+
+/* Where it goes, or why it can't */
+static std::expected<DriveIndex, std::string> DriveFor(const std::string &path)
+{
+	const size_t floppyDrives = FloppyDriveCount();
+	const uint32_t kilobytes = floppyDrives == 0 ? 0 : FloppySizeOf(path);
+	const bool isFloppy = kilobytes != 0 && kilobytes <= s_floppyDrives.front().largestKB;
+	const auto free = isFloppy ? FirstFreeDrive(0, floppyDrives) : FirstFreeDrive(floppyDrives, g_driveCount);
+	if (free) return *free;
+	const size_t count = isFloppy ? floppyDrives : g_driveCount - floppyDrives;
+	if (count == 0) return std::unexpected("all the drives of this Mac are for floppies");
+	return std::unexpected(count == 1 ? std::string("there is a disk in the drive. Eject it, then try again")
+									  : "all " + std::to_string(count) +
+											" drives have a disk. Eject one, then try again");
+}
+
 bool Sony_Insert1(const char *drivepath, bool silentfail)
 {
 	const std::string path = drivepath;
 	if (!IsDiskFile(path, silentfail)) return false;
-	DriveIndex driveNo;
-	if (!FirstFreeDisk(&driveNo))
+	const auto driveNo = DriveFor(path);
+	if (!driveNo)
 	{
-		NoteDiskProblem('"' + std::filesystem::path(path).filename().string() +
-						"\" can't be inserted: all " + std::to_string(g_driveCount) +
-						" drives have a disk. Eject one, then try again.");
+		NoteDiskProblem('"' + std::filesystem::path(path).filename().string() + "\" can't be inserted: " +
+						driveNo.error() + ".");
 		return false;
 	}
+	return InsertInDrive(*driveNo, path);
+}
+
+uint32_t DriveRank(DriveIndex driveNo)
+{
+	return FloppyDriveCount() == 0 ? driveNo : s_rank[driveNo];
+}
+
+bool InsertInDrive(DriveIndex driveNo, const std::string &path)
+{
 	s_disks[driveNo] = DiskImage::open(path);
 	if (!s_disks[driveNo]) return false;
+	s_insertedAt[driveNo] = ++s_insertions;
+	if (s_rank[driveNo] == 0) s_rank[driveNo] = s_insertions;
 	DiskInsertNotify(driveNo, s_disks[driveNo]->isReadOnly());
+	if (s_events.inserted) s_events.inserted(driveNo, path);
 	return true;
 }
 

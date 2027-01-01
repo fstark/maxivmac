@@ -78,6 +78,7 @@ public:
 
 	/* --- Cursor --- */
 	void forceShowCursor();
+	void releaseCursor(); // until the mouse is over the Mac again
 
 	/* --- Fullscreen hint (for backends that manage their own fullscreen) --- */
 	void setFullscreenHint(bool fs) { fullscreenHint_ = fs; }
