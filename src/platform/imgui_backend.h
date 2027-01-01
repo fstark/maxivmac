@@ -10,11 +10,13 @@
 #define IMGUI_BACKEND_H
 
 #include "platform/platform_backend.h"
-#include "platform/box_window.h"
+#include "platform/common/disk_notices.h"
+#include "platform/disk_drawer.h"
 #include "platform/file_dialog.h"
 #include "platform/imgui_overlay.h"
 #include "platform/render_effect.h"
 #include "platform/running_panel.h"
+#include "platform/toast.h"
 #include "core/config_loader.h"
 #include "launcher/running_macs.h"
 #include <SDL3/SDL.h>
@@ -57,7 +59,7 @@ enum class UIAction : uint8_t
 	PowerOff,
 	Interrupt,
 	EditMac,	  // opens the edit panel
-	ShowBox,	  // of disks
+	ShowDisks,	  // or hides them: the drawer
 	KeepTemplate, // the template that is tried becomes a machine of the user
 };
 
@@ -210,13 +212,22 @@ private:
 	/* The edit panel of this Mac */
 	RunningPanel panel_;
 	bool pendingEdit_ = false;
-	BoxWindow box_;
 	FileDialog fileDialog_;
-	bool pendingBox_ = false;
-	void showBox();
-	bool isBesidesOpen() const { return panel_.isOpen() || box_.isOpen(); }
 	void editMac();
 	void applyNow(const RunningPanel::Saved &saved);
+
+	/* The disks of this Mac, over its screen */
+	DiskDrawer drawer_;
+	DiskNotices notices_;
+	Toast toast_;
+	desk::Ui overMac_; // what both are drawn with
+	float overMacScale_ = 0;
+	void loadFontsOverMac();
+	void followDisks();
+	void tell(const DiskNotices::Notice &notice);
+	void drawOverMac();
+	void toggleDrawer();
+	void leaveDrawer();
 
 	/* Per-state draw dispatchers */
 	void drawWindowedState();

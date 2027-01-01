@@ -757,6 +757,12 @@ void EmulatorShell::forceShowCursor()
 	}
 }
 
+void EmulatorShell::releaseCursor()
+{
+	wantCursorHidden_ = false;
+	forceShowCursor();
+}
+
 void EmulatorShell::leaveBackground()
 {
 	ReconnectKeyCodes3();

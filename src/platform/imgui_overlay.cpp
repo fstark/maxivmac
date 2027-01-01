@@ -293,9 +293,9 @@ void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks, ImGuiBacke
 	if (HasDiskBox())
 	{
 		if (ImGui::Button("Disks... (D)", ImVec2(ImGui::GetContentRegionAvail().x, 28)))
-			backend->executeAction(UIAction::ShowBox);
+			backend->executeAction(UIAction::ShowDisks);
 		if (!hoverHelp_ && ImGui::IsItemHovered())
-			hoverHelp_ = "The floppies and CDs of this Mac, and its drives, in a window beside it.";
+			hoverHelp_ = "The floppies and CDs of this Mac, and its drives, over the bottom of its screen.";
 	}
 	const char *const label = "Keep changes";
 	const float nameX = ImGui::GetCursorPosX() + ImGui::GetFrameHeight() +

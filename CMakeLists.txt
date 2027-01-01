@@ -220,6 +220,7 @@ set(MINIVMAC_SOURCES
     src/platform/common/disk_io.cpp
     src/platform/common/cd_drives.cpp
     src/platform/common/disk_box.cpp
+    src/platform/common/disk_notices.cpp
     src/platform/common/mac_disk_box.cpp
     src/guest/asked_disk.cpp
     src/core/floppy_drives.cpp
@@ -240,7 +241,8 @@ set(MINIVMAC_SOURCES
     src/platform/desk_icons.cpp
     src/platform/machine_panel.cpp
     src/platform/running_panel.cpp
-    src/platform/box_window.cpp
+    src/platform/disk_drawer.cpp
+    src/platform/toast.cpp
     src/platform/disk_pictures.cpp
     src/platform/machine_panel_popups.cpp
     src/platform/file_dialog.cpp
@@ -515,6 +517,7 @@ add_executable(tests
     src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
     src/platform/common/disk_box.cpp
+    src/platform/common/disk_notices.cpp
     test/test_disk_box.cpp
     src/core/floppy_drives.cpp
     src/storage/host_file.cpp

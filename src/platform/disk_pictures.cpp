@@ -11,9 +11,10 @@
 
 namespace desk
 {
-static constexpr ImU32 kMetal = Rgb(0xd2d5da), kPaper = Rgb(0xfffdf8), kFaded = Rgb(0x8f8069), kFadedPaper = Rgb(0xf3ecdd);
-static constexpr ImU32 kDriveCase = Rgb(0xe9dfc4), kSlot = Rgb(0xd8cba9), kOpening = Rgb(0x1d1710);
-static constexpr ImU32 kDisc = Rgb(0xd7dce4), kHole = Rgb(0xf3ead8), kRefusal = Rgb(0xb9483b);
+static constexpr ImU32 kMetal = Rgb(0xd2d5da), kPaper = Rgb(0xfffdf8), kFaded = Rgb(0xa8997f), kFadedPaper = Rgb(0xf9f4e8);
+static constexpr ImU32 kDriveCase = Rgb(0xf4ecd9), kSlot = Rgb(0xe6dac0), kOpening = Rgb(0x4a3f30);
+static constexpr ImU32 kOutline = Rgb(0x6f6250);
+static constexpr ImU32 kDisc = Rgb(0xd7dce4), kHole = kCard, kRefusal = Rgb(0xb9483b);
 static constexpr float kPi = 3.14159265f;
 
 static bool IsHighDensity(const DiskLook &look)
@@ -23,10 +24,10 @@ static bool IsHighDensity(const DiskLook &look)
 
 static ImU32 ColorOf(const DiskLook &look)
 {
-	if (look.isCd) return look.isAway ? Rgb(0xebe5d8) : kDisc;
-	if (look.sizeKB <= 400) return look.isAway ? Rgb(0xebe2cf) : Rgb(0xc9c1ae);
-	if (IsHighDensity(look)) return look.isAway ? Rgb(0xcfc8ba) : Rgb(0x33353b);
-	return look.isAway ? Rgb(0xd3d4d0) : Rgb(0x5b7fb0);
+	if (look.isCd) return look.isAway ? Rgb(0xf0ede6) : kDisc;
+	if (look.sizeKB <= 400) return look.isAway ? Rgb(0xf1ebdd) : Rgb(0xc9c1ae);
+	if (IsHighDensity(look)) return look.isAway ? Rgb(0xdedad1) : Rgb(0x33353b);
+	return look.isAway ? Rgb(0xe3e7ea) : Rgb(0x5b7fb0);
 }
 
 /* At the space that makes two lines of about the same length */
@@ -67,7 +68,7 @@ static void FloppyOutline(ImDrawList *draw, float x, float y)
 static void DrawFloppy(Ui &ui, float x, float y, const DiskLook &look)
 {
 	ImDrawList *draw = ui.draw();
-	const ImU32 line = look.isAway ? kFaded : kInk, color = ColorOf(look);
+	const ImU32 line = look.isAway ? kFaded : kOutline, color = ColorOf(look);
 	FloppyOutline(draw, x, y);
 	draw->PathFillConvex(color);
 	if (look.isAway)
@@ -75,7 +76,7 @@ static void DrawFloppy(Ui &ui, float x, float y, const DiskLook &look)
 	else
 	{
 		FloppyOutline(draw, x, y);
-		draw->PathStroke(line, ImDrawFlags_Closed, 1.3f);
+		draw->PathStroke(line, ImDrawFlags_Closed, 1);
 	}
 
 	const auto box = [&](const Rect &r, ImU32 fill)
@@ -83,7 +84,7 @@ static void DrawFloppy(Ui &ui, float x, float y, const DiskLook &look)
 		draw->AddRectFilled({r.x, r.y}, {r.right(), r.bottom()}, fill, 1.5f);
 		draw->AddRect({r.x, r.y}, {r.right(), r.bottom()}, line, 1.5f);
 	};
-	box({x + 22, y, 40, 23}, look.isAway ? Rgb(0xece5d6) : kMetal);
+	box({x + 22, y, 40, 23}, look.isAway ? Rgb(0xf3eee2) : kMetal);
 	draw->AddRectFilled({x + 46, y + 4}, {x + 54, y + 19}, color);
 	const Rect paper{x + 7, y + 31, kDiskWidth - 14, kDiskHeight - 31};
 	box(paper, look.isAway ? kFadedPaper : kPaper);
@@ -104,7 +105,7 @@ static void DrawCd(Ui &ui, float x, float y, const DiskLook &look)
 	ImDrawList *draw = ui.draw();
 	const float radius = kDiskWidth / 2;
 	const ImVec2 center{x + radius, y + radius};
-	const ImU32 line = look.isAway ? kFaded : kInk;
+	const ImU32 line = look.isAway ? kFaded : kOutline;
 	draw->AddCircleFilled(center, radius, ColorOf(look), 64);
 	const auto shine = [&](float from, float to, ImU32 color)
 	{
@@ -118,11 +119,11 @@ static void DrawCd(Ui &ui, float x, float y, const DiskLook &look)
 	{
 		shine(-0.77f, -0.2f, Rgb(0xf4d9e4));
 		shine(kPi - 0.77f, kPi - 0.2f, Rgb(0xcfe6df));
-		draw->AddCircle(center, radius, line, 64, 1.3f);
+		draw->AddCircle(center, radius, line, 64, 1);
 	}
 	draw->AddCircleFilled(center, 12, look.isAway ? kFadedPaper : kPaper, 32);
 	draw->AddCircle(center, 12, line, 32);
-	draw->AddCircleFilled(center, 5, kCream, 24);
+	draw->AddCircleFilled(center, 5, kCard, 24);
 	draw->AddCircle(center, 5, line, 24);
 	ui.text(x, y + 11, "CD", Font::Small, look.isAway ? kFaded : kQuiet, kDiskWidth, Align::Center);
 	DrawLabel(ui, {x + 12, center.y + 12, kDiskWidth - 24, 27}, look);
@@ -138,24 +139,24 @@ static void DrawSlot(Ui &ui, const Rect &slot, const DriveLook &look)
 {
 	ImDrawList *draw = ui.draw();
 	draw->AddRectFilled({slot.x, slot.y}, {slot.right(), slot.bottom()}, kSlot, 3);
-	draw->AddRect({slot.x, slot.y}, {slot.right(), slot.bottom()}, kInk, 3);
+	draw->AddRect({slot.x, slot.y}, {slot.right(), slot.bottom()}, kSoftLine, 3);
 	const float middle = slot.y + slot.h / 2;
 	const float edge = look.isCd ? 1 : 2.5f;
 	draw->AddRectFilled({slot.x + 8, middle - edge}, {slot.right() - 8, middle + edge}, kOpening, 2);
 	if (!look.disk) return;
 	const ImVec2 from{slot.x + 12, middle - 4}, to{slot.right() - 12, middle + 4};
 	draw->AddRectFilled(from, to, ColorOf(*look.disk), 1.5f);
-	draw->AddRect(from, to, kInk, 1.5f);
+	draw->AddRect(from, to, kOutline, 1.5f);
 }
 
 void DrawDrive(Ui &ui, const Rect &r, const DriveLook &look)
 {
 	ImDrawList *draw = ui.draw();
-	draw->AddRectFilled({r.x, r.y}, {r.right(), r.bottom()}, kDriveCase, 8);
-	draw->AddRect({r.x, r.y}, {r.right(), r.bottom()}, look.isOffered ? kAction : kInk, 8, 0, look.isOffered ? 2.4f : 1.3f);
+	draw->AddRectFilled({r.x, r.y}, {r.right(), r.bottom()}, kDriveCase, 10);
+	draw->AddRect({r.x, r.y}, {r.right(), r.bottom()}, look.isOffered ? kAction : kSoftLine, 10, 0, look.isOffered ? 2.0f : 1.0f);
 	const float left = r.x + 12, width = r.w - 24;
-	ui.text(left, r.y + 8, look.name, Font::Body, kInk, width - 50);
-	if (!look.isCd) ui.text(left, r.y + 8, FloppySizeText(look.largestKB), Font::Small, kQuiet, width, Align::Right);
+	const float size = look.isCd ? 0 : ui.text(left, r.y + 8, FloppySizeText(look.largestKB), Font::Small, kQuiet, width, Align::Right);
+	ui.text(left, r.y + 8, look.name, Font::Body, kInk, width - size - 4);
 	DrawSlot(ui, {left, r.y + 33, width, 16}, look);
 	if (!look.disk) return (void)ui.text(left, r.y + 56, "Empty", Font::Body, kQuiet, width);
 	draw->AddCircleFilled({left + 4, r.y + 65}, 3.8f, kLed, 16);
@@ -166,7 +167,7 @@ void DrawRefusal(Ui &ui, float x, float y)
 {
 	const ImVec2 center{x + kDiskWidth - 5, y + 5};
 	ui.draw()->AddCircleFilled(center, 10, kRefusal, 24);
-	ui.draw()->AddCircle(center, 10, kCream, 24, 1.5f);
+	ui.draw()->AddCircle(center, 10, kCard, 24, 1.5f);
 	ui.draw()->AddLine({center.x - 5, center.y}, {center.x + 5, center.y}, kWhite, 2.6f);
 }
 } // namespace desk

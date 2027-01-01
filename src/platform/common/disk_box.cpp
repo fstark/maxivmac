@@ -52,11 +52,6 @@ bool DiskBox::isReadable(size_t disk) const
 	return false;
 }
 
-bool DiskBox::isEveryDiskInDrive() const
-{
-	return std::ranges::all_of(disks_, [](const Disk &disk) { return disk.drive.has_value(); });
-}
-
 std::vector<size_t> DiskBox::emptyDrivesFor(size_t disk) const
 {
 	std::vector<size_t> empty;
@@ -88,10 +83,16 @@ void DiskBox::choose(size_t disk)
 
 DiskBox::Offer DiskBox::offerOf(size_t drive) const
 {
-	if (!chosen_ || !canRead(drive, *chosen_)) return Offer::None;
+	if (!chosen_ || !canRead(drive, *chosen_) || isGoingIn(*chosen_)) return Offer::None;
 	if (!drives_[drive].disk) return Offer::Insert;
 	/* One that is empty is enough */
 	return drives_[drive].canAskToEject && emptyDrivesFor(*chosen_).empty() ? Offer::Eject : Offer::None;
+}
+
+/* In a moment, once the Mac has finished with the disk that came out */
+bool DiskBox::isGoingIn(size_t disk) const
+{
+	return std::ranges::any_of(emptyDrivesFor(disk), [&](size_t drive) { return drives_[drive].ticksToSettle != 0; });
 }
 
 std::string DiskBox::message() const
@@ -100,6 +101,7 @@ std::string DiskBox::message() const
 	const Disk &disk = disks_[*chosen_];
 	if (!isReadable(*chosen_))
 		return disk.isCd ? "This Mac has no CD-ROM drive" : "No drive reads " + FloppySizeText(disk.sizeKB);
+	if (isGoingIn(*chosen_)) return "Inserting " + disk.label + "…";
 	return emptyDrivesFor(*chosen_).empty() ? "Eject one for " + disk.label : "Which drive for " + disk.label + "?";
 }
 
@@ -152,16 +154,17 @@ void DiskBox::noteVolume(size_t drive, uint32_t volume, const std::string &name)
 	if (!name.empty()) disks_[mounted].label = name; // the Mac can change it
 }
 
-void DiskBox::noteAsked(uint32_t volume)
+bool DiskBox::noteAsked(uint32_t volume)
 {
-	if (!insertsAsked_ || volume == 0) return;
 	const auto disk = std::ranges::find(disks_, volume, &Disk::volume);
-	if (disk == disks_.end() || disk->drive) return;
+	if (!insertsAsked_ || volume == 0 || disk == disks_.end()) return false;
+	if (disk->drive) return true;
 	asked_ = static_cast<size_t>(disk - disks_.begin());
 	/* If it finds a drive that is empty, it ejects nothing.  One is enough. */
 	const auto empty = emptyDrivesFor(*asked_);
 	const bool isSettling = std::ranges::any_of(empty, [&](size_t i) { return drives_[i].ticksToSettle != 0; });
 	if (!empty.empty() && !isSettling) drives_[empty.front()].ticksToSettle = kTicksToSettle;
+	return true;
 }
 
 /* The first one after the last, that this drive didn't read yet.  None once it gets to the end. */
@@ -174,26 +177,32 @@ std::optional<size_t> DiskBox::nextFor(size_t drive) const
 	return {};
 }
 
-std::optional<size_t> DiskBox::diskFor(size_t drive) const
+std::optional<DiskBox::Insertion> DiskBox::insertionFor(size_t drive) const
 {
-	for (const auto &wanted : {asked_, chosen_})
-		if (wanted && canRead(drive, *wanted)) return wanted;
-	if (const auto next = nextFor(drive)) return next;
+	if (asked_ && canRead(drive, *asked_)) return Insertion{drive, *asked_, Reason::Asked};
+	if (chosen_ && canRead(drive, *chosen_)) return Insertion{drive, *chosen_, Reason::Chosen};
+	if (const auto next = nextFor(drive)) return Insertion{drive, *next, Reason::Next};
 	const auto start = drives_[drive].startDisk;
-	return start && !disks_[*start].drive ? start : std::nullopt;
+	if (start && !disks_[*start].drive) return Insertion{drive, *start, Reason::Start};
+	return {};
 }
 
 std::optional<DiskBox::Insertion> DiskBox::settle(size_t drive)
 {
 	drives_[drive].ticksToSettle = 0;
-	const auto disk = diskFor(drive);
-	if (!disk) return {};
+	const auto insertion = insertionFor(drive);
+	if (!insertion)
+	{
+		cameOut_ = drives_[drive].lastDisk;
+		return {};
+	}
 	/* Once only, even if its image can't be opened */
+	const size_t disk = insertion->disk;
 	if (drives_[drive].startDisk == disk) drives_[drive].startDisk = {};
 	if (asked_ == disk) asked_ = {};
 	if (chosen_ == disk) chosen_ = {};
-	disks_[*disk].wasInDrive = true;
-	return Insertion{drive, *disk};
+	disks_[disk].wasInDrive = true;
+	return insertion;
 }
 
 std::optional<DiskBox::Insertion> DiskBox::tick()
@@ -224,6 +233,7 @@ std::vector<DiskBox::Insertion> DiskBox::restart(bool hasHardDisk)
 		if (drives_[i].ticksToSettle != 0)
 			if (const auto insertion = settle(i); insertion && !isTaken(insertion->disk))
 				insertions.push_back(*insertion);
+	cameOut_ = {}; // on purpose
 	if (hasHardDisk) return insertions;
 
 	for (size_t i = 0; i < disks_.size(); i++)
@@ -232,7 +242,7 @@ std::vector<DiskBox::Insertion> DiskBox::restart(bool hasHardDisk)
 		if (!drive || disks_[i].drive || isTaken(i)) continue;
 		const bool isFree = !drives_[*drive].disk && !std::ranges::contains(insertions, *drive, &Insertion::drive);
 		if (isFree)
-			insertions.push_back({*drive, i});
+			insertions.push_back({*drive, i, Reason::Start});
 		else
 			drives_[*drive].startDisk = i;
 	}

@@ -23,7 +23,7 @@
 
 static DiskBox s_box;
 static bool s_hasBox = false;
-static bool s_isCalled = false; // the window must come
+static std::vector<DiskNews> s_news;
 
 bool HasDiskBox()
 {
@@ -35,9 +35,21 @@ DiskBox &TheDiskBox()
 	return s_box;
 }
 
-bool TakeDiskBoxCall()
+std::vector<DiskNews> TakeDiskNews()
 {
-	return std::exchange(s_isCalled, false);
+	return std::exchange(s_news, {});
+}
+
+bool HasHardDisk()
+{
+	return HasScsiHardDisk() || IsHardDiskInDrive();
+}
+
+static void TellIfNothingToStart()
+{
+	const bool hasDisk = std::ranges::any_of(s_box.drives(), [](const DiskBox::Drive &drive) { return drive.disk.has_value(); }) ||
+						 std::ranges::any_of(MountedDisks(), [](const MountedDisk &disk) { return !disk.isLocked; });
+	if (!hasDisk && !HasHardDisk()) s_news.push_back({DiskNews::Kind::NothingToStart});
 }
 
 /* ── What an image is ─────────────────────────────────── */
@@ -102,7 +114,7 @@ static void AskToEject(const DiskBox::Drive &drive)
 
 /* ── Into the drives ──────────────────────────────────── */
 
-static bool Insert(const DiskBox::Insertion &insertion)
+static bool PutInDrive(const DiskBox::Insertion &insertion)
 {
 	const DiskBox::Drive &drive = s_box.drives()[insertion.drive];
 	const std::string path = s_box.disks()[insertion.disk].path;
@@ -115,6 +127,12 @@ static bool Insert(const DiskBox::Insertion &insertion)
 	}
 	s_box.noteInserted(insertion.drive, insertion.disk);
 	return true;
+}
+
+static void Insert(const DiskBox::Insertion &insertion)
+{
+	if (!PutInDrive(insertion)) return; // a message says why
+	s_news.push_back({DiskNews::Kind::Inserted, s_box.disks()[insertion.disk].label, insertion.reason});
 }
 
 static void NoteInserted(DriveIndex driveNo, const std::string &path)
@@ -188,7 +206,7 @@ void FillDiskBox(const LaunchConfig &launch)
 	}
 	s_box.noteStart();
 	s_box.setInsertsAsked(launch.insertsAskedDisk);
-	s_isCalled = !s_box.isEveryDiskInDrive();
+	TellIfNothingToStart();
 }
 
 /* ── What the user does ───────────────────────────────── */
@@ -200,24 +218,29 @@ bool OfferDisk(const std::string &path)
 	/* Without a CD-ROM drive, the disk driver finds the volume of some of them */
 	const bool isForBox = disk && (!disk->isCd || std::ranges::any_of(s_box.drives(), &DiskBox::Drive::isCd) ||
 								   !storage::LookAtImage(path).isForMac);
-	if (!isForBox) return Sony_Insert1(path.c_str(), false);
+	if (!isForBox)
+	{
+		const bool isIn = Sony_Insert1(path.c_str(), false);
+		if (isIn) s_news.push_back({DiskNews::Kind::Inserted, std::filesystem::path(path).stem().string()});
+		return isIn;
+	}
 	const size_t index = s_box.addDisk(*disk);
 	if (s_box.chosen() == index) s_box.chooseNone(); // given again, it stays chosen
 	ClickDisk(index);
-	s_isCalled = s_isCalled || s_box.chosen() == index;
+	if (s_box.chosen() == index) s_news.push_back({DiskNews::Kind::MustChoose});
 	return true;
 }
 
 void ClickDisk(size_t disk)
 {
-	if (const auto insertion = s_box.click(disk)) (void)Insert(*insertion);
+	if (const auto insertion = s_box.click(disk)) Insert(*insertion);
 }
 
 void ClickDrive(size_t drive)
 {
 	const auto chosen = s_box.chosen();
 	const DiskBox::Offer offer = s_box.offerOf(drive);
-	if (offer == DiskBox::Offer::Insert) (void)Insert({drive, *chosen});
+	if (offer == DiskBox::Offer::Insert) Insert({drive, *chosen});
 	if (offer == DiskBox::Offer::Eject) AskToEject(s_box.drives()[drive]);
 }
 
@@ -227,7 +250,7 @@ void DragDisk(size_t disk, size_t drive)
 	s_box.choose(disk);
 	if (!s_box.canRead(drive, disk)) return; // the message says why
 	if (!s_box.drives()[drive].disk)
-		(void)Insert({drive, disk});
+		Insert({drive, disk});
 	else
 		AskToEject(s_box.drives()[drive]);
 }
@@ -280,9 +303,12 @@ void TickDiskBox()
 		LookAtVolumes();
 		LookAtCdDrives();
 	}
-	s_box.noteAsked(guest::TakeAskedVolume());
+	if (const auto volume = guest::TakeAskedVolume(); volume != 0 && !s_box.noteAsked(volume))
+		s_news.push_back({DiskNews::Kind::CannotGive});
 	TickKeys();
-	if (const auto insertion = s_box.tick()) (void)Insert(*insertion);
+	if (const auto insertion = s_box.tick()) Insert(*insertion);
+	if (guest::TakeShutDown()) s_news.push_back({DiskNews::Kind::SwitchedOff});
+	if (const auto disk = s_box.takeCameOut()) s_news.push_back({DiskNews::Kind::CameOut, s_box.disks()[*disk].label});
 }
 
 void RestartDiskBox()
@@ -292,6 +318,9 @@ void RestartDiskBox()
 	s_keyTick = -1;
 	guest::ForgetVolumes(g_ram);
 	s_hasStarted = false;
-	for (const DiskBox::Insertion &insertion : s_box.restart(HasScsiHardDisk() || IsHardDiskInDrive()))
-		(void)Insert(insertion);
+	(void)guest::TakeShutDown();
+	s_news.push_back({DiskNews::Kind::Restarts});
+	for (const DiskBox::Insertion &insertion : s_box.restart(HasHardDisk()))
+		Insert(insertion);
+	TellIfNothingToStart();
 }

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class DiskBox
@@ -42,10 +43,19 @@ public:
 		std::optional<size_t> startDisk = {}; // goes back if the Mac can't start from what is there
 		int ticksToSettle = 0; // something just came out: then it's decided what goes in
 	};
+	enum class Reason : uint8_t
+	{
+		User,	// just now
+		Chosen, // it waited for the drive
+		Asked,	// by the Mac
+		Next,
+		Start // the Mac starts with it
+	};
 	struct Insertion
 	{
 		size_t drive, disk;
-		bool operator==(const Insertion &) const = default;
+		Reason reason = Reason::User;
+		bool operator==(const Insertion &other) const { return drive == other.drive && disk == other.disk; }
 	};
 
 	size_t addDrive(const std::string &name, uint32_t largestKB, int number, bool canAskToEject = true);
@@ -58,7 +68,6 @@ public:
 	std::optional<size_t> find(const std::string &path) const;
 	bool canRead(size_t drive, size_t disk) const;
 	bool isReadable(size_t disk) const; // by one of the drives
-	bool isEveryDiskInDrive() const;
 
 	/* ── What the user does ── */
 	// The only empty drive that can read it gets it.  Otherwise it is chosen, or not any more.
@@ -75,6 +84,7 @@ public:
 	Offer offerOf(size_t drive) const;
 	// About the chosen disk, or an empty string
 	std::string message() const;
+	bool isGoingIn(size_t disk) const; // in a moment
 
 	bool insertsAsked() const { return insertsAsked_; }
 	void setInsertsAsked(bool inserts) { insertsAsked_ = inserts; }
@@ -89,22 +99,24 @@ public:
 	void noteEjected(size_t drive);
 	void noteVolume(size_t drive, uint32_t volume, const std::string &name);
 	void noteVolumeGone(size_t disk) { disks_[disk].volume = 0; }
-	// "Please insert the disk"
-	void noteAsked(uint32_t volume);
+	// "Please insert the disk".  False if it can't have it.
+	bool noteAsked(uint32_t volume);
 
 	// Sixty times per second of the Mac
 	std::optional<Insertion> tick();
+	// What came out, if nothing took its place: once
+	std::optional<size_t> takeCameOut() { return std::exchange(cameOut_, {}); }
 	// What goes in the drives when it starts again.  With a hard disk, no floppy must be in its way.
 	std::vector<Insertion> restart(bool hasHardDisk);
 
 private:
 	std::vector<size_t> emptyDrivesFor(size_t disk) const;
-	std::optional<size_t> diskFor(size_t drive) const;
+	std::optional<Insertion> insertionFor(size_t drive) const;
 	std::optional<size_t> nextFor(size_t drive) const;
 	std::optional<Insertion> settle(size_t drive);
 
 	std::vector<Disk> disks_;
 	std::vector<Drive> drives_;
-	std::optional<size_t> chosen_, asked_;
+	std::optional<size_t> chosen_, asked_, cameOut_;
 	bool insertsAsked_ = true, insertsNext_ = false;
 };

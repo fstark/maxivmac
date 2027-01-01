@@ -10,7 +10,7 @@ namespace guest
 namespace
 {
 
-constexpr uint16_t kPleaseInsert = 30;
+constexpr uint16_t kPleaseInsert = 30, kMaySwitchOff = 42;
 
 /* Low memory */
 constexpr GuestAddr kRequestedVolume = 0x3EE; // ReqstVol
@@ -24,17 +24,24 @@ constexpr uint16_t kSignatureHFS = 0x4244, kSignatureMFS = 0xD2D7;
 constexpr size_t kMostVolumes = 100;
 
 GuestAddr s_asked = 0;
+bool s_isShutDown = false;
 
 } // namespace
 
 void NoteSystemError(uint16_t code)
 {
 	if (code == kPleaseInsert) s_asked = peek32(kRequestedVolume);
+	if (code == kMaySwitchOff) s_isShutDown = true;
 }
 
 GuestAddr TakeAskedVolume()
 {
 	return std::exchange(s_asked, 0);
+}
+
+bool TakeShutDown()
+{
+	return std::exchange(s_isShutDown, false);
 }
 
 std::optional<std::vector<Volume>> KnownVolumes()

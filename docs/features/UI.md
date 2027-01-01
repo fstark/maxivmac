@@ -106,8 +106,8 @@ Always visible in the upper part of the panel.
 
 ### Disks…
 
-Shortcut **D**. Opens the window of the [drives and the box of disks](DISK_BOX.md), for a Mac that comes from a `.mac` file. What
-**Insert Disk** and a drop bring goes to that box too.
+Shortcut **D**. Shows or hides the drawer of the [drives and the box of disks](DISK_BOX.md), over the bottom of
+the screen, for a Mac that comes from a `.mac` file. What **Insert Disk** and a drop bring goes to that box too.
 
 ### Manage this Mac
 
@@ -157,6 +157,7 @@ In sticky mode, bare shortcut keys (no Ctrl) work too.
 | Ctrl+F   | Toggle Fullscreen |
 | Ctrl+P   | Toggle Scaling Mode |
 | Ctrl+Z   | Zoom |
+| Ctrl+D   | Show or hide the drawer of disks |
 | Ctrl+S   | Screenshot to the clipboard (Shift+S: to a file) |
 | Ctrl+→   | Speed up (next preset) |
 | Ctrl+←   | Speed down (previous preset) |
@@ -241,5 +242,5 @@ The window title shows which key to press.
 | ID | Area | Description |
 |----|------|-------------|
 | B3 | Windowed | macOS green zoom button bypasses Pixel Perfect snap.  It should snap to the largest multiple that fits the current display, which means catching it before SDL reports it. |
-| — | Notifications | User-facing errors (disk insert failure, ROM read error) currently go to stderr only.  No in-app toast.  Planned: shown for about 5 s, coloured by severity, stacked in a corner, never taking focus.  Other cases to cover: all 6 drives full, unsupported image format, quitting with disks mounted. |
+| — | Notifications | User-facing errors (disk insert failure, ROM read error) currently go to stderr only.  The words that pass at the top of the screen are only for [disks](DISK_BOX.md#what-is-said-at-the-top-of-the-screen).  Planned: shown for about 5 s, coloured by severity, stacked in a corner, never taking focus.  Other cases to cover: all 6 drives full, unsupported image format, quitting with disks mounted. |
 

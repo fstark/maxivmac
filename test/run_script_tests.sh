@@ -3211,23 +3211,34 @@ t_box_asleep() {
 }
 run box_asleep t_box_asleep
 
-# Its window, which opens by itself
-t_box_window() {
-	begin box_window short no-disk
+# The drawer, over the Mac, which follows box.dbg and ui.txt in a hidden window, at 16x
+can_show() {
 	echo quit >"$T/quit.txt"
-	if ! "$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1; then
-		echo "SKIP (no display)"
-		: >"$WORK/box_window.skipped"
-		return
-	fi
+	"$EMU" --userdir="$T/user" --ui-script="$T/quit.txt" >"$T/out.txt" 2>&1 && return 0
+	echo "SKIP (no display)"
+	: >"$WORK/$1.skipped"
+	return 1
+}
+box_shown() {
+	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --silent --time-limit=60 --dbg-script="$T/box.dbg" \
+		--ui-script="$T/ui.txt" "$T/Mine.mac" </dev/null >"$T/out.txt" 2>&1)
+	expect_file "$T/done.png"
+	grep -q 'ui-script' "$T/out.txt" && fail "$(grep 'ui-script' "$T/out.txt")"
+}
+
+# It opens with Ctrl-D, closes once a disk went in, and comes by itself when one came out
+t_box_drawer() {
+	begin box_drawer short no-disk
+	can_show box_drawer || return
 	box_mac Plus ', "speed": "16x"'
 	dd if=/dev/zero of="$T/large.dsk" bs=1024 count=1440 2>/dev/null
 	printf 'wait text "Trash" 60s\nwait for 10s\nguest screenshot "%s/ready.png"\nwait for 600s\n' "$T" >"$T/box.dbg"
 	cat >"$T/ui.txt" <<-EOF
 		after $T/ready.png
 		wait 300
-		shot $T/start.png
-		wait 100
+		absent maxivmac Tools
+		action disks
+		wait 400
 		absent Internal: Try to eject
 		click maxivmac Tools
 		wait 200
@@ -3236,35 +3247,110 @@ t_box_window() {
 		absent Internal: Try to eject
 		click maxivmac Tools
 		wait 200
-		shot $T/chosen.png
-		wait 100
 		click Internal: Try to eject
 		wait 3000
+		absent maxivmac Tools
+		action disks
+		wait 400
 		absent Internal: Try to eject
-		shot $T/inserted.png
-		wait 100
+		expect System Tools
+		action disks
+		wait 400
+		absent System Tools
 		drop 100 100 $T/large.dsk
-		wait 500
+		wait 600
 		expect large
-		shot $T/large.png
+		shot $T/done.png
 		wait 100
-		action close box
-		wait 200
-		action box
-		wait 200
-		expect large
 		quit
 	EOF
-	(cd "$T/cwd" && "$EMU" --userdir="$T/user" --silent --time-limit=60 --dbg-script="$T/box.dbg" \
-		--ui-script="$T/ui.txt" "$T/Mine.mac" </dev/null >"$T/out.txt" 2>&1)
-	expect_file "$T/start.png"
-	expect_file "$T/chosen.png"
-	expect_file "$T/inserted.png"
-	expect_file "$T/large.png"
-	grep -q 'ui-script' "$T/out.txt" && fail "$(grep 'ui-script' "$T/out.txt")"
+	box_shown
 	end
 }
-run box_window t_box_window
+run box_drawer t_box_drawer
+
+# Nothing to start from: it comes by itself.  Its disk makes the Mac start.
+t_box_drawer_empty() {
+	begin box_drawer_empty short no-disk
+	can_show box_drawer_empty || return
+	box_mac Plus
+	printf '{"model": "Plus", "speed": "16x", "box": [{"image": "disks/system.dsk"}]}\n' >"$T/Mine.mac/machine.json"
+	printf 'wait text "Trash" 300s\nguest screenshot "%s/started.png"\nwait for 600s\n' "$T" >"$T/box.dbg"
+	cat >"$T/ui.txt" <<-EOF
+		wait 2500
+		click System Tools
+		after $T/started.png
+		wait 1500
+		absent System Tools
+		shot $T/done.png
+		wait 100
+		quit
+	EOF
+	box_shown
+	end
+}
+run box_drawer_empty t_box_drawer_empty
+
+# A disk that isn't for a real drive is enough to start from.  One that was dropped keeps the drawer open.
+t_box_drawer_choice() {
+	begin box_drawer_choice short no-disk
+	can_show box_drawer_choice || return
+	box_mac Plus
+	cp "$T/Mine.mac/disks/system.dsk" "$T/Mine.mac/disks/odd.dsk"
+	dd if=/dev/zero bs=1024 count=50 2>/dev/null >>"$T/Mine.mac/disks/odd.dsk"
+	dd if=/dev/zero of="$T/other.dsk" bs=1024 count=800 2>/dev/null
+	dd if=/dev/zero of="$T/large.dsk" bs=1024 count=1440 2>/dev/null
+	printf '{"model": "Plus", "speed": "16x", "drives": [{"image": "disks/odd.dsk"}]}\n' >"$T/Mine.mac/machine.json"
+	printf 'wait text "Trash" 60s\nguest screenshot "%s/ready.png"\nwait for 600s\n' "$T" >"$T/box.dbg"
+	cat >"$T/ui.txt" <<-EOF
+		after $T/ready.png
+		wait 1800
+		absent Add a disk…
+		action disks
+		wait 400
+		drop 100 100 $T/other.dsk
+		wait 250
+		drop 100 100 $T/large.dsk
+		wait 1500
+		expect large
+		shot $T/done.png
+		wait 100
+		quit
+	EOF
+	box_shown
+	end
+}
+run box_drawer_choice t_box_drawer_choice
+
+# With a hard disk, the drawer stays closed: a few words say that a floppy came out
+t_box_toast() {
+	begin box_toast short no-disk
+	can_show box_toast || return
+	box_mac Plus
+	cp "$DISK" "$T/Mine.mac/disks/hard.hfs"
+	printf '{"model": "Plus", "speed": "16x", "drives": [{"image": "disks/hard.hfs"}, {"image": "disks/tools.dsk"}]}\n' \
+		>"$T/Mine.mac/machine.json"
+	cat >"$T/box.dbg" <<-EOF
+		wait text "Trash" 60s
+		wait for 10s
+		guest key cmd-shift-1
+		guest screenshot "$T/ejected.png"
+		wait for 600s
+	EOF
+	cat >"$T/ui.txt" <<-EOF
+		after $T/ejected.png
+		wait 1900
+		expect maxivmac Tools came out
+		shot $T/done.png
+		absent maxivmac Tools
+		wait 3500
+		absent maxivmac Tools came out
+		quit
+	EOF
+	box_shown
+	end
+}
+run box_toast t_box_toast
 
 # The edit panel: a new Mac with a floppy to create, then a change of model
 t_panel() {

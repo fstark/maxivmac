@@ -23,6 +23,9 @@ void NoteSystemError(uint16_t code);
 /// What the Mac asked for since the last call: the address of a volume, or 0
 GuestAddr TakeAskedVolume();
 
+/// "You may now switch off your Macintosh safely": true once
+bool TakeShutDown();
+
 struct Volume
 {
 	GuestAddr address;

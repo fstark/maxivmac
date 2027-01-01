@@ -7,9 +7,11 @@
 #pragma once
 
 #include "platform/common/disk_box.h"
+#include "platform/common/disk_notices.h"
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 struct LaunchConfig;
 
@@ -30,8 +32,10 @@ void ClickDrive(size_t drive);
 // The same for a disk that was dragged there
 void DragDisk(size_t disk, size_t drive);
 
-// Something has to be chosen in the window of the box: true once
-bool TakeDiskBoxCall();
+// What happened since the last call
+std::vector<DiskNews> TakeDiskNews();
+// On SCSI, or a large volume: it doesn't need a floppy to go on
+bool HasHardDisk();
 
 // Sixty times per second of the Mac, and when it starts again
 void TickDiskBox();

@@ -4,6 +4,7 @@
 
 #include "core/floppy_drives.h"
 #include "platform/common/disk_box.h"
+#include "platform/common/disk_notices.h"
 
 #include <doctest/doctest.h>
 
@@ -296,4 +297,108 @@ TEST_CASE("Only the Mac can eject from a drive without a key")
 	box.choose(letters);
 	CHECK(box.offerOf(drive) == DiskBox::Offer::None);
 	CHECK(box.message() == "Eject one for Letters");
+}
+
+TEST_CASE("Why a disk goes in")
+{
+	DiskBox box;
+	const size_t internal = box.addDrive("Internal", 800, 0);
+	const size_t first = Add(box, "1"), second = Add(box, "2"), third = Add(box, "3");
+	box.noteInserted(internal, first);
+	box.noteVolume(internal, 0x1000, "1");
+
+	box.choose(second);
+	box.noteEjected(internal);
+	CHECK(box.offerOf(internal) == DiskBox::Offer::None); // it is going in
+	CHECK(box.message() == "Inserting 2…");
+	CHECK(Wait(box)->reason == DiskBox::Reason::Chosen);
+
+	box.noteEjected(internal);
+	CHECK(box.noteAsked(0x1000));
+	CHECK(Wait(box)->reason == DiskBox::Reason::Asked);
+	CHECK(!box.noteAsked(0x2000)); // no disk has it
+	CHECK(!box.takeCameOut());
+
+	box.noteEjected(internal);
+	CHECK(!Wait(box));
+	CHECK(box.takeCameOut() == first);
+	CHECK(!box.takeCameOut());
+
+	box.noteInserted(internal, first);
+	box.setInsertsNext(true);
+	box.noteEjected(internal);
+	const auto next = Wait(box);
+	CHECK(next == Insertion{internal, second});
+	CHECK(next->reason == DiskBox::Reason::Next);
+	CHECK(!box.disks()[third].drive);
+}
+
+TEST_CASE("When the drawer opens and closes by itself")
+{
+	using Drawer = DiskNotices::Drawer;
+	using Kind = DiskNews::Kind;
+	using Reason = DiskBox::Reason;
+	DiskNotices notices;
+	const auto add = [&](const DiskNews &news, Drawer drawer = Drawer::Closed) { return notices.add(news, drawer, 0); };
+	const auto wait = [&](bool hasHardDisk, Drawer drawer = Drawer::Closed) { return notices.wait(drawer, hasHardDisk, 1000); };
+
+	SUBCASE("A disk came out, and nothing took its place")
+	{
+		add({Kind::CameOut, "Letters"});
+		CHECK(!notices.wait(Drawer::Closed, false, 999).opensDrawer);
+		CHECK(wait(false).opensDrawer);
+		CHECK(!wait(false).opensDrawer); // once
+	}
+	SUBCASE("With a hard disk, the Mac can go on")
+	{
+		add({Kind::CameOut, "Letters"});
+		const auto notice = wait(true);
+		CHECK(!notice.opensDrawer);
+		CHECK(notice.words == "Letters came out");
+	}
+	SUBCASE("Another one went in")
+	{
+		add({Kind::CameOut, "Letters"});
+		CHECK(add({Kind::Inserted, "System", Reason::Asked}).words == "Inserted System, as the Mac asked");
+		CHECK(!wait(false).opensDrawer);
+		CHECK(wait(true).words.empty());
+	}
+	SUBCASE("The Mac can't go on, even with a hard disk")
+	{
+		add({Kind::CannotGive});
+		CHECK(wait(true).opensDrawer);
+		add({Kind::NothingToStart});
+		CHECK(wait(false).opensDrawer);
+	}
+	SUBCASE("The Mac asks for a disk before the drive tells that one came out")
+	{
+		add({Kind::CannotGive});
+		add({Kind::CameOut, "Letters"});
+		CHECK(wait(true).opensDrawer);
+	}
+	SUBCASE("Shut Down, and Restart")
+	{
+		add({Kind::CameOut, "System"});
+		add({Kind::SwitchedOff});
+		add({Kind::CameOut, "Letters"}); // from the other drive
+		CHECK(!wait(false).opensDrawer);
+		add({Kind::Restarts});
+		CHECK(add({Kind::Inserted, "System", Reason::Start}).words == "System is back in its drive");
+		add({Kind::CameOut, "System"});
+		CHECK(wait(false).opensDrawer);
+	}
+	SUBCASE("It closes once the user has what they wanted")
+	{
+		CHECK(add({Kind::Inserted, "A", Reason::User}, Drawer::OpenedByUser).closesDrawer);
+		CHECK(add({Kind::Inserted, "A", Reason::User}, Drawer::OpenedByUser).words.empty());
+		CHECK(add({Kind::Inserted, "A", Reason::Chosen}, Drawer::OpenedByUser).closesDrawer);
+		CHECK(add({Kind::Inserted, "A", Reason::Chosen}).words == "Inserted A, as you chose");
+		CHECK(!add({Kind::Inserted, "A", Reason::Next}, Drawer::OpenedByUser).closesDrawer);
+		CHECK(add({Kind::Inserted, "A", Reason::Asked}, Drawer::OpenedByItself).closesDrawer);
+	}
+	SUBCASE("A disk was dropped, and there is something to choose")
+	{
+		CHECK(add({Kind::MustChoose}).opensDrawer);
+		CHECK(!add({Kind::MustChoose}, Drawer::OpenedByUser).opensDrawer);
+	}
 }

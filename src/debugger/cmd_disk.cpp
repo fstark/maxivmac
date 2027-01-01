@@ -36,7 +36,7 @@ static void ListBox(DbgIO &io)
 	if (const std::string message = box.message(); !message.empty()) io.write("%s\n", message.c_str());
 }
 
-/* As with a click in the window of the box */
+/* As with a click in the drawer of the box */
 static void CommandBox(Debugger &dbg, const std::vector<Token> &args)
 {
 	const DiskBox &box = TheDiskBox();
