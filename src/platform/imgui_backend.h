@@ -10,6 +10,7 @@
 #define IMGUI_BACKEND_H
 
 #include "platform/platform_backend.h"
+#include "platform/box_window.h"
 #include "platform/imgui_overlay.h"
 #include "platform/render_effect.h"
 #include "platform/running_panel.h"
@@ -55,6 +56,7 @@ enum class UIAction : uint8_t
 	PowerOff,
 	Interrupt,
 	EditMac,	  // opens the edit panel
+	ShowBox,	  // of disks
 	KeepTemplate, // the template that is tried becomes a machine of the user
 };
 
@@ -207,6 +209,10 @@ private:
 	/* The edit panel of this Mac */
 	RunningPanel panel_;
 	bool pendingEdit_ = false;
+	BoxWindow box_;
+	bool pendingBox_ = false;
+	void showBox();
+	bool isBesidesOpen() const { return panel_.isOpen() || box_.isOpen(); }
 	void editMac();
 	void applyNow(const RunningPanel::Saved &saved);
 

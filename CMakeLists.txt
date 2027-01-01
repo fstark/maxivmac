@@ -219,6 +219,10 @@ set(MINIVMAC_SOURCES
     src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
     src/platform/common/cd_drives.cpp
+    src/platform/common/disk_box.cpp
+    src/platform/common/mac_disk_box.cpp
+    src/guest/asked_disk.cpp
+    src/core/floppy_drives.cpp
     src/platform/common/scsi_disks.cpp
     src/platform/common/rom_loader.cpp
     src/platform/screen_convert.cpp
@@ -236,6 +240,8 @@ set(MINIVMAC_SOURCES
     src/platform/desk_icons.cpp
     src/platform/machine_panel.cpp
     src/platform/running_panel.cpp
+    src/platform/box_window.cpp
+    src/platform/disk_pictures.cpp
     src/platform/machine_panel_popups.cpp
     src/platform/file_dialog.cpp
     src/platform/machine_textures.cpp
@@ -508,6 +514,9 @@ add_executable(tests
     test/test_disk_io.cpp
     src/platform/common/disk_image.cpp
     src/platform/common/disk_io.cpp
+    src/platform/common/disk_box.cpp
+    test/test_disk_box.cpp
+    src/core/floppy_drives.cpp
     src/storage/host_file.cpp
     src/storage/cow_header.cpp
     src/storage/cow_file.cpp
@@ -656,6 +665,7 @@ add_executable(cpu_tests
     src/cpu/trap_tracer.cpp
     src/core/diag.cpp
     src/core/state_recorder.cpp
+    src/guest/asked_disk.cpp
     src/guest/flush_volumes.cpp
     src/guest/guest_mem.cpp
     src/lang/type_registry.cpp

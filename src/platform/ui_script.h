@@ -10,7 +10,7 @@
 	  absent NAME    fails if something does
 	  type TEXT      in the field that is edited
 	  key NAME       Enter, Escape, Backspace...
-	  action NAME    in a running Mac: keep, panel, overlay or restart
+	  action NAME    in a running Mac: keep, panel, box, close box, overlay or restart
 	  macs FILE      the Macs that the launcher starts get this script
 	  choose PATH    in the next file dialog
 	  drop X Y PATH  a file on the window

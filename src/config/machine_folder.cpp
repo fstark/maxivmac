@@ -74,6 +74,8 @@ static Contents ContentsOf(const fs::path &folder)
 	};
 	for (const MacDrive &drive : entry.drives)
 		add(contents.disks, drive.image);
+	for (const MacDrive &disk : entry.box)
+		add(contents.disks, disk.image);
 	for (const auto &device : entry.scsi)
 		if (device) add(contents.disks, device->image);
 	for (const std::string &shared : entry.sharedDirs)

@@ -7,6 +7,7 @@
 
 #include "platform/imgui_overlay.h"
 #include "platform/imgui_backend.h"
+#include "platform/common/mac_disk_box.h"
 #include "platform/crt_effect.h"
 #include "platform/emulator_shell.h"
 #include "platform/platform.h"
@@ -48,7 +49,8 @@ bool ControlOverlay::draw(UIState currentState, EmulatorShell *shell, ImGuiBacke
 	const std::vector<MountedDisk> disks = MountedDisks();
 	const bool hasButton = IsTryingTemplate() || backend->canEditMac();
 	const bool hasDisks = hasButton || !disks.empty();
-	const float disksH = hasDisks ? static_cast<float>(disks.size() + (hasButton ? 3 : 1)) *
+	const size_t buttonRows = (hasButton ? 2u : 0u) + (HasDiskBox() ? 2u : 0u);
+	const float disksH = hasDisks ? static_cast<float>(disks.size() + 1 + buttonRows) *
 										ImGui::GetFrameHeightWithSpacing()
 								  : 0.0f;
 	float panelH = std::min(360.0f + disksH, ds.y - 2.0f * kBorder);
@@ -287,6 +289,13 @@ void ControlOverlay::drawDisks(const std::vector<MountedDisk> &disks, ImGuiBacke
 			backend->executeAction(UIAction::EditMac);
 		if (!hoverHelp_ && ImGui::IsItemHovered())
 			hoverHelp_ = "Its disks, SCSI devices, network and speed, and the Mac itself. Some changes count at once, the others when you start it again.";
+	}
+	if (HasDiskBox())
+	{
+		if (ImGui::Button("Disks... (D)", ImVec2(ImGui::GetContentRegionAvail().x, 28)))
+			backend->executeAction(UIAction::ShowBox);
+		if (!hoverHelp_ && ImGui::IsItemHovered())
+			hoverHelp_ = "The floppies and CDs of this Mac, and its drives, in a window beside it.";
 	}
 	const char *const label = "Keep changes";
 	const float nameX = ImGui::GetCursorPosX() + ImGui::GetFrameHeight() +

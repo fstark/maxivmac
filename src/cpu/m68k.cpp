@@ -41,6 +41,7 @@
 #include "cpu/trap_counter.h"
 #include "cpu/trap_tracer.h"
 #include "debugger/debugger.h"
+#include "guest/asked_disk.h"
 #include "guest/flush_volumes.h"
 
 /*
@@ -4826,6 +4827,10 @@ static void DoCodeA()
 			return;
 		}
 	}
+
+	static constexpr uint16_t kSysError = 0xA9C9;
+	if (tw == kSysError) [[unlikely]]
+		guest::NoteSystemError(static_cast<uint16_t>(V_regs.regs[0]));
 
 	trap_counter_record(tw);
 

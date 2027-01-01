@@ -289,7 +289,7 @@ std::string MachineEdit::fullPath(const std::string &image) const
 storage::ImageInfo MachineEdit::look(const std::string &image) const
 {
 	if (const auto it = newImages_.find(image); it != newImages_.end())
-		return {ImageKind::BlankDisk, it->second};
+		return {.kind = ImageKind::BlankDisk, .size = it->second};
 	const std::string path = fullPath(image);
 	const auto known = looked_.find(path);
 	if (known != looked_.end()) return known->second;
@@ -314,6 +314,7 @@ int MachineEdit::usesOf(const std::string &path) const
 	{ return !image.empty() && !isToCreate(image) && fs::equivalent(fullPath(image), path, ec); };
 	return static_cast<int>(
 		std::ranges::count_if(entry_.drives, isIt, &MacDrive::image) +
+		std::ranges::count_if(entry_.box, isIt, &MacDrive::image) +
 		std::ranges::count_if(entry_.scsi, [&](const auto &device) { return device && isIt(device->image); }));
 }
 
@@ -329,7 +330,7 @@ std::string MachineEdit::whyNotTwice(const std::string &path) const
 	const auto keeps = [&](const auto &disk)
 	{ return disk.keepChanges && !isToCreate(disk.image) && fs::equivalent(fullPath(disk.image), path, ec); };
 	const bool isKept =
-		std::ranges::any_of(entry_.drives, keeps) ||
+		std::ranges::any_of(entry_.drives, keeps) || std::ranges::any_of(entry_.box, keeps) ||
 		std::ranges::any_of(entry_.scsi, [&](const auto &device)
 							{ return device && device->type == MacScsiDevice::Type::Disk && keeps(*device); });
 	if (!isKept) return {};

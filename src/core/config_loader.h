@@ -23,6 +23,8 @@ struct LaunchConfig
 	bool modelExplicit = false; // true only if --model was passed
 	std::string romPath;
 	std::vector<std::string> diskPaths;
+	std::vector<std::string> boxPaths; // only from a .mac file, as the next one
+	bool insertsAskedDisk = true;
 	std::array<std::string, 7> scsiDevices; // --scsiN=PATH, cd:PATH or daynaport, by ID
 	uint32_t memoryKB = 0; // 0 = use model default
 	uint32_t driveCount = 0; // --drives: 0 = kStandardDrives

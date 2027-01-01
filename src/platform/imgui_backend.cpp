@@ -20,6 +20,7 @@
 #include "core/main.h"
 #include "core/speed.h"
 #include "platform/common/disk_io.h"
+#include "platform/common/mac_disk_box.h"
 #include "platform/gl_texture.h"
 #include "core/emulation_config.h"
 
@@ -82,6 +83,7 @@ static constexpr std::array kShortcuts = {
 	ShortcutEntry{SDL_SCANCODE_RIGHT, UIAction::SpeedUp},
 	ShortcutEntry{SDL_SCANCODE_LEFT, UIAction::SpeedDown},
 	ShortcutEntry{SDL_SCANCODE_I, UIAction::InsertDisk},
+	ShortcutEntry{SDL_SCANCODE_D, UIAction::ShowBox},
 	ShortcutEntry{SDL_SCANCODE_T, UIAction::MountToolDisk},
 	ShortcutEntry{SDL_SCANCODE_R, UIAction::Reboot},
 	ShortcutEntry{SDL_SCANCODE_N, UIAction::Interrupt},
@@ -204,8 +206,8 @@ void ImGuiBackend::runLoop()
 		SDL_Event event;
 		while (SDL_PollEvent(&event))
 		{
-			if (panel_.handleEvent(event)) continue;
-			/* With the panel open, it isn't the last window: no SDL_EVENT_QUIT comes */
+			if (panel_.handleEvent(event) || box_.handleEvent(event)) continue;
+			/* With another window open, it isn't the last one: no SDL_EVENT_QUIT comes */
 			if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) executeAction(UIAction::PowerOff);
 			ImGui_ImplSDL3_ProcessEvent(&event);
 
@@ -354,11 +356,13 @@ void ImGuiBackend::runLoop()
 		}
 
 		pollOtherMacs();
-		shell_->setPanelInFront(panel_.hasFocus());
+		shell_->setPanelInFront(panel_.hasFocus() || box_.hasFocus());
 		drawWindowedState();
 		if (const auto saved = panel_.update()) applyNow(*saved);
+		if (box_.update(!panel_.isOpen())) openFileDialog();
 	}
 	panel_.close();
+	box_.close();
 }
 
 /* ── Per-state draw paths ────────────────────────────── */
@@ -433,7 +437,7 @@ void ImGuiBackend::drawWindowedState()
 		glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-	if (!panel_.isOpen())
+	if (!isBesidesOpen())
 		if (const std::string shot = UiScript::get().takeShot(); !shot.empty())
 			SaveFrame(shot, displayW, displayH);
 	SDL_GL_SwapWindow(window_);
@@ -442,6 +446,9 @@ void ImGuiBackend::drawWindowedState()
 	if (const auto choice = overlay_.takeKeepChoice()) keepChanges(choice->driveNo, choice->keep);
 	if (std::exchange(pendingKeepTemplate_, false)) keepTemplate();
 	if (std::exchange(pendingEdit_, false)) editMac();
+	const bool isCalled = TakeDiskBoxCall();
+	if (std::exchange(pendingBox_, false) || (isCalled && (uiState_ != UIState::Fullscreen || TheDiskBox().chosen())))
+		showBox();
 }
 
 bool ImGuiBackend::keepChanges(DriveIndex driveNo, bool keep)
@@ -519,12 +526,14 @@ void ImGuiBackend::comeToFront()
 void ImGuiBackend::followScript()
 {
 	UiScript &script = UiScript::get();
-	if (!panel_.isOpen()) script.nextFrame(); // the panel does it, for its own window
+	if (!isBesidesOpen()) script.nextFrame(); // the other window does it, for itself
 	if (script.wantsQuit()) g_requestMacOff = true;
 	const std::string action = script.takeAction();
 	if (action == "keep") executeAction(UIAction::KeepTemplate);
 	if (action == "restart") executeAction(UIAction::Reboot);
 	if (action == "panel") executeAction(UIAction::EditMac);
+	if (action == "box") executeAction(UIAction::ShowBox);
+	if (action == "close box") box_.close();
 	if (action == "overlay") overlayMode_ = OverlayMode::Sticky;
 }
 
@@ -578,6 +587,19 @@ void ImGuiBackend::editMac()
 			if (disk.path == edit.fullPath(edit.entry().drives[i].image)) edit.setDriveKeepsChanges(i, disk.keepsChanges);
 	problem = panel_.open(std::move(edit));
 	if (!problem.empty()) showMessageBox("Edit", problem.c_str());
+}
+
+void ImGuiBackend::showBox()
+{
+	overlayMode_ = OverlayMode::Hidden;
+	if (uiState_ == UIState::Fullscreen) enterWindowed(); // it would be behind the Mac
+	const LaunchConfig &launch = GetLaunchConfig();
+	const std::string name = std::filesystem::path(launch.macFilePath).stem().string();
+	const bool isNew = !box_.isOpen();
+	const std::string problem = box_.open(name, window_);
+	if (!problem.empty()) return showMessageBox("Disks", problem.c_str());
+	/* Unless there is something to choose, the keyboard stays with the Mac */
+	if (isNew && !TheDiskBox().chosen() && !UiScript::get().isActive()) SDL_RaiseWindow(window_);
 }
 
 /* What can change while the Mac runs: its speed, its disks, and whether it keeps their changes.
@@ -942,6 +964,9 @@ void ImGuiBackend::executeAction(UIAction action)
 		case UIAction::EditMac:
 			pendingEdit_ = canEditMac(); // after the frame, as it opens a window
 			break;
+		case UIAction::ShowBox:
+			pendingBox_ = HasDiskBox(); // after the frame, as it opens a window
+			break;
 		case UIAction::KeepTemplate:
 			pendingKeepTemplate_ = true; // after the frame, as it opens a box
 			break;
@@ -966,7 +991,7 @@ void ImGuiBackend::mountToolDisk()
 	}
 
 	shell_->insertDiskOrRom(ToolDiskPath().c_str(), false);
-	overlay_.flash("Tool Disk mounted", 1500);
+	if (isToolDiskMounted()) overlay_.flash("Tool Disk mounted", 1500);
 }
 
 bool ImGuiBackend::isToolDiskAvailable() const

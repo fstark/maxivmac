@@ -28,6 +28,7 @@ struct ImageInfo
 	ImageKind kind = ImageKind::Unknown;
 	uint64_t size = 0;
 	bool canWrite = true;  // the file
+	std::string volumeName; // of a Volume
 };
 
 ImageInfo LookAtImage(const std::filesystem::path &path);

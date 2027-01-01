@@ -664,6 +664,8 @@ void SetLaunchConfig(const LaunchConfig &lc)
 	auto putFirst = [](std::vector<std::string> &all, const std::vector<std::string> &own)
 	{ all.insert(all.begin(), own.begin(), own.end()); };
 	putFirst(s_launchConfig.diskPaths, lc.diskPaths);
+	s_launchConfig.boxPaths = lc.boxPaths;
+	s_launchConfig.insertsAskedDisk = lc.insertsAskedDisk;
 	putFirst(s_launchConfig.sharedDirs, lc.sharedDirs);
 	putFirst(s_launchConfig.disksToDiscard, lc.disksToDiscard);
 	for (size_t id = 0; id < lc.scsiDevices.size(); id++)
